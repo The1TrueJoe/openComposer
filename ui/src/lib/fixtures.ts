@@ -252,8 +252,8 @@ const CATALOG: [number, MDevice][] = [
   [51, { manufacturer: "Control4", model: "Thermostat", driver_name: "Thermostat V2", version: "1", control_method: "", search_type: "", proxies: [],
     connections: [], events: {}, properties: [], actions: [],
     commands: [
-      cmd("SET_SETPOINT_HEAT", "Set NAME heat setpoint to SETPOINT", param("SETPOINT", "RANGED_INTEGER", { minimum: "45", maximum: "90" })),
-      cmd("SET_SETPOINT_COOL", "Set NAME cool setpoint to SETPOINT", param("SETPOINT", "RANGED_INTEGER", { minimum: "55", maximum: "95" })),
+      cmd("SET_SETPOINT_HEAT", "Set NAME heat setpoint to FAHRENHEIT", param("FAHRENHEIT", "RANGED_INTEGER", { minimum: "45", maximum: "90" })),
+      cmd("SET_SETPOINT_COOL", "Set NAME cool setpoint to FAHRENHEIT", param("FAHRENHEIT", "RANGED_INTEGER", { minimum: "55", maximum: "95" })),
       cmd("SET_MODE_HVAC", "Set NAME HVAC mode to MODE", param("MODE", "LIST", { items: ["Off", "Heat", "Cool", "Auto"] })),
     ] }],
   [52, {
@@ -330,7 +330,7 @@ const PROGRAMMING: [string, CodeLineView[]][] = [
     [0, "Else", "flow"], [1, "Select Living Apple TV in Living Room", SELECT_APPLE_TV])],
   ["90:1", code([0, "Ramp Kitchen Lights to 40% over 5 seconds", [31, "RAMP_TO_LEVEL", [P("LEVEL", "40"), P("TIME", "5000")]]],
     [0, "If Bedroom Thermostat Heat Setpoint < 68", "flow"],
-    [1, "Set Bedroom Thermostat Heat Setpoint to 68", [51, "SET_SETPOINT_HEAT", [P("SETPOINT", "68")]], false])],
+    [1, "Set Bedroom Thermostat Heat Setpoint to 68", [51, "SET_SETPOINT_HEAT", [P("FAHRENHEIT", "68")]], false])],
   ["90:3", code([0, "Set Bedroom Thermostat HVAC mode to Auto", [51, "SET_MODE_HVAC", [P("MODE", "Auto", "STRING")]]],
     [0, "Announce “Good morning” in Kitchen", [91, "EXECUTE_ANNOUNCEMENT", [P("ANNOUNCEMENT_ID", "1")]]],
     [0, "Wait 30 seconds", undefined, false], [0, "Ramp Kitchen Lights to 80%", [31, "RAMP_TO_LEVEL", [P("LEVEL", "80")]]])],

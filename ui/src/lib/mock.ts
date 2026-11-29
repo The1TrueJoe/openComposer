@@ -826,8 +826,8 @@ function command(target: number, cmd: string, params: CommandParam[]): string[] 
     case "PLAY": setVar(d, "PLAY_STATE", "Playing"); break;
     case "PAUSE": setVar(d, "PLAY_STATE", "Paused"); break;
     case "STOP": setVar(d, "PLAY_STATE", "Stopped"); break;
-    case "SET_SETPOINT_HEAT": setVar(d, "HEAT_SETPOINT_F", p("SETPOINT")); break;
-    case "SET_SETPOINT_COOL": setVar(d, "COOL_SETPOINT_F", p("SETPOINT")); break;
+    case "SET_SETPOINT_HEAT": setVar(d, "HEAT_SETPOINT_F", p("FAHRENHEIT")); break;
+    case "SET_SETPOINT_COOL": setVar(d, "COOL_SETPOINT_F", p("FAHRENHEIT")); break;
     case "SET_MODE_HVAC":
       setVar(d, "HVAC_MODE", p("MODE"));
       setVar(d, "HVAC_STATE", /heat/i.test(p("MODE")) ? "Heating" : /cool/i.test(p("MODE")) ? "Cooling" : "Off");

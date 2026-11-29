@@ -216,13 +216,16 @@ function evidenced(x: ItemDetail, role: string, caps: Record<string, string>, va
   // says otherwise); modes are the exact strings it lists.
   if (/thermostat|hvac/.test(role)) {
     const sc = /^c/i.test(vars.find((v) => v.owner === x.id && v.name.toUpperCase() === "SCALE")?.value ?? "") ? "c" : "f";
+    // The value goes in FAHRENHEIT or CELSIUS (the protocol has no SETPOINT parameter); the
+    // proxy converts whichever it is given.
+    const deg = sc === "c" ? "CELSIUS" : "FAHRENHEIT";
     const setpoint = (which: "heat" | "cool") =>
-      p("SETPOINT", "RANGED_INTEGER", { minimum: caps[`setpoint_${which}_min_${sc}`] ?? null, maximum: caps[`setpoint_${which}_max_${sc}`] ?? null });
+      p(deg, "RANGED_INTEGER", { minimum: caps[`setpoint_${which}_min_${sc}`] ?? null, maximum: caps[`setpoint_${which}_max_${sc}`] ?? null });
     if (truthy(caps.has_single_setpoint)) {
-      out.push([c("SET_SETPOINT_SINGLE", "Set NAME setpoint to SETPOINT", setpoint("heat")), "capability has_single_setpoint"]);
+      out.push([c("SET_SETPOINT_SINGLE", `Set NAME setpoint to ${deg}`, setpoint("heat")), "capability has_single_setpoint"]);
     } else {
-      cap("can_heat", c("SET_SETPOINT_HEAT", "Set NAME heat setpoint to SETPOINT", setpoint("heat")));
-      cap("can_cool", c("SET_SETPOINT_COOL", "Set NAME cool setpoint to SETPOINT", setpoint("cool")));
+      cap("can_heat", c("SET_SETPOINT_HEAT", `Set NAME heat setpoint to ${deg}`, setpoint("heat")));
+      cap("can_cool", c("SET_SETPOINT_COOL", `Set NAME cool setpoint to ${deg}`, setpoint("cool")));
     }
     const list = (k: string) => (caps[k] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     const hvac = list("hvac_modes"), fan = list("fan_modes");

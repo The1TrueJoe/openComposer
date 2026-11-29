@@ -33,14 +33,23 @@ pub struct State<'a> {
 
 /// Plan the undo of `ops`, which took `before` to `after`.
 pub fn plan(ops: &[Op], before: State<'_>, after: State<'_>) -> Undo {
+    let live = after.agents;
+    plan_on(ops, before, after, live)
+}
+
+/// [`plan`], numbering re-added scenes against `live`: the agents as they are now, which is
+/// what the undo is predicted and applied against. Numbered against `after` instead, a scene
+/// added since would take the id and the undo's lights would land in it.
+pub fn plan_on(ops: &[Op], before: State<'_>, after: State<'_>, live: &AgentState) -> Undo {
     let mut u = Undo::default();
     // Items the undo removes take their connections, bindings and programming with them;
     // undoing those separately would fail on the missing item.
     let removed = removed_items(ops, &before, &after);
     // Code lines are found per event, once, however many ops added to it.
     let mut code_events = BTreeSet::new();
-    // Scenes this undo adds back, so two of them aren't predicted the same id.
-    let mut scenes = after.agents.clone();
+    // The scenes as this undo's own ops leave them, in order, so each re-added scene gets the
+    // id it is predicted (and remapped) to have when the ops run.
+    let mut scenes = live.clone();
     for op in ops.iter().rev() {
         inverse(op, &before, &after, &removed, &mut code_events, &mut scenes, &mut u);
     }
@@ -187,7 +196,12 @@ fn inverse(
             None => skip(format!("scheduled event #{id}")),
         },
         Op::AddLightingScene { agent, name: scene } => match new_record(b, a, *agent, scene) {
-            Some(id) => u.ops.push(Op::RemoveLightingScene { agent: *agent, scene: id }),
+            Some(id) => {
+                if let Some(AgentData::Lighting { scenes }) = scenes.agent_data.get_mut(agent) {
+                    scenes.retain(|s| s.id != id);
+                }
+                u.ops.push(Op::RemoveLightingScene { agent: *agent, scene: id })
+            }
             None => skip(format!("the lighting scene “{scene}”")),
         },
         Op::RenameLightingScene { agent, scene, .. } => match scene_of(b.agents, *agent, *scene) {
@@ -500,6 +514,22 @@ mod tests {
             Op::RenameLightingScene { agent: 7, scene: 0, name: "Late".into() },
         ]);
         round_trip(&[Op::RemoveLightingScene { agent: 7, scene: 0 }]);
+    }
+
+    #[test]
+    fn a_scene_added_since_is_not_reused() {
+        // Remove "Evening" (id 0); then someone adds "Party", which takes id 0.
+        let (p0, a0) = (project(), agents());
+        let ops = [Op::RemoveLightingScene { agent: 7, scene: 0 }];
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        run(&mut p, &mut a, &ops);
+        let after = a.clone();
+        run(&mut p, &mut a, &[Op::AddLightingScene { agent: 7, name: "Party".into() }]);
+        let u = plan_on(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &after }, &a);
+        let lit: Vec<u32> = u.ops.iter().filter_map(|o| match o { Op::SetSceneLight { scene, .. } => Some(*scene), _ => None }).collect();
+        assert_eq!(lit, [1, 1], "Evening's lights go to the id it will get now, not Party's");
+        assert_eq!(free_scene_id(&a, 7), 1, "the id the approval predicts for the re-added scene");
+        run(&mut p, &mut a, &u.ops);
     }
 
     #[test]

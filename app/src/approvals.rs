@@ -160,7 +160,13 @@ pub fn redact(mut d: Diff) -> Diff {
 
 /// Propose ops on a Director, wait for a decision, apply, verify.
 pub async fn propose(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
-    propose_with(app, director, ops, reason, source, None).await
+    propose_with(app, director, ops, reason, source, None, false).await
+}
+
+/// [`propose`], but always shown as a card, even on an auto-apply Director: for a batch
+/// worked out by openComposer (a scene import) rather than one the user or agent wrote out.
+pub async fn propose_reviewed(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
+    propose_with(app, director, ops, reason, source, None, true).await
 }
 
 /// Propose the undo of an applied change: the ops that take the project back, approved like
@@ -181,10 +187,12 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
     let Some((before, after)) = basis else {
         return Err(AppError::Other(format!("only the last {UNDO_DEPTH} changes made in this session can be undone.{restore}")));
     };
-    let plan = c4::undo::plan(
+    let live = app.session(Some(&a.director_id)).await?.snapshot(true).await?;
+    let plan = c4::undo::plan_on(
         &a.ops,
         c4::undo::State { project: &before.project, agents: &before.agents },
         c4::undo::State { project: &after.project, agents: &after.agents },
+        &live.agents,
     );
     if plan.ops.is_empty() {
         return Err(AppError::Other(format!("nothing in this change can be undone with changes ({}).{restore}", plan.not_undone.join("; "))));
@@ -197,7 +205,7 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
     if let Some(r) = reason {
         why = format!("{why}. {r}");
     }
-    let r = propose_with(app, Some(&a.director_id), plan.ops, Some(why), source, Some(id.to_string())).await?;
+    let r = propose_with(app, Some(&a.director_id), plan.ops, Some(why), source, Some(id.to_string()), true).await?;
     if r.status == Status::Applied {
         app.approvals.update(app, id, |a| {
             if let Some(u) = a.undo.as_mut() {
@@ -215,6 +223,8 @@ async fn propose_with(
     reason: Option<String>,
     source: &str,
     undo_of: Option<String>,
+    // Show a card even on an auto-apply Director (an undo, a scene import).
+    always_ask: bool,
 ) -> AppResult<Approval> {
     if ops.is_empty() {
         return Err(AppError::Other("no changes were given".into()));
@@ -256,6 +266,26 @@ async fn propose_with(
         op.predict(&mut predicted, &mut predicted_agents).map_err(|e| AppError::Other(format!("change {} of {n} can't be applied: {e}", i + 1)))?;
     }
     let predicted_diff = redact(diff(&before.project, &predicted, &before.agents, &predicted_agents, &names, DiffOptions { runtime: true }));
+    // An undo puts things back as they were before the change; anything edited since then is
+    // overwritten (or, for an added device, removed with what was wired to it). Say which.
+    let mut reason = reason;
+    if let Some(of) = &undo_of {
+        let after = app.approvals.bases.lock().unwrap().iter().find(|b| &b.id == of).map(|b| b.after.clone());
+        if let Some(after) = after {
+            let since = diff(&after.project, &before.project, &after.agents, &before.agents, &names, DiffOptions::default());
+            let clash = conflicts(&since, &predicted_diff);
+            if !clash.is_empty() {
+                let warn = format!(
+                    "Changed since that change, and this undo touches it too: {}. Check the diff: undoing puts these back",
+                    clash.join(", ")
+                );
+                reason = Some(match reason {
+                    Some(r) => format!("{r}. {warn}"),
+                    None => warn,
+                });
+            }
+        }
+    }
 
     let id = uuid::Uuid::new_v4().to_string();
     let approval = Approval {
@@ -282,7 +312,7 @@ async fn propose_with(
     app.approvals.all.lock().unwrap().push(approval.clone());
 
     // A trusted ("auto") Director applies without a card; others pause for an approval.
-    let (approved, note) = if saved.mode == AccessMode::Auto {
+    let (approved, note) = if saved.mode == AccessMode::Auto && !always_ask {
         (true, None)
     } else {
         let (tx, rx) = oneshot::channel();
@@ -542,6 +572,11 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 }
             }
         }
+        // The scenes before a new one is added, so its id is the one that wasn't there.
+        let scenes_before = match (&ops[i], new_scenes.get(i)) {
+            (Op::AddLightingScene { agent, .. }, Some(Some(_))) => scene_list(session, *agent).await,
+            _ => None,
+        };
         let op = &ops[i];
         let result = match op {
             Op::InstallDriver { filename, bytes, .. } => match app.broker(session).await {
@@ -576,7 +611,8 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 }
                 if let (Op::AddLightingScene { agent, name }, Some(Some(predicted))) = (op, new_scenes.get(i)) {
                     let (agent, predicted) = (*agent, *predicted);
-                    match real_scene_id(session, agent, name).await {
+                    let real = scene_list(session, agent).await.and_then(|now| new_scene_id(scenes_before.as_deref(), &now, name));
+                    match real {
                         Some(real) if real != predicted => retarget_scene(&mut ops, &mut retargeted, i + 1, agent, predicted, real),
                         Some(_) => {}
                         None if ops[i + 1..].iter().any(|o| scene_of(o, agent) == Some(predicted)) => {
@@ -598,11 +634,68 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
     (applied, None, ops)
 }
 
-/// The id the Advanced Lighting agent gave the scene named `name`.
-async fn real_scene_id(session: &Session, agent: u32, name: &str) -> Option<u32> {
+/// The Advanced Lighting agent's scenes, as (id, name).
+async fn scene_list(session: &Session, agent: u32) -> Option<Vec<(u32, String)>> {
     let list = session.director.agent_read(agent, "GET_SCENE_LIST", &[]).await.ok()?;
-    let want = name.trim().to_lowercase();
-    c4::agents::parse_scene_list(&list).into_iter().find(|s| s.name.trim().to_lowercase() == want).map(|s| s.id)
+    Some(c4::agents::parse_scene_list(&list).into_iter().map(|s| (s.id, s.name)).collect())
+}
+
+/// The id the agent gave a scene just added as `name`: the one in `now` that wasn't in
+/// `before`. Another scene may already have that name, so the name only picks between new
+/// ones. Without a `before` list, fall back to the first scene with the name.
+fn new_scene_id(before: Option<&[(u32, String)]>, now: &[(u32, String)], name: &str) -> Option<u32> {
+    let named = |s: &(u32, String)| s.1.trim().eq_ignore_ascii_case(name.trim());
+    let Some(before) = before else { return now.iter().find(|s| named(s)).map(|s| s.0) };
+    let new: Vec<&(u32, String)> = now.iter().filter(|s| !before.iter().any(|b| b.0 == s.0)).collect();
+    new.iter().find(|s| named(s)).or(if new.len() == 1 { new.first() } else { None }).map(|s| s.0)
+}
+
+/// What both diffs touch, by name: the items, agents and records changed since a change that
+/// an undo of it would change again.
+fn conflicts(since: &Diff, undo: &Diff) -> Vec<String> {
+    let undo: BTreeSet<String> = undo.changes.iter().flat_map(subjects_of).map(|(k, _)| k).collect();
+    let mut out: Vec<String> = Vec::new();
+    for (k, label) in since.changes.iter().flat_map(subjects_of) {
+        if undo.contains(&k) && !out.contains(&label) {
+            out.push(label);
+        }
+    }
+    out
+}
+
+/// What a change is about, as (key, name). Items are keyed by id, so a rename on either side
+/// still matches; a record an agent keeps (a scene, a schedule entry) is its own subject, so
+/// two different scenes on one agent don't clash.
+fn subjects_of(c: &Change) -> Vec<(String, String)> {
+    let item = |i: &c4::diff::ItemRef| (format!("item:{}", i.id), format!("“{}”", i.name));
+    match c {
+        Change::ItemAdded { item: i, .. }
+        | Change::ItemRemoved { item: i, .. }
+        | Change::ItemRenamed { item: i, .. }
+        | Change::ItemMoved { item: i, .. }
+        | Change::DriverChanged { item: i, .. }
+        | Change::PropertyChanged { item: i, .. }
+        | Change::NetworkAdded { item: i, .. }
+        | Change::NetworkRemoved { item: i, .. }
+        | Change::NetworkChanged { item: i, .. } => vec![item(i)],
+        Change::VariableAdded { owner, .. }
+        | Change::VariableRemoved { owner, .. }
+        | Change::VariableChanged { owner, .. }
+        | Change::ProgrammingChanged { owner, .. } => vec![item(owner)],
+        Change::ConnectionAdded { connection: x } | Change::ConnectionRemoved { connection: x, .. } => {
+            vec![item(&x.consumer.device), item(&x.provider.device)]
+        }
+        Change::ScheduleAdded { owner, name, .. }
+        | Change::ScheduleRemoved { owner, name, .. }
+        | Change::ScheduleChanged { owner, name, .. } => {
+            vec![(format!("sched:{}:{}", owner.id, name.to_lowercase()), format!("the scheduled event “{name}”"))]
+        }
+        Change::AgentRecordAdded { owner, what, name, .. }
+        | Change::AgentRecordRemoved { owner, what, name, .. }
+        | Change::AgentRecordChanged { owner, what, name, .. } => {
+            vec![(format!("rec:{}:{what}:{}", owner.id, name.to_lowercase()), format!("the {what} “{name}”"))]
+        }
+    }
 }
 
 fn scene_of(op: &Op, on: u32) -> Option<u32> {
@@ -667,6 +760,18 @@ mod tests {
 
     fn light(scene: u32) -> Op {
         Op::SetSceneLight { agent: 3, scene, light: 900, steps: vec![], now: Default::default() }
+    }
+
+    #[test]
+    fn a_new_scene_is_the_one_that_was_not_there() {
+        let before = [(0, "Evening".to_string())];
+        // A scene called "Evening" already exists; the undo re-adds another "Evening" as 3.
+        let now = [(0, "Evening".to_string()), (3, "Evening".to_string())];
+        assert_eq!(new_scene_id(Some(&before), &now, "evening"), Some(3));
+        // The agent renamed it on the way in: still the only new one.
+        assert_eq!(new_scene_id(Some(&before), &[(0, "Evening".into()), (4, "Evening 2".into())], "Evening"), Some(4));
+        // No list from before: the name is all there is.
+        assert_eq!(new_scene_id(None, &now, "Evening"), Some(0));
     }
 
     #[test]

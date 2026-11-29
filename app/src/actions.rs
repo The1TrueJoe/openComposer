@@ -723,7 +723,7 @@ pub async fn import_scenes(app: &Arc<App>, a: ImportScenesArgs, source: &str) ->
     if let Some(r) = a.reason {
         why = format!("{why}. {r}");
     }
-    let r = approvals::propose(app, a.director.as_deref(), plan.ops.clone(), Some(why), source).await?;
+    let r = approvals::propose_reviewed(app, a.director.as_deref(), plan.ops.clone(), Some(why), source).await?;
     let mut out = outcome(&r);
     out["added"] = json!(plan.added);
     out["updated"] = json!(plan.updated);
