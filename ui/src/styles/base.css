@@ -239,6 +239,9 @@ input[type="range"]:disabled { cursor: not-allowed; opacity: .5; }
 
 .select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 120px; font-size: 12.5px; }
 .select-trigger[data-placeholder] { color: var(--dim); }
+/* A narrow trigger ellipsises its value and keeps the chevron, rather than clipping both. */
+.select-trigger > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-trigger .select-icon { flex: none; }
 .select-icon { display: flex; color: var(--dim); }
 .select-content { overflow: hidden; background: var(--pop); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px var(--shadow-mid);
   z-index: 120; max-height: var(--radix-select-content-available-height); min-width: var(--radix-select-trigger-width); }
