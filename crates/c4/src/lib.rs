@@ -7,6 +7,7 @@ pub mod agent_ops;
 pub mod agents;
 pub mod broker;
 pub mod c4p;
+pub mod devicecommand;
 pub mod dialect;
 pub mod diff;
 pub mod director;

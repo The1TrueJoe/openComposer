@@ -63,21 +63,10 @@ impl AgentKind {
     }
 }
 
-/// A `<devicecommand>` as the agents take it. `params` are (name, type, value);
-/// values are text, so XML payloads (`ENTRY_XML`) travel escaped.
-pub fn device_command(command: &str, params: &[(&str, &str, &str)]) -> String {
-    let ps: String = params
-        .iter()
-        .map(|(n, t, v)| format!(r#"<param><name>{}</name><value type="{}"><static>{}</static></value></param>"#, escape(n), escape(t), escape(v)))
-        .collect();
-    format!(r#"<devicecommand owneridtype="" owneriditem="-1"><command>{}</command><params>{ps}</params></devicecommand>"#, escape(command))
-}
-
-/// Agent commands that only read: what may be sent without an approval.
-pub fn is_read_command(command: &str) -> bool {
-    let c = command.to_ascii_uppercase();
-    c.starts_with("GET_") || c.starts_with("IS_")
-}
+// The `<devicecommand>` request builder, the read-command gate and the refusal reader moved to
+// `crate::devicecommand` (protocol, not agent-feature logic) so the Director client can use them
+// without depending on this module. Re-exported for agents' own callers (agent_ops, ops, zigbee…).
+pub use crate::devicecommand::{device_command, is_read_command, reply_failure};
 
 fn text(n: Node<'_, '_>, path: &str) -> String {
     let mut cur = Some(n);
@@ -692,16 +681,6 @@ impl AgentState {
             }
         }
     }
-}
-
-/// The reason an agent gave for refusing a command, if it did. Agents answer `<success/>`,
-/// `<failure>why</failure>` (Advanced Lighting) or `<fail>why</fail>` (Announcements); an
-/// empty `<failure/>` beside a `<success>` (ADD_MEMBERS) is not a refusal.
-pub fn reply_failure(xml: &str) -> Option<String> {
-    let doc = parse(xml)?;
-    let n = doc.descendants().find(|n| (n.has_tag_name("failure") || n.has_tag_name("fail")) && n.has_children())?;
-    let why: Vec<&str> = n.descendants().filter(|t| t.is_text()).filter_map(|t| t.text()).map(str::trim).filter(|t| !t.is_empty()).collect();
-    (!why.is_empty()).then(|| why.join(", "))
 }
 
 fn ms_text(ms: i64) -> String {
@@ -1813,16 +1792,6 @@ pub fn parse_screensaver(xml: &str) -> ScreenSaver {
 mod tests {
     use super::*;
 
-    #[test]
-    fn read_gate_allows_gets_and_refuses_mutations() {
-        // device_read / agent_read send a command only if this says it reads. Media browse
-        // (GET_AUDIO_MEDIA) and queries must pass; anything that acts must not.
-        assert!(is_read_command("GET_AUDIO_MEDIA"));
-        assert!(is_read_command("is_muted"));
-        assert!(!is_read_command("SELECT_AUDIO_DEVICE"));
-        assert!(!is_read_command("SET_VOLUME_LEVEL"));
-    }
-
     const ENTRIES: &str = "<entries><entry><eventid>1</eventid><description>Component Auto Update Event</description><category/><enabled>True</enabled><locked>False</locked><creatorid>100116</creatorid><creatorstate/><hidden>False</hidden><user_hidden>False</user_hidden><start><offset>0</offset><offset_minutes>201</offset_minutes><start_date><start_day>10</start_day><start_month>6</start_month><start_year>2024</start_year><start_period>0</start_period><start_weekday>0</start_weekday></start_date><randomize>0</randomize></start><next_occurrence><year>2026</year><month>10</month><day>21</day><hour>3</hour><min>21</min><timezone/></next_occurrence><repeat><frequency>2</frequency><rate>1</rate><daymask>111</daymask></repeat></entry><entry><eventid>6</eventid><description>Sunrise</description><category/><enabled>True</enabled><locked>False</locked><creatorid>0</creatorid><hidden>False</hidden><start><offset>1</offset><offset_minutes>15</offset_minutes><start_date><start_day>16</start_day><start_month>6</start_month><start_year>2024</start_year><start_period>0</start_period><start_weekday>0</start_weekday></start_date><randomize>0</randomize></start><repeat><frequency>1</frequency><rate>1</rate><daymask>0</daymask></repeat></entry></entries>";
 
     #[test]
@@ -1910,14 +1879,6 @@ mod tests {
         assert!(LightColor::Temperature { kelvin: 500 }.validate().is_err());
     }
 
-    #[test]
-    fn agent_refusals_are_read() {
-        assert_eq!(reply_failure("<failure>Name in use</failure>").as_deref(), Some("Name in use"));
-        assert_eq!(reply_failure("<added_members><success><MEMBER_ID>1</MEMBER_ID></success><failure/></added_members>"), None);
-        assert_eq!(reply_failure("<added_members><success/><failure><MEMBER_ID>14</MEMBER_ID></failure></added_members>").as_deref(), Some("14"));
-        assert_eq!(reply_failure("<fail>No such announcement</fail>").as_deref(), Some("No such announcement"));
-        assert_eq!(reply_failure("<success/>"), None);
-    }
 
     #[test]
     fn announcements_keep_what_they_mask() {

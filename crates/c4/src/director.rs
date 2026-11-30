@@ -304,7 +304,7 @@ impl Director {
     /// name. Sends only a question: nothing changes on the controller.
     pub async fn evaluate_driver(&self, agent: u32, filename: &str, new_xml: &str) -> Result<crate::driver_update::Evaluation> {
         let r = self.conn.call(crate::driver_update::evaluate_call(agent, filename, new_xml)).await?;
-        if let Some(why) = crate::agents::reply_failure(r.body()) {
+        if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
             return Err(DirectorError::Other(format!("the Driver Update agent refused the question: {why}")));
         }
         crate::driver_update::parse_evaluation(r.body())
@@ -517,10 +517,10 @@ impl Director {
     /// `GET_…` devicecommand, answered synchronously); returns the reply's XML. Only reads
     /// are sent: anything else is a change and goes through an [`Op`].
     pub async fn agent_read(&self, agent: u32, command: &str, params: &[(&str, &str, &str)]) -> Result<String> {
-        if !crate::agents::is_read_command(command) {
+        if !crate::devicecommand::is_read_command(command) {
             return Err(DirectorError::Other(format!("{command} is not a read (only GET_*/IS_* agent commands are sent here)")));
         }
-        let data = crate::agents::device_command(command, params);
+        let data = crate::devicecommand::device_command(command, params);
         let r = self.conn.call(Call::new("SendToDevice").num("iddevice", agent).xml("data", data)).await?;
         Ok(r.body().to_string())
     }
@@ -547,7 +547,7 @@ impl Director {
             let r = self.conn.call(call).await?;
             // Agents answer a change they refuse with `<failure>why</failure>` rather than an error.
             if r.method == "SendToDevice" {
-                if let Some(why) = crate::agents::reply_failure(r.body()) {
+                if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
                     return Err(DirectorError::Other(format!("the agent refused it: {why}")));
                 }
             }
