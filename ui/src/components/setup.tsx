@@ -26,26 +26,50 @@ export function CertificateForm({ identity, onChanged }: { identity: IdentitySta
   // Certificates Composer already has on this computer — offered so the owner reuses their
   // dealer identity rather than exporting it. A .p12 still asks for its password below.
   const [found, setFound] = useState<FoundCert[]>([]);
-  useEffect(() => { api.discoverCerts().then(setFound, () => setFound([])); }, []);
+  const [autoTried, setAutoTried] = useState(false);
 
-  const importPaths = async (paths: string[], pw: string | null = null) => {
+  const importPaths = async (paths: string[], pw: string | null = null, opts: { auto?: boolean } = {}) => {
     if (!paths.length) return;
     setBusy(true);
     setError(null);
     try {
       await api.importFiles(paths, pw);
-      toast.success("Certificate imported");
+      toast.success(opts.auto ? "Using the certificate Composer already has on this computer" : "Certificate imported");
       setNeedsPassword(null);
       setPassword("");
       onChanged();
     } catch (e) {
       const msg = errText(e);
       if (msg.startsWith("NEEDS_PASSWORD")) setNeedsPassword(paths);
-      else setError(msg);
+      // On an automatic attempt, fall back to the manual options quietly rather than
+      // flashing an error — the owner can still pick a certificate by hand.
+      else if (!opts.auto) setError(msg);
     } finally {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    // Ready-to-use certificates (a .pem with its .key — no password) first.
+    const order = (certs: FoundCert[]) => [...certs].sort((a, b) => Number(a.needs_password) - Number(b.needs_password));
+    api.discoverCerts().then((certs) => {
+      if (cancelled) return;
+      setFound(order(certs));
+      // If Composer already left a certificate that needs no password, adopt it on first
+      // setup — no clicks, no prompt. An encrypted .p12 still waits for the owner to pick
+      // it and type its password below.
+      if (!identity.loaded && !autoTried) {
+        const ready = certs.find((c) => !c.needs_password);
+        if (ready) {
+          setAutoTried(true);
+          void importPaths([ready.path], null, { auto: true });
+        }
+      }
+    }, () => { if (!cancelled) setFound([]); });
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity.loaded]);
   const drop = useDropFiles((paths) => void importPaths(paths), isCertFile);
   const choose = async () => {
     const files = await pickFiles({
@@ -72,7 +96,7 @@ export function CertificateForm({ identity, onChanged }: { identity: IdentitySta
             <button key={f.path} className="cert-found-row" disabled={busy} title={f.path}
                     onClick={() => void importPaths([f.path])}>
               <FileKey2 size={14} strokeWidth={1.8} />
-              <span className="cert-found-name"><b>{f.label}</b><span className="dim small">{f.source}{f.needs_password ? " · needs its password" : ""}</span></span>
+              <span className="cert-found-name"><b>{f.label}</b><span className="dim small">{f.source}{f.needs_password ? " · needs its password" : " · ready to use"}</span></span>
               <span className="act small">Use</span>
             </button>
           ))}
