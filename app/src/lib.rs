@@ -17,6 +17,7 @@ pub mod oauth;
 pub mod proc;
 pub mod state;
 pub mod takeover;
+pub mod updates;
 pub mod views;
 pub mod webui;
 
@@ -38,6 +39,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app.clone())
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
@@ -53,6 +55,8 @@ pub fn run() {
             }));
             tauri::async_runtime::spawn(mcp::restart(app.clone()));
             app.unlock_identity();
+            tauri_app.manage(updates::Updates::new(tauri_app.handle()));
+            updates::spawn_auto_check(tauri_app.handle().clone(), app.clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -92,6 +96,10 @@ pub fn run() {
             commands::adopt_gary_ca,
             commands::take_over_controller,
             commands::revert_takeover,
+            commands::update_status,
+            commands::check_for_update,
+            commands::install_update,
+            commands::set_auto_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building openComposer")

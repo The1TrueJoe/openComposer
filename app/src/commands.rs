@@ -37,7 +37,7 @@ pub struct IdentityStatus {
 
 #[derive(Serialize)]
 pub struct AppStatus {
-    version: &'static str,
+    version: String,
     config: Config,
     identity: IdentityStatus,
     mcp: mcp::McpStatus,
@@ -46,7 +46,7 @@ pub struct AppStatus {
 }
 
 #[tauri::command]
-pub async fn app_status(app: S<'_>) -> R<AppStatus> {
+pub async fn app_status(app: S<'_>, handle: tauri::AppHandle) -> R<AppStatus> {
     let id = app.identity.read().unwrap().clone();
     let identity = IdentityStatus {
         loaded: id.is_some(),
@@ -56,7 +56,8 @@ pub async fn app_status(app: S<'_>) -> R<AppStatus> {
         error: app.identity_error.read().unwrap().clone(),
     };
     Ok(AppStatus {
-        version: env!("CARGO_PKG_VERSION"),
+        // The bundle's version: CI stamps dev builds with their build number.
+        version: handle.package_info().version.to_string(),
         config: app.config(),
         identity,
         mcp: mcp::status(),
@@ -497,4 +498,27 @@ pub async fn revert_takeover(
         return Err("reverting changes the controller and reboots it — confirm it first".into());
     }
     crate::takeover::revert(app.inner(), params).await.map_err(err)
+}
+
+// ---- self-update (see `updates`) ------------------------------------------------------------
+
+#[tauri::command]
+pub async fn update_status(updates: State<'_, crate::updates::Updates>) -> R<crate::updates::UpdateStatus> {
+    Ok(updates.status())
+}
+
+#[tauri::command]
+pub async fn check_for_update(handle: tauri::AppHandle) -> R<crate::updates::UpdateStatus> {
+    Ok(crate::updates::check(&handle).await)
+}
+
+/// Restarts the app on success, so the UI only ever sees an error come back.
+#[tauri::command]
+pub async fn install_update(handle: tauri::AppHandle) -> R<()> {
+    crate::updates::install(&handle).await
+}
+
+#[tauri::command]
+pub async fn set_auto_update(app: S<'_>, enabled: bool) -> R<()> {
+    app.update_config(|c| c.updates.auto_check = enabled).map(|_| ()).map_err(err)
 }

@@ -25,6 +25,24 @@ export interface Config {
   active_director: string | null;
   mcp: { port: number; lan: boolean; token: string };
   agent: { provider: Provider; claude_path: string | null; codex_path: string | null; model: string | null };
+  updates: { auto_check: boolean };
+}
+
+// ---- self-update (app/src/updates.rs) -------------------------------------------------------
+
+/** Dev builds (`X.Y.Z+<build>`) follow the rolling dev release; tagged builds the latest release. */
+export type UpdateChannel = "dev" | "stable";
+
+export interface UpdateStatus {
+  current: string;
+  channel: UpdateChannel;
+  /** False for development builds, which update by rebuilding. */
+  supported: boolean;
+  checking: boolean;
+  installing: boolean;
+  available: { version: string; notes: string | null; date: string | null } | null;
+  checked_at: string | null;
+  error: string | null;
 }
 
 /** A client certificate found where Composer Pro keeps one (app/src/certs.rs `FoundCert`). */
@@ -775,6 +793,8 @@ export interface Events {
   "mcp-auth": AuthRequest;
   "mcp-auth-decided": { id: string; approve: boolean };
   identity: { unlocked: boolean };
+  update: UpdateStatus;
+  "update-progress": { downloaded: number; total: number | null };
 }
 
 // ---- built-in agents' own views (app/src/agent_views.rs, crates/c4/src/agents.rs) --------------

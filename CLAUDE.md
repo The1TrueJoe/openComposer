@@ -136,3 +136,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `.p12` (what Composer stores, e.g. `composer.p12`) is password-protected — the owner enters its
   password through the existing NEEDS_PASSWORD flow; we never recover Composer's. Local/UI only,
   not an MCP tool. Most useful running on the same PC as Composer (sidecar).
+- Self-update (`updates.rs`, Settings → Updates, `.github/scripts/`): tauri-plugin-updater with a
+  minisign key (public half in `tauri.conf.json`, private in repo secrets
+  `TAURI_SIGNING_PRIVATE_KEY[_PASSWORD]`; the owner keeps a copy). CI stamps main builds
+  `X.Y.Z+<run number>` (dev channel, rolling `dev` release) and tags `X.Y.Z` (latest published
+  release); the channel is read from the version, and dev builds compare by that number. The
+  `updater-manifest` job writes `latest.json` after all builds. Local builds make no updater
+  artifacts, so they need no key. Checks at launch and every 6 h; installing waits for a click.

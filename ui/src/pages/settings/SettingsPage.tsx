@@ -5,6 +5,7 @@ import { api, errText, type AccessMode, type Provider, type SavedDirector } from
 import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
+import { UpdatesCard } from "../../components/updates";
 import type { Shell } from "../../lib/shell";
 import { ago, cx, dateTime, useLoad } from "../../lib/ui";
 
@@ -14,6 +15,7 @@ export function SettingsPage({ shell }: { shell: Shell }) {
       <Directors shell={shell} />
       <Mcp shell={shell} />
       <Agent shell={shell} />
+      <UpdatesCard shell={shell} />
     </div>
   );
 }

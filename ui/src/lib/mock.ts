@@ -8,7 +8,7 @@
 import type {
   AccessMode, Activity, Announcement, Approval, BackupInfo, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  SceneFile, TreeNode, UiContext,
+  SceneFile, TreeNode, UiContext, UpdateStatus,
 } from "../api/types";
 import { splitContext } from "./agent.ts";
 import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule } from "./mockAgents.ts";
@@ -47,6 +47,11 @@ const config: Config = {
   active_director: fresh ? null : "d-telaak",
   mcp: { port: 7710, lan: true, token: "3f9a1c0e5d7b42a8c6e1f0b9d2a4c7e8f1a3b5c7d9e0f2a4" },
   agent: { provider: "claude", claude_path: null, codex_path: null, model: null },
+  updates: { auto_check: true },
+};
+const update: UpdateStatus = {
+  current: "0.1.0+57", channel: "dev", supported: true, checking: false, installing: false,
+  available: null, checked_at: null, error: null,
 };
 let identity = fresh
   ? { loaded: false, unlocked: true, label: null as string | null, fingerprint: null as string | null, error: null as string | null }
@@ -1622,6 +1627,36 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       if (i >= 0) conversations.splice(i, 1);
       return null;
     }
+    case "update_status":
+      return update;
+    case "check_for_update":
+      Object.assign(update, { checking: true, error: null });
+      emit("update", update);
+      await sleep(900);
+      Object.assign(update, {
+        checking: false, checked_at: new Date().toISOString(),
+        available: { version: "0.1.0+58", notes: "Built from 4f2c9e1.", date: new Date().toISOString() },
+      });
+      emit("update", update);
+      return update;
+    case "install_update": {
+      if (!update.available) throw "No update to install: check for updates first.";
+      update.installing = true;
+      emit("update", update);
+      const total = 31_000_000;
+      for (let downloaded = 0; downloaded < total; downloaded += 2_600_000) {
+        emit("update-progress", { downloaded, total });
+        await sleep(120);
+      }
+      emit("update-progress", { downloaded: total, total });
+      update.installing = false;
+      emit("update", update);
+      throw "The fixture backend can't restart; the real app would now open the new version.";
+    }
+    case "set_auto_update":
+      config.updates.auto_check = !!a.enabled;
+      emit("config", config);
+      return null;
     case "takeover_status":
       return takeoverCa
         ? { has_ca: true, ca_label: takeoverCa.label, ca_cn: takeoverCa.cn }

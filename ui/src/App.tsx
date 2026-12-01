@@ -6,6 +6,7 @@ import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
 import { Dialogs } from "./components/Dialogs";
 import { ConnectScreen } from "./components/connect";
 import { McpAuthPrompt } from "./components/McpAuth";
+import { UpdateToasts } from "./components/updates";
 import { DirectorPicker, Failure, Loading, Logo, StatusBar } from "./components/shell";
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
@@ -218,6 +219,7 @@ export default function App() {
         <StatusBar status={shell.status} info={shell.info} />
         <ApprovalsDrawer approvals={approvals} open={drawer} onOpenChange={setDrawer} />
         <McpAuthPrompt />
+        <UpdateToasts />
         <Toaster theme="system" richColors position="bottom-right" closeButton />
       </div>
     </Dialogs>

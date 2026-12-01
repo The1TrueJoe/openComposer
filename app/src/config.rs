@@ -87,6 +87,21 @@ pub struct Config {
     pub active_director: Option<String>,
     pub mcp: McpConfig,
     pub agent: AgentConfig,
+    /// Absent in configs written before self-update existed.
+    #[serde(default)]
+    pub updates: UpdatesConfig,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UpdatesConfig {
+    /// Look for a new build at launch and every few hours; installing always waits for a click.
+    pub auto_check: bool,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self { auto_check: true }
+    }
 }
 
 impl Default for Config {
@@ -96,6 +111,7 @@ impl Default for Config {
             active_director: None,
             mcp: McpConfig { port: DEFAULT_MCP_PORT, lan: true, token: new_token(), grants: vec![] },
             agent: AgentConfig { provider: Provider::Claude, claude_path: None, codex_path: None, model: None },
+            updates: UpdatesConfig::default(),
         }
     }
 }
