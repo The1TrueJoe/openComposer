@@ -39,6 +39,11 @@ tokio = { version = "1.54.0", features = ["net", "io-util", "sync", "time", "rt"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tracing = "0.1.44"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+# In-process SSH for the controller takeover, so it needs no external sshpass/plink
+# helper on any platform. `ring` to match the rest of c4's crypto (and because it
+# cross-compiles to Windows cleanly, unlike aws-lc-rs); `rsa` for the controllers' RSA
+# host keys and client-key auth; `flate2` for zlib on the boxes that want it.
+russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.0", features = ["rt-multi-thread", "macros"] }
