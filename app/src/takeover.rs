@@ -120,27 +120,52 @@ pub struct AdoptReport {
 /// new certificate at once — nothing is written to any controller here. For a controller
 /// that does not trust it yet, run the full takeover ([`run`]), which appends the CA first.
 pub fn adopt_gary_ca(app: &App, folder: &Path) -> AppResult<AdoptReport> {
-    let ca = Ca::from_dir(folder).map_err(|e| AppError::Other(e.to_string()))?;
-    let ca_cn = ca.common_name().to_string();
-    // Store the CA as PKCS#8 (what `adopt` normalised to), so a later takeover can reuse it.
-    save_ca(
-        app,
-        &StoredCa {
-            cert_pem: ca.cert_pem().to_string(),
-            key_pem: ca.key_pem().to_string(),
-            label: format!("adopted from {}", folder.display()),
-        },
-    )
-    .map_err(AppError::from)?;
+    // Store the folder's CA when it's present (cert + its private key), so a later refresh
+    // can mint fresh client certs under it. Some folders carry only the client cert, not the
+    // CA key — that's fine, `ca_cn` is then empty and we rely on the ready identity below.
+    let adopted = Ca::from_dir(folder).ok();
+    let ca_cn = adopted
+        .as_ref()
+        .map(|ca| {
+            let _ = save_ca(
+                app,
+                &StoredCa {
+                    cert_pem: ca.cert_pem().to_string(),
+                    key_pem: ca.key_pem().to_string(),
+                    label: format!("adopted from {}", folder.display()),
+                },
+            );
+            ca.common_name().to_string()
+        })
+        .unwrap_or_default();
 
-    let issued = ca.issue_composer(COMPOSER_CN).map_err(|e| AppError::Other(e.to_string()))?;
+    // Prefer a ready client identity in the folder (a `composer.pem` + `composer.key`): no
+    // minting, no password, and it works even when the CA's private key isn't in the folder.
+    // Otherwise mint one under the adopted CA.
+    let (cert_pem, key_pem, issued_cn) = match c4::takeover::ca::find_client_identity_in_dir(folder) {
+        Some((cert_pem, key_pem)) => {
+            let cn = c4::takeover::ca::common_name_of(&cert_pem).unwrap_or_default();
+            (cert_pem, key_pem, cn)
+        }
+        None => {
+            let ca = adopted.ok_or_else(|| {
+                AppError::Other(format!(
+                    "{} has no usable client certificate and no CA with its private key",
+                    folder.display()
+                ))
+            })?;
+            let issued = ca.issue_composer(COMPOSER_CN).map_err(|e| AppError::Other(e.to_string()))?;
+            (issued.cert_pem, issued.key_pem, COMPOSER_CN.to_string())
+        }
+    };
+
     let id = crate::certs::StoredIdentity {
-        cert_pem: issued.cert_pem,
-        key_pem: issued.key_pem,
-        label: format!("issued by {ca_cn}"),
+        cert_pem,
+        key_pem,
+        label: if ca_cn.is_empty() { format!("from {}", folder.display()) } else { format!("issued by {ca_cn}") },
     };
     app.set_identity(id).map_err(AppError::from)?;
-    Ok(AdoptReport { ca_cn, issued_cn: COMPOSER_CN.into() })
+    Ok(AdoptReport { ca_cn, issued_cn })
 }
 
 /// What a takeover run needs. The caller (a confirmed UI action) fills this.

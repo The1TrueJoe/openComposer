@@ -306,19 +306,7 @@ fn pem_blocks(text: &str) -> Vec<String> {
 /// content (not by file name). Returns `(ca_cert_pem, key_pem)`. Errors name what was
 /// missing so the owner knows whether the folder had no CA at all or a CA without its key.
 pub fn find_ca_in_dir(dir: &Path) -> Result<(String, String)> {
-    let mut certs: Vec<String> = Vec::new();
-    let mut keys: Vec<String> = Vec::new();
-    let entries = std::fs::read_dir(dir)
-        .map_err(|e| CaError::Load(format!("can't read {}: {e}", dir.display())))?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        certs.extend(certificate_blocks(&text));
-        keys.extend(private_key_blocks(&text));
-    }
+    let (certs, keys) = read_certs_and_keys(dir)?;
     let ca_certs: Vec<&String> = certs.iter().filter(|c| is_ca_cert(c)).collect();
     if ca_certs.is_empty() {
         return Err(CaError::Load(format!("no CA certificate in {}", dir.display())));
@@ -333,6 +321,46 @@ pub fn find_ca_in_dir(dir: &Path) -> Result<(String, String)> {
         ca_certs.len(),
         dir.display()
     )))
+}
+
+/// A ready-to-use client identity in a folder: a non-CA (leaf) certificate with its matching
+/// private key present, needing no password. This is what a jailbreak folder's `composer.pem`
+/// + `composer.key` are. Returns `(cert_pem, key_pem)`, preferring a cert whose common name
+/// looks like a Composer client (`Composer…`). `None` if the folder has no such pair — then
+/// the caller mints one from a CA ([`find_ca_in_dir`]) instead. Used in preference to minting
+/// because it also covers folders that carry the client cert but not the CA's private key.
+pub fn find_client_identity_in_dir(dir: &Path) -> Option<(String, String)> {
+    let (certs, keys) = read_certs_and_keys(dir).ok()?;
+    let mut leaves: Vec<&String> = certs.iter().filter(|c| !is_ca_cert(c)).collect();
+    // Prefer a cert that names itself a Composer client.
+    leaves.sort_by_key(|c| {
+        let composer = common_name_of(c).is_some_and(|cn| cn.to_ascii_lowercase().contains("composer"));
+        !composer
+    });
+    for cert in leaves {
+        if let Some(key) = keys.iter().find(|k| key_matches_cert(cert, k)) {
+            return Some((cert.clone(), key.clone()));
+        }
+    }
+    None
+}
+
+/// Read every certificate and private-key PEM block from the files in a folder.
+fn read_certs_and_keys(dir: &Path) -> Result<(Vec<String>, Vec<String>)> {
+    let mut certs: Vec<String> = Vec::new();
+    let mut keys: Vec<String> = Vec::new();
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| CaError::Load(format!("can't read {}: {e}", dir.display())))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        certs.extend(certificate_blocks(&text));
+        keys.extend(private_key_blocks(&text));
+    }
+    Ok((certs, keys))
 }
 
 #[cfg(test)]
@@ -462,6 +490,43 @@ mod tests {
         assert_eq!(parsed(&issued.cert_pem).issuer().to_string(), parsed(&ca_cert_pem).subject().to_string());
         crate::soap::Identity::from_pem(issued.cert_pem.as_bytes(), issued.key_pem.as_bytes())
             .expect("leaf under a 1024-bit CA should load as an Identity");
+    }
+
+    #[test]
+    fn find_client_identity_prefers_the_composer_leaf() {
+        let ca = Ca::generate("Jailbreak CA").unwrap();
+        let composer = ca.issue_composer("Composer_GarryJailbreak").unwrap();
+        let other = ca.issue_composer("Composer_other").unwrap(); // also a leaf
+
+        let dir = std::env::temp_dir().join(format!("oc-clientid-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The CA (cert only, no key here), plus two client leaves with their keys, odd names.
+        std::fs::write(dir.join("public.pem"), ca.cert_pem()).unwrap();
+        std::fs::write(dir.join("composer.pem"), &composer.cert_pem).unwrap();
+        std::fs::write(dir.join("composer.key"), &composer.key_pem).unwrap();
+        std::fs::write(dir.join("zzz.pem"), &other.cert_pem).unwrap();
+        std::fs::write(dir.join("zzz.key"), &other.key_pem).unwrap();
+
+        let (cert, key) = find_client_identity_in_dir(&dir).expect("finds a ready client identity");
+        // A leaf, not the CA, with its matching key, and it loads as an Identity.
+        assert!(!is_ca_cert(&cert));
+        assert!(key_matches_cert(&cert, &key));
+        crate::soap::Identity::from_pem(cert.as_bytes(), key.as_bytes()).unwrap();
+        // The CA cert alone (no leaf key) is never returned as a client identity.
+        assert!(common_name_of(&cert).unwrap().to_lowercase().contains("composer"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn find_client_identity_none_when_only_a_ca() {
+        let ca = Ca::generate("Lonely CA").unwrap();
+        let dir = std::env::temp_dir().join(format!("oc-clientid-none-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("public.pem"), ca.cert_pem()).unwrap();
+        std::fs::write(dir.join("private.key"), ca.key_pem()).unwrap();
+        assert!(find_client_identity_in_dir(&dir).is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

@@ -220,6 +220,13 @@ pub async fn discover_controllers() -> R<Value> {
     let mut out = Vec::new();
     let statuses = futures_status(&http, found.iter().map(|a| a.address.clone()).collect()).await;
     for (a, director) in found.into_iter().zip(statuses) {
+        // Secondary controllers report "disabled" and run no Director, so there is nothing
+        // to connect to — don't list them. A controller that didn't answer the status probe
+        // (None) is kept: it may be a primary that was briefly slow, and hiding a real one is
+        // worse than showing an unknown.
+        if director.as_deref() == Some("disabled") {
+            continue;
+        }
         let mut v = serde_json::to_value(a).map_err(err)?;
         v["director"] = json!(director);
         out.push(v);
