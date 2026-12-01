@@ -103,24 +103,44 @@ fn load_or_generate_signing(app: &App) -> AppResult<c4::takeover::mqtt::Signing>
     Ok(s)
 }
 
-/// Adopt an existing CA from a "Gary tool" `Certs` folder (its `public.pem` + `private.key`)
-/// so certs openComposer issues chain to a CA controllers already trust — no re-patching of
-/// an already-jailbroken controller. Returns the adopted CA's common name.
-pub fn adopt_gary_ca(app: &App, folder: &Path) -> AppResult<String> {
-    let cert = folder.join("public.pem");
-    let key = folder.join("private.key");
-    let cert_pem = std::fs::read_to_string(&cert)
-        .map_err(|e| AppError::Other(format!("can't read {}: {e}", cert.display())))?;
-    let key_pem = std::fs::read_to_string(&key)
-        .map_err(|e| AppError::Other(format!("can't read {}: {e}", key.display())))?;
-    let ca = Ca::adopt(&cert_pem, &key_pem).map_err(|e| AppError::Other(e.to_string()))?;
-    let cn = ca.common_name().to_string();
+/// What adopting a CA folder produced.
+#[derive(Clone, Debug, Serialize)]
+pub struct AdoptReport {
+    /// The adopted CA's common name.
+    pub ca_cn: String,
+    /// The common name of the client certificate issued under it and now active.
+    pub issued_cn: String,
+}
+
+/// Adopt an existing CA from a folder and become ready to connect with it: find the CA
+/// certificate that has its private key in the folder (by content, under any file names —
+/// an openssl/"Gary tool" folder names them `ca_cert.pem`/`ca.pem`, `public.pem`/
+/// `private.key`, and so on), store it, then issue an openComposer client certificate under
+/// it and set that as the active identity. Controllers that already trust this CA accept the
+/// new certificate at once — nothing is written to any controller here. For a controller
+/// that does not trust it yet, run the full takeover ([`run`]), which appends the CA first.
+pub fn adopt_gary_ca(app: &App, folder: &Path) -> AppResult<AdoptReport> {
+    let ca = Ca::from_dir(folder).map_err(|e| AppError::Other(e.to_string()))?;
+    let ca_cn = ca.common_name().to_string();
+    // Store the CA as PKCS#8 (what `adopt` normalised to), so a later takeover can reuse it.
     save_ca(
         app,
-        &StoredCa { cert_pem, key_pem, label: format!("adopted from {}", folder.display()) },
+        &StoredCa {
+            cert_pem: ca.cert_pem().to_string(),
+            key_pem: ca.key_pem().to_string(),
+            label: format!("adopted from {}", folder.display()),
+        },
     )
     .map_err(AppError::from)?;
-    Ok(cn)
+
+    let issued = ca.issue_composer(COMPOSER_CN).map_err(|e| AppError::Other(e.to_string()))?;
+    let id = crate::certs::StoredIdentity {
+        cert_pem: issued.cert_pem,
+        key_pem: issued.key_pem,
+        label: format!("issued by {ca_cn}"),
+    };
+    app.set_identity(id).map_err(AppError::from)?;
+    Ok(AdoptReport { ca_cn, issued_cn: COMPOSER_CN.into() })
 }
 
 /// What a takeover run needs. The caller (a confirmed UI action) fills this.

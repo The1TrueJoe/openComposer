@@ -158,8 +158,8 @@ export const api = {
   takeoverStatus: () => call<TakeoverStatus>("takeover_status"),
   /** The controller's MAC from the ARP cache (Control4 OUI only), to fill in the takeover form. */
   macForHost: (host: string) => call<string | null>("mac_for_host", { host }),
-  /** Adopt an existing "Gary tool" Certs folder's CA (its public.pem + private.key). */
-  adoptGaryCa: (folder: string) => call<string>("adopt_gary_ca", { folder }),
+  /** Adopt a CA folder (found by content), issue a client cert under it, and make it active. */
+  adoptGaryCa: (folder: string) => call<{ ca_cn: string; issued_cn: string }>("adopt_gary_ca", { folder }),
   /** Take over a controller. `confirm` is sent true: the UI must confirm before calling. */
   takeOver: (params: TakeoverParams) => call<TakeoverReport>("take_over_controller", { params, confirm: true }),
   /** Undo a takeover on a controller. `confirm` is sent true: the UI must confirm first. */

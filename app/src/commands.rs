@@ -467,7 +467,7 @@ pub async fn takeover_status(app: S<'_>) -> R<Value> {
 /// Adopt an existing "Gary tool" `Certs` folder's CA (`public.pem` + `private.key`), so
 /// certs openComposer issues chain to a CA the controller already trusts.
 #[tauri::command]
-pub async fn adopt_gary_ca(app: S<'_>, folder: String) -> R<String> {
+pub async fn adopt_gary_ca(app: S<'_>, folder: String) -> R<crate::takeover::AdoptReport> {
     crate::takeover::adopt_gary_ca(&app, &PathBuf::from(folder)).map_err(err)
 }
 

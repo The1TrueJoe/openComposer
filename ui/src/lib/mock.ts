@@ -1663,8 +1663,8 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
         : { has_ca: false, ca_label: null, ca_cn: null };
     case "adopt_gary_ca":
       await sleep(300);
-      takeoverCa = { label: `adopted from ${a.folder}`, cn: "Composer_tech@control4.com_dev" };
-      return takeoverCa.cn;
+      takeoverCa = { label: `adopted from ${a.folder}`, cn: "ca1-beta2.control4.com" };
+      return { ca_cn: takeoverCa.cn, issued_cn: "Composer_openComposer" };
     case "take_over_controller": {
       if (!a.confirm) throw "the takeover changes the controller and reboots it — confirm it first";
       const p = (a.params ?? {}) as Args;
