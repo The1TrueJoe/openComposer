@@ -718,6 +718,32 @@ export interface SceneImportOutcome extends Outcome {
 }
 
 /** What `propose_changes` / `load_backup` resolve with once a decision is made. */
+/** `plan_driver_swap` (crates/c4/src/swap.rs `SwapPlan`). */
+export type SwapConfidence = "chosen" | "same" | "name" | "guess";
+export interface SwapConn { owner: number; id: number; name: string; consumer: boolean; conn_type: number; classes: string[] }
+export interface SwapMapping {
+  from: SwapConn;
+  links: { device: number; binding: number; label: string; class: string }[];
+  to: SwapConn | null;
+  confidence: SwapConfidence | null;
+  reason: string;
+  candidates: SwapConn[];
+  already: boolean;
+}
+export interface SwapPlan {
+  old: number;
+  new: number;
+  old_name: string;
+  new_name: string;
+  mappings: SwapMapping[];
+  properties: { name: string; from: string; to: string }[];
+  renames: [number, string][];
+  code: { event: string; line: string; on_old: boolean }[];
+  notes: string[];
+  changes: number;
+}
+export interface SwapOverride { from_owner: number; from_id: number; to_owner?: number; to_id?: number }
+
 export interface Outcome {
   status: ApprovalStatus;
   message: string;

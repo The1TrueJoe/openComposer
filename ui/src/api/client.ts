@@ -1,5 +1,5 @@
 import type {
-  Activity, Announcement, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, BackupResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView,
@@ -130,6 +130,12 @@ export const api = {
   /** Install-if-needed, add and optionally identify, as one approval. Like `propose`, resolves
    *  once it is decided; fails up front when the file is nowhere openComposer can get it. */
   addDriver: (a: AddDriverArgs) => action<Outcome>("add_driver", { ...a }),
+  /** How `old`'s wiring, settings and name would move onto `new` (read-only). */
+  planDriverSwap: (old: number, next: number, overrides: SwapOverride[] = []) =>
+    action<SwapPlan>("plan_driver_swap", { old, new: next, overrides }),
+  /** Propose that plan as one approval; resolves once it is decided. */
+  applyDriverSwap: (old: number, next: number, overrides: SwapOverride[] = []) =>
+    action<Outcome>("apply_driver_swap", { old, new: next, overrides }),
 
   /** Driver icons as data URLs, for the drivers that carry one (.c4z); the rest get none. */
   driverIcons: (filenames?: string[]) => action<{ icons: Record<string, string> }>("driver_icons", { filenames }),

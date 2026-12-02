@@ -143,3 +143,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   release); the channel is read from the version, and dev builds compare by that number. The
   `updater-manifest` job writes `latest.json` after all builds. Local builds make no updater
   artifacts, so they need no key. Checks at launch and every 6 h; installing waits for a click.
+- Driver swap (`crates/c4/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
+  Swap driver…): moves one device's wiring, same-named settings and name onto a device running a
+  different driver. Two approvals: add the new device, then one card that unwires the old, wires
+  the new and renames the old "(old)" (kept, not removed). Connections match by role, the class in
+  use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
+  Not done: moving programming (listed only) and agent references. The planner's ops equal a
+  hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.

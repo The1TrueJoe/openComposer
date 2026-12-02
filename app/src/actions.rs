@@ -731,6 +731,82 @@ pub async fn import_scenes(app: &Arc<App>, a: ImportScenesArgs, source: &str) ->
     Ok(out)
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DriverSwapArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The device being replaced.
+    pub old: u32,
+    /// The device replacing it, already added (add_driver) in the same room.
+    pub new: u32,
+    /// Corrections to the plan: each old connection (its owner item and connection id) to a
+    /// new one, or to nothing to leave that wiring on the old device.
+    #[serde(default)]
+    pub overrides: Vec<SwapOverride>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SwapOverride {
+    pub from_owner: u32,
+    pub from_id: u32,
+    /// Leave both out to keep this wiring on the old device.
+    #[serde(default)]
+    pub to_owner: Option<u32>,
+    #[serde(default)]
+    pub to_id: Option<u32>,
+}
+
+fn swap_plan_for(snap: &c4::director::Snapshot, cat: &c4::Catalog, a: &DriverSwapArgs) -> AppResult<c4::swap::SwapPlan> {
+    let overrides = a
+        .overrides
+        .iter()
+        .map(|o| ((o.from_owner, o.from_id), o.to_owner.zip(o.to_id)))
+        .collect();
+    c4::swap::plan(&snap.project, cat, a.old, a.new, &overrides).map_err(AppError::Other)
+}
+
+/// How one device's wiring, settings and name would move onto another: read-only.
+pub async fn plan_driver_swap(app: &Arc<App>, a: DriverSwapArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    // Fresh: the new device was usually added a moment ago.
+    let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
+    let plan = swap_plan_for(&snap, &cat, &a)?;
+    let ops = c4::swap::ops(&plan);
+    let mut out = json!(plan);
+    out["old_name"] = json!(snap.project.name_of(a.old));
+    out["new_name"] = json!(snap.project.name_of(a.new));
+    out["changes"] = json!(ops.len());
+    Ok(out)
+}
+
+/// Propose the swap's rewiring as one approval. The old device stays, unwired and renamed.
+pub async fn apply_driver_swap(app: &Arc<App>, a: DriverSwapArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
+    let plan = swap_plan_for(&snap, &cat, &a)?;
+    let ops = c4::swap::ops(&plan);
+    if ops.is_empty() {
+        return Err(AppError::Other("nothing to move: the old device has no wiring, settings or name the new one lacks".into()));
+    }
+    let mut why = format!("Swap “{}” onto “{}”", snap.project.name_of(a.old), snap.project.name_of(a.new));
+    let left = c4::swap::left_behind(&plan).count();
+    if left > 0 {
+        why.push_str(&format!("; {} stay on the old device", plural(left, "connection")));
+    }
+    if !plan.code.is_empty() {
+        why.push_str(&format!("; {} to redo by hand", plural(plan.code.len(), "programming line")));
+    }
+    if let Some(r) = a.reason {
+        why = format!("{why}. {r}");
+    }
+    let r = approvals::propose_reviewed(app, a.director.as_deref(), ops, Some(why), source).await?;
+    let mut out = outcome(&r);
+    out["notes"] = json!(plan.notes);
+    Ok(out)
+}
+
 fn plural(n: usize, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
 }
