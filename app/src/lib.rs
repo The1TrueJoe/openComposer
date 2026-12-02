@@ -76,6 +76,24 @@ pub fn run() {
             tauri_app.manage(updates::Updates::new(tauri_app.handle()));
             updates::spawn_auto_check(tauri_app.handle().clone(), app.clone());
             updates::note_version(tauri_app.handle(), &app);
+            // Windows' WebView2 doesn't reliably report the OS dark mode to the page's
+            // `prefers-color-scheme`, so an app that themes from CSS alone stays light with
+            // Windows in dark mode. Force the webview to the window's OS theme and keep it in
+            // sync when the OS theme changes. Windows-only — macOS/Linux webviews already follow
+            // the OS, and forcing a theme there would just pin what's already correct.
+            if cfg!(target_os = "windows") {
+                if let Some(win) = tauri_app.get_webview_window("main") {
+                    if let Ok(theme) = win.theme() {
+                        let _ = win.set_theme(Some(theme));
+                    }
+                    let follow = win.clone();
+                    win.on_window_event(move |event| {
+                        if let tauri::WindowEvent::ThemeChanged(theme) = event {
+                            let _ = follow.set_theme(Some(*theme));
+                        }
+                    });
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
