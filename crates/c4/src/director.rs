@@ -159,6 +159,18 @@ impl Catalog {
         })
     }
 
+    /// Add connections Director reports for a device that its driver file doesn't declare
+    /// (made at runtime with `C4:AddDynamicBinding`, such as a relay controller's relay
+    /// input). Declared connections keep their definitions.
+    pub fn add_runtime_connections(&mut self, device: u32, live: Vec<ConnectionDef>) {
+        let info = self.devices.entry(device).or_insert_with(|| DeviceInfo { id: device, ..Default::default() });
+        for c in live {
+            if !info.connections.iter().any(|d| d.id == c.id) {
+                info.connections.push(c);
+            }
+        }
+    }
+
     pub fn names(&self) -> Names {
         let mut n = Names::default();
         for (id, d) in &self.devices {
@@ -405,6 +417,13 @@ impl Director {
         Ok(Self { conn, dialect, info, lua })
     }
 
+    /// A device's connections as Director has them now, including the ones its driver adds at
+    /// runtime, which `GetItems` (and so [`Self::catalog`]) doesn't list.
+    pub async fn live_connections(&self, device: u32) -> Result<Vec<ConnectionDef>> {
+        let r = self.conn.call(Call::new("GetBindingsByDevice").num("iddevice", device as i64)).await?;
+        Ok(parse_live_connections(r.doc()?.root_element()))
+    }
+
     /// Lines a driver printed: what is buffered, then whatever arrives within `wait`.
     /// Returns `(line, arrived_during_wait)`.
     pub async fn lua_output(&self, device: u32, wait: Duration, contains: Option<&str>) -> Vec<(crate::lua_output::LuaLine, bool)> {
@@ -588,3 +607,44 @@ impl Director {
     }
 }
 
+/// The `<binding>`s of a `GetBindingsByDevice` reply. `provider` 1 is an output.
+pub fn parse_live_connections(root: roxmltree::Node) -> Vec<ConnectionDef> {
+    root.descendants()
+        .filter(|n| n.has_tag_name("binding") && child(*n, "bindingid").is_some())
+        .map(|b| ConnectionDef {
+            id: child_u32(b, "bindingid").unwrap_or(0),
+            name: child_text(b, "name").unwrap_or_default().into(),
+            consumer: child_text(b, "provider").is_some_and(|v| v.trim() == "0"),
+            conn_type: child_u32(b, "type").unwrap_or(0),
+            classes: child(b, "bindingclasses")
+                .map(|cs| {
+                    cs.children()
+                        .filter(|c| c.has_tag_name("bindingclass"))
+                        .filter_map(|c| child_text(c, "class"))
+                        .map(|t| t.trim().to_string())
+                        .collect()
+                })
+                .unwrap_or_default(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod live_connection_tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_runtime_relay_input() {
+        let raw = r#"<c4soap name="GetBindingsByDevice" result="1"><bindings><binding><bindingclasses><bindingclass><autobind>0</autobind><class>RELAY</class></bindingclass></bindingclasses><bindingid>1</bindingid><deviceid>236</deviceid><name>Open-Close</name><provider>0</provider><type>1</type></binding><binding><bindingclasses><bindingclass><class>BUTTON_LINK</class></bindingclass></bindingclasses><bindingid>500</bindingid><name>Toggle</name><provider>1</provider><type>1</type></binding></bindings></c4soap>"#;
+        let doc = roxmltree::Document::parse(raw).unwrap();
+        let got = parse_live_connections(doc.root_element());
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].id, got[0].name.as_str(), got[0].consumer, got[0].classes.clone()), (1, "Open-Close", true, vec!["RELAY".to_string()]));
+        assert!(!got[1].consumer);
+
+        let mut cat = Catalog::default();
+        cat.devices.insert(236, DeviceInfo { id: 236, connections: vec![got[1].clone()], ..Default::default() });
+        cat.add_runtime_connections(236, got);
+        assert_eq!(cat.devices[&236].connections.iter().map(|c| c.id).collect::<Vec<_>>(), vec![500, 1]);
+    }
+}
