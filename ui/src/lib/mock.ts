@@ -6,7 +6,7 @@
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
 import type {
-  AccessMode, Activity, Announcement, Approval, BackupInfo, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
+  AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   SceneFile, TreeNode, UiContext, UpdateStatus,
 } from "../api/types";
@@ -882,6 +882,15 @@ function outcome(a: Approval): Outcome {
   };
 }
 
+/** What the app reads out of a driver file for the card; the preview makes it up from the name. */
+function mockDriverFile(filename: string, source: string): DriverFile {
+  const users = [...project.items.values()].filter((i) => i.driver === filename).length;
+  return {
+    filename, source, name: filename.replace(/\.c4[zi]$/, "").replace(/_/g, " "), manufacturer: "Sony", model: null,
+    version: 3, control_method: "ip", kb: 27, installed: true, installed_version: 1, in_use: users,
+  };
+}
+
 function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string): Promise<Outcome> {
   if (!ops.length) throw "no changes were given";
   const d = config.directors.find((x) => x.id === config.active_director);
@@ -894,6 +903,7 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
     id: `ap-${Date.now().toString(36)}`, created: now(), decided: null, director_id: d.id, director_name: d.name, project: project.name,
     source, reason, ops, descriptions: label ? [label] : ops.map(describe), diff: { changes, summary }, status: "pending",
     note: null, error: null, applied: [], restore_point: null, verification: null, undo: null, undo_of: undoOf ?? null,
+    drivers: ops.flatMap((o) => o.op === "install_driver" || o.op === "update_driver" ? [mockDriverFile(o.filename, o.source)] : []),
   };
   approvals.unshift(a);
   emit("approval", a);

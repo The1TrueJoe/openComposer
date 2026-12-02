@@ -675,6 +675,25 @@ export interface Approval {
   undo?: UndoInfo | null;
   /** The change this one undid. */
   undo_of?: string | null;
+  /** What each driver file being installed or updated is, read from the file. */
+  drivers?: DriverFile[];
+}
+
+/** A driver file an approval puts on the controller (app/src/approvals.rs `DriverFile`). */
+export interface DriverFile {
+  filename: string;
+  name: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  version: number | null;
+  control_method: string | null;
+  kb: number;
+  /** `file <path>`, `backup <file>` or `Director <name>`. */
+  source: string;
+  /** null when the controller couldn't be asked. */
+  installed: boolean | null;
+  installed_version: number | null;
+  in_use: number;
 }
 
 export interface UndoInfo {
