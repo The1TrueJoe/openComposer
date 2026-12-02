@@ -22,7 +22,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
+use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh::{ChannelMsg, Disconnect, Preferred, client, cipher, kex, mac};
 
 /// How long to wait for the TCP connect + SSH handshake + auth before giving up.
@@ -43,23 +43,28 @@ pub enum SshError {
     Auth { host: String },
     #[error("{host}: SSH error: {msg}")]
     Transport { host: String, msg: String },
+    #[error("could not generate an SSH key: {0}")]
+    KeyGen(String),
 }
 
 impl SshError {
     /// Transient failures (a refused login, a dropped handshake) are worth another try;
-    /// a command that genuinely exited non-zero is not.
+    /// a command that genuinely exited non-zero, or a local key-generation failure, is not.
     fn retryable(&self) -> bool {
-        !matches!(self, SshError::Command { .. })
+        !matches!(self, SshError::Command { .. } | SshError::KeyGen(_))
     }
 }
 
 /// How a connection authenticates. Passwords come from the caller's ladder (dealer-set,
-/// MAC-derived, or factory); a key is used once the takeover has installed one.
+/// MAC-derived, or factory); a key is used once the takeover has installed one, so later
+/// connections need no password at all.
 #[derive(Clone, Debug)]
 pub enum Auth {
     Password(String),
     /// Path to a private key file (OpenSSH format).
     Key(std::path::PathBuf),
+    /// An in-memory OpenSSH private key (PEM), as openComposer stores its own durable key.
+    KeyPem(String),
 }
 
 /// A controller we can run commands on.
@@ -188,22 +193,39 @@ impl Ssh {
                         msg: format!("load key {}: {e}", path.display()),
                     }
                 })?;
-                let hash = handle
-                    .best_supported_rsa_hash()
-                    .await
-                    .map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })?
-                    .flatten();
-                handle
-                    .authenticate_publickey(&self.user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
-                    .await
-                    .map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })?
-                    .success()
+                self.auth_with_key(&mut handle, key).await?
+            }
+            Auth::KeyPem(pem) => {
+                let key = PrivateKey::from_openssh(pem).map_err(|e| SshError::Transport {
+                    host: self.host.clone(),
+                    msg: format!("decode stored key: {e}"),
+                })?;
+                self.auth_with_key(&mut handle, key).await?
             }
         };
         if !authed {
             return Err(SshError::Auth { host: self.host.clone() });
         }
         Ok(handle)
+    }
+
+    /// Authenticate a live handle with an already-loaded private key, negotiating the best
+    /// RSA signature hash the server supports. Shared by [`Auth::Key`] and [`Auth::KeyPem`].
+    async fn auth_with_key(
+        &self,
+        handle: &mut client::Handle<AcceptAnyHost>,
+        key: PrivateKey,
+    ) -> Result<bool, SshError> {
+        let hash = handle
+            .best_supported_rsa_hash()
+            .await
+            .map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })?
+            .flatten();
+        Ok(handle
+            .authenticate_publickey(&self.user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
+            .await
+            .map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })?
+            .success())
     }
 
     /// Open, run one command (optionally feeding `stdin` to it), collect stdout, disconnect.
@@ -340,20 +362,73 @@ pub fn first_working(host: &str, candidates: &[(String, Auth)]) -> Option<Ssh> {
     None
 }
 
+/// Generate a fresh keypair for durable key login, returning `(private-key OpenSSH PEM,
+/// one-line OpenSSH public key)`. RSA because every controller's SSH accepts it, from the
+/// oldest Dropbear to modern OpenSSH; the key is generated in-process from OS entropy, so
+/// there is nothing to install and no `ssh-keygen` to shell out to.
+pub fn generate_keypair(comment: &str) -> Result<(String, String), SshError> {
+    let mut rng = OsRng;
+    let mut key = PrivateKey::random(&mut rng, russh::keys::Algorithm::Rsa { hash: None })
+        .map_err(|e| SshError::KeyGen(e.to_string()))?;
+    key.set_comment(comment);
+    let pem = key
+        .to_openssh(russh::keys::ssh_key::LineEnding::LF)
+        .map_err(|e| SshError::KeyGen(e.to_string()))?
+        .to_string();
+    let public = key.public_key().to_openssh().map_err(|e| SshError::KeyGen(e.to_string()))?;
+    Ok((pem, public))
+}
+
 /// Append `public_key` (one OpenSSH authorized_keys line) to root's `authorized_keys`,
 /// creating `~/.ssh` with safe permissions if needed, and only if the key is not already
 /// there — so a re-run does not stack duplicates. This is how a takeover earns durable key
 /// access after the one-time password (or bootstrap) login, so later runs need no password.
+///
+/// Writes the file the box's SSH daemon actually reads: OpenSSH (OS 4.2+) reads
+/// `$HOME/.ssh/authorized_keys`; Control4's Dropbear reads `/etc/.ssh/authorized_keys`
+/// (verified — its host keys live there too, and `$HOME/.ssh` is ignored), so that one is
+/// written whenever it exists. `grep -qF` keeps a re-run from stacking duplicates; the
+/// `grep||echo` is braced so a failed setup can't fall through to a blind append.
 pub fn install_authorized_key(ssh: &Ssh, public_key: &str) -> Result<(), SshError> {
     let key = public_key.trim();
-    // grep -qF: fixed-string, quiet; appends only when absent. Single remote shell command.
+    // `chmod go-w` (not a fixed mode) only strips group/other write — what both daemons
+    // require — so an existing file's read bits, e.g. Control4's 644 on /etc/.ssh, are left
+    // as found.
     let script = format!(
-        "mkdir -p /home/root/.ssh && chmod 700 /home/root/.ssh && \
-         touch /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys && \
-         grep -qF {key:?} /home/root/.ssh/authorized_keys || echo {key:?} >> /home/root/.ssh/authorized_keys"
+        "add() {{ \
+           d=\"$1\"; mkdir -p \"$d\" && chmod go-w \"$d\" && \
+           touch \"$d/authorized_keys\" && chmod go-w \"$d/authorized_keys\" && \
+           {{ grep -qF {key:?} \"$d/authorized_keys\" || echo {key:?} >> \"$d/authorized_keys\"; }}; \
+         }}; \
+         add \"$HOME/.ssh\"; \
+         [ -d /etc/.ssh ] && add /etc/.ssh; \
+         true"
     );
     ssh.run(&script, true).map(|_| ())
 }
+
+/// An OS-entropy RNG that satisfies ssh-key's `rand_core` (0.10) `CryptoRng`, for one-time
+/// key generation. Backed by `getrandom`, so no extra `rand` version is pulled in.
+struct OsRng;
+
+impl russh::keys::ssh_key::rand_core::TryRng for OsRng {
+    type Error = std::convert::Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        let mut b = [0u8; 4];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u32::from_ne_bytes(b))
+    }
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        let mut b = [0u8; 8];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u64::from_ne_bytes(b))
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        getrandom::fill(dst).expect("OS entropy source");
+        Ok(())
+    }
+}
+impl russh::keys::ssh_key::rand_core::TryCryptoRng for OsRng {}
 
 /// Turn password SSH back off and reload sshd — the reverse of the OS-4.2 bootstrap, for a
 /// takeover revert. Only flips the `PasswordAuthentication yes` the bootstrap set, so a box
@@ -371,6 +446,16 @@ pub fn disable_password_auth(ssh: &Ssh) -> Result<(), SshError> {
 mod tests {
     use super::*;
     use russh::keys::Algorithm;
+
+    #[test]
+    fn generated_keypair_is_rsa_and_round_trips() {
+        let (pem, public) = generate_keypair("openComposer@test").unwrap();
+        assert!(public.starts_with("ssh-rsa "), "public: {public}");
+        assert!(public.contains("openComposer@test"));
+        // The stored PEM decodes back to a usable private key — what `Auth::KeyPem` does.
+        let key = PrivateKey::from_openssh(&pem).unwrap();
+        assert_eq!(key.public_key().to_openssh().unwrap(), public);
+    }
 
     #[test]
     fn preferred_offers_both_modern_and_legacy() {

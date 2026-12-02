@@ -83,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
                 mac,
                 &None,
                 &None,
+                None,
             )
             .await
             .map_err(|e| anyhow::anyhow!(e.to_string()))?;
@@ -91,7 +92,49 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?;
             println!("ROOT LOGIN OK (no Control4 account used):\n{out}");
         }
-        other => anyhow::bail!("mode must be `takeover`, `verify` or `login`, got `{other}`"),
+        "keytest" => {
+            // Prove durable key access end to end on real hardware, then clean up: generate a
+            // key, log in with a password, install the pubkey, log in again with ONLY the key,
+            // and remove the test key. Leaves the controller as found.
+            use c4::takeover::ssh;
+            let mac = args.next();
+            let (priv_pem, pub_line) =
+                ssh::generate_keypair("openComposer-keytest").map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            println!("generated {}", pub_line.split_whitespace().take(2).collect::<Vec<_>>().join(" "));
+            let session =
+                takeover::root_login(&host, c4::dialect::TakeoverEra::Derived, None, mac, &None, &None, None)
+                    .await
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            {
+                let (s, pk) = (session.clone(), pub_line.clone());
+                tokio::task::spawn_blocking(move || ssh::install_authorized_key(&s, &pk))
+                    .await?
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            }
+            println!("installed pubkey into $HOME/.ssh/authorized_keys");
+            let keyout = {
+                let host = host.clone();
+                tokio::task::spawn_blocking(move || {
+                    ssh::Ssh::new(&host, "root", ssh::Auth::KeyPem(priv_pem)).run("id", true)
+                })
+                .await?
+                .map_err(|e| anyhow::anyhow!(e.to_string()))?
+            };
+            println!("KEY LOGIN OK (no password used):\n{keyout}");
+            tokio::task::spawn_blocking(move || {
+                session.run(
+                    "for f in \"$HOME/.ssh/authorized_keys\" /etc/.ssh/authorized_keys; do \
+                       [ -f \"$f\" ] && sed -i '/openComposer-keytest/d' \"$f\"; done; true",
+                    true,
+                )
+            })
+            .await?
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            println!("cleaned up the test key — controller left as found");
+        }
+        other => {
+            anyhow::bail!("mode must be `login`, `keytest`, `takeover` or `verify`, got `{other}`")
+        }
     }
     Ok(())
 }

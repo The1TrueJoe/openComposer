@@ -103,6 +103,52 @@ fn load_or_generate_signing(app: &App) -> AppResult<c4::takeover::mqtt::Signing>
     Ok(s)
 }
 
+/// openComposer's durable SSH key, sealed like the CA and the MQTT key. Generated once and
+/// installed into a controller's `authorized_keys` during takeover, so later SSH logins
+/// (a revert, diagnostics, a re-run) need neither the Control4 account nor the MAC-derived
+/// password — the key goes first in the login ladder.
+#[derive(Clone, Serialize, Deserialize)]
+struct StoredSshKey {
+    private_pem: String,
+    public_line: String,
+}
+
+fn ssh_key_path(app: &App) -> PathBuf {
+    app.paths.data.join("sshkey.bin")
+}
+
+/// The stored SSH key, if openComposer has one yet: `(private-key PEM, public line)`.
+fn stored_ssh_key(app: &App) -> AppResult<Option<(String, String)>> {
+    match crate::certs::unseal(&ssh_key_path(app)).map_err(AppError::from)? {
+        Some(bytes) => {
+            let k: StoredSshKey =
+                serde_json::from_slice(&bytes).map_err(|e| AppError::Other(e.to_string()))?;
+            Ok(Some((k.private_pem, k.public_line)))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Load openComposer's SSH key, or generate and seal a fresh one. Returns `(private-key PEM,
+/// public line)`.
+fn load_or_generate_ssh_key(app: &App) -> AppResult<(String, String)> {
+    if let Some(k) = stored_ssh_key(app)? {
+        return Ok(k);
+    }
+    let (private_pem, public_line) =
+        ssh::generate_keypair("openComposer").map_err(|e| AppError::Other(e.to_string()))?;
+    crate::certs::seal(
+        &ssh_key_path(app),
+        &serde_json::to_vec(&StoredSshKey {
+            private_pem: private_pem.clone(),
+            public_line: public_line.clone(),
+        })
+        .map_err(|e| AppError::Other(e.to_string()))?,
+    )
+    .map_err(AppError::from)?;
+    Ok((private_pem, public_line))
+}
+
 /// What adopting a CA folder produced.
 #[derive(Clone, Debug, Serialize)]
 pub struct AdoptReport {
@@ -202,23 +248,32 @@ pub struct Report {
     pub ca_label: String,
     /// Whether the MQTT `api.pem` was patched (OS 4.2+ with `mqtt` requested).
     pub mqtt_patched: bool,
+    /// Whether openComposer's durable SSH key was installed, so later logins need no password.
+    pub key_installed: bool,
 }
 
 fn stamp() -> String {
     chrono::Local::now().format("%Y-%d-%m--%H-%M-%S").to_string()
 }
 
-/// Try the root SSH password ladder once (dealer password, then MAC-derived, then factory),
-/// off the async runtime. `None` if nothing connected.
+/// Try the root SSH login ladder once, off the async runtime: openComposer's stored key
+/// first (so a box we have already set up needs no password), then the password candidates
+/// (dealer, MAC-derived, factory). `None` if nothing connected.
 async fn ssh_ladder(
     host: &str,
     era: TakeoverEra,
     dealer: Option<String>,
     mac: Option<String>,
+    key_pem: Option<String>,
 ) -> Option<ssh::Ssh> {
     let host = host.to_string();
     tokio::task::spawn_blocking(move || {
-        ssh::first_working(&host, &ssh::candidates(era, dealer.as_deref(), mac.as_deref()))
+        let mut cands: Vec<(String, ssh::Auth)> = Vec::new();
+        if let Some(pem) = key_pem {
+            cands.push(("root".into(), ssh::Auth::KeyPem(pem)));
+        }
+        cands.extend(ssh::candidates(era, dealer.as_deref(), mac.as_deref()));
+        ssh::first_working(&host, &cands)
     })
     .await
     .ok()
@@ -242,8 +297,9 @@ pub async fn root_login(
     mac: Option<String>,
     account_email: &Option<String>,
     account_password: &Option<String>,
+    key_pem: Option<String>,
 ) -> AppResult<ssh::Ssh> {
-    if let Some(s) = ssh_ladder(host, era, dealer.clone(), mac.clone()).await {
+    if let Some(s) = ssh_ladder(host, era, dealer.clone(), mac.clone(), key_pem.clone()).await {
         return Ok(s);
     }
     match (account_email, account_password) {
@@ -254,7 +310,7 @@ pub async fn root_login(
                 .await
                 .map_err(|e| AppError::Other(e.to_string()))?;
             boot.enable_password_ssh().await.map_err(|e| AppError::Other(e.to_string()))?;
-            ssh_ladder(host, era, dealer, mac).await.ok_or_else(|| {
+            ssh_ladder(host, era, dealer, mac, key_pem).await.ok_or_else(|| {
                 AppError::Other(format!(
                     "turned SSH on with your Control4 account on {host}, but still could not log \
                      in as root — the controller may need a moment; try again"
@@ -287,6 +343,10 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
     let ca_label = stored_ca(app).ok().flatten().map(|s| s.label).unwrap_or_default();
     let ca_cert = ca.cert_pem().to_string();
 
+    // openComposer's durable SSH key: used to log in where we have set this box up before,
+    // and installed below so future logins need no password or Control4 account.
+    let (ssh_priv, ssh_pub) = load_or_generate_ssh_key(app)?;
+
     // 1. Get root. SSH is on by default on older controllers, so this is a plain login that
     //    needs no Control4 account; on a box that ships SSH off (OS 4.2+, or one a dealer
     //    disabled), `root_login` uses the owner's account to turn it on first.
@@ -297,8 +357,21 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         p.mac.clone(),
         &p.account_email,
         &p.account_password,
+        Some(ssh_priv),
     )
     .await?;
+
+    // 1b. Install our key into root's authorized_keys so later logins (a revert, diagnostics,
+    //     a re-run) need neither the account nor the MAC password. Best-effort — the takeover
+    //     itself does not depend on it.
+    let key_installed = {
+        let session = session.clone();
+        let pubk = ssh_pub.clone();
+        tokio::task::spawn_blocking(move || ssh::install_authorized_key(&session, &pubk))
+            .await
+            .map(|r| r.is_ok())
+            .unwrap_or(false)
+    };
 
     // 3. Read, plan, and apply the chain swap (all blocking SSH).
     let stamp = stamp();
@@ -384,6 +457,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         issued_cn: COMPOSER_CN.into(),
         ca_label,
         mqtt_patched,
+        key_installed,
     })
 }
 
@@ -413,8 +487,10 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
     let ca_cert = ca.cert_pem().to_string();
     let ca_label = stored_ca(app).ok().flatten().map(|s| s.label).unwrap_or_default();
 
-    // Getting root for a revert mirrors the takeover: a plain login where SSH is already on,
-    // using the owner's account to turn it on first on a box that ships it off.
+    // Getting root for a revert mirrors the takeover: our installed key logs in with no
+    // password where the takeover set it up; otherwise fall back to the password ladder, and
+    // to the account to turn SSH on first on a box that ships it off.
+    let key_pem = stored_ssh_key(app)?.map(|(private_pem, _)| private_pem);
     let session = root_login(
         &p.host,
         era,
@@ -422,6 +498,7 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
         p.mac.clone(),
         &p.account_email,
         &p.account_password,
+        key_pem,
     )
     .await?;
 
@@ -486,5 +563,6 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
         issued_cn: String::new(),
         ca_label,
         mqtt_patched: false,
+        key_installed: false,
     })
 }

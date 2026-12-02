@@ -620,6 +620,7 @@ name = "c4"
 version = "0.2.0"
 dependencies = [
  "control4-soap",
+ "getrandom 0.3.4",
  "hex",
  "md-5",
  "pbkdf2 0.12.2",
