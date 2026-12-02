@@ -1,21 +1,24 @@
-//! Regaining root SSH on an OS 4.2+ controller, which ships with password SSH turned off.
+//! Turning root SSH on through the owner's Control4 account, for a controller that has
+//! password SSH switched off — OS 4.2+ ships that way, and a dealer can switch it off on an
+//! older box too.
 //!
-//! The older path (a password, derived or factory, in [`super::authderive`]) no longer
-//! opens these boxes. Instead the controller's REST API authenticates the **owner's own
-//! Control4 account** (`POST /api/v1/jwt`), and a driver on the project runs Lua in the
-//! Director process — which is root. So the bootstrap is:
+//! The password path (derived or factory, in [`super::authderive`]) can't open a box whose
+//! SSH is off. Instead the controller's REST API authenticates the **owner's own Control4
+//! account** (`POST /api/v1/jwt`), and a driver on the project runs Lua in the Director
+//! process — which is root. So the bootstrap is:
 //!
 //!   1. the owner signs in with their Control4 account → a short-lived REST token;
 //!   2. find a project item whose driver will run arbitrary Lua (`Data Analytics Agent`
 //!      or `Stations`);
-//!   3. post a `LUA_COMMANDS` call that re-enables `PasswordAuthentication` in
-//!      `sshd_config`;
-//!   4. `pkill -HUP sshd` so it takes effect.
+//!   3. post a `LUA_COMMANDS` call that turns password SSH on — editing `sshd_config` on
+//!      OS 4.2+ (openssh), a no-op on OS 3.x (dropbear already allows it);
+//!   4. nudge the daemon (reload openssh, or make sure dropbear is running) so it takes
+//!      effect.
 //!
-//! After that, [`super::ssh`] logs in with the factory password and installs a key for
-//! durable access (and a revert can turn password auth back off). This module stops at
-//! step 4 — it is the deliberate, owner-authorised way back into a box the owner owns, not
-//! something run automatically; the `Op` that drives it goes through the approval flow.
+//! After that, [`super::ssh`] logs in with a password (and a revert can turn password auth
+//! back off). This module stops at step 4 — it is the deliberate, owner-authorised way back
+//! into a box the owner owns, not something run automatically; the caller reaches it only
+//! when a plain login has already failed.
 //!
 //! What this module is **not**: it never stores or forwards the account password. The
 //! password is passed in for the single sign-in request to the controller's own endpoint
@@ -53,23 +56,44 @@ pub enum BootstrapError {
 
 type Result<T, E = BootstrapError> = std::result::Result<T, E>;
 
-/// The Lua that re-enables password SSH: rewrite `sshd_config`, flipping a
-/// `PasswordAuthentication no` line to `yes` (and leaving everything else untouched). Pure
-/// `io`, matching what the Director's Lua sandbox is known to allow.
-pub fn enable_password_auth_lua() -> &'static str {
+/// The Lua that enables password SSH, whatever the controller runs. On OS 4.2+ (openssh) it
+/// flips a `PasswordAuthentication no` line in `sshd_config` to `yes`; on OS 3.x / early 4.x
+/// there is no `sshd_config` — the daemon is dropbear, which already allows passwords — so
+/// the edit is guarded by the file's presence and simply does nothing. Pure `io`, matching
+/// what the Director's Lua sandbox allows (no `os.execute`); process control is a separate
+/// best-effort step, [`Bootstrap::kick_ssh`].
+pub fn enable_ssh_lua() -> &'static str {
     r#"local path = '/etc/ssh/sshd_config'
-local lines = {}
-for line in io.lines(path) do
-  if line:match('^%s*PasswordAuthentication%s+no') then
-    lines[#lines+1] = 'PasswordAuthentication yes'
-  else
-    lines[#lines+1] = line
+local f = io.open(path, 'r')
+if f then
+  local lines = {}
+  for line in f:lines() do
+    if line:match('^%s*PasswordAuthentication%s+no') then
+      lines[#lines+1] = 'PasswordAuthentication yes'
+    else
+      lines[#lines+1] = line
+    end
   end
+  f:close()
+  local w = assert(io.open(path, 'w'))
+  for _, l in ipairs(lines) do w:write(l, '\n') end
+  w:close()
 end
-local f = assert(io.open(path, 'w'))
-for _, l in ipairs(lines) do f:write(l, '\n') end
-f:close()
 "#
+}
+
+/// Minimal percent-encoding for a fixed shell command placed in a query string: keep the
+/// unreserved set and `/`, encode everything else (notably spaces). Enough for the handful
+/// of commands [`Bootstrap::kick_ssh`] sends.
+fn encode_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 /// The JSON body for the account sign-in. Built here (not inline) so a test can pin its
@@ -221,17 +245,31 @@ impl Bootstrap {
         self.body(r, "the Lua command").await.map(|_| ())
     }
 
-    /// `pkill -HUP sshd` through the sysman endpoint, so a changed `sshd_config` is read.
-    pub async fn reload_sshd(&self) -> Result<()> {
-        self.get("/api/v1/sysman/ssh?command=pkill%20-HUP%20sshd", "the sshd reload").await.map(|_| ())
+    /// Best-effort SSH process control through the sysman endpoint, run after the config
+    /// edit. Reloads openssh so a changed `sshd_config` takes effect, and makes sure dropbear
+    /// is up on boxes that use it. Only one of these applies on any given controller; the
+    /// rest fail harmlessly, so errors are swallowed — the caller decides success by whether
+    /// SSH then answers a login.
+    async fn kick_ssh(&self) {
+        for cmd in [
+            "pkill -HUP sshd",
+            "/control4/bin/sysman resume dropbear",
+            "/etc/init.d/dropbear start",
+        ] {
+            let path = format!("/api/v1/sysman/ssh?command={}", encode_query(cmd));
+            let _ = self.get(&path, "ssh control").await;
+        }
     }
 
-    /// The whole re-enable: find a driver, flip `PasswordAuthentication` on, reload sshd.
-    /// After this the caller can SSH in with a password and install a durable key.
+    /// The whole enable: find a Lua-capable driver, turn password SSH on (an `sshd_config`
+    /// edit on openssh, a no-op on dropbear boxes that already allow it), then nudge the
+    /// daemon. Self-detecting, so it works across eras; the caller signs in first, then
+    /// logs in over SSH with a password afterward.
     pub async fn enable_password_ssh(&self) -> Result<()> {
         let id = self.writable_driver_id().await?;
-        self.run_lua(&id, enable_password_auth_lua()).await?;
-        self.reload_sshd().await
+        self.run_lua(&id, enable_ssh_lua()).await?;
+        self.kick_ssh().await;
+        Ok(())
     }
 }
 
@@ -298,9 +336,20 @@ mod tests {
     }
 
     #[test]
-    fn enable_lua_targets_password_auth() {
-        let lua = enable_password_auth_lua();
+    fn enable_lua_targets_password_auth_and_is_guarded() {
+        let lua = enable_ssh_lua();
         assert!(lua.contains("sshd_config"));
         assert!(lua.contains("PasswordAuthentication yes"));
+        // Guarded so it is a harmless no-op on dropbear boxes that have no sshd_config.
+        assert!(lua.contains("io.open(path, 'r')"));
+    }
+
+    #[test]
+    fn query_encoding_escapes_spaces_and_keeps_paths() {
+        assert_eq!(encode_query("pkill -HUP sshd"), "pkill%20-HUP%20sshd");
+        assert_eq!(
+            encode_query("/control4/bin/sysman resume dropbear"),
+            "/control4/bin/sysman%20resume%20dropbear"
+        );
     }
 }

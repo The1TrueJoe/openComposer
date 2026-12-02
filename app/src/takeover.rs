@@ -208,8 +208,70 @@ fn stamp() -> String {
     chrono::Local::now().format("%Y-%d-%m--%H-%M-%S").to_string()
 }
 
-/// Run the takeover: gain root (bootstrap on OS 4.2+, else a password login), append the CA
-/// to every client-CA chain present, reboot if anything changed, then issue and import an
+/// Try the root SSH password ladder once (dealer password, then MAC-derived, then factory),
+/// off the async runtime. `None` if nothing connected.
+async fn ssh_ladder(
+    host: &str,
+    era: TakeoverEra,
+    dealer: Option<String>,
+    mac: Option<String>,
+) -> Option<ssh::Ssh> {
+    let host = host.to_string();
+    tokio::task::spawn_blocking(move || {
+        ssh::first_working(&host, &ssh::candidates(era, dealer.as_deref(), mac.as_deref()))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Log in as root, turning SSH on first only if the box needs it — so one call covers a
+/// range of controllers.
+///
+/// Older controllers run dropbear on boot (SSH on by default — on OS 3.x it is even locked
+/// on), so the common path is a plain password login that needs no Control4 account at all.
+/// When the login ladder can't get in — a 4.2+ box, which ships password SSH off, or any box
+/// a dealer switched it off on — and the owner's account is available, openComposer signs in
+/// to the controller's own REST API and turns SSH on (an `sshd_config` edit on openssh, or
+/// starting dropbear otherwise), then logs in. The enable is self-detecting, so the exact
+/// OS era need not be known.
+pub async fn root_login(
+    host: &str,
+    era: TakeoverEra,
+    dealer: Option<String>,
+    mac: Option<String>,
+    account_email: &Option<String>,
+    account_password: &Option<String>,
+) -> AppResult<ssh::Ssh> {
+    if let Some(s) = ssh_ladder(host, era, dealer.clone(), mac.clone()).await {
+        return Ok(s);
+    }
+    match (account_email, account_password) {
+        (Some(email), Some(pw)) if !email.is_empty() && !pw.is_empty() => {
+            // Sign in to the controller's REST API and turn password SSH on. `pw` is used
+            // for this one request and dropped here — never stored or logged.
+            let boot = Bootstrap::sign_in(host, email, pw, None)
+                .await
+                .map_err(|e| AppError::Other(e.to_string()))?;
+            boot.enable_password_ssh().await.map_err(|e| AppError::Other(e.to_string()))?;
+            ssh_ladder(host, era, dealer, mac).await.ok_or_else(|| {
+                AppError::Other(format!(
+                    "turned SSH on with your Control4 account on {host}, but still could not log \
+                     in as root — the controller may need a moment; try again"
+                ))
+            })
+        }
+        _ => Err(AppError::Other(format!(
+            "could not log in as root on {host}. If this controller has SSH switched off \
+             (the default on OS 4.2+), enter your Control4 account email and password and \
+             openComposer will turn it on for you."
+        ))),
+    }
+}
+
+/// Run the takeover: gain root (a plain login where SSH is on, using the owner's account to
+/// turn it on first where it ships off — see [`root_login`]), append the CA to every
+/// client-CA chain present, reboot if anything changed, then issue and import an
 /// openComposer client certificate signed by that CA.
 ///
 /// This writes to the controller and reboots it; the caller must have the owner's explicit
@@ -225,42 +287,18 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
     let ca_label = stored_ca(app).ok().flatten().map(|s| s.label).unwrap_or_default();
     let ca_cert = ca.cert_pem().to_string();
 
-    // 1. On OS 4.2+, the owner's account re-enables password SSH via a driver Lua command.
-    if era == TakeoverEra::Modern {
-        let (email, pw) = match (&p.account_email, &p.account_password) {
-            (Some(e), Some(pw)) if !e.is_empty() && !pw.is_empty() => (e.clone(), pw.clone()),
-            _ => {
-                return Err(AppError::Other(
-                    "this controller (OS 4.2+) needs your Control4 account email and password to \
-                     re-enable SSH for the takeover"
-                        .into(),
-                ));
-            }
-        };
-        let boot = Bootstrap::sign_in(&p.host, &email, &pw, None)
-            .await
-            .map_err(|e| AppError::Other(e.to_string()))?;
-        boot.enable_password_ssh().await.map_err(|e| AppError::Other(e.to_string()))?;
-        // `pw` drops here — never stored.
-    }
-
-    // 2. Log in as root (blocking SSH off the async runtime).
-    let host = p.host.clone();
-    let dealer = p.dealer_password.clone();
-    let mac = p.mac.clone();
-    let session = tokio::task::spawn_blocking(move || {
-        // A box just told to re-enable sshd may need a moment; the ladder itself retries.
-        let candidates = ssh::candidates(era, dealer.as_deref(), mac.as_deref());
-        ssh::first_working(&host, &candidates)
-    })
-    .await
-    .map_err(|e| AppError::Other(e.to_string()))?
-    .ok_or_else(|| {
-        AppError::Other(format!(
-            "could not log in as root on {} — no password worked (and SSH may still be disabled)",
-            p.host
-        ))
-    })?;
+    // 1. Get root. SSH is on by default on older controllers, so this is a plain login that
+    //    needs no Control4 account; on a box that ships SSH off (OS 4.2+, or one a dealer
+    //    disabled), `root_login` uses the owner's account to turn it on first.
+    let session = root_login(
+        &p.host,
+        era,
+        p.dealer_password.clone(),
+        p.mac.clone(),
+        &p.account_email,
+        &p.account_password,
+    )
+    .await?;
 
     // 3. Read, plan, and apply the chain swap (all blocking SSH).
     let stamp = stamp();
@@ -375,28 +413,17 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
     let ca_cert = ca.cert_pem().to_string();
     let ca_label = stored_ca(app).ok().flatten().map(|s| s.label).unwrap_or_default();
 
-    // Getting root for a revert mirrors the takeover (bootstrap re-enables SSH on OS 4.2+).
-    if era == TakeoverEra::Modern {
-        let (email, pw) = match (&p.account_email, &p.account_password) {
-            (Some(e), Some(pw)) if !e.is_empty() && !pw.is_empty() => (e.clone(), pw.clone()),
-            _ => return Err(AppError::Other(
-                "this controller (OS 4.2+) needs your Control4 account email and password to re-enable SSH for the revert".into(),
-            )),
-        };
-        let boot = Bootstrap::sign_in(&p.host, &email, &pw, None).await.map_err(|e| AppError::Other(e.to_string()))?;
-        boot.enable_password_ssh().await.map_err(|e| AppError::Other(e.to_string()))?;
-    }
-
-    let host = p.host.clone();
-    let dealer = p.dealer_password.clone();
-    let mac = p.mac.clone();
-    let session = tokio::task::spawn_blocking(move || {
-        let candidates = ssh::candidates(era, dealer.as_deref(), mac.as_deref());
-        ssh::first_working(&host, &candidates)
-    })
-    .await
-    .map_err(|e| AppError::Other(e.to_string()))?
-    .ok_or_else(|| AppError::Other(format!("could not log in as root on {} to revert", p.host)))?;
+    // Getting root for a revert mirrors the takeover: a plain login where SSH is already on,
+    // using the owner's account to turn it on first on a box that ships it off.
+    let session = root_login(
+        &p.host,
+        era,
+        p.dealer_password.clone(),
+        p.mac.clone(),
+        &p.account_email,
+        &p.account_password,
+    )
+    .await?;
 
     let stamp = stamp();
     let applied = {
