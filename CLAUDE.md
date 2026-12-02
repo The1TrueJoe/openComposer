@@ -40,7 +40,9 @@ C4_CERT=client.pem C4_KEY=client.key cargo run -p c4 --example live -- optiplex.
 ```
 Headless MCP server for end-to-end tests (auto-approves writes on the first host only —
 point it at the Virtual Director). It listens on loopback only and writes its token and web UI
-key to `mcp-token` and `webui-key` (mode 0600) in `OPENCOMPOSER_DATA`:
+key to `mcp-token` and `webui-key` (mode 0600) in `OPENCOMPOSER_DATA`. `C4_P12`/`C4_P12_PASSWORD`
+replace the PEM pair, `OC_WRITES=read-only` makes every host read-only, and pinned fingerprints
+are kept between runs:
 ```bash
 OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --example headless -- optiplex.local 192.168.1.172
 ```
