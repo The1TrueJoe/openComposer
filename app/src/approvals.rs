@@ -258,7 +258,7 @@ async fn propose_with(
     let _turn = session.write_lock.lock().await;
 
     let before = session.snapshot(true).await?;
-    let catalog = session.catalog(false).await?;
+    let catalog = with_runtime_connections(&session, &ops, session.catalog(false).await?).await;
     // Programming lines get their text and variable types from the project and drivers.
     let n = ops.len();
     for (i, op) in ops.iter_mut().enumerate() {
@@ -574,6 +574,40 @@ fn check_actions(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()
         }
     }
     Ok(())
+}
+
+/// A connection a driver adds at runtime isn't in its driver file, so the catalog lacks it.
+/// For each device a new connection names a connection the catalog doesn't have, read what
+/// Director has for it now, so [`check_connections`] sees the same connections Composer does.
+async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4::Catalog>) -> Arc<c4::Catalog> {
+    let declared = |dev: u32, binding: u32| catalog.devices.get(&dev).is_some_and(|d| d.connections.iter().any(|c| c.id == binding));
+    let mut missing: Vec<u32> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::AddConnection { consumer_device, consumer_binding, provider_device, provider_binding, .. } => Some([
+                (*consumer_device, *consumer_binding),
+                (*provider_device, *provider_binding),
+            ]),
+            _ => None,
+        })
+        .flatten()
+        .filter(|(dev, binding)| !declared(*dev, *binding))
+        .map(|(dev, _)| dev)
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    if missing.is_empty() {
+        return catalog;
+    }
+    let mut merged = (*catalog).clone();
+    for dev in missing {
+        // A device Director can't list keeps the catalog's connections; check_connections then
+        // says which connection it lacks.
+        if let Ok(live) = session.director.live_connections(dev).await {
+            merged.add_runtime_connections(dev, live);
+        }
+    }
+    Arc::new(merged)
 }
 
 /// Director accepts `AddBinding` for connections that don't exist (and silently does

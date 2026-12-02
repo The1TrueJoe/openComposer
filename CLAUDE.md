@@ -47,7 +47,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 ## Known gaps
 - Director accepts `AddBinding` for a connection id the item doesn't own and silently does
   nothing (combo drivers repeat their proxies' connection ids). `approvals::check_connections`
-  refuses those up front; views list each connection under the proxy that owns it.
+  refuses those up front; views list each connection under the proxy that owns it. A driver can
+  add connections at runtime (`C4:AddDynamicBinding`, e.g. a relay garage controller's relay
+  input); `GetItems` doesn't list them, so proposals and `get_item` also read the device's
+  `GetBindingsByDevice`.
 - Unsigned dev builds make macOS ask for keychain access after every rebuild. The headless
   harness keeps the identity in memory (`App::use_identity`) to avoid that.
 - Driver files go through the controller's web API (`crates/c4/src/broker.rs`): a token

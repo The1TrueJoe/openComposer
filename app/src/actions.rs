@@ -270,7 +270,15 @@ pub async fn find_items(app: &Arc<App>, a: FindArgs) -> AppResult<Value> {
 
 pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
-    let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    let (snap, mut cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    // Connections its driver adds at runtime aren't in the catalog; Director lists them.
+    if let Ok(live) = s.director.live_connections(a.id).await {
+        if live.iter().any(|c| !cat.devices.get(&a.id).is_some_and(|d| d.connections.iter().any(|k| k.id == c.id))) {
+            let mut merged = (*cat).clone();
+            merged.add_runtime_connections(a.id, live);
+            cat = Arc::new(merged);
+        }
+    }
     views::item(&snap.project, &cat, a.id).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
 }
 
