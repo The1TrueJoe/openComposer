@@ -1010,14 +1010,14 @@ pub struct CommandArgs {
 pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppResult<Value> {
     let saved = app.resolve_director(a.director.as_deref())?;
     app.ensure_writable(&saved)?;
+    // Commands operate equipment, like a remote; they change nothing in the project, so they
+    // run straight away from any source (the activity log records who sent what). A read-only
+    // Director still refuses them above.
+    let _ = source;
     let op = Op::SendCommand { device: a.device, command: a.command, params: a.params };
-    if source == crate::commands::UI_SOURCE {
-        let s = app.session(Some(&saved.id)).await?;
-        let r = op.apply(&s.director, None).await?;
-        return Ok(json!({ "status": "sent", "reply": r.notes }));
-    }
-    let r = approvals::propose(app, Some(&saved.id), vec![op], None, source).await?;
-    Ok(outcome(&r))
+    let s = app.session(Some(&saved.id)).await?;
+    let r = op.apply(&s.director, None).await?;
+    Ok(json!({ "status": "sent", "reply": r.notes }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
