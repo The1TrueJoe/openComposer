@@ -313,6 +313,15 @@ impl OpenComposerMcp {
         self.run("driver_instances", s, actions::driver_instances(&self.app, a)).await
     }
 
+    #[tool(description = "Set a driver property to a secret (a token, a password) read from a private file \
+        (absolute path, mode 0600, optionally one JSON string field), so the value is never typed into a call or \
+        shown in a reply. Approved like set_property.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn set_property_from_file(&self, Parameters(a): Parameters<actions::PropertyFromFileArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} on #{}", a.name, a.device);
+        self.run("set_property_from_file", s, actions::set_property_from_file(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Read a device/room/proxy with a GET_*/IS_* command and get its reply — how Composer \
         browses a room's audio media (GET_AUDIO_MEDIA, to find and play a station into a room) or reads live \
         settings (GET_VOLUME_LEVEL, IS_MUTED). Read-only, no approval. Non-read commands go through send_command.",

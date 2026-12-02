@@ -720,6 +720,103 @@ mod page_data_tests {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct PropertyFromFileArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    pub device: u32,
+    /// The property's name, as in get_item.
+    pub name: String,
+    /// An absolute path to a file only you can read (mode 0600 or tighter), at most 64 KiB.
+    pub path: String,
+    /// Take this top-level string field of the file's JSON instead of the whole file.
+    #[serde(default)]
+    pub json_key: Option<String>,
+}
+
+/// A secret (a token, a password) read from a private file, so it is never typed into a
+/// tool call or shown in a reply.
+fn read_private_value(path: &str, json_key: Option<&str>) -> AppResult<String> {
+    use std::io::Read;
+    let bad = |why: &str| AppError::Other(format!("{path}: {why}"));
+    if !std::path::Path::new(path).is_absolute() {
+        return Err(bad("give an absolute path"));
+    }
+    let file = open_private(path).map_err(|e| bad(&e))?;
+    let mut text = String::new();
+    file.take(64 * 1024 + 1).read_to_string(&mut text).map_err(|e| bad(&e.to_string()))?;
+    if text.len() > 64 * 1024 {
+        return Err(bad("is larger than 64 KiB"));
+    }
+    let value = match json_key {
+        Some(k) => serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v.get(k).and_then(Value::as_str).map(String::from))
+            .ok_or_else(|| bad(&format!("has no string field “{k}”")))?,
+        None => text.trim_end_matches(['\r', '\n']).to_string(),
+    };
+    if value.is_empty() {
+        return Err(bad("is empty"));
+    }
+    Ok(value)
+}
+
+/// The file itself (not where a link points), when it is a regular file only you can read.
+#[cfg(unix)]
+fn open_private(path: &str) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    // SAFETY: getuid has no preconditions and cannot fail.
+    if !meta.is_file() || meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o077 != 0 {
+        return Err("must be a regular file you own that no one else can read (chmod 600)".into());
+    }
+    Ok(file)
+}
+
+// ponytail: Windows has no mode bits, so only "a regular file, not a link" is checked, not who
+// else may read it. Upgrade path: check that the file's DACL grants access to the current user only.
+#[cfg(not(unix))]
+fn open_private(path: &str) -> Result<std::fs::File, String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("must be a regular file".into());
+    }
+    std::fs::File::open(path).map_err(|e| e.to_string())
+}
+
+/// Set a property to a value read from a private file. The value never appears in the result.
+pub async fn set_property_from_file(app: &Arc<App>, a: PropertyFromFileArgs, source: &str) -> AppResult<Value> {
+    let value = read_private_value(&a.path, a.json_key.as_deref())?;
+    let op = Op::SetProperty { device: a.device, name: a.name.clone(), value: value.clone() };
+    let why = format!("Set “{}” from {}", a.name, a.path);
+    let r = approvals::propose(app, a.director.as_deref(), vec![op], Some(why), source).await?;
+    let shown = outcome(&r).to_string().replace(&value, c4::model::REDACTED);
+    Ok(serde_json::from_str(&shown).unwrap_or(Value::Null))
+}
+
+#[cfg(all(test, unix))]
+mod private_value_tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_secret_only_from_a_private_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("oc-secret-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("token.json");
+        std::fs::write(&path, r#"{"token":"abc"}"#).unwrap();
+        let p = path.to_str().unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(read_private_value(p, Some("token")).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(read_private_value(p, Some("token")).unwrap(), "abc");
+        assert!(read_private_value(p, Some("missing")).is_err());
+        assert!(read_private_value("token.json", None).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct LuaOutputArgs {
     #[serde(default)]
     pub director: Option<String>,
