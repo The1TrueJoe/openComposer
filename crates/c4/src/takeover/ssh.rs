@@ -1,55 +1,70 @@
-//! SSH to a controller, for the older takeover path and for landing the CA chain files.
+//! In-process SSH to a controller, for the older takeover path and for landing the CA
+//! chain files.
 //!
-//! These controllers run old sshd (diffie-hellman-group14-sha1, ssh-rsa) that modern
-//! OpenSSH only talks to with explicit legacy `-o` options. Rather than bundle and
-//! specially configure a Rust SSH client, this wraps the system `ssh`/`sshpass` (and
-//! PuTTY `plink` on Windows, which has no `sshpass`) — all of which ship on or are easily
-//! installed on macOS, Linux and Windows 10+. The command assembly is a pure function so
-//! it can be tested without a controller; only [`Ssh::run`] actually spawns anything.
+//! This uses the pure-Rust [`russh`] client, so the takeover needs **no external
+//! `sshpass`/`plink` helper** on any platform — the missing helper used to be the one
+//! thing that made "Set up access" fail on a stock Windows box. russh builds on `ring`
+//! (same crypto backend as the rest of `c4`, and it cross-compiles to Windows cleanly),
+//! so there is nothing to install.
 //!
-//! This is the transport, not the policy: it does not decide which password to try or when
-//! to swap a cert. The caller (an `Op`, driven through approvals) does that, against a
-//! controller the owner has OK'd.
+//! These controllers' sshd ranges from modern (Dropbear 2020: curve25519-sha256,
+//! chacha20-poly1305, rsa-sha2-256) down to old (diffie-hellman-group14-sha1, ssh-rsa).
+//! [`preferred`] offers both, modern first, so one client reaches the whole fleet without
+//! the legacy `-o` juggling the system `ssh` needed.
+//!
+//! Each call opens its own connection, runs one command, and disconnects — stateless, like
+//! the shell-out it replaces. The transport is not the policy: it does not decide which
+//! password to try or when to swap a cert. The caller (an `Op`, driven through approvals)
+//! does that, against a controller the owner has OK'd.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::borrow::Cow;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
 
-/// Legacy `-o` options every connection to these controllers needs.
-pub fn legacy_opts() -> &'static [&'static str] {
-    &[
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "UserKnownHostsFile=/dev/null",
-        "-o", "LogLevel=ERROR",
-        "-o", "ConnectTimeout=8",
-        "-o", "KexAlgorithms=+diffie-hellman-group1-sha1,diffie-hellman-group14-sha1",
-        "-o", "HostKeyAlgorithms=+ssh-rsa",
-        "-o", "PubkeyAcceptedAlgorithms=+ssh-rsa",
-    ]
-}
+use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
+use russh::{ChannelMsg, Disconnect, Preferred, client, cipher, kex, mac};
+
+/// How long to wait for the TCP connect + SSH handshake + auth before giving up.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Drop an idle connection after this (a command has already finished by then).
+const INACTIVITY_TIMEOUT: Duration = Duration::from_secs(20);
+/// Retries through the ~1-in-10 spurious login refusal these controllers exhibit.
+const AUTH_TRIES: usize = 3;
+const RETRY_DELAY: Duration = Duration::from_millis(600);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SshError {
     #[error("{host}: `{cmd}` failed ({code}): {msg}")]
     Command { host: String, cmd: String, code: i32, msg: String },
-    #[error(
-        "password SSH needs a helper to pass the password non-interactively: `sshpass` on \
-         macOS/Linux (brew install sshpass, apt install sshpass) or PuTTY's `plink` on \
-         Windows (winget install PuTTY.PuTTY). Or use a key."
-    )]
-    NoHelper,
-    #[error("could not run ssh: {0}")]
-    Spawn(String),
+    #[error("{host}: could not connect over SSH: {msg}")]
+    Connect { host: String, msg: String },
+    #[error("{host}: SSH authentication failed (no password worked)")]
+    Auth { host: String },
+    #[error("{host}: SSH error: {msg}")]
+    Transport { host: String, msg: String },
+    #[error("could not generate an SSH key: {0}")]
+    KeyGen(String),
+}
+
+impl SshError {
+    /// Transient failures (a refused login, a dropped handshake) are worth another try;
+    /// a command that genuinely exited non-zero, or a local key-generation failure, is not.
+    fn retryable(&self) -> bool {
+        !matches!(self, SshError::Command { .. } | SshError::KeyGen(_))
+    }
 }
 
 /// How a connection authenticates. Passwords come from the caller's ladder (dealer-set,
-/// MAC-derived, or factory); a key is used once the takeover has installed one.
+/// MAC-derived, or factory); a key is used once the takeover has installed one, so later
+/// connections need no password at all.
 #[derive(Clone, Debug)]
 pub enum Auth {
     Password(String),
-    /// Path to a private key file; `None` password means pure key/agent auth.
+    /// Path to a private key file (OpenSSH format).
     Key(std::path::PathBuf),
-    /// Whatever the user's ssh-agent / default key offers.
-    Agent,
+    /// An in-memory OpenSSH private key (PEM), as openComposer stores its own durable key.
+    KeyPem(String),
 }
 
 /// A controller we can run commands on.
@@ -60,88 +75,224 @@ pub struct Ssh {
     pub auth: Auth,
 }
 
-/// The program and argument vector a connection would run (everything up to the remote
-/// command). Pure, so tests can assert the legacy options and auth shape without spawning.
-pub fn command_line(user: &str, host: &str, auth: &Auth) -> Result<(String, Vec<String>), SshError> {
-    let target = format!("{user}@{host}");
-    let opts = || legacy_opts().iter().map(|s| s.to_string());
-    match auth {
-        Auth::Password(pw) => {
-            if cfg!(windows) {
-                // plink's option spelling is nothing like OpenSSH's; -batch never prompts.
-                let plink = which("plink").ok_or(SshError::NoHelper)?;
-                Ok((
-                    plink.to_string_lossy().into_owned(),
-                    vec![
-                        "-ssh".into(), "-batch".into(), "-no-antispoof".into(),
-                        "-pw".into(), pw.clone(), "-l".into(), user.into(), host.into(),
-                    ],
-                ))
-            } else {
-                // Full path, not the bare name: a GUI launch's PATH won't include Homebrew,
-                // and Command::new would re-resolve a bare name against that same thin PATH.
-                let sshpass = which("sshpass").ok_or(SshError::NoHelper)?;
-                let mut args = vec!["-p".into(), pw.clone(), "ssh".into()];
-                args.extend(opts());
-                args.push(target);
-                Ok((sshpass.to_string_lossy().into_owned(), args))
-            }
-        }
-        Auth::Key(path) => {
-            let mut args: Vec<String> = vec!["-i".into(), path.to_string_lossy().into_owned()];
-            args.extend(opts());
-            args.push(target);
-            Ok(("ssh".into(), args))
-        }
-        Auth::Agent => {
-            let mut args: Vec<String> = opts().collect();
-            args.push(target);
-            Ok(("ssh".into(), args))
-        }
+/// The algorithms to offer, modern first then the legacy ones old controllers still run.
+/// russh's own default drops `diffie-hellman-group14-sha1` (and older), which some of
+/// these boxes only speak, so the kex/cipher/mac lists are widened here. The default host
+/// keys already include `ssh-rsa`, so they are reused as-is.
+fn preferred() -> Preferred {
+    Preferred {
+        kex: Cow::Owned(vec![
+            kex::CURVE25519,
+            kex::CURVE25519_PRE_RFC_8731,
+            kex::DH_G14_SHA256,
+            kex::DH_GEX_SHA256,
+            kex::ECDH_SHA2_NISTP256,
+            // Legacy boxes:
+            kex::DH_G14_SHA1,
+            kex::DH_GEX_SHA1,
+            kex::DH_G1_SHA1,
+            kex::EXTENSION_SUPPORT_AS_CLIENT,
+        ]),
+        cipher: Cow::Owned(vec![
+            cipher::CHACHA20_POLY1305,
+            cipher::AES_256_GCM,
+            cipher::AES_128_GCM,
+            cipher::AES_256_CTR,
+            cipher::AES_192_CTR,
+            cipher::AES_128_CTR,
+            // Legacy boxes:
+            cipher::AES_256_CBC,
+            cipher::AES_128_CBC,
+        ]),
+        // Default host keys already span ed25519 / ecdsa / rsa-sha2-* / ssh-rsa.
+        key: Preferred::DEFAULT.key.clone(),
+        mac: Cow::Owned(vec![
+            mac::HMAC_SHA256_ETM,
+            mac::HMAC_SHA512_ETM,
+            mac::HMAC_SHA256,
+            mac::HMAC_SHA512,
+            // Legacy boxes:
+            mac::HMAC_SHA1,
+        ]),
+        host_key_certificates: Cow::Borrowed(&[]),
+        compression: Preferred::DEFAULT.compression.clone(),
     }
 }
 
-/// Retries through the ~1-in-10 spurious login refusal these controllers exhibit.
-const AUTH_TRIES: usize = 3;
+/// Accept any host key: these are LAN controllers reached by IP with no known-hosts store,
+/// so this is trust-on-first-use, exactly what the system `ssh` did with
+/// `StrictHostKeyChecking=no`. The trust that matters is the mutual-TLS client cert we
+/// mint afterwards, not the SSH host key.
+struct AcceptAnyHost;
+
+impl client::Handler for AcceptAnyHost {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        _server_public_key: &PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
+}
+
+/// Drive an async future to completion from a blocking context.
+///
+/// The `Ssh` methods are blocking and are called from `tokio::task::spawn_blocking`, where
+/// a runtime context is already entered — so building a runtime and `block_on`-ing it right
+/// here would panic ("cannot start a runtime from within a runtime"). Running it on a fresh
+/// OS thread, which has no runtime context, side-steps that. The thread is scoped so the
+/// future may borrow `self`/`cmd`/`stdin` without `'static`.
+fn block_on<F>(fut: F) -> F::Output
+where
+    F: Future + Send,
+    F::Output: Send,
+{
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("build a current-thread runtime for SSH");
+                rt.block_on(fut)
+            })
+            .join()
+            .expect("SSH worker thread panicked")
+    })
+}
 
 impl Ssh {
     pub fn new(host: impl Into<String>, user: impl Into<String>, auth: Auth) -> Self {
         Ssh { host: host.into(), user: user.into(), auth }
     }
 
-    fn base(&self) -> Result<Command, SshError> {
-        let (prog, args) = command_line(&self.user, &self.host, &self.auth)?;
-        let mut c = Command::new(prog);
-        c.args(args);
-        Ok(c)
+    /// Connect and authenticate, returning a live session handle.
+    async fn open(&self) -> Result<client::Handle<AcceptAnyHost>, SshError> {
+        let config = Arc::new(client::Config {
+            inactivity_timeout: Some(INACTIVITY_TIMEOUT),
+            preferred: preferred(),
+            ..Default::default()
+        });
+        let connect = client::connect(config, (self.host.as_str(), 22u16), AcceptAnyHost);
+        let mut handle = tokio::time::timeout(CONNECT_TIMEOUT, connect)
+            .await
+            .map_err(|_| SshError::Connect { host: self.host.clone(), msg: "timed out".into() })?
+            .map_err(|e| SshError::Connect { host: self.host.clone(), msg: e.to_string() })?;
+
+        let authed = match &self.auth {
+            Auth::Password(pw) => handle
+                .authenticate_password(&self.user, pw)
+                .await
+                .map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })?
+                .success(),
+            Auth::Key(path) => {
+                let key = russh::keys::load_secret_key(path, None).map_err(|e| {
+                    SshError::Transport {
+                        host: self.host.clone(),
+                        msg: format!("load key {}: {e}", path.display()),
+                    }
+                })?;
+                self.auth_with_key(&mut handle, key).await?
+            }
+            Auth::KeyPem(pem) => {
+                let key = PrivateKey::from_openssh(pem).map_err(|e| SshError::Transport {
+                    host: self.host.clone(),
+                    msg: format!("decode stored key: {e}"),
+                })?;
+                self.auth_with_key(&mut handle, key).await?
+            }
+        };
+        if !authed {
+            return Err(SshError::Auth { host: self.host.clone() });
+        }
+        Ok(handle)
+    }
+
+    /// Authenticate a live handle with an already-loaded private key, negotiating the best
+    /// RSA signature hash the server supports. Shared by [`Auth::Key`] and [`Auth::KeyPem`].
+    async fn auth_with_key(
+        &self,
+        handle: &mut client::Handle<AcceptAnyHost>,
+        key: PrivateKey,
+    ) -> Result<bool, SshError> {
+        let hash = handle
+            .best_supported_rsa_hash()
+            .await
+            .map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })?
+            .flatten();
+        Ok(handle
+            .authenticate_publickey(&self.user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
+            .await
+            .map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })?
+            .success())
+    }
+
+    /// Open, run one command (optionally feeding `stdin` to it), collect stdout, disconnect.
+    async fn exec_once(
+        &self,
+        cmd: &str,
+        stdin: Option<&[u8]>,
+        check: bool,
+    ) -> Result<String, SshError> {
+        let handle = self.open().await?;
+        let transport =
+            |e: russh::Error| SshError::Transport { host: self.host.clone(), msg: e.to_string() };
+
+        let mut channel = handle.channel_open_session().await.map_err(transport)?;
+        channel.exec(true, cmd).await.map_err(transport)?;
+        if let Some(data) = stdin {
+            channel.data(data).await.map_err(transport)?;
+            channel.eof().await.map_err(transport)?;
+        }
+
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let mut code: Option<u32> = None;
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { ref data } => stdout.extend_from_slice(data),
+                ChannelMsg::ExtendedData { ref data, .. } => stderr.extend_from_slice(data),
+                ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                _ => {}
+            }
+        }
+        let _ = handle.disconnect(Disconnect::ByApplication, "", "").await;
+
+        let code = code.unwrap_or(0);
+        if check && code != 0 {
+            let msg = String::from_utf8_lossy(if stderr.is_empty() { &stdout } else { &stderr });
+            return Err(SshError::Command {
+                host: self.host.clone(),
+                cmd: cmd.to_string(),
+                code: code as i32,
+                msg: msg.trim().chars().take(300).collect(),
+            });
+        }
+        Ok(String::from_utf8_lossy(&stdout).into_owned())
+    }
+
+    /// Blocking: run `exec_once`, retrying transient login/handshake failures.
+    fn exec(&self, cmd: &str, stdin: Option<&[u8]>, check: bool) -> Result<String, SshError> {
+        let mut last: Option<SshError> = None;
+        for attempt in 0..AUTH_TRIES {
+            match block_on(self.exec_once(cmd, stdin, check)) {
+                Ok(out) => return Ok(out),
+                Err(e) if !e.retryable() => return Err(e),
+                Err(e) => {
+                    last = Some(e);
+                    if attempt + 1 < AUTH_TRIES {
+                        std::thread::sleep(RETRY_DELAY);
+                    }
+                }
+            }
+        }
+        Err(last.expect("loop sets it on every error path"))
     }
 
     /// Run a remote command, capturing stdout. With `check`, a non-zero exit is an error.
     pub fn run(&self, cmd: &str, check: bool) -> Result<String, SshError> {
-        let mut last = None;
-        for attempt in 0..AUTH_TRIES {
-            let mut c = self.base()?;
-            c.arg(cmd);
-            c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-            let out = c.output().map_err(|e| SshError::Spawn(e.to_string()))?;
-            if spurious_refusal(&out.status, &out.stderr) && attempt + 1 < AUTH_TRIES {
-                std::thread::sleep(std::time::Duration::from_millis(700));
-                continue;
-            }
-            last = Some(out);
-            break;
-        }
-        let out = last.expect("loop always sets it");
-        if check && !out.status.success() {
-            let msg = String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr });
-            return Err(SshError::Command {
-                host: self.host.clone(),
-                cmd: cmd.to_string(),
-                code: out.status.code().unwrap_or(-1),
-                msg: msg.trim().chars().take(300).collect(),
-            });
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        self.exec(cmd, None, check)
     }
 
     /// Reachable and authenticating?
@@ -162,38 +313,7 @@ impl Ssh {
 
     /// Pipe bytes into a remote command's stdin — how a chain file lands, without scp.
     pub fn put_stream(&self, data: &[u8], remote_cmd: &str) -> Result<String, SshError> {
-        let mut last: Option<std::process::Output> = None;
-        for attempt in 0..AUTH_TRIES {
-            let mut c = self.base()?;
-            c.arg(remote_cmd);
-            c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-            let mut child = c.spawn().map_err(|e| SshError::Spawn(e.to_string()))?;
-            let wrote = child.stdin.take().unwrap().write_all(data);
-            let out = child.wait_with_output().map_err(|e| SshError::Spawn(e.to_string()))?;
-            if spurious_refusal(&out.status, &out.stderr) && attempt + 1 < AUTH_TRIES {
-                std::thread::sleep(std::time::Duration::from_millis(700));
-                continue;
-            }
-            if let Err(e) = wrote {
-                if out.status.success() {
-                    // Consumed less than we sent but exited 0 — a truncated file, worse
-                    // than a clean failure.
-                    return Err(SshError::Spawn(format!("short write to `{remote_cmd}`: {e}")));
-                }
-            }
-            last = Some(out);
-            break;
-        }
-        let out = last.expect("loop always sets it");
-        if !out.status.success() {
-            return Err(SshError::Command {
-                host: self.host.clone(),
-                cmd: remote_cmd.to_string(),
-                code: out.status.code().unwrap_or(-1),
-                msg: String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect(),
-            });
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        self.exec(remote_cmd, Some(data), true)
     }
 }
 
@@ -231,7 +351,7 @@ pub fn candidates(
     out
 }
 
-/// Try each login in order; return the first that answers. Blocking (SSH shells out).
+/// Try each login in order; return the first that answers. Blocking.
 pub fn first_working(host: &str, candidates: &[(String, Auth)]) -> Option<Ssh> {
     for (user, auth) in candidates {
         let ssh = Ssh::new(host, user.clone(), auth.clone());
@@ -242,20 +362,73 @@ pub fn first_working(host: &str, candidates: &[(String, Auth)]) -> Option<Ssh> {
     None
 }
 
+/// Generate a fresh keypair for durable key login, returning `(private-key OpenSSH PEM,
+/// one-line OpenSSH public key)`. RSA because every controller's SSH accepts it, from the
+/// oldest Dropbear to modern OpenSSH; the key is generated in-process from OS entropy, so
+/// there is nothing to install and no `ssh-keygen` to shell out to.
+pub fn generate_keypair(comment: &str) -> Result<(String, String), SshError> {
+    let mut rng = OsRng;
+    let mut key = PrivateKey::random(&mut rng, russh::keys::Algorithm::Rsa { hash: None })
+        .map_err(|e| SshError::KeyGen(e.to_string()))?;
+    key.set_comment(comment);
+    let pem = key
+        .to_openssh(russh::keys::ssh_key::LineEnding::LF)
+        .map_err(|e| SshError::KeyGen(e.to_string()))?
+        .to_string();
+    let public = key.public_key().to_openssh().map_err(|e| SshError::KeyGen(e.to_string()))?;
+    Ok((pem, public))
+}
+
 /// Append `public_key` (one OpenSSH authorized_keys line) to root's `authorized_keys`,
 /// creating `~/.ssh` with safe permissions if needed, and only if the key is not already
 /// there — so a re-run does not stack duplicates. This is how a takeover earns durable key
 /// access after the one-time password (or bootstrap) login, so later runs need no password.
+///
+/// Writes the file the box's SSH daemon actually reads: OpenSSH (OS 4.2+) reads
+/// `$HOME/.ssh/authorized_keys`; Control4's Dropbear reads `/etc/.ssh/authorized_keys`
+/// (verified — its host keys live there too, and `$HOME/.ssh` is ignored), so that one is
+/// written whenever it exists. `grep -qF` keeps a re-run from stacking duplicates; the
+/// `grep||echo` is braced so a failed setup can't fall through to a blind append.
 pub fn install_authorized_key(ssh: &Ssh, public_key: &str) -> Result<(), SshError> {
     let key = public_key.trim();
-    // grep -qF: fixed-string, quiet; appends only when absent. Single remote shell command.
+    // `chmod go-w` (not a fixed mode) only strips group/other write — what both daemons
+    // require — so an existing file's read bits, e.g. Control4's 644 on /etc/.ssh, are left
+    // as found.
     let script = format!(
-        "mkdir -p /home/root/.ssh && chmod 700 /home/root/.ssh && \
-         touch /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys && \
-         grep -qF {key:?} /home/root/.ssh/authorized_keys || echo {key:?} >> /home/root/.ssh/authorized_keys"
+        "add() {{ \
+           d=\"$1\"; mkdir -p \"$d\" && chmod go-w \"$d\" && \
+           touch \"$d/authorized_keys\" && chmod go-w \"$d/authorized_keys\" && \
+           {{ grep -qF {key:?} \"$d/authorized_keys\" || echo {key:?} >> \"$d/authorized_keys\"; }}; \
+         }}; \
+         add \"$HOME/.ssh\"; \
+         [ -d /etc/.ssh ] && add /etc/.ssh; \
+         true"
     );
     ssh.run(&script, true).map(|_| ())
 }
+
+/// An OS-entropy RNG that satisfies ssh-key's `rand_core` (0.10) `CryptoRng`, for one-time
+/// key generation. Backed by `getrandom`, so no extra `rand` version is pulled in.
+struct OsRng;
+
+impl russh::keys::ssh_key::rand_core::TryRng for OsRng {
+    type Error = std::convert::Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        let mut b = [0u8; 4];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u32::from_ne_bytes(b))
+    }
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        let mut b = [0u8; 8];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u64::from_ne_bytes(b))
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        getrandom::fill(dst).expect("OS entropy source");
+        Ok(())
+    }
+}
+impl russh::keys::ssh_key::rand_core::TryCryptoRng for OsRng {}
 
 /// Turn password SSH back off and reload sshd — the reverse of the OS-4.2 bootstrap, for a
 /// takeover revert. Only flips the `PasswordAuthentication yes` the bootstrap set, so a box
@@ -269,86 +442,33 @@ pub fn disable_password_auth(ssh: &Ssh) -> Result<(), SshError> {
     .map(|_| ())
 }
 
-/// A login refusal (ssh's own exit 255 with an auth message), as opposed to a remote
-/// command that genuinely failed — only the former is retried.
-fn spurious_refusal(status: &std::process::ExitStatus, stderr: &[u8]) -> bool {
-    if status.code() != Some(255) {
-        return false;
-    }
-    let e = String::from_utf8_lossy(stderr);
-    e.contains("Permission denied") || e.contains("Authentication failed")
-}
-
-/// Find a program on PATH (honouring PATHEXT on Windows, where a bare name is not a file).
-/// Directories a GUI app launched from Finder/Explorer won't have on PATH but where the
-/// helper is commonly installed. A double-clicked .app gets the bare launchd PATH
-/// (`/usr/bin:/bin:/usr/sbin:/sbin`), so Homebrew's `sshpass` is invisible without this.
-fn well_known_bin_dirs() -> Vec<std::path::PathBuf> {
-    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if cfg!(windows) {
-        for env in ["ProgramFiles", "ProgramFiles(x86)"] {
-            if let Some(base) = std::env::var_os(env) {
-                dirs.push(std::path::Path::new(&base).join("PuTTY"));
-            }
-        }
-    } else {
-        for d in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin", "/snap/bin"] {
-            dirs.push(d.into());
-        }
-    }
-    dirs
-}
-
-fn which(prog: &str) -> Option<std::path::PathBuf> {
-    let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE;.BAT;.CMD".into())
-            .split(';')
-            .map(|e| e.to_ascii_lowercase())
-            .collect()
-    } else {
-        vec![]
-    };
-    let in_dir = |dir: &std::path::Path| -> Option<std::path::PathBuf> {
-        let direct = dir.join(prog);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        exts.iter().find_map(|e| {
-            let p = dir.join(format!("{prog}{e}"));
-            p.is_file().then_some(p)
-        })
-    };
-    // PATH first (respects the user's own setup), then the well-known locations a GUI
-    // launch drops from PATH.
-    std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .chain(well_known_bin_dirs())
-        .find_map(|dir| in_dir(&dir))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use russh::keys::Algorithm;
 
     #[test]
-    fn key_auth_uses_ssh_with_legacy_opts() {
-        let (prog, args) =
-            command_line("root", "10.0.0.5", &Auth::Key("/k/id".into())).unwrap();
-        assert_eq!(prog, "ssh");
-        assert_eq!(args[0], "-i");
-        assert_eq!(args[1], "/k/id");
-        assert!(args.iter().any(|a| a == "HostKeyAlgorithms=+ssh-rsa"));
-        assert_eq!(args.last().unwrap(), "root@10.0.0.5");
+    fn generated_keypair_is_rsa_and_round_trips() {
+        let (pem, public) = generate_keypair("openComposer@test").unwrap();
+        assert!(public.starts_with("ssh-rsa "), "public: {public}");
+        assert!(public.contains("openComposer@test"));
+        // The stored PEM decodes back to a usable private key — what `Auth::KeyPem` does.
+        let key = PrivateKey::from_openssh(&pem).unwrap();
+        assert_eq!(key.public_key().to_openssh().unwrap(), public);
     }
 
     #[test]
-    fn agent_auth_is_plain_ssh() {
-        let (prog, args) = command_line("root", "h", &Auth::Agent).unwrap();
-        assert_eq!(prog, "ssh");
-        assert_eq!(args.last().unwrap(), "root@h");
-        assert!(args.iter().any(|a| a == "KexAlgorithms=+diffie-hellman-group1-sha1,diffie-hellman-group14-sha1"));
+    fn preferred_offers_both_modern_and_legacy() {
+        let p = preferred();
+        // Modern (what a Dropbear-2020 box negotiates).
+        assert!(p.kex.contains(&kex::CURVE25519));
+        assert!(p.cipher.contains(&cipher::CHACHA20_POLY1305));
+        // Legacy (what an old controller only speaks) is offered too.
+        assert!(p.kex.contains(&kex::DH_G14_SHA1));
+        assert!(p.cipher.contains(&cipher::AES_256_CTR));
+        assert!(p.mac.contains(&mac::HMAC_SHA1));
+        // Host keys include bare ssh-rsa for old boxes.
+        assert!(p.key.contains(&Algorithm::Rsa { hash: None }));
     }
 
     #[test]
@@ -358,7 +478,10 @@ mod tests {
 
         // Derived era, dealer pw + a Control4 MAC: dealer, then derived, then factory.
         let c = candidates(TakeoverEra::Derived, Some("dealerpw"), Some(mac));
-        let pw = |a: &Auth| match a { Auth::Password(p) => p.clone(), _ => String::new() };
+        let pw = |a: &Auth| match a {
+            Auth::Password(p) => p.clone(),
+            _ => String::new(),
+        };
         assert_eq!(pw(&c[0].1), "dealerpw");
         assert_eq!(pw(&c[2].1), FACTORY_PASSWORD);
         assert_eq!(c.len(), 3);
@@ -371,26 +494,5 @@ mod tests {
         // A non-Control4 MAC contributes no derived password.
         let c = candidates(TakeoverEra::Derived, None, Some("ac:de:48:00:11:22"));
         assert_eq!(c.len(), 1);
-    }
-
-    // Password auth needs sshpass/plink on PATH, which CI may lack, so assert only the
-    // shape when the helper happens to be present — never fail for its absence.
-    #[test]
-    fn password_auth_shape_when_helper_present() {
-        match command_line("root", "h", &Auth::Password("pw".into())) {
-            Ok((prog, args)) => {
-                // prog is the resolved absolute path to the helper, not the bare name.
-                if cfg!(windows) {
-                    assert!(prog.to_lowercase().ends_with("plink.exe") || prog.ends_with("plink"));
-                    assert!(args.iter().any(|a| a == "-pw"));
-                } else {
-                    assert!(prog.ends_with("/sshpass") || prog == "sshpass");
-                    assert_eq!(args[0], "-p");
-                    assert_eq!(args[2], "ssh");
-                }
-            }
-            Err(SshError::NoHelper) => {} // helper not installed here; fine
-            Err(e) => panic!("unexpected: {e}"),
-        }
     }
 }

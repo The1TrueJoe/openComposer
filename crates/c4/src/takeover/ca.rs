@@ -24,13 +24,17 @@
 //! `private.key`) and issuing under it leaves a 1024-bit CA in the chain — fine for a 3.x
 //! controller, refused by a 4.2+ one. Check an adopted CA with [`rsa_key_bits`].
 
+use std::path::Path;
+
 use rand::rngs::OsRng;
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
-    IsCa, KeyUsagePurpose, SignatureAlgorithm,
+    IsCa, KeyUsagePurpose, RemoteKeyPair, SignatureAlgorithm,
 };
-use rsa::RsaPrivateKey;
-use rsa::pkcs8::{EncodePrivateKey, LineEnding};
+use rsa::pkcs1::{DecodeRsaPrivateKey, EncodeRsaPublicKey};
+use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
+use rsa::traits::PublicKeyParts;
+use rsa::{RsaPrivateKey, RsaPublicKey};
 
 /// RSA 2048, SHA-256 — the signature algorithm for every cert this module makes.
 fn sign_algo() -> &'static SignatureAlgorithm {
@@ -59,6 +63,57 @@ pub(crate) fn lf(pem: String) -> String {
 fn generate_rsa_pem() -> Result<String> {
     let key = RsaPrivateKey::new(&mut OsRng, 2048).map_err(|e| CaError::KeyGen(e.to_string()))?;
     Ok(key.to_pkcs8_pem(LineEnding::LF).map_err(|e| CaError::KeyGen(e.to_string()))?.to_string())
+}
+
+/// An RSA private key that signs through the pure-Rust `rsa` crate instead of rcgen's ring
+/// backend. Control4's older CAs are RSA-1024, which ring refuses to sign with ("key too
+/// small"); the CA is what controllers already trust, so we have to sign leaves under it.
+struct RsaRemote {
+    key: RsaPrivateKey,
+    /// The RSA public key as PKCS#1 `RSAPublicKey` DER — the raw bytes rcgen wraps into the
+    /// SubjectPublicKeyInfo (it adds the algorithm identifier and bit-string itself).
+    public_der: Vec<u8>,
+}
+
+impl RemoteKeyPair for RsaRemote {
+    fn public_key(&self) -> &[u8] {
+        &self.public_der
+    }
+
+    fn sign(&self, msg: &[u8]) -> std::result::Result<Vec<u8>, rcgen::Error> {
+        use rsa::signature::{SignatureEncoding, Signer};
+        // PKCS#1 v1.5 over SHA-256 = PKCS_RSA_SHA256, matching `sign_algo`.
+        let signing_key = rsa::pkcs1v15::SigningKey::<sha2_10::Sha256>::new(self.key.clone());
+        let sig = signing_key.try_sign(msg).map_err(|_| rcgen::Error::RemoteKeyError)?;
+        Ok(sig.to_vec())
+    }
+
+    fn algorithm(&self) -> &'static SignatureAlgorithm {
+        sign_algo()
+    }
+}
+
+/// An rcgen signing key for a CA's private key PEM. Uses ring for ordinary (>= 2048-bit)
+/// keys, and falls back to the pure-Rust signer for short legacy keys ring rejects.
+fn ca_keypair(key_pem: &str) -> Result<rcgen::KeyPair> {
+    if let Ok(kp) = rcgen::KeyPair::from_pkcs8_pem_and_sign_algo(key_pem, sign_algo()) {
+        return Ok(kp);
+    }
+    let key = load_rsa_key(key_pem)?;
+    let public_der = RsaPublicKey::from(&key)
+        .to_pkcs1_der()
+        .map_err(|e| CaError::Load(e.to_string()))?
+        .as_bytes()
+        .to_vec();
+    rcgen::KeyPair::from_remote(Box::new(RsaRemote { key, public_der }))
+        .map_err(|e| CaError::Load(e.to_string()))
+}
+
+/// Load an RSA private key PEM in either PKCS#8 or PKCS#1 encoding.
+fn load_rsa_key(key_pem: &str) -> Result<RsaPrivateKey> {
+    RsaPrivateKey::from_pkcs8_pem(key_pem)
+        .or_else(|_| RsaPrivateKey::from_pkcs1_pem(key_pem))
+        .map_err(|e| CaError::Load(format!("key: {e}")))
 }
 
 fn dn(cn: &str) -> DistinguishedName {
@@ -92,18 +147,29 @@ impl Ca {
 
     /// Load an existing CA from its private key and certificate PEM (e.g. a Gary `Certs`
     /// folder's `private.key` + `public.pem`), so issued certs chain to what controllers
-    /// already trust.
+    /// already trust. The key may be PKCS#8 (`BEGIN PRIVATE KEY`) or PKCS#1
+    /// (`BEGIN RSA PRIVATE KEY`, what openssl writes by default); it is stored as PKCS#8,
+    /// which is what signing needs.
     ///
     /// Caveat for OS 4.2+: the adopted CA's own key is kept as-is, so a legacy 1024-bit CA stays
     /// 1024-bit in the chain and a Modern-era Director will reject it ([`rsa_key_bits`] /
     /// [`crate::dialect::Dialect::min_client_key_bits`]); generate a fresh CA for those instead.
     pub fn adopt(cert_pem: &str, key_pem: &str) -> Result<Self> {
-        // Confirm the key loads and the cert parses, and recover the CA's CN for labels.
-        rcgen::KeyPair::from_pkcs8_pem_and_sign_algo(key_pem, sign_algo())
-            .map_err(|e| CaError::Load(format!("key: {e}")))?;
+        let key_pem = normalize_rsa_key_pem(key_pem)?;
+        // Confirm the key loads for signing and the cert parses; recover the CA's CN for labels.
+        ca_keypair(&key_pem)?;
         let cn = common_name_of(cert_pem)
             .ok_or_else(|| CaError::Load("certificate has no Common Name".into()))?;
-        Ok(Self { key_pem: key_pem.to_string(), cert_pem: cert_pem.to_string(), cn })
+        Ok(Self { key_pem, cert_pem: lf(cert_pem.to_string()), cn })
+    }
+
+    /// Find the one CA certificate in a folder that has its private key beside it, by
+    /// content rather than by file name: a folder may hold several certs (Control4's own
+    /// CA chain, a client cert) and several keys, under any names. Picks the first cert
+    /// that is a CA and whose RSA modulus matches a key in the same folder, and adopts it.
+    pub fn from_dir(dir: &Path) -> Result<Self> {
+        let (cert_pem, key_pem) = find_ca_in_dir(dir)?;
+        Self::adopt(&cert_pem, &key_pem)
     }
 
     /// The CA certificate, to append to a controller's trust chain.
@@ -125,8 +191,7 @@ impl Ca {
     /// `Composer_` for a controller to accept it as a Composer client. The certificate is a
     /// non-CA client+server-auth leaf, matching what the controllers expect.
     pub fn issue_composer(&self, cn: &str) -> Result<Issued> {
-        let ca_key = rcgen::KeyPair::from_pkcs8_pem_and_sign_algo(&self.key_pem, sign_algo())
-            .map_err(|e| CaError::Load(e.to_string()))?;
+        let ca_key = ca_keypair(&self.key_pem)?;
         let ca_params = CertificateParams::from_ca_cert_pem(&self.cert_pem)
             .map_err(|e| CaError::Load(e.to_string()))?;
         let ca_cert = ca_params.self_signed(&ca_key).map_err(|e| CaError::Load(e.to_string()))?;
@@ -176,6 +241,147 @@ pub fn common_name_of(pem: &str) -> Option<String> {
     let (_, p) = x509_parser::pem::parse_x509_pem(pem.as_bytes()).ok()?;
     let (_, cert) = X509Certificate::from_der(&p.contents).ok()?;
     cert.subject().iter_common_name().next()?.as_str().ok().map(str::to_string)
+}
+
+/// Re-encode an RSA private key PEM as PKCS#8. Accepts PKCS#8 (`BEGIN PRIVATE KEY`) as-is
+/// and PKCS#1 (`BEGIN RSA PRIVATE KEY`, openssl's default), which rcgen's loader rejects.
+fn normalize_rsa_key_pem(key_pem: &str) -> Result<String> {
+    let key = load_rsa_key(key_pem)?;
+    Ok(key.to_pkcs8_pem(LineEnding::LF).map_err(|e| CaError::Load(e.to_string()))?.to_string())
+}
+
+/// Big-endian RSA modulus of a private key PEM (PKCS#1 or PKCS#8), leading zeros trimmed.
+fn key_modulus(key_pem: &str) -> Option<Vec<u8>> {
+    Some(trim_leading_zeros(&load_rsa_key(key_pem).ok()?.n().to_bytes_be()))
+}
+
+/// Big-endian RSA modulus of a certificate's public key, leading zeros trimmed; `None` if
+/// the cert doesn't parse or isn't RSA.
+fn cert_modulus(cert_pem: &str) -> Option<Vec<u8>> {
+    use x509_parser::prelude::*;
+    use x509_parser::public_key::PublicKey;
+    let (_, p) = x509_parser::pem::parse_x509_pem(cert_pem.as_bytes()).ok()?;
+    let (_, cert) = X509Certificate::from_der(&p.contents).ok()?;
+    match cert.public_key().parsed().ok()? {
+        PublicKey::RSA(rsa) => Some(trim_leading_zeros(rsa.modulus)),
+        _ => None,
+    }
+}
+
+/// Whether a certificate's public key and a private key are the same RSA key pair.
+pub fn key_matches_cert(cert_pem: &str, key_pem: &str) -> bool {
+    match (cert_modulus(cert_pem), key_modulus(key_pem)) {
+        (Some(a), Some(b)) => !a.is_empty() && a == b,
+        _ => false,
+    }
+}
+
+fn trim_leading_zeros(b: &[u8]) -> Vec<u8> {
+    let start = b.iter().position(|&x| x != 0).unwrap_or(b.len());
+    b[start..].to_vec()
+}
+
+/// Whether the first certificate in `pem` is a CA (basic constraints CA:TRUE).
+fn is_ca_cert(cert_pem: &str) -> bool {
+    use x509_parser::prelude::*;
+    (|| {
+        let (_, p) = x509_parser::pem::parse_x509_pem(cert_pem.as_bytes()).ok()?;
+        let (_, cert) = X509Certificate::from_der(&p.contents).ok()?;
+        Some(cert.is_ca())
+    })()
+    .unwrap_or(false)
+}
+
+/// Every PEM block in `text` whose header names a private key (PKCS#1 `RSA PRIVATE KEY`,
+/// PKCS#8 `PRIVATE KEY`, or `EC PRIVATE KEY`), each returned as its own PEM string.
+fn private_key_blocks(text: &str) -> Vec<String> {
+    pem_blocks(text).into_iter().filter(|b| b.contains("PRIVATE KEY")).collect()
+}
+
+/// Every certificate PEM block in `text`.
+fn certificate_blocks(text: &str) -> Vec<String> {
+    pem_blocks(text).into_iter().filter(|b| b.contains("BEGIN CERTIFICATE")).collect()
+}
+
+/// Split PEM text into individual `-----BEGIN X----- … -----END X-----` blocks.
+fn pem_blocks(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur: Option<String> = None;
+    for line in text.lines() {
+        if line.starts_with("-----BEGIN ") {
+            cur = Some(String::new());
+        }
+        if let Some(buf) = cur.as_mut() {
+            buf.push_str(line);
+            buf.push('\n');
+            if line.starts_with("-----END ") {
+                out.push(std::mem::take(buf));
+                cur = None;
+            }
+        }
+    }
+    out
+}
+
+/// Scan a folder for a CA certificate that has its matching private key present, by
+/// content (not by file name). Returns `(ca_cert_pem, key_pem)`. Errors name what was
+/// missing so the owner knows whether the folder had no CA at all or a CA without its key.
+pub fn find_ca_in_dir(dir: &Path) -> Result<(String, String)> {
+    let (certs, keys) = read_certs_and_keys(dir)?;
+    let ca_certs: Vec<&String> = certs.iter().filter(|c| is_ca_cert(c)).collect();
+    if ca_certs.is_empty() {
+        return Err(CaError::Load(format!("no CA certificate in {}", dir.display())));
+    }
+    for cert in &ca_certs {
+        if let Some(key) = keys.iter().find(|k| key_matches_cert(cert, k)) {
+            return Ok(((*cert).clone(), key.clone()));
+        }
+    }
+    Err(CaError::Load(format!(
+        "found {} CA certificate(s) in {} but none had a matching private key in the folder",
+        ca_certs.len(),
+        dir.display()
+    )))
+}
+
+/// A ready-to-use client identity in a folder: a non-CA (leaf) certificate with its matching
+/// private key present, needing no password. This is what a jailbreak folder's `composer.pem`
+/// + `composer.key` are. Returns `(cert_pem, key_pem)`, preferring a cert whose common name
+/// looks like a Composer client (`Composer…`). `None` if the folder has no such pair — then
+/// the caller mints one from a CA ([`find_ca_in_dir`]) instead. Used in preference to minting
+/// because it also covers folders that carry the client cert but not the CA's private key.
+pub fn find_client_identity_in_dir(dir: &Path) -> Option<(String, String)> {
+    let (certs, keys) = read_certs_and_keys(dir).ok()?;
+    let mut leaves: Vec<&String> = certs.iter().filter(|c| !is_ca_cert(c)).collect();
+    // Prefer a cert that names itself a Composer client.
+    leaves.sort_by_key(|c| {
+        let composer = common_name_of(c).is_some_and(|cn| cn.to_ascii_lowercase().contains("composer"));
+        !composer
+    });
+    for cert in leaves {
+        if let Some(key) = keys.iter().find(|k| key_matches_cert(cert, k)) {
+            return Some((cert.clone(), key.clone()));
+        }
+    }
+    None
+}
+
+/// Read every certificate and private-key PEM block from the files in a folder.
+fn read_certs_and_keys(dir: &Path) -> Result<(Vec<String>, Vec<String>)> {
+    let mut certs: Vec<String> = Vec::new();
+    let mut keys: Vec<String> = Vec::new();
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| CaError::Load(format!("can't read {}: {e}", dir.display())))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        certs.extend(certificate_blocks(&text));
+        keys.extend(private_key_blocks(&text));
+    }
+    Ok((certs, keys))
 }
 
 #[cfg(test)]
@@ -242,5 +448,131 @@ mod tests {
         let issued = ca.issue_composer("Composer_id").unwrap();
         crate::soap::Identity::from_pem(issued.cert_pem.as_bytes(), issued.key_pem.as_bytes())
             .expect("issued cert+key should load as an Identity");
+    }
+
+    /// Re-encode a PKCS#8 key PEM as PKCS#1 (`BEGIN RSA PRIVATE KEY`), as openssl writes
+    /// and as the folder we're adopting from has it.
+    fn to_pkcs1(key_pem: &str) -> String {
+        use rsa::pkcs1::EncodeRsaPrivateKey;
+        let key = RsaPrivateKey::from_pkcs8_pem(key_pem).unwrap();
+        key.to_pkcs1_pem(LineEnding::LF).unwrap().to_string()
+    }
+
+    #[test]
+    fn adopt_accepts_a_pkcs1_key() {
+        let original = Ca::generate("PKCS1 CA").unwrap();
+        let pkcs1_key = to_pkcs1(original.key_pem());
+        assert!(pkcs1_key.contains("BEGIN RSA PRIVATE KEY"));
+        // adopt must take the PKCS#1 key and still be able to sign under it.
+        let adopted = Ca::adopt(original.cert_pem(), &pkcs1_key).unwrap();
+        assert!(adopted.key_pem().contains("BEGIN PRIVATE KEY"), "stored as PKCS#8");
+        adopted.issue_composer("Composer_pkcs1").expect("issues under a PKCS#1-sourced CA");
+    }
+
+    #[test]
+    fn key_matches_only_its_own_cert() {
+        let a = Ca::generate("A").unwrap();
+        let b = Ca::generate("B").unwrap();
+        assert!(key_matches_cert(a.cert_pem(), a.key_pem()));
+        assert!(!key_matches_cert(a.cert_pem(), b.key_pem()));
+        // A PKCS#1 copy of the key still matches.
+        assert!(key_matches_cert(a.cert_pem(), &to_pkcs1(a.key_pem())));
+    }
+
+    #[test]
+    fn find_ca_in_dir_picks_the_ca_with_its_key_among_distractors() {
+        let ca = Ca::generate("The CA").unwrap();
+        let leaf = ca.issue_composer("Composer_leaf").unwrap(); // a non-CA cert + key
+        let other = Ca::generate("Unrelated CA").unwrap(); // a CA whose key is absent
+
+        let dir = std::env::temp_dir().join(format!("oc-findca-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Arbitrary file names, and the CA's key only as PKCS#1, like a real openssl folder.
+        std::fs::write(dir.join("ca_cert.pem"), ca.cert_pem()).unwrap();
+        std::fs::write(dir.join("ca.pem"), to_pkcs1(ca.key_pem())).unwrap();
+        std::fs::write(dir.join("client.pem"), &leaf.cert_pem).unwrap();
+        std::fs::write(dir.join("client.key"), &leaf.key_pem).unwrap();
+        std::fs::write(dir.join("other-ca.pem"), other.cert_pem()).unwrap();
+        std::fs::write(dir.join("notes.txt"), "not a pem").unwrap();
+
+        let (cert, key) = find_ca_in_dir(&dir).unwrap();
+        assert_eq!(common_name_of(&cert).as_deref(), Some("The CA"));
+        assert!(key_matches_cert(&cert, &key));
+        // And it adopts and signs.
+        let adopted = Ca::from_dir(&dir).unwrap();
+        assert_eq!(adopted.common_name(), "The CA");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn issues_under_a_legacy_rsa_1024_ca_that_ring_rejects() {
+        // Control4's older CAs are RSA-1024, which rcgen's ring backend won't sign with.
+        // Build such a CA and confirm we can still issue a usable leaf under it.
+        let key = RsaPrivateKey::new(&mut OsRng, 1024).unwrap();
+        let key_pem = key.to_pkcs8_pem(LineEnding::LF).unwrap().to_string();
+        // ring refuses this key outright; our signer must not.
+        assert!(rcgen::KeyPair::from_pkcs8_pem_and_sign_algo(&key_pem, sign_algo()).is_err());
+
+        let kp = ca_keypair(&key_pem).unwrap();
+        let mut params = CertificateParams::new(vec!["Legacy 1024 CA".to_string()]).unwrap();
+        params.distinguished_name = dn("Legacy 1024 CA");
+        params.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca_cert_pem = params.self_signed(&kp).unwrap().pem();
+
+        let ca = Ca::adopt(&ca_cert_pem, &key_pem).unwrap();
+        let issued = ca.issue_composer("Composer_legacy").unwrap();
+        // The leaf chains to the 1024-bit CA and loads as a TLS identity.
+        assert_eq!(parsed(&issued.cert_pem).issuer().to_string(), parsed(&ca_cert_pem).subject().to_string());
+        crate::soap::Identity::from_pem(issued.cert_pem.as_bytes(), issued.key_pem.as_bytes())
+            .expect("leaf under a 1024-bit CA should load as an Identity");
+    }
+
+    #[test]
+    fn find_client_identity_prefers_the_composer_leaf() {
+        let ca = Ca::generate("Jailbreak CA").unwrap();
+        let composer = ca.issue_composer("Composer_GarryJailbreak").unwrap();
+        let other = ca.issue_composer("Composer_other").unwrap(); // also a leaf
+
+        let dir = std::env::temp_dir().join(format!("oc-clientid-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The CA (cert only, no key here), plus two client leaves with their keys, odd names.
+        std::fs::write(dir.join("public.pem"), ca.cert_pem()).unwrap();
+        std::fs::write(dir.join("composer.pem"), &composer.cert_pem).unwrap();
+        std::fs::write(dir.join("composer.key"), &composer.key_pem).unwrap();
+        std::fs::write(dir.join("zzz.pem"), &other.cert_pem).unwrap();
+        std::fs::write(dir.join("zzz.key"), &other.key_pem).unwrap();
+
+        let (cert, key) = find_client_identity_in_dir(&dir).expect("finds a ready client identity");
+        // A leaf, not the CA, with its matching key, and it loads as an Identity.
+        assert!(!is_ca_cert(&cert));
+        assert!(key_matches_cert(&cert, &key));
+        crate::soap::Identity::from_pem(cert.as_bytes(), key.as_bytes()).unwrap();
+        // The CA cert alone (no leaf key) is never returned as a client identity.
+        assert!(common_name_of(&cert).unwrap().to_lowercase().contains("composer"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn find_client_identity_none_when_only_a_ca() {
+        let ca = Ca::generate("Lonely CA").unwrap();
+        let dir = std::env::temp_dir().join(format!("oc-clientid-none-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("public.pem"), ca.cert_pem()).unwrap();
+        std::fs::write(dir.join("private.key"), ca.key_pem()).unwrap();
+        assert!(find_client_identity_in_dir(&dir).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn find_ca_in_dir_reports_a_ca_without_its_key() {
+        let ca = Ca::generate("Keyless CA").unwrap();
+        let dir = std::env::temp_dir().join(format!("oc-findca-nokey-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ca_cert.pem"), ca.cert_pem()).unwrap();
+        let err = find_ca_in_dir(&dir).unwrap_err().to_string();
+        assert!(err.contains("matching private key"), "{err}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

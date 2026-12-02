@@ -40,11 +40,11 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
   const canRun = host.trim() !== "" && osVersion.trim() !== "" && (!modern || (email.trim() && password));
 
   const adopt = async () => {
-    const folder = await pickDir("Choose the Control4 “Certs” folder (with public.pem and private.key)");
+    const folder = await pickDir("Choose a folder with a CA certificate and its key (e.g. a Control4 “Certs” folder)");
     if (!folder) return;
     try {
-      const cn = await api.adoptGaryCa(folder);
-      toast.success(`Adopted CA “${cn}”`);
+      const r = await api.adoptGaryCa(folder);
+      toast.success(`Adopted CA “${r.ca_cn}” and created a client certificate — ready to connect`);
       ca.reload();
     } catch (e) {
       toast.error(errText(e));
@@ -141,8 +141,8 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
         </span>
         <span className="k" />
         <span className="row">
-          <button className="act small" onClick={adopt}><FolderOpen size={13} strokeWidth={1.8} />Adopt existing CA folder</button>
-          <span className="dim small">a Control4 “Certs” folder with public.pem + private.key</span>
+          <button className="act small" onClick={adopt}><FolderOpen size={13} strokeWidth={1.8} />Adopt a CA folder</button>
+          <span className="dim small">a folder with a CA certificate and its key; issues a client cert and connects to controllers that already trust it</span>
         </span>
       </div>
 

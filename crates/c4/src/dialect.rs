@@ -134,6 +134,7 @@ mod tests {
     fn parses_director_versions() {
         assert_eq!(Version::parse("3.3.3.660628-res").unwrap().to_string(), "3.3.3.660628");
         assert_eq!(Version::parse("2.10.2").unwrap().build, 0);
+        assert_eq!(Version::parse("2026.9.16.642-res").unwrap().to_string(), "2026.9.16.642");
         assert!(Version::parse("3.3.0.1") < Version::parse("3.3.3.1"));
     }
 
@@ -150,6 +151,8 @@ mod tests {
         assert_eq!(era("4.1.9"), TakeoverEra::Derived);
         assert_eq!(era("4.2.1.758346"), TakeoverEra::Modern);
         assert_eq!(era("5.0.0"), TakeoverEra::Modern);
+        // The year-based line (Composer/OS 2024.x onward) is Modern: the major is the year.
+        assert_eq!(era("2026.9.16.642-res"), TakeoverEra::Modern);
     }
 
     #[test]

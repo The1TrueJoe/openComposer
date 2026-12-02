@@ -30,6 +30,7 @@ type Method = "network" | "sidecar" | "address";
 type Step =
   | { kind: "method" }
   | { kind: "controller"; method: Method }
+  | { kind: "blocked"; target: Target; why: string | null }
   | { kind: "certificate"; target: Target; why: string | null }
   | { kind: "takeover"; target: Target }
   | { kind: "connecting"; target: Target };
@@ -79,7 +80,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
   /** `haveCert` skips the up-front check right after an import, before status refreshes. */
   const connect = async (t: Target, haveCert = status.identity.loaded) => {
     if (!haveCert) {
-      setStep({ kind: "certificate", target: t, why: null });
+      setStep({ kind: "blocked", target: t, why: null });
       return;
     }
     setStep({ kind: "connecting", target: t });
@@ -94,7 +95,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
       const msg = errText(e);
       toast.error(msg);
       if (NEEDS_CERT.test(msg)) {
-        setStep({ kind: "certificate", target: t, why: msg });
+        setStep({ kind: "blocked", target: t, why: msg });
       } else {
         setErrors((x) => ({ ...x, [t.id]: msg }));
         setStep({ kind: "controller", method: lastMethod });
@@ -295,6 +296,29 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
           <BackFoot onBack={() => setStep({ kind: "method" })} />
         </>}
 
+        {step.kind === "blocked" && <>
+          <h1>Set up access to {step.target.name}</h1>
+          <p className="lede">
+            openComposer needs permission to talk to this controller. Set it up once and it
+            connects on its own from then on. Only do this on a controller you own.
+          </p>
+          <button className="act primary" style={{ marginTop: 4 }} onClick={() => setStep({ kind: "takeover", target: step.target })}>
+            <Plug size={15} strokeWidth={1.8} />Set up access
+          </button>
+          <details className="advanced" style={{ marginTop: 20 }}>
+            <summary className="dim small">Advanced — I already have certificate files</summary>
+            <p className="dim small" style={{ marginTop: 10 }}>
+              If you have a controller “Certs” folder (from a Control4 jailbreak — a
+              <code>composer.pem</code>/<code>composer.key</code> pair, or a certificate authority
+              it was set up with), point openComposer at it and it will connect with no further setup.
+            </p>
+            <button className="act small" onClick={() => setStep({ kind: "certificate", target: step.target, why: step.why })}>
+              <KeyRound size={13} strokeWidth={1.8} />Use certificate files
+            </button>
+          </details>
+          <BackFoot onBack={() => setStep({ kind: "controller", method: lastMethod })} />
+        </>}
+
         {step.kind === "certificate" && <>
           <h1>Certificate for {step.target.name}</h1>
           <p className="lede">
@@ -302,7 +326,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
               ? <>The controller refused the connection ({step.why}). Use a client certificate it trusts.</>
               : <>Controllers only talk to a client holding a certificate they trust: a <code>.pem</code> with its <code>.key</code>, or a <code>.p12</code>. openComposer doesn't include one.</>}
           </p>
-          <CertificateForm identity={status.identity} onChanged={() => { onChanged(); void connect(step.target, true); }} />
+          <CertificateForm identity={status.identity} onChanged={() => { onChanged(); void connect(step.target, true); }} onTakeover={() => setStep({ kind: "takeover", target: step.target })} />
           <p className="dim small" style={{ marginTop: 12 }}>
             No certificate the controller trusts? If you own this controller, you can{" "}
             <button className="link" onClick={() => setStep({ kind: "takeover", target: step.target })}>take it over</button>{" "}
@@ -312,17 +336,17 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
         </>}
 
         {step.kind === "takeover" && <>
-          <h1>Take over {step.target.name}</h1>
+          <h1>Set up access to {step.target.name}</h1>
           <p className="lede">
-            Install openComposer's own certificate authority on this controller so the certificate it
-            issues is trusted — no dealer certificate needed. Only do this on a controller you own.
+            openComposer sets up its own access on this controller so it's trusted — no dealer
+            certificate needed. Only do this on a controller you own.
           </p>
           <Takeover
             onChanged={onChanged}
             initialHost={directors.find((d) => d.id === step.target.id)?.host}
-            onDone={() => setStep({ kind: "certificate", target: step.target, why: null })}
+            onDone={() => { onChanged(); void connect(step.target, true); }}
           />
-          <BackFoot onBack={() => setStep({ kind: "certificate", target: step.target, why: null })} />
+          <BackFoot onBack={() => setStep({ kind: "blocked", target: step.target, why: null })} />
         </>}
 
         {step.kind === "connecting" && (

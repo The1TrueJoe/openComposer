@@ -1,7 +1,7 @@
 /** The two things openComposer needs before it can talk to anything — a client certificate and
  *  a Director — shared by the connect wizard and Settings. */
 
-import { FileKey2, KeyRound, Radar, Plus, ShieldCheck } from "lucide-react";
+import { FileKey2, KeyRound, Plug, Radar, Plus, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type AccessMode, type Announcement, type FoundCert, type IdentityStatus } from "../api";
@@ -18,11 +18,15 @@ export const MODES: { value: AccessMode; label: string }[] = [
 
 /** Certificate files by drag-and-drop or picking: a .pem + its .key (a lone
  *  .pem brings the .key beside it), or a .p12, which then asks for its password. */
-export function CertificateForm({ identity, onChanged }: { identity: IdentityStatus; onChanged: () => void }) {
+export function CertificateForm({ identity, onChanged, onTakeover }: { identity: IdentityStatus; onChanged: () => void; onTakeover?: () => void }) {
   const [needsPassword, setNeedsPassword] = useState<string[] | null>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the picked file is Composer's own stock export, which is locked with a
+  // password Composer keeps in Windows (DPAPI) — it can't be opened here, so we steer to
+  // the SSH takeover instead of leaving the owner stuck at a password prompt.
+  const [locked, setLocked] = useState(false);
   // Certificates Composer already has on this computer — offered so the owner reuses their
   // dealer identity rather than exporting it. A .p12 still asks for its password below.
   const [found, setFound] = useState<FoundCert[]>([]);
@@ -32,6 +36,7 @@ export function CertificateForm({ identity, onChanged }: { identity: IdentitySta
     if (!paths.length) return;
     setBusy(true);
     setError(null);
+    setLocked(false);
     try {
       await api.importFiles(paths, pw);
       toast.success(opts.auto ? "Using the certificate Composer already has on this computer" : "Certificate imported");
@@ -40,7 +45,14 @@ export function CertificateForm({ identity, onChanged }: { identity: IdentitySta
       onChanged();
     } catch (e) {
       const msg = errText(e);
+      // Composer's own export lives under AppData\Control4\Composer and is sealed with a
+      // Windows-stored password, so it fails to open ("MAC tag mismatch") whatever is typed.
+      const stock = paths.some((p) => /\.(p12|pfx)$/i.test(p) && /appdata|control4[\\/]+composer/i.test(p));
+      const macMismatch = /mac tag mismatch/i.test(msg);
       if (msg.startsWith("NEEDS_PASSWORD")) setNeedsPassword(paths);
+      else if (macMismatch && stock) { setLocked(true); setNeedsPassword(null); setPassword(""); }
+      // A non-stock .p12 that won't open is most likely a wrong password — let them retry.
+      else if (macMismatch) setError("That password didn't open the file. Double-check it and try again.");
       // On an automatic attempt, fall back to the manual options quietly rather than
       // flashing an error — the owner can still pick a certificate by hand.
       else if (!opts.auto) setError(msg);
@@ -109,6 +121,21 @@ export function CertificateForm({ identity, onChanged }: { identity: IdentitySta
         <button className="act" disabled={busy} onClick={choose}><FileKey2 size={14} strokeWidth={1.8} />Choose files…</button>
       </div>
       {error && <p className="err">{error}</p>}
+      {locked && (
+        <div className="cert-locked">
+          <b>That's Composer's own export — it can't be opened here.</b>
+          <span className="dim small">
+            Its password is stored inside Windows, not one you can type. Set up access over SSH instead:
+            openComposer installs its own certificate, so no export is needed. Make sure SSH is enabled on
+            the controller first.
+          </span>
+          {onTakeover && (
+            <button className="act primary" onClick={onTakeover}>
+              <Plug size={14} strokeWidth={1.8} />Set up access
+            </button>
+          )}
+        </div>
+      )}
       {needsPassword && (
         <form className="row p12" onSubmit={(e) => { e.preventDefault(); void importPaths(needsPassword, password); }}>
           <KeyRound size={14} strokeWidth={1.8} className="dim" />
