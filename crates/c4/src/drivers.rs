@@ -187,17 +187,28 @@ pub struct LocalDriver {
     pub size: u64,
 }
 
+/// The declarative `driver.xml` text of a driver file, by extension: a `.c4z`/`.c4w`-named zip
+/// carries it as the `driver.xml` entry (alongside Lua and images, which we never read); a
+/// `.c4i` *is* the document. Returns `None` if a zip has no `driver.xml` or the bytes aren't the
+/// expected container. Used by [`LocalDriver::read`] and by [`crate::package`].
+pub fn driver_xml(filename: &str, bytes: &[u8]) -> Option<String> {
+    let name = filename.to_ascii_lowercase();
+    // A `.c4z` is a plain zip. (Director-side `.c4w` files are Windows PE binaries, not zips —
+    // the package loader skips those; this still tries, and fails cleanly, if handed one.)
+    if name.ends_with(".c4z") || bytes.starts_with(b"PK\x03\x04") {
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+        let mut f = z.by_name("driver.xml").ok()?;
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut f, &mut s).ok()?;
+        Some(s)
+    } else {
+        Some(String::from_utf8_lossy(bytes).into_owned())
+    }
+}
+
 impl LocalDriver {
     pub fn read(filename: &str, bytes: &[u8]) -> Option<Self> {
-        let xml = if filename.to_ascii_lowercase().ends_with(".c4z") {
-            let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
-            let mut f = z.by_name("driver.xml").ok()?;
-            let mut s = String::new();
-            std::io::Read::read_to_string(&mut f, &mut s).ok()?;
-            s
-        } else {
-            String::from_utf8_lossy(bytes).into_owned()
-        };
+        let xml = driver_xml(filename, bytes)?;
         let doc = roxmltree::Document::parse_with_options(&xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).ok()?;
         let root = doc.descendants().find(|n| n.has_tag_name("devicedata"))?;
         let t = |tag: &str| crate::xml::child_text(root, tag).unwrap_or_default().to_string();
