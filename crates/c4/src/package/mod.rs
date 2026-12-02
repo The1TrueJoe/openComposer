@@ -167,7 +167,8 @@ fn interface_weight(def: &ProxyDef) -> usize {
 /// Parse one driver file into a [`ProxyDef`]. `Ok(None)` for a file that is a valid XML document
 /// but not a driver (no `<devicedata>`); `Err` for one we meant to read but couldn't.
 fn load_manifest(file: &Path, pkg_root: &Path) -> Result<Option<ProxyDef>, String> {
-    let rel = file.strip_prefix(pkg_root).unwrap_or(file).to_string_lossy().into_owned();
+    // `/` on every OS: `source` is shown to people and compared in tests, and a Windows `\` would differ per host.
+    let rel = file.strip_prefix(pkg_root).unwrap_or(file).to_string_lossy().replace('\\', "/");
     let bytes = std::fs::read(file).map_err(|e| format!("{rel}: {e}"))?;
     let filename = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let Some(xml) = crate::drivers::driver_xml(filename, &bytes) else {
