@@ -155,6 +155,37 @@ fn code_lines(p: &Project, code: &[CodeItem], depth: usize, out: &mut Vec<Value>
     }
 }
 
+/// Devices running the given driver files (any driver when `files` is empty), with the version
+/// Director reports and the named properties.
+pub fn instances(p: &Project, cat: &Catalog, files: &[String], properties: &[String]) -> Value {
+    let rows: Vec<Value> = p
+        .items
+        .values()
+        .filter_map(|it| {
+            let driver = it.driver.as_deref()?;
+            if !files.is_empty() && !files.iter().any(|f| f.eq_ignore_ascii_case(driver)) {
+                return None;
+            }
+            if files.is_empty() && !driver.ends_with(".c4z") {
+                return None;
+            }
+            let info = cat.devices.get(&it.id);
+            let props: serde_json::Map<String, Value> = properties
+                .iter()
+                .map(|n| {
+                    let v = it.properties.get(n).cloned().or_else(|| {
+                        info.and_then(|d| d.properties.iter().find(|def| &def.name == n)).and_then(|def| def.default.clone())
+                    });
+                    (n.clone(), v.map(|v| Value::String(masked(n, &v))).unwrap_or(Value::Null))
+                })
+                .collect();
+            Some(json!({ "id": it.id, "name": p.name_of(it.id), "room": p.room_of(it.id).map(|r| r.name.clone()),
+                "driver": driver, "version": info.map(|d| d.version.clone()), "properties": props }))
+        })
+        .collect();
+    Value::Array(rows)
+}
+
 /// Everything about one item: driver, properties (with schema), connections, network
 /// identity, variables, events with their programming, and child proxies.
 pub fn item(p: &Project, cat: &Catalog, id: u32) -> Option<Value> {

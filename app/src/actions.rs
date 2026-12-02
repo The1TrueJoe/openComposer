@@ -542,6 +542,31 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
     Ok(out)
 }
 
+/// Each device running one of `files` (all devices with a driver when empty): its name, room,
+/// driver file, the version Director reports, and the named properties' values. Reads fresh.
+async fn instances(app: &Arc<App>, director: Option<&str>, files: &[String], properties: &[String]) -> AppResult<Value> {
+    let s = app.session(director).await?;
+    let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
+    Ok(views::instances(&snap.project, &cat, files, properties))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InstancesArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Driver files, e.g. ["my_driver.c4z"]. Empty lists every device that runs a driver.
+    #[serde(default)]
+    pub filenames: Vec<String>,
+    /// Property names to include for each device, e.g. ["Driver Status"].
+    #[serde(default)]
+    pub properties: Vec<String>,
+}
+
+pub async fn driver_instances(app: &Arc<App>, a: InstancesArgs) -> AppResult<Value> {
+    let rows = instances(app, a.director.as_deref(), &a.filenames, &a.properties).await?;
+    Ok(json!({ "devices": rows }))
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct UiRequestArgs {
     #[serde(default)]
