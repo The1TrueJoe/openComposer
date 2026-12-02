@@ -302,6 +302,15 @@ impl OpenComposerMcp {
         self.run("ui_request", s, actions::ui_request(&self.app, a)).await
     }
 
+    #[tool(description = "Every device running the given driver files (all .c4z devices when empty): name, room, \
+        driver file, the version Director reports, and the property values you name (e.g. Driver Status). Reads \
+        the project fresh, so it shows an update's result.",
+        annotations(read_only_hint = true))]
+    async fn driver_instances(&self, Parameters(a): Parameters<actions::InstancesArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} file(s)", a.filenames.len());
+        self.run("driver_instances", s, actions::driver_instances(&self.app, a)).await
+    }
+
     #[tool(description = "Read a device/room/proxy with a GET_*/IS_* command and get its reply — how Composer \
         browses a room's audio media (GET_AUDIO_MEDIA, to find and play a station into a room) or reads live \
         settings (GET_VOLUME_LEVEL, IS_MUTED). Read-only, no approval. Non-read commands go through send_command.",
