@@ -16,6 +16,13 @@
 //! Keys are RSA 2048: these controllers' legacy TLS expects RSA, and it matches what the
 //! prior tooling issued. rcgen's ring backend can sign with an RSA key but not generate
 //! one, so the key comes from the `rsa` crate and rcgen builds the X.509 around it.
+//!
+//! 2048 is also a floor, not just a convention: an OS 4.2+ ("Modern") Director rejects a
+//! client-certificate chain containing a key below 2048 bits (TLS `bad_certificate`; see
+//! [`crate::dialect::Dialect::min_client_key_bits`]). [`Ca::generate`] clears it. [`Ca::adopt`]
+//! does **not** change the adopted CA's key, so adopting a legacy 1024-bit CA (e.g. a 3.x "Gary"
+//! `private.key`) and issuing under it leaves a 1024-bit CA in the chain — fine for a 3.x
+//! controller, refused by a 4.2+ one. Check an adopted CA with [`rsa_key_bits`].
 
 use rand::rngs::OsRng;
 use rcgen::{
@@ -86,6 +93,10 @@ impl Ca {
     /// Load an existing CA from its private key and certificate PEM (e.g. a Gary `Certs`
     /// folder's `private.key` + `public.pem`), so issued certs chain to what controllers
     /// already trust.
+    ///
+    /// Caveat for OS 4.2+: the adopted CA's own key is kept as-is, so a legacy 1024-bit CA stays
+    /// 1024-bit in the chain and a Modern-era Director will reject it ([`rsa_key_bits`] /
+    /// [`crate::dialect::Dialect::min_client_key_bits`]); generate a fresh CA for those instead.
     pub fn adopt(cert_pem: &str, key_pem: &str) -> Result<Self> {
         // Confirm the key loads and the cert parses, and recover the CA's CN for labels.
         rcgen::KeyPair::from_pkcs8_pem_and_sign_algo(key_pem, sign_algo())
@@ -149,6 +160,16 @@ pub struct Issued {
     pub key_pem: String,
 }
 
+/// The RSA modulus size, in bits, of the first PKCS#8 private key in `key_pem` (e.g. a CA or
+/// client key). `None` if it isn't a PKCS#8 RSA key. Use it to check a *supplied* or *adopted*
+/// identity against [`crate::dialect::Dialect::min_client_key_bits`] before presenting it to a
+/// Modern-era (OS 4.2+) controller, which refuses a sub-2048-bit chain.
+pub fn rsa_key_bits(key_pem: &str) -> Option<usize> {
+    use rsa::pkcs8::DecodePrivateKey;
+    use rsa::traits::PublicKeyParts;
+    rsa::RsaPrivateKey::from_pkcs8_pem(key_pem).ok().map(|k| k.size() * 8)
+}
+
 /// The Common Name of the first certificate in `pem`, if it parses.
 pub fn common_name_of(pem: &str) -> Option<String> {
     use x509_parser::prelude::*;
@@ -197,6 +218,21 @@ mod tests {
         let leaf = parsed(&issued.cert_pem);
         let ca_cert = parsed(original.cert_pem());
         assert_eq!(leaf.issuer().to_string(), ca_cert.subject().to_string());
+    }
+
+    #[test]
+    fn generated_keys_meet_the_modern_client_key_floor() {
+        // The CA and the issued leaf must be >= 2048-bit so the identity is accepted by an
+        // OS 4.2+ Director (which refuses a sub-2048-bit chain). Locks generation at 2048.
+        let ca = Ca::generate("Modern CA").unwrap();
+        assert_eq!(rsa_key_bits(ca.key_pem()), Some(2048));
+        let issued = ca.issue_composer("Composer_modern").unwrap();
+        assert_eq!(rsa_key_bits(&issued.key_pem), Some(2048));
+
+        let modern = crate::dialect::Dialect::for_version(
+            crate::dialect::Version::parse("4.3.0.766019").unwrap(),
+        );
+        assert!(rsa_key_bits(&issued.key_pem).unwrap() as u32 >= modern.min_client_key_bits());
     }
 
     #[test]
