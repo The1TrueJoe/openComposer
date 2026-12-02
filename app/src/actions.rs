@@ -543,6 +543,119 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct UiRequestArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The driver's device id.
+    pub device: u32,
+    /// The command its UI page sends, e.g. a setup page's request command.
+    pub command: String,
+    /// Params as `{name, type, value}`, exactly as the page sends them.
+    #[serde(default)]
+    pub params: Vec<c4::ops::CodeParam>,
+    /// The command the driver answers with; the call returns once it arrives.
+    #[serde(default)]
+    pub reply: Option<String>,
+    /// Only a reply with a param containing this text counts (a request id, say).
+    #[serde(default)]
+    pub until: Option<String>,
+    /// Seconds to wait for the reply. Default 30, at most 300.
+    #[serde(default)]
+    pub wait_secs: Option<u64>,
+    /// The page's request as a JSON object, for pages that send their arguments as base64 JSON
+    /// in one param (`data_param`). A `request` id is added when it has none, and the call
+    /// waits for, and returns as `reply`, the answer that carries it.
+    #[serde(default)]
+    pub data: Option<serde_json::Map<String, Value>>,
+    /// The param `data` is sent in. Default `DATA`.
+    #[serde(default)]
+    pub data_param: Option<String>,
+}
+
+/// `data` as the page sends it: `(the param, its request id)`.
+fn page_data(mut data: serde_json::Map<String, Value>, param: Option<String>) -> (c4::ops::CodeParam, String) {
+    use base64::Engine;
+    let request = match data.get("request").and_then(Value::as_str) {
+        Some(id) => id.to_string(),
+        None => {
+            let id = uuid::Uuid::new_v4().simple().to_string()[..16].to_string();
+            data.insert("request".into(), json!(id));
+            id
+        }
+    };
+    let value = base64::engine::general_purpose::STANDARD.encode(Value::Object(data).to_string());
+    (c4::ops::CodeParam { name: param.unwrap_or_else(|| "DATA".into()), r#type: "STRING".into(), value }, request)
+}
+
+/// Drive a driver's own UI the way its page does: send the command, return what the driver
+/// pushed back (replies and progress). Like `send_command`, it runs at once: a page's command
+/// operates the driver, and a read-only Director refuses it.
+pub async fn ui_request(app: &Arc<App>, mut a: UiRequestArgs) -> AppResult<Value> {
+    let request = a.data.take().map(|data| {
+        let (param, id) = page_data(data, a.data_param.take());
+        a.params.push(param);
+        id
+    });
+    if a.until.is_none() {
+        a.until = request.clone();
+    }
+    let saved = app.resolve_director(a.director.as_deref())?;
+    app.ensure_writable(&saved)?;
+    let s = app.session(Some(&saved.id)).await?;
+    let wait = Duration::from_secs(a.wait_secs.unwrap_or(30).min(300));
+    // Marked before sending, so a reply that arrives while the command is sent still counts.
+    let mark = s.director.ui.mark();
+    let op = Op::SendCommand { device: a.device, command: a.command.clone(), params: a.params };
+    op.apply(&s.director, None).await?;
+    let (messages, answered) =
+        s.director.ui_replies(a.device, mark, a.reply.as_deref(), a.until.as_deref(), wait).await;
+    // A JSON param is returned parsed, so the caller reads the driver's answer directly.
+    let messages: Vec<Value> = messages
+        .into_iter()
+        .map(|m| {
+            let params: serde_json::Map<String, Value> = m
+                .params
+                .into_iter()
+                .map(|(k, v)| {
+                    let parsed = serde_json::from_str::<Value>(&v).ok().filter(|p| p.is_object() || p.is_array());
+                    (k, parsed.unwrap_or(Value::String(v)))
+                })
+                .collect();
+            json!({ "seq": m.seq, "command": m.command, "params": params })
+        })
+        .collect();
+    let mut out = json!({ "status": "sent", "device": a.device, "command": a.command, "answered": answered });
+    // The answer to a `data` request: the reply's JSON object that carries its id.
+    if let (Some(id), Some(reply)) = (&request, &a.reply) {
+        let answer = messages
+            .iter()
+            .filter(|m| m["command"] == json!(reply))
+            .flat_map(|m| m["params"].as_object().into_iter().flat_map(|p| p.values()))
+            .find(|v| v["request"] == json!(id));
+        out["reply"] = answer.cloned().unwrap_or(Value::Null);
+    }
+    out["messages"] = json!(messages);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod page_data_tests {
+    use super::*;
+
+    #[test]
+    fn sends_the_page_json_as_base64_with_a_request_id() {
+        use base64::Engine;
+        let data = json!({"setup": "fan"}).as_object().unwrap().clone();
+        let (param, id) = page_data(data, None);
+        assert_eq!((param.name.as_str(), id.len()), ("DATA", 16));
+        let sent: Value = serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(param.value).unwrap()).unwrap();
+        assert_eq!(sent, json!({"setup": "fan", "request": id}));
+        let given = json!({"request": "r1"}).as_object().unwrap().clone();
+        assert_eq!(page_data(given, Some("ARGS".into())).1, "r1");
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct LuaOutputArgs {
     #[serde(default)]
     pub director: Option<String>,

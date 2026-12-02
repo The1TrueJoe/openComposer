@@ -29,6 +29,7 @@ pub use control4_soap::{soap, xml};
 /// Composer.
 pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"));
 pub mod takeover;
+pub mod ui_events;
 pub mod undo;
 pub mod zigbee;
 
