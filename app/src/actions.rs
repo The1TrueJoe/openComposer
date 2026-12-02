@@ -492,6 +492,14 @@ pub struct UpdateDriverArgs {
     pub force: bool,
     #[serde(default)]
     pub reason: Option<String>,
+    /// Seconds to wait, through any Director restart, until every device running the file
+    /// (and the `also` files) reports the new version, up to 1800. 0 (default) returns after a few seconds.
+    #[serde(default)]
+    pub wait_secs: u64,
+    /// Other driver files this update also moves to the same version — a driver that updates
+    /// its own child drivers, say. Their devices are waited for too.
+    #[serde(default)]
+    pub also: Vec<String>,
 }
 
 /// Replace a driver that devices already run, as Composer's "Update Driver" does: ask the
@@ -529,6 +537,37 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
     let r = approvals::propose(app, a.director.as_deref(), vec![op], reason, source).await?;
     let mut out = outcome(&r);
     out["evaluation"] = json!(ev);
+    if r.status == Status::Applied && a.wait_secs > 0 {
+        let version = new_xml
+            .split_once("<version>")
+            .and_then(|(_, rest)| rest.split_once("</version>"))
+            .map(|(v, _)| v.trim().to_string())
+            .unwrap_or_default();
+        let mut files = vec![a.filename.clone()];
+        files.extend(a.also.iter().cloned());
+        let wait = a.wait_secs.min(1800);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
+        let (mut last, mut done, mut unreachable) = (json!(null), false, false);
+        while !done && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            // A Director restart closes the connection; a new session reconnects once it is back.
+            match instances(app, a.director.as_deref(), &files, &[]).await {
+                Ok(rows) => {
+                    done = !version.is_empty()
+                        && rows.as_array().is_some_and(|r| r.iter().all(|d| d["version"].as_str() == Some(version.as_str())));
+                    last = rows;
+                }
+                Err(_) => unreachable = true,
+            }
+        }
+        out["devices"] = last;
+        out["all_updated"] = json!(done);
+        out["director_unreachable_during_wait"] = json!(unreachable);
+        if !done {
+            out["note"] = json!(format!("Not every device reported version {version} within {wait} s; call driver_instances to check again."));
+        }
+        return Ok(out);
+    }
     if r.status == Status::Applied {
         // The agent applies it asynchronously; give it a moment, then read what the controller has.
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;

@@ -217,7 +217,9 @@ impl OpenComposerMcp {
     #[tool(description = "Replace a driver that devices already use with a newer file, as Composer's Update Driver does. \
         The controller's Driver Update agent is asked first; if versions are equal or older nothing happens unless force=true. \
         The file comes from `path:<absolute path>`, `backup:<library file>` or `director:<another Director>`. Needs approval \
-        (a restore point is made). Returns the agent's evaluation and the installed version a few seconds later.",
+        (a restore point is made). Returns the agent's evaluation and the installed version a few seconds later; with \
+        wait_secs it waits through any Director restart until every device running the file (and `also` files) reports \
+        the new version, and returns them.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn update_driver(&self, Parameters(a): Parameters<UpdateDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} from {}", a.filename, a.from);
