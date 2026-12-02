@@ -30,8 +30,8 @@ pub mod fetch;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::dialect::Version;
-use crate::director::{device_info_from_devicedata, DeviceInfo};
+use c4::dialect::Version;
+use c4::director::{device_info_from_devicedata, DeviceInfo};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackageError {
@@ -64,7 +64,7 @@ pub struct MgmtPackage {
     /// The folder name the package was loaded from, e.g. `3.3.3` (kept verbatim for messages).
     pub label: String,
     /// The parsed version, when the label looked like one. `None` leaves the package usable as a
-    /// library but not auto-applied to a Director (see [`crate::dialect::Dialect::package_applies`]).
+    /// library but not auto-applied to a Director (see [`c4::dialect::Dialect::package_applies`]).
     pub version: Option<Version>,
     /// The package root that was loaded (a `Shared/<ver>/` or extracted-package directory).
     pub root: PathBuf,
@@ -171,7 +171,7 @@ fn load_manifest(file: &Path, pkg_root: &Path) -> Result<Option<ProxyDef>, Strin
     let rel = file.strip_prefix(pkg_root).unwrap_or(file).to_string_lossy().replace('\\', "/");
     let bytes = std::fs::read(file).map_err(|e| format!("{rel}: {e}"))?;
     let filename = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    let Some(xml) = crate::drivers::driver_xml(filename, &bytes) else {
+    let Some(xml) = c4::drivers::driver_xml(filename, &bytes) else {
         return Err(format!("{rel}: no driver.xml inside"));
     };
     let doc = roxmltree::Document::parse_with_options(&xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() })
@@ -180,7 +180,7 @@ fn load_manifest(file: &Path, pkg_root: &Path) -> Result<Option<ProxyDef>, Strin
         return Ok(None);
     };
 
-    let control = crate::xml::child_text(dd, "control").unwrap_or_default().trim().to_string();
+    let control = c4::xml::child_text(dd, "control").unwrap_or_default().trim().to_string();
     // The proxy a device binds is a direct `<proxy>name</proxy>` child (the package's device
     // drivers do not wrap it in `<proxies>` the way a live project's `GetItems` does).
     let binds: Vec<String> = dd
@@ -228,6 +228,55 @@ fn collect_driver_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
         }
     }
     Ok(())
+}
+
+// ---- Consumers over c4's types ---------------------------------------------------------------
+//
+// These extend `c4`'s `Catalog`/`Dialect` from outside, so this crate depends on `c4` and `c4`
+// never depends on this one. They are free functions rather than methods for the same reason.
+
+/// Fill in built-in proxy event names on a Director's [`c4::director::Catalog`] from a loaded
+/// package.
+///
+/// `GetItems` returns a built-in-proxy device (a light, a TV) with its event *ids* but no names —
+/// Control4 keeps those in the proxy definition, which ships in the management package, not in the
+/// project (the "proxy event names" gap in openComposer's `CLAUDE.md`). For each of a device's
+/// proxies, any event the package defines that the device is missing (absent id, or an id whose
+/// name came through blank) is filled in. Additive and gated: it only adds names, never overwrites
+/// one Director already gave, and does nothing when no package is loaded. Returns the number added.
+///
+/// Whether a package *applies* to a given Director is version policy — see [`package_applies`].
+pub fn name_proxy_events(catalog: &mut c4::director::Catalog, package: &MgmtPackage) -> usize {
+    let mut added = 0;
+    for device in catalog.devices.values_mut() {
+        for proxy in &device.proxies {
+            let Some(def) = package.proxy(proxy) else { continue };
+            for (eid, name) in &def.def.events {
+                if name.is_empty() {
+                    continue;
+                }
+                match device.events.get(eid) {
+                    Some(existing) if !existing.is_empty() => {} // keep what Director named
+                    _ => {
+                        device.events.insert(*eid, name.clone());
+                        added += 1;
+                    }
+                }
+            }
+        }
+    }
+    added
+}
+
+/// Whether a loaded package describes a Director's version, i.e. may be used to name its built-in
+/// proxies' events/conditionals/commands with [`name_proxy_events`].
+///
+/// Policy: the package must match on major and minor (a 3.3.x package for a 3.3.x Director).
+/// Built-in proxy interfaces are stable within a minor line, so patch/build need not match;
+/// requiring the minor avoids naming events from a mismatched OS. A package whose version couldn't
+/// be parsed from its folder name doesn't apply.
+pub fn package_applies(dialect: &c4::dialect::Dialect, package: &MgmtPackage) -> bool {
+    matches!(package.version, Some(v) if v.major == dialect.version.major && v.minor == dialect.version.minor)
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! OS4 cross-check: package-sourced built-in proxy definitions vs a live Director.
 //!
-//!   cargo run -p c4 --example os4_xcheck -- <package_dir> [<live_host>]
+//!   cargo run -p c4-mgmt-package --example os4_xcheck -- <package_dir> [<live_host>]
 //!   (live needs C4_CERT / C4_KEY, like the `live` example)
 //!
 //! Loads a management package with `MgmtPackage::load`, dumps the built-in proxy interfaces
@@ -9,8 +9,8 @@
 //! built-in-proxy device whose events `GetItems` returns *unnamed*, the package supplies the
 //! names, and we report matches/mismatches by id.
 
-use c4::package::MgmtPackage;
 use c4::{Director, Identity};
+use c4_mgmt_package::MgmtPackage;
 use std::path::Path;
 
 fn dump_proxy(pkg: &MgmtPackage, control: &str) {

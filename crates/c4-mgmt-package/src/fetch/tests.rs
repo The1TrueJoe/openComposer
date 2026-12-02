@@ -163,7 +163,7 @@ async fn live_download_and_extract() {
     let source = Control4UpdatesSource::default();
     match fetch_package(&source, &version, scratch.path()).await {
         Ok(dir) => {
-            let pkg = crate::package::MgmtPackage::load(&dir).expect("load fetched package");
+            let pkg = crate::MgmtPackage::load(&dir).expect("load fetched package");
             assert!(!pkg.proxies.is_empty(), "fetched package had no proxy definitions");
         }
         Err(FetchError::Innoextract(why)) => eprintln!("skipping live test: innoextract unavailable ({why})"),

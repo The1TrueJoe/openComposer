@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::dialect::{Dialect, Version};
-use crate::director::{Catalog, DeviceInfo};
+use c4::dialect::{Dialect, Version};
+use c4::director::{Catalog, DeviceInfo};
 
 /// The staged real sample's version dir, from `C4_MGMT_PACKAGE`. `None` → the test self-skips.
 fn real_sample() -> Option<PathBuf> {
@@ -75,13 +75,13 @@ fn names_proxy_events_on_a_catalog_from_real_package() {
         DeviceInfo { id: 100, proxies: vec!["light_v2".into()], ..Default::default() },
     );
 
-    let added = cat.name_proxy_events(&pkg);
+    let added = crate::name_proxy_events(&mut cat, &pkg);
     assert!(added > 0, "should have named some events");
     assert_eq!(cat.devices[&100].events.get(&2).map(String::as_str), Some("PUSH"));
 
     // A 3.3.x package applies to a 3.3.x Director, not a 4.2 one.
-    assert!(Dialect::for_version(Version::parse("3.3.3").unwrap()).package_applies(&pkg));
-    assert!(!Dialect::for_version(Version::parse("4.2.1").unwrap()).package_applies(&pkg));
+    assert!(crate::package_applies(&Dialect::for_version(Version::parse("3.3.3").unwrap()), &pkg));
+    assert!(!crate::package_applies(&Dialect::for_version(Version::parse("4.2.1").unwrap()), &pkg));
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn consumer_fills_missing_names_but_keeps_director_names() {
     dev.events.insert(100, "DIRECTOR_NAME".into());
     cat.devices.insert(7, dev);
 
-    let added = cat.name_proxy_events(&pkg);
+    let added = crate::name_proxy_events(&mut cat, &pkg);
     assert_eq!(added, 1, "only the one missing event should be filled");
     assert_eq!(cat.devices[&7].events.get(&2).map(String::as_str), Some("PUSH")); // filled
     assert_eq!(cat.devices[&7].events.get(&100).map(String::as_str), Some("DIRECTOR_NAME")); // kept
@@ -213,6 +213,6 @@ fn consumer_is_a_noop_without_a_matching_proxy() {
     let empty = MgmtPackage::default();
     let mut cat = Catalog::default();
     cat.devices.insert(1, DeviceInfo { id: 1, proxies: vec!["light_v2".into()], ..Default::default() });
-    assert_eq!(cat.name_proxy_events(&empty), 0);
+    assert_eq!(crate::name_proxy_events(&mut cat, &empty), 0);
     assert!(cat.devices[&1].events.is_empty());
 }

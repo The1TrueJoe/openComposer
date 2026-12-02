@@ -190,7 +190,7 @@ pub struct LocalDriver {
 /// The declarative `driver.xml` text of a driver file, by extension: a `.c4z`/`.c4w`-named zip
 /// carries it as the `driver.xml` entry (alongside Lua and images, which we never read); a
 /// `.c4i` *is* the document. Returns `None` if a zip has no `driver.xml` or the bytes aren't the
-/// expected container. Used by [`LocalDriver::read`] and by [`crate::package`].
+/// expected container. Used by [`LocalDriver::read`] and by the `c4-mgmt-package` crate.
 pub fn driver_xml(filename: &str, bytes: &[u8]) -> Option<String> {
     let name = filename.to_ascii_lowercase();
     // A `.c4z` is a plain zip. (Director-side `.c4w` files are Windows PE binaries, not zips —
