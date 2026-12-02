@@ -1515,6 +1515,10 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     case "import_identity_files": {
       const paths = (a.paths as string[]) ?? [];
       if (paths.some((p) => /\.(p12|pfx)$/i.test(p)) && !a.password) throw "NEEDS_PASSWORD: that .p12 is password-protected; enter its password";
+      // Composer's own AppData export is sealed with a Windows-stored password, so no typed
+      // password opens it — the UI should steer to the SSH takeover.
+      const stock = paths.find((p) => /\.(p12|pfx)$/i.test(p) && /appdata|control4[\\/]+composer/i.test(p));
+      if (stock && a.password) throw `could not open ${stock}: MAC tag mismatch`;
       if (!paths.some((p) => /\.(pem|crt|cer|p12|pfx)$/i.test(p))) throw `no certificate in ${paths.join(", ")}; choose a certificate (.pem with its .key) or a .p12`;
       await sleep(300);
       identity = { loaded: true, unlocked: true, label: `${paths[0].split(/[\\/]/).pop()} (Telaak Integration)`, fingerprint: "a4:9e:20:7c:1b:f3:58:d2:6a:0e", error: null };

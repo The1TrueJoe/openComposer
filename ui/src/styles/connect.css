@@ -144,6 +144,20 @@
   color: var(--accent);
 }
 
+/* A stock Composer .p12 is locked with a Windows-stored password and can't be opened —
+   steer to the SSH takeover instead of a dead-end password prompt. */
+.cert-locked {
+  margin-top: 12px;
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+  border-radius: 10px;
+}
+.cert-locked b { color: var(--text); font-weight: 600; }
+.cert-locked .act { margin-top: 4px; justify-self: start; }
+
 /* Controllers as a table. */
 .connect-table { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--side); }
 .connect-table th { background: var(--bar); }

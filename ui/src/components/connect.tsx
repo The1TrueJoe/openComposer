@@ -326,7 +326,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
               ? <>The controller refused the connection ({step.why}). Use a client certificate it trusts.</>
               : <>Controllers only talk to a client holding a certificate they trust: a <code>.pem</code> with its <code>.key</code>, or a <code>.p12</code>. openComposer doesn't include one.</>}
           </p>
-          <CertificateForm identity={status.identity} onChanged={() => { onChanged(); void connect(step.target, true); }} />
+          <CertificateForm identity={status.identity} onChanged={() => { onChanged(); void connect(step.target, true); }} onTakeover={() => setStep({ kind: "takeover", target: step.target })} />
           <p className="dim small" style={{ marginTop: 12 }}>
             No certificate the controller trusts? If you own this controller, you can{" "}
             <button className="link" onClick={() => setStep({ kind: "takeover", target: step.target })}>take it over</button>{" "}
