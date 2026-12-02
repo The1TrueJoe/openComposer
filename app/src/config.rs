@@ -90,6 +90,9 @@ pub struct Config {
     /// Absent in configs written before self-update existed.
     #[serde(default)]
     pub updates: UpdatesConfig,
+    /// The app version last seen at launch, to show a one-time "updated to vX" notice.
+    #[serde(default)]
+    pub last_seen_version: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -112,6 +115,7 @@ impl Default for Config {
             mcp: McpConfig { port: DEFAULT_MCP_PORT, lan: true, token: new_token(), grants: vec![] },
             agent: AgentConfig { provider: Provider::Claude, claude_path: None, codex_path: None, model: None },
             updates: UpdatesConfig::default(),
+            last_seen_version: None,
         }
     }
 }
@@ -137,13 +141,17 @@ impl Paths {
                 .data_dir()
                 .to_path_buf(),
         };
-        for d in [&data, &data.join("backups"), &data.join("agent")] {
+        for d in [&data, &data.join("backups"), &data.join("agent"), &data.join("logs")] {
             std::fs::create_dir_all(d)?;
         }
         Ok(Self { data })
     }
     pub fn config(&self) -> PathBuf {
         self.data.join("config.json")
+    }
+    /// Where the rolling diagnostic log is written, so it can be grabbed from the UI.
+    pub fn logs(&self) -> PathBuf {
+        self.data.join("logs")
     }
     pub fn identity(&self) -> PathBuf {
         self.data.join("identity.bin")

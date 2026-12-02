@@ -1,7 +1,7 @@
 /** Self-update in the window: a toast when a newer build turns up, and Settings' Updates card.
  *  Checking and installing live in app/src/updates.rs; nothing installs without a click. */
 
-import { CircleCheck, CircleX, Download, RefreshCw } from "lucide-react";
+import { CircleCheck, CircleX, Copy, Download, FolderOpen, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, on, type UpdateStatus } from "../api";
@@ -35,6 +35,10 @@ export async function installUpdate(version: string) {
 /** Mounted once in App: offers each newly found version once per run. */
 export function UpdateToasts() {
   const offered = useRef<string | null>(null);
+  // A one-time "you're now on vX" after an update landed (app/src/updates.rs note_version).
+  useBackendEvent("update-installed", ({ to }) => {
+    toast.success(`Updated to openComposer ${to}`, { description: "You're on the latest version.", duration: 8000 });
+  });
   useBackendEvent("update", (s) => {
     const v = s.available?.version;
     if (!v || s.installing || offered.current === v) return;
@@ -56,12 +60,28 @@ export function UpdatesCard({ shell }: { shell: Shell }) {
 
   const check = () => api.checkForUpdate().then(setS, (e) => toast.error(errText(e)));
 
+  const copyLogs = async () => {
+    let text: string;
+    try {
+      text = await api.getLogs();
+    } catch (e) {
+      toast.error("Couldn't read the logs", { description: errText(e) });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Logs copied — paste them to whoever's helping");
+    } catch {
+      await api.openLogsDir().catch(() => {});
+      toast.message("Opened the logs folder", { description: "Couldn't copy automatically — attach the newest file." });
+    }
+  };
+
   return (
     <section className="card" id="updates">
-      <h3>Updates</h3>
+      <h3>Updates &amp; diagnostics</h3>
       <p className="hint flush">
-        openComposer looks for a newer build of the channel it came from. Updates are signed; nothing is installed until you
-        choose to restart.
+        openComposer looks for a newer build of the channel it came from. Updates are signed; nothing installs until you restart.
       </p>
       {s && (
         <div className="kv">
@@ -101,6 +121,16 @@ export function UpdatesCard({ shell }: { shell: Shell }) {
           {s.available?.notes && <><span className="k">Notes</span><span className="dim small">{s.available.notes}</span></>}
         </div>
       )}
+      <div className="kv" style={{ marginTop: "0.5rem" }}>
+        <span className="k">Logs</span>
+        <span className="row">
+          <button className="act small" onClick={() => void copyLogs()}><Copy size={13} strokeWidth={1.8} />Copy logs</button>
+          <button className="act small" onClick={() => void api.openLogsDir().catch((e) => toast.error(errText(e)))}>
+            <FolderOpen size={13} strokeWidth={1.8} />Open logs folder
+          </button>
+          <span className="dim small">to hand back for support</span>
+        </span>
+      </div>
     </section>
   );
 }
