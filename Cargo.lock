@@ -648,6 +648,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "c4-mgmt-package"
+version = "0.2.0"
+dependencies = [
+ "c4",
+ "hex",
+ "md-5",
+ "reqwest",
+ "roxmltree",
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "cairo-rs"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3578,6 +3592,7 @@ dependencies = [
  "hex",
  "if-addrs",
  "keyring",
+ "libc",
  "p12-keystore",
  "rand 0.10.3",
  "reqwest",

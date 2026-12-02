@@ -39,7 +39,10 @@ Live, read-only smoke test (needs a client cert the controller trusts):
 C4_CERT=client.pem C4_KEY=client.key cargo run -p c4 --example live -- optiplex.local 192.168.1.172
 ```
 Headless MCP server for end-to-end tests (auto-approves writes on the first host only —
-point it at the Virtual Director):
+point it at the Virtual Director). It listens on loopback only and writes its token and web UI
+key to `mcp-token` and `webui-key` (mode 0600) in `OPENCOMPOSER_DATA`. `C4_P12`/`C4_P12_PASSWORD`
+replace the PEM pair, `OC_WRITES=read-only` makes every host read-only, and pinned fingerprints
+are kept between runs:
 ```bash
 OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --example headless -- optiplex.local 192.168.1.172
 ```
@@ -47,7 +50,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 ## Known gaps
 - Director accepts `AddBinding` for a connection id the item doesn't own and silently does
   nothing (combo drivers repeat their proxies' connection ids). `approvals::check_connections`
-  refuses those up front; views list each connection under the proxy that owns it.
+  refuses those up front; views list each connection under the proxy that owns it. A driver can
+  add connections at runtime (`C4:AddDynamicBinding`, e.g. a relay garage controller's relay
+  input); `GetItems` doesn't list them, so proposals and `get_item` also read the device's
+  `GetBindingsByDevice`.
 - Unsigned dev builds make macOS ask for keychain access after every rebuild. The headless
   harness keeps the identity in memory (`App::use_identity`) to avoid that.
 - Driver files go through the controller's web API (`crates/c4/src/broker.rs`): a token
@@ -143,3 +149,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   release); the channel is read from the version, and dev builds compare by that number. The
   `updater-manifest` job writes `latest.json` after all builds. Local builds make no updater
   artifacts, so they need no key. Checks at launch and every 6 h; installing waits for a click.
+- Driver swap (`crates/c4/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
+  Swap driver…): moves one device's wiring, same-named settings and name onto a device running a
+  different driver. Two approvals: add the new device, then one card that unwires the old, wires
+  the new and renames the old "(old)" (kept, not removed). Connections match by role, the class in
+  use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
+  Not done: moving programming (listed only) and agent references. The planner's ops equal a
+  hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.

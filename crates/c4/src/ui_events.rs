@@ -1,0 +1,136 @@
+//! What drivers push to their UI (`C4:SendDataToUI`): the replies and progress a driver's
+//! web tab or Composer page receives after it sends the driver a command.
+//!
+//! Director pushes these as `OnDataToUI` events carrying a `devicecommand`. This keeps the
+//! last few per device, like [`crate::lua_output::LuaLog`] does for Lua output, so a caller
+//! can send a driver a command and read what the driver answered.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct UiMessage {
+    /// Counts messages seen since openComposer connected; lets a caller tell new from old.
+    pub seq: u64,
+    pub command: String,
+    /// Each param's name and value, as the driver sent it.
+    pub params: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Default)]
+pub struct UiLog {
+    inner: Arc<Mutex<(u64, BTreeMap<u32, VecDeque<UiMessage>>)>>,
+}
+
+const KEEP_PER_DEVICE: usize = 200;
+
+impl UiLog {
+    pub fn push(&self, device: u32, command: String, params: BTreeMap<String, String>) {
+        let mut g = self.inner.lock().unwrap();
+        g.0 += 1;
+        let seq = g.0;
+        let q = g.1.entry(device).or_default();
+        q.push_back(UiMessage {
+            seq,
+            command,
+            params,
+        });
+        while q.len() > KEEP_PER_DEVICE {
+            q.pop_front();
+        }
+    }
+
+    /// The sequence number of the newest message seen so far (0 if none).
+    pub fn mark(&self) -> u64 {
+        self.inner.lock().unwrap().0
+    }
+
+    /// The device's messages that arrived after `mark`, oldest first.
+    pub fn since(&self, device: u32, mark: u64) -> Vec<UiMessage> {
+        let g = self.inner.lock().unwrap();
+        g.1.get(&device)
+            .map(|q| q.iter().filter(|m| m.seq > mark).cloned().collect())
+            .unwrap_or_default()
+    }
+}
+
+/// `(device, command, params)` from an `OnDataToUI` event, other than Lua output.
+pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, String>)> {
+    let doc = roxmltree::Document::parse(raw).ok()?;
+    let device = doc
+        .descendants()
+        .find(|n| n.has_tag_name("param") && n.attribute("name") == Some("iddevice"))?
+        .text()?
+        .trim()
+        .parse()
+        .ok()?;
+    let cmd = doc
+        .descendants()
+        .find(|n| n.has_tag_name("devicecommand"))?;
+    let command = cmd
+        .children()
+        .find(|c| c.has_tag_name("command"))?
+        .text()?
+        .trim()
+        .to_string();
+    if command == "LUA_OUTPUT" {
+        return None;
+    }
+    let mut params = BTreeMap::new();
+    if let Some(list) = cmd.children().find(|c| c.has_tag_name("params")) {
+        for p in list.children().filter(|c| c.has_tag_name("param")) {
+            let Some(name) = p
+                .children()
+                .find(|c| c.has_tag_name("name"))
+                .and_then(|n| n.text())
+            else {
+                continue;
+            };
+            // A value is `<value><static>…</static></value>` or the text of `<value>` itself.
+            let value = p
+                .children()
+                .find(|c| c.has_tag_name("value"))
+                .map(|v| {
+                    v.descendants()
+                        .find(|n| n.has_tag_name("static"))
+                        .and_then(|n| n.text())
+                        .or_else(|| v.text())
+                        .unwrap_or_default()
+                        .to_string()
+                })
+                .unwrap_or_default();
+            params.insert(name.to_string(), value);
+        }
+    }
+    Some((device, command, params))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_driver_reply() {
+        let raw = r#"<c4soap async="1" name="OnDataToUI" result="0"><param name="iddevice" type="ulong">30</param><param name="data" type="xml"><devicecommand><command>SETUP_REPLY</command><params><param><name>json</name><value type="STRING"><static>{"request":"a1","rows":[]}</static></value></param></params></devicecommand></param></c4soap>"#;
+        let (device, command, params) = parse_ui_message(raw).unwrap();
+        assert_eq!((device, command.as_str()), (30, "SETUP_REPLY"));
+        assert_eq!(params["json"], r#"{"request":"a1","rows":[]}"#);
+    }
+
+    #[test]
+    fn leaves_lua_output_to_its_own_log() {
+        let raw = r#"<c4soap async="1" name="OnDataToUI" result="0"><param name="iddevice" type="ulong">30</param><param name="data" type="xml"><devicecommand><command>LUA_OUTPUT</command><params /></devicecommand></param></c4soap>"#;
+        assert!(parse_ui_message(raw).is_none());
+    }
+
+    #[test]
+    fn keeps_messages_per_device_in_order() {
+        let log = UiLog::default();
+        log.push(1, "A".into(), BTreeMap::new());
+        let mark = log.mark();
+        log.push(2, "B".into(), BTreeMap::new());
+        log.push(1, "C".into(), BTreeMap::new());
+        let got: Vec<String> = log.since(1, mark).into_iter().map(|m| m.command).collect();
+        assert_eq!(got, vec!["C".to_string()]);
+    }
+}

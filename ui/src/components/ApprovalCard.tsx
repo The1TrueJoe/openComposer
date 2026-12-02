@@ -1,7 +1,7 @@
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleSlash, Clock, LifeBuoy, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type Approval, type ApprovalStatus } from "../api";
+import { api, errText, type Approval, type ApprovalStatus, type DriverFile } from "../api";
 import { ago, cx, modKey, plural, typing } from "../lib/ui";
 import { CopyButton, Spinner } from "./controls";
 import { DiffView, SourceBadge } from "./DiffView";
@@ -56,10 +56,8 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
     }
   };
 
-  const installs = a.ops.flatMap((o) => (o.op === "install_driver" ? [{ filename: o.filename, source: o.source }] : []));
-  const title = a.descriptions.length > 1
-    ? `${a.descriptions[0]} and ${plural(a.descriptions.length - 1, "more change")}`
-    : a.descriptions[0] ?? "Change";
+  const drivers = driverFiles(a);
+  const title = cardTitle(a);
 
   return (
     <div ref={ref} className={cx("ac", a.status, open && "open")} tabIndex={-1} onKeyDown={onKey}
@@ -78,10 +76,11 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
         <>
           <div className="ac-body">
             <DiffView diff={a.diff} fetchItem={a.status === "pending" || a.status === "applying" ? api.item : undefined} header={{
-              source: a.source, director: a.director_name, project: a.project, reason: a.reason, time: a.created,
-              descriptions: a.descriptions, installs,
+              source: a.source, director: a.director_name, project: a.project, reason: a.reason,
+              // The title already says what a single change does.
+              descriptions: a.descriptions.length > 1 ? a.descriptions : undefined, drivers,
             }} empty={
-              installs.length ? "No change to the project itself — devices use the file once it's there."
+              drivers.length ? null
                 : a.ops.some((o) => o.op === "run_action") ? "No change to the project — the action runs on the device itself."
                 : undefined} />
           </div>
@@ -91,6 +90,33 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
       {!open && <div className="ac-fold"><SourceBadge source={a.source} /><span className="dim">{a.director_name}</span></div>}
     </div>
   );
+}
+
+/** Mirrors `Op::changes_project`: commands, Actions and Zigbee controls get no restore point. */
+function changesProject(a: Approval): boolean {
+  return a.ops.some((o) => o.op !== "send_command" && o.op !== "run_action" && o.op !== "zigbee_control");
+}
+
+/** Driver files on the card. Older approvals (before the app read the files) fall back to the op. */
+function driverFiles(a: Approval): DriverFile[] {
+  if (a.drivers?.length) return a.drivers;
+  return a.ops.flatMap((o) => o.op === "install_driver" || o.op === "update_driver"
+    ? [{ filename: o.filename, source: o.source, name: null, manufacturer: null, model: null, version: null,
+         control_method: null, kb: 0, installed: null, installed_version: null, in_use: 0 }]
+    : []);
+}
+
+/** One line: a single change's own description, except driver files, whose description
+ *  carries the whole source path; the driver block below shows that. */
+function cardTitle(a: Approval): string {
+  if (a.ops.length === 1) {
+    const o = a.ops[0];
+    if (o.op === "install_driver") return `Install ${o.filename}`;
+    if (o.op === "update_driver") return `Update ${o.filename}`;
+  }
+  return a.descriptions.length > 1
+    ? `${a.descriptions[0]} and ${plural(a.descriptions.length - 1, "more change")}`
+    : a.descriptions[0] ?? "Change";
 }
 
 function Footer({ a, note, setNote, busy, decide }: {
@@ -114,7 +140,7 @@ function Footer({ a, note, setNote, busy, decide }: {
     case "applying":
       return (
         <div className="ac-foot">
-          <p className="ac-line"><Spinner />Saving a restore point, applying to {a.director_name} and reading the project back…</p>
+          <p className="ac-line"><Spinner />{changesProject(a) ? `Saving a restore point, applying to ${a.director_name} and reading the project back…` : `Sending to ${a.director_name}…`}</p>
         </div>
       );
     case "applied":

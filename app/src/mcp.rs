@@ -217,7 +217,9 @@ impl OpenComposerMcp {
     #[tool(description = "Replace a driver that devices already use with a newer file, as Composer's Update Driver does. \
         The controller's Driver Update agent is asked first; if versions are equal or older nothing happens unless force=true. \
         The file comes from `path:<absolute path>`, `backup:<library file>` or `director:<another Director>`. Needs approval \
-        (a restore point is made). Returns the agent's evaluation and the installed version a few seconds later.",
+        (a restore point is made). Returns the agent's evaluation and the installed version a few seconds later; with \
+        wait_secs it waits through any Director restart until every device running the file (and `also` files) reports \
+        the new version, and returns them.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn update_driver(&self, Parameters(a): Parameters<UpdateDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} from {}", a.filename, a.from);
@@ -291,6 +293,35 @@ impl OpenComposerMcp {
         self.run("device_state", format!("#{}", a.device), actions::device_state(&self.app, a)).await
     }
 
+    #[tool(description = "Drive a driver's own UI page (its setup or web tab) the way the page does: send the \
+        command the page sends, then return what the driver pushed back to its UI (replies and progress, JSON \
+        params parsed) once `reply` arrives or the wait ends. For a page that sends base64 JSON, give the request \
+        as `data` and read the matching answer from `reply`. Like send_command it runs at once, so send only what \
+        the user asked for; a read-only Director refuses it.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn ui_request(&self, Parameters(a): Parameters<actions::UiRequestArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} → #{}", a.command, a.device);
+        self.run("ui_request", s, actions::ui_request(&self.app, a)).await
+    }
+
+    #[tool(description = "Every device running the given driver files (all .c4z devices when empty): name, room, \
+        driver file, the version Director reports, and the property values you name (e.g. Driver Status). Reads \
+        the project fresh, so it shows an update's result.",
+        annotations(read_only_hint = true))]
+    async fn driver_instances(&self, Parameters(a): Parameters<actions::InstancesArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} file(s)", a.filenames.len());
+        self.run("driver_instances", s, actions::driver_instances(&self.app, a)).await
+    }
+
+    #[tool(description = "Set a driver property to a secret (a token, a password) read from a private file \
+        (absolute path, mode 0600, optionally one JSON string field), so the value is never typed into a call or \
+        shown in a reply. Approved like set_property.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn set_property_from_file(&self, Parameters(a): Parameters<actions::PropertyFromFileArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} on #{}", a.name, a.device);
+        self.run("set_property_from_file", s, actions::set_property_from_file(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Read a device/room/proxy with a GET_*/IS_* command and get its reply — how Composer \
         browses a room's audio media (GET_AUDIO_MEDIA, to find and play a station into a room) or reads live \
         settings (GET_VOLUME_LEVEL, IS_MUTED). Read-only, no approval. Non-read commands go through send_command.",
@@ -320,8 +351,10 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Send a command to a device now (e.g. ON, SET_LEVEL with LEVEL=50, SET_VOLUME_LEVEL, \
-        SELECT_AUDIO_DEVICE, MUTE_TOGGLE) — it acts on real equipment, so the user approves it first. Commands \
-        come from get_item → commands. For GET_*/IS_* reads (media browse, current state) use device_read instead.",
+        SELECT_AUDIO_DEVICE, MUTE_TOGGLE). It runs at once, without an approval card, and acts on real equipment: \
+        send only what the user asked for. Refused when the Director is read-only. Commands \
+        come from get_item → commands. Returns what the driver answered, if anything (as JSON when it is XML). \
+        For GET_*/IS_* reads (media browse, current state) use device_read instead.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);
@@ -363,6 +396,26 @@ impl OpenComposerMcp {
         a.path = None; // the file comes in the call; only the app's Open dialog reads from disk.
         let s = a.file.as_ref().map(|f| format!("{} scene(s)", f.scenes.len())).unwrap_or_default();
         self.run("import_scenes", s, actions::import_scenes(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Plan replacing one device with another that runs a different driver (an IR .c4i \
+        with an IP .c4z, one maker's driver with another's): how each wired connection maps across, by \
+        meaning rather than id, with a confidence and reason; settings that carry; the names; programming \
+        lines that name the old device (not moved). Add the new device to the same room first (add_driver). \
+        Read-only; apply_driver_swap proposes it.",
+        annotations(read_only_hint = true))]
+    async fn plan_driver_swap(&self, Parameters(a): Parameters<DriverSwapArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} -> {}", a.old, a.new);
+        self.run("plan_driver_swap", s, actions::plan_driver_swap(&self.app, a)).await
+    }
+
+    #[tool(description = "Propose a driver swap as one approval: unwire the old device, wire the new one the \
+        way plan_driver_swap mapped it (with any overrides), carry matching settings, give the new device \
+        the old one's name and rename the old one \"(old)\". The old device stays in the project.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn apply_driver_swap(&self, Parameters(a): Parameters<DriverSwapArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} -> {}", a.old, a.new);
+        self.run("apply_driver_swap", s, actions::apply_driver_swap(&self.app, a, self.source)).await
     }
 }
 

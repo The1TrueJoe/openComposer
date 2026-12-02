@@ -71,6 +71,29 @@ pub struct Approval {
     pub undo: Option<UndoInfo>,
     /// The change this one undid.
     pub undo_of: Option<String>,
+    /// What each driver file being installed or updated is, read from the file itself.
+    pub drivers: Vec<DriverFile>,
+}
+
+/// A driver file an approval puts on the controller, as the card shows it: what's inside,
+/// where it came from, and what it replaces.
+#[derive(Clone, Debug, Serialize)]
+pub struct DriverFile {
+    pub filename: String,
+    /// The driver's own name, manufacturer, model and version, from its driver.xml.
+    pub name: Option<String>,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub version: Option<i64>,
+    pub control_method: Option<String>,
+    pub kb: u64,
+    pub source: String,
+    /// The version already on the controller, when one is (None if it isn't, or it couldn't
+    /// be asked).
+    pub installed_version: Option<i64>,
+    pub installed: Option<bool>,
+    /// Devices in the project running this driver now.
+    pub in_use: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -235,7 +258,7 @@ async fn propose_with(
     let _turn = session.write_lock.lock().await;
 
     let before = session.snapshot(true).await?;
-    let catalog = session.catalog(false).await?;
+    let catalog = with_runtime_connections(&session, &ops, session.catalog(false).await?).await;
     // Programming lines get their text and variable types from the project and drivers.
     let n = ops.len();
     for (i, op) in ops.iter_mut().enumerate() {
@@ -308,6 +331,7 @@ async fn propose_with(
         verification: None,
         undo: None,
         undo_of,
+        drivers: driver_files(app, &session, &ops, &before.project).await,
     };
     app.approvals.all.lock().unwrap().push(approval.clone());
 
@@ -345,9 +369,15 @@ async fn propose_with(
         a.note = note.clone();
     });
 
-    let restore_point = backups::save_snapshot(app, &saved, &session.director.info.version, &before, "before change")
-        .map_err(|e| tracing::warn!("restore point not saved: {e}"))
-        .ok();
+    // Only for changes to the project: a command or Action leaves nothing a restore point
+    // could put back.
+    let restore_point = if ops.iter().any(Op::changes_project) {
+        backups::save_snapshot(app, &saved, &session.director.info.version, &before, "before change")
+            .map_err(|e| tracing::warn!("restore point not saved: {e}"))
+            .ok()
+    } else {
+        None
+    };
 
     let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes).await;
     if !applied.is_empty() || error.is_none() {
@@ -384,6 +414,51 @@ async fn propose_with(
 
 /// `AddDevice` with a driver the controller doesn't have fails with a bare "Unable to
 /// add device", so look first (when the web API is reachable) and say what to do.
+/// Read each installed or updated driver file, and ask the controller which version it has.
+async fn driver_files(app: &Arc<App>, session: &Session, ops: &[Op], p: &c4::Project) -> Vec<DriverFile> {
+    let files: Vec<(&str, &str, &[u8])> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::InstallDriver { filename, source, bytes } | Op::UpdateDriver { filename, source, bytes, .. } => {
+                Some((filename.as_str(), source.as_str(), bytes.as_slice()))
+            }
+            _ => None,
+        })
+        .collect();
+    if files.is_empty() {
+        return vec![];
+    }
+    let broker = app.broker(session).await.ok();
+    let mut out = Vec::new();
+    for (filename, source, bytes) in files {
+        let meta = c4::drivers::LocalDriver::read(filename, bytes);
+        let (installed, installed_version) = match &broker {
+            Some(b) => match b.driver_info(filename).await {
+                Ok(Some(v)) => (Some(true), v.get("version").and_then(|x| x.as_i64().or_else(|| x.as_str()?.parse().ok()))),
+                Ok(None) => (Some(false), None),
+                Err(_) => (None, None),
+            },
+            None => (None, None),
+        };
+        let in_use = p.items.values().filter(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(filename))).count();
+        let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        out.push(DriverFile {
+            filename: filename.into(),
+            name: meta.as_ref().and_then(|m| some(&m.name)),
+            manufacturer: meta.as_ref().and_then(|m| some(&m.manufacturer)),
+            model: meta.as_ref().and_then(|m| some(&m.model)),
+            version: meta.as_ref().and_then(|m| m.version),
+            control_method: meta.as_ref().and_then(|m| some(&m.control_method)),
+            kb: (bytes.len() as u64).div_ceil(1024),
+            source: source.into(),
+            installed,
+            installed_version,
+            in_use,
+        });
+    }
+    out
+}
+
 async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResult<()> {
     let installing: Vec<&str> = ops
         .iter()
@@ -499,6 +574,40 @@ fn check_actions(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()
         }
     }
     Ok(())
+}
+
+/// A connection a driver adds at runtime isn't in its driver file, so the catalog lacks it.
+/// For each device a new connection names a connection the catalog doesn't have, read what
+/// Director has for it now, so [`check_connections`] sees the same connections Composer does.
+async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4::Catalog>) -> Arc<c4::Catalog> {
+    let declared = |dev: u32, binding: u32| catalog.devices.get(&dev).is_some_and(|d| d.connections.iter().any(|c| c.id == binding));
+    let mut missing: Vec<u32> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::AddConnection { consumer_device, consumer_binding, provider_device, provider_binding, .. } => Some([
+                (*consumer_device, *consumer_binding),
+                (*provider_device, *provider_binding),
+            ]),
+            _ => None,
+        })
+        .flatten()
+        .filter(|(dev, binding)| !declared(*dev, *binding))
+        .map(|(dev, _)| dev)
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    if missing.is_empty() {
+        return catalog;
+    }
+    let mut merged = (*catalog).clone();
+    for dev in missing {
+        // A device Director can't list keeps the catalog's connections; check_connections then
+        // says which connection it lacks.
+        if let Ok(live) = session.director.live_connections(dev).await {
+            merged.add_runtime_connections(dev, live);
+        }
+    }
+    Arc::new(merged)
 }
 
 /// Director accepts `AddBinding` for connections that don't exist (and silently does

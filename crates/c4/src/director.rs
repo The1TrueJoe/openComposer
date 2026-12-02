@@ -159,6 +159,18 @@ impl Catalog {
         })
     }
 
+    /// Add connections Director reports for a device that its driver file doesn't declare
+    /// (made at runtime with `C4:AddDynamicBinding`, such as a relay controller's relay
+    /// input). Declared connections keep their definitions.
+    pub fn add_runtime_connections(&mut self, device: u32, live: Vec<ConnectionDef>) {
+        let info = self.devices.entry(device).or_insert_with(|| DeviceInfo { id: device, ..Default::default() });
+        for c in live {
+            if !info.connections.iter().any(|d| d.id == c.id) {
+                info.connections.push(c);
+            }
+        }
+    }
+
     pub fn names(&self) -> Names {
         let mut n = Names::default();
         for (id, d) in &self.devices {
@@ -194,6 +206,121 @@ fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
         minimum: t("minimum"),
         maximum: t("maximum"),
     }
+}
+
+/// Build a [`DeviceInfo`] from a `<devicedata>` node: a device's or proxy's declarative
+/// interface — proxies, connections, events, properties, actions, icon, capabilities, web tabs,
+/// commands and conditionals. Shared by [`Director::catalog`], which reads this document from
+/// `GetItems`, and the `c4-mgmt-package` crate, which reads the identical document from a management
+/// package's driver files, so both parse it one way. `id` is the project item id when known
+/// (a package definition has no item, so it passes 0).
+pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> DeviceInfo {
+    let t = |n: &str| child_text(dd, n).unwrap_or_default().to_string();
+    let mut info = DeviceInfo {
+        id,
+        manufacturer: t("manufacturer"),
+        model: t("model"),
+        driver_name: t("name"),
+        version: t("version"),
+        search_type: t("search_type"),
+        control_method: t("controlmethod"),
+        ..Default::default()
+    };
+    if let Some(px) = child(dd, "proxies") {
+        info.proxies = px.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    }
+    if let Some(cs) = child(dd, "connections") {
+        for c in cs.children().filter(|c| c.has_tag_name("connection")) {
+            info.connections.push(ConnectionDef {
+                id: child_u32(c, "id").unwrap_or(0),
+                name: child_text(c, "connectionname").unwrap_or_default().into(),
+                consumer: child_text(c, "consumer").is_some_and(|v| v.eq_ignore_ascii_case("true")),
+                conn_type: child_u32(c, "type").unwrap_or(0),
+                classes: c
+                    .descendants()
+                    .filter(|n| n.has_tag_name("classname"))
+                    .filter_map(|n| n.text())
+                    .map(|s| s.trim().to_string())
+                    .collect(),
+            });
+        }
+    }
+    if let Some(evs) = child(dd, "events") {
+        for e in evs.children().filter(|c| c.has_tag_name("event")) {
+            if let Some(eid) = child_u32(e, "id") {
+                info.events.insert(eid, child_text(e, "name").unwrap_or_default().into());
+            }
+        }
+    }
+    if let Some(props) = child(dd, "config").and_then(|c| child(c, "properties")) {
+        for pr in props.children().filter(|c| c.has_tag_name("property")) {
+            info.properties.push(PropertyDef {
+                name: child_text(pr, "name").unwrap_or_default().into(),
+                prop_type: child_text(pr, "type").unwrap_or_default().into(),
+                default: child_text(pr, "default").map(String::from),
+                readonly: child_text(pr, "readonly").is_some_and(|v| v.eq_ignore_ascii_case("true")),
+                items: child(pr, "items")
+                    .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+                    .unwrap_or_default(),
+                minimum: child_text(pr, "minimum").map(String::from),
+                maximum: child_text(pr, "maximum").map(String::from),
+            });
+        }
+    }
+    if let Some(acts) = child(dd, "config").and_then(|c| child(c, "actions")) {
+        for a in acts.children().filter(|c| c.has_tag_name("action")) {
+            info.actions.push((
+                child_text(a, "name").unwrap_or_default().into(),
+                child_text(a, "command").unwrap_or_default().into(),
+            ));
+        }
+    }
+    info.icon = child(dd, "small")
+        .filter(|n| n.attribute("image_source") == Some("c4z"))
+        .and_then(|n| n.text())
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    if let Some(caps) = child(dd, "capabilities") {
+        info.capabilities = caps
+            .children()
+            .filter(|c| c.is_element())
+            .map(|c| (c.tag_name().name().to_string(), c.text().unwrap_or_default().trim().to_string()))
+            .collect();
+    }
+    info.tabs = dd
+        .descendants()
+        .filter(|n| n.has_tag_name("tab"))
+        .filter_map(|t| Some(DriverTab { name: t.attribute("name")?.to_string(), file: t.attribute("file")?.to_string() }))
+        .collect();
+    if let Some(cmds) = child(dd, "commands") {
+        for c in cmds.children().filter(|c| c.has_tag_name("command")) {
+            info.commands.push(CommandDef {
+                name: child_text(c, "name").unwrap_or_default().into(),
+                description: child_text(c, "description").unwrap_or_default().into(),
+                params: child(c, "params")
+                    .map(|ps| {
+                        ps.children()
+                            .filter(|p| p.has_tag_name("param"))
+                            .map(|p| PropertyDef {
+                                name: child_text(p, "name").unwrap_or_default().into(),
+                                prop_type: child_text(p, "type").unwrap_or_default().into(),
+                                items: child(p, "items")
+                                    .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+                                    .unwrap_or_default(),
+                                minimum: child_text(p, "minimum").map(String::from),
+                                maximum: child_text(p, "maximum").map(String::from),
+                                ..Default::default()
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            });
+        }
+    }
+    if let Some(cs) = child(dd, "conditionals") {
+        info.conditionals = cs.children().filter(|c| c.has_tag_name("conditional")).map(conditional_def).collect();
+    }
+    info
 }
 
 /// Built-in agents' events as the project has them now: (agent, [(event id, name)]).
@@ -246,6 +373,8 @@ pub struct Director {
     pub info: DirectorInfo,
     /// Drivers' `LUA_OUTPUT` lines, filled from the event stream for as long as this connection lives.
     pub lua: crate::lua_output::LuaLog,
+    /// What drivers pushed to their UI (replies to commands a page sent), from the event stream.
+    pub ui: crate::ui_events::UiLog,
 }
 
 impl Director {
@@ -269,15 +398,19 @@ impl Director {
             server_fingerprint: conn.server_fingerprint.clone(),
         };
         let lua = crate::lua_output::LuaLog::default();
+        let ui = crate::ui_events::UiLog::default();
         // Subscribe before EnableEvents so no line is missed; ends when the connection closes.
         let mut rx = conn.events();
         let sink = lua.clone();
+        let ui_sink = ui.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
                     Ok(e) if e.name == "OnDataToUI" => {
                         if let Some((device, time, text)) = crate::lua_output::parse_lua_output(&e.raw) {
                             sink.push(device, time, text);
+                        } else if let Some((device, command, params)) = crate::ui_events::parse_ui_message(&e.raw) {
+                            ui_sink.push(device, command, params);
                         }
                     }
                     Ok(e) if e.name == "Disconnected" => break,
@@ -287,7 +420,14 @@ impl Director {
             }
         });
         conn.enable_events().await?;
-        Ok(Self { conn, dialect, info, lua })
+        Ok(Self { conn, dialect, info, lua, ui })
+    }
+
+    /// A device's connections as Director has them now, including the ones its driver adds at
+    /// runtime, which `GetItems` (and so [`Self::catalog`]) doesn't list.
+    pub async fn live_connections(&self, device: u32) -> Result<Vec<ConnectionDef>> {
+        let r = self.conn.call(Call::new("GetBindingsByDevice").num("iddevice", device as i64)).await?;
+        Ok(parse_live_connections(r.doc()?.root_element()))
     }
 
     /// Lines a driver printed: what is buffered, then whatever arrives within `wait`.
@@ -349,111 +489,7 @@ impl Director {
                 }
             }
             let (Some(id), Some(dd)) = (child_u32(item, "id"), child(item, "devicedata")) else { continue };
-            let t = |n: &str| child_text(dd, n).unwrap_or_default().to_string();
-            let mut info = DeviceInfo {
-                id,
-                manufacturer: t("manufacturer"),
-                model: t("model"),
-                driver_name: t("name"),
-                version: t("version"),
-                search_type: t("search_type"),
-                control_method: t("controlmethod"),
-                ..Default::default()
-            };
-            if let Some(px) = child(dd, "proxies") {
-                info.proxies = px.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-            }
-            if let Some(cs) = child(dd, "connections") {
-                for c in cs.children().filter(|c| c.has_tag_name("connection")) {
-                    info.connections.push(ConnectionDef {
-                        id: child_u32(c, "id").unwrap_or(0),
-                        name: child_text(c, "connectionname").unwrap_or_default().into(),
-                        consumer: child_text(c, "consumer").is_some_and(|v| v.eq_ignore_ascii_case("true")),
-                        conn_type: child_u32(c, "type").unwrap_or(0),
-                        classes: c
-                            .descendants()
-                            .filter(|n| n.has_tag_name("classname"))
-                            .filter_map(|n| n.text())
-                            .map(|s| s.trim().to_string())
-                            .collect(),
-                    });
-                }
-            }
-            if let Some(evs) = child(dd, "events") {
-                for e in evs.children().filter(|c| c.has_tag_name("event")) {
-                    if let Some(eid) = child_u32(e, "id") {
-                        info.events.insert(eid, child_text(e, "name").unwrap_or_default().into());
-                    }
-                }
-            }
-            if let Some(props) = child(dd, "config").and_then(|c| child(c, "properties")) {
-                for pr in props.children().filter(|c| c.has_tag_name("property")) {
-                    info.properties.push(PropertyDef {
-                        name: child_text(pr, "name").unwrap_or_default().into(),
-                        prop_type: child_text(pr, "type").unwrap_or_default().into(),
-                        default: child_text(pr, "default").map(String::from),
-                        readonly: child_text(pr, "readonly").is_some_and(|v| v.eq_ignore_ascii_case("true")),
-                        items: child(pr, "items")
-                            .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
-                            .unwrap_or_default(),
-                        minimum: child_text(pr, "minimum").map(String::from),
-                        maximum: child_text(pr, "maximum").map(String::from),
-                    });
-                }
-            }
-            if let Some(acts) = child(dd, "config").and_then(|c| child(c, "actions")) {
-                for a in acts.children().filter(|c| c.has_tag_name("action")) {
-                    info.actions.push((
-                        child_text(a, "name").unwrap_or_default().into(),
-                        child_text(a, "command").unwrap_or_default().into(),
-                    ));
-                }
-            }
-            info.icon = child(dd, "small")
-                .filter(|n| n.attribute("image_source") == Some("c4z"))
-                .and_then(|n| n.text())
-                .map(|t| t.trim().to_string())
-                .filter(|t| !t.is_empty());
-            if let Some(caps) = child(dd, "capabilities") {
-                info.capabilities = caps
-                    .children()
-                    .filter(|c| c.is_element())
-                    .map(|c| (c.tag_name().name().to_string(), c.text().unwrap_or_default().trim().to_string()))
-                    .collect();
-            }
-            info.tabs = dd
-                .descendants()
-                .filter(|n| n.has_tag_name("tab"))
-                .filter_map(|t| Some(DriverTab { name: t.attribute("name")?.to_string(), file: t.attribute("file")?.to_string() }))
-                .collect();
-            if let Some(cmds) = child(dd, "commands") {
-                for c in cmds.children().filter(|c| c.has_tag_name("command")) {
-                    info.commands.push(CommandDef {
-                        name: child_text(c, "name").unwrap_or_default().into(),
-                        description: child_text(c, "description").unwrap_or_default().into(),
-                        params: child(c, "params")
-                            .map(|ps| {
-                                ps.children()
-                                    .filter(|p| p.has_tag_name("param"))
-                                    .map(|p| PropertyDef {
-                                        name: child_text(p, "name").unwrap_or_default().into(),
-                                        prop_type: child_text(p, "type").unwrap_or_default().into(),
-                                        items: child(p, "items")
-                                            .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
-                                            .unwrap_or_default(),
-                                        minimum: child_text(p, "minimum").map(String::from),
-                                        maximum: child_text(p, "maximum").map(String::from),
-                                        ..Default::default()
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                    });
-                }
-            }
-            if let Some(cs) = child(dd, "conditionals") {
-                info.conditionals = cs.children().filter(|c| c.has_tag_name("conditional")).map(conditional_def).collect();
-            }
+            let info = device_info_from_devicedata(id, dd);
             if cat.room_template.is_none() && child_u32(item, "type") == Some(8) {
                 let itemdata = child(item, "itemdata").map(|n| inner_xml(n, &r.raw)).unwrap_or_default();
                 cat.room_template = Some(format!(
@@ -530,11 +566,31 @@ impl Director {
     /// device's current settings. Only reads are sent (same gate as [`Self::agent_read`]); a
     /// command that changes something is a write and goes through an [`Op`]/approval instead.
     pub async fn device_read(&self, device: u32, command: &str, params: &[(&str, &str, &str)]) -> Result<serde_json::Value> {
-        let body = self.agent_read(device, command, params).await?;
-        Ok(match roxmltree::Document::parse(&body) {
-            Ok(d) => to_json(d.root_element()),
-            Err(_) => serde_json::Value::String(body),
-        })
+        Ok(reply_json(&self.agent_read(device, command, params).await?))
+    }
+
+    /// What `device` pushed to its UI after `mark` (from `self.ui.mark()` taken before sending
+    /// it a command), waiting until a message named `reply` arrives (with a param containing
+    /// `until`, when given) or `wait` passes. Returns the messages and whether the reply came.
+    pub async fn ui_replies(
+        &self,
+        device: u32,
+        mark: u64,
+        reply: Option<&str>,
+        until: Option<&str>,
+        wait: Duration,
+    ) -> (Vec<crate::ui_events::UiMessage>, bool) {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let got = self.ui.since(device, mark);
+            let done = reply.is_some_and(|r| {
+                got.iter().any(|m| m.command == r && until.is_none_or(|u| m.params.values().any(|v| v.contains(u))))
+            });
+            if done || tokio::time::Instant::now() >= deadline {
+                return (got, done);
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
 
     /// Send a prepared sequence of calls and collect what Director created. Generic: turning an
@@ -549,6 +605,11 @@ impl Director {
             if r.method == "SendToDevice" {
                 if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
                     return Err(DirectorError::Other(format!("the agent refused it: {why}")));
+                }
+                // What the driver answered (its ExecuteCommand return), for the caller to read.
+                let body = r.body().trim();
+                if !body.is_empty() {
+                    applied.notes.push(body.to_string());
                 }
             }
             let doc = r.doc()?;
@@ -577,3 +638,63 @@ impl Director {
     }
 }
 
+/// The `<binding>`s of a `GetBindingsByDevice` reply. `provider` 1 is an output.
+pub fn parse_live_connections(root: roxmltree::Node) -> Vec<ConnectionDef> {
+    root.descendants()
+        .filter(|n| n.has_tag_name("binding") && child(*n, "bindingid").is_some())
+        .map(|b| ConnectionDef {
+            id: child_u32(b, "bindingid").unwrap_or(0),
+            name: child_text(b, "name").unwrap_or_default().into(),
+            consumer: child_text(b, "provider").is_some_and(|v| v.trim() == "0"),
+            conn_type: child_u32(b, "type").unwrap_or(0),
+            classes: child(b, "bindingclasses")
+                .map(|cs| {
+                    cs.children()
+                        .filter(|c| c.has_tag_name("bindingclass"))
+                        .filter_map(|c| child_text(c, "class"))
+                        .map(|t| t.trim().to_string())
+                        .collect()
+                })
+                .unwrap_or_default(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod live_connection_tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_runtime_relay_input() {
+        let raw = r#"<c4soap name="GetBindingsByDevice" result="1"><bindings><binding><bindingclasses><bindingclass><autobind>0</autobind><class>RELAY</class></bindingclass></bindingclasses><bindingid>1</bindingid><deviceid>236</deviceid><name>Open-Close</name><provider>0</provider><type>1</type></binding><binding><bindingclasses><bindingclass><class>BUTTON_LINK</class></bindingclass></bindingclasses><bindingid>500</bindingid><name>Toggle</name><provider>1</provider><type>1</type></binding></bindings></c4soap>"#;
+        let doc = roxmltree::Document::parse(raw).unwrap();
+        let got = parse_live_connections(doc.root_element());
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].id, got[0].name.as_str(), got[0].consumer, got[0].classes.clone()), (1, "Open-Close", true, vec!["RELAY".to_string()]));
+        assert!(!got[1].consumer);
+
+        let mut cat = Catalog::default();
+        cat.devices.insert(236, DeviceInfo { id: 236, connections: vec![got[1].clone()], ..Default::default() });
+        cat.add_runtime_connections(236, got);
+        assert_eq!(cat.devices[&236].connections.iter().map(|c| c.id).collect::<Vec<_>>(), vec![500, 1]);
+    }
+}
+
+/// A device's answer to a command as JSON when it is XML, else as text.
+pub fn reply_json(body: &str) -> serde_json::Value {
+    match roxmltree::Document::parse(body) {
+        Ok(d) => to_json(d.root_element()),
+        Err(_) => serde_json::Value::String(body.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::reply_json;
+
+    #[test]
+    fn reads_xml_answers_as_json_and_keeps_text() {
+        assert_eq!(reply_json("<result><ok>1</ok></result>")["ok"], serde_json::json!("1"));
+        assert_eq!(reply_json("plain text"), serde_json::json!("plain text"));
+    }
+}

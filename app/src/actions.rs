@@ -270,7 +270,15 @@ pub async fn find_items(app: &Arc<App>, a: FindArgs) -> AppResult<Value> {
 
 pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
-    let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    let (snap, mut cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    // Connections its driver adds at runtime aren't in the catalog; Director lists them.
+    if let Ok(live) = s.director.live_connections(a.id).await {
+        if live.iter().any(|c| !cat.devices.get(&a.id).is_some_and(|d| d.connections.iter().any(|k| k.id == c.id))) {
+            let mut merged = (*cat).clone();
+            merged.add_runtime_connections(a.id, live);
+            cat = Arc::new(merged);
+        }
+    }
     views::item(&snap.project, &cat, a.id).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
 }
 
@@ -484,6 +492,14 @@ pub struct UpdateDriverArgs {
     pub force: bool,
     #[serde(default)]
     pub reason: Option<String>,
+    /// Seconds to wait, through any Director restart, until every device running the file
+    /// (and the `also` files) reports the new version, up to 1800. 0 (default) returns after a few seconds.
+    #[serde(default)]
+    pub wait_secs: u64,
+    /// Other driver files this update also moves to the same version — a driver that updates
+    /// its own child drivers, say. Their devices are waited for too.
+    #[serde(default)]
+    pub also: Vec<String>,
 }
 
 /// Replace a driver that devices already run, as Composer's "Update Driver" does: ask the
@@ -521,6 +537,37 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
     let r = approvals::propose(app, a.director.as_deref(), vec![op], reason, source).await?;
     let mut out = outcome(&r);
     out["evaluation"] = json!(ev);
+    if r.status == Status::Applied && a.wait_secs > 0 {
+        let version = new_xml
+            .split_once("<version>")
+            .and_then(|(_, rest)| rest.split_once("</version>"))
+            .map(|(v, _)| v.trim().to_string())
+            .unwrap_or_default();
+        let mut files = vec![a.filename.clone()];
+        files.extend(a.also.iter().cloned());
+        let wait = a.wait_secs.min(1800);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
+        let (mut last, mut done, mut unreachable) = (json!(null), false, false);
+        while !done && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            // A Director restart closes the connection; a new session reconnects once it is back.
+            match instances(app, a.director.as_deref(), &files, &[]).await {
+                Ok(rows) => {
+                    done = !version.is_empty()
+                        && rows.as_array().is_some_and(|r| r.iter().all(|d| d["version"].as_str() == Some(version.as_str())));
+                    last = rows;
+                }
+                Err(_) => unreachable = true,
+            }
+        }
+        out["devices"] = last;
+        out["all_updated"] = json!(done);
+        out["director_unreachable_during_wait"] = json!(unreachable);
+        if !done {
+            out["note"] = json!(format!("Not every device reported version {version} within {wait} s; call driver_instances to check again."));
+        }
+        return Ok(out);
+    }
     if r.status == Status::Applied {
         // The agent applies it asynchronously; give it a moment, then read what the controller has.
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
@@ -532,6 +579,241 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
         out["note"] = json!("The update runs on the controller after the request; if installed.version hasn't changed yet, call driver_status again in a few seconds.");
     }
     Ok(out)
+}
+
+/// Each device running one of `files` (all devices with a driver when empty): its name, room,
+/// driver file, the version Director reports, and the named properties' values. Reads fresh.
+async fn instances(app: &Arc<App>, director: Option<&str>, files: &[String], properties: &[String]) -> AppResult<Value> {
+    let s = app.session(director).await?;
+    let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
+    Ok(views::instances(&snap.project, &cat, files, properties))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InstancesArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Driver files, e.g. ["my_driver.c4z"]. Empty lists every device that runs a driver.
+    #[serde(default)]
+    pub filenames: Vec<String>,
+    /// Property names to include for each device, e.g. ["Driver Status"].
+    #[serde(default)]
+    pub properties: Vec<String>,
+}
+
+pub async fn driver_instances(app: &Arc<App>, a: InstancesArgs) -> AppResult<Value> {
+    let rows = instances(app, a.director.as_deref(), &a.filenames, &a.properties).await?;
+    Ok(json!({ "devices": rows }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UiRequestArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The driver's device id.
+    pub device: u32,
+    /// The command its UI page sends, e.g. a setup page's request command.
+    pub command: String,
+    /// Params as `{name, type, value}`, exactly as the page sends them.
+    #[serde(default)]
+    pub params: Vec<c4::ops::CodeParam>,
+    /// The command the driver answers with; the call returns once it arrives.
+    #[serde(default)]
+    pub reply: Option<String>,
+    /// Only a reply with a param containing this text counts (a request id, say).
+    #[serde(default)]
+    pub until: Option<String>,
+    /// Seconds to wait for the reply. Default 30, at most 300.
+    #[serde(default)]
+    pub wait_secs: Option<u64>,
+    /// The page's request as a JSON object, for pages that send their arguments as base64 JSON
+    /// in one param (`data_param`). A `request` id is added when it has none, and the call
+    /// waits for, and returns as `reply`, the answer that carries it.
+    #[serde(default)]
+    pub data: Option<serde_json::Map<String, Value>>,
+    /// The param `data` is sent in. Default `DATA`.
+    #[serde(default)]
+    pub data_param: Option<String>,
+}
+
+/// `data` as the page sends it: `(the param, its request id)`.
+fn page_data(mut data: serde_json::Map<String, Value>, param: Option<String>) -> (c4::ops::CodeParam, String) {
+    use base64::Engine;
+    let request = match data.get("request").and_then(Value::as_str) {
+        Some(id) => id.to_string(),
+        None => {
+            let id = uuid::Uuid::new_v4().simple().to_string()[..16].to_string();
+            data.insert("request".into(), json!(id));
+            id
+        }
+    };
+    let value = base64::engine::general_purpose::STANDARD.encode(Value::Object(data).to_string());
+    (c4::ops::CodeParam { name: param.unwrap_or_else(|| "DATA".into()), r#type: "STRING".into(), value }, request)
+}
+
+/// Drive a driver's own UI the way its page does: send the command, return what the driver
+/// pushed back (replies and progress). Like `send_command`, it runs at once: a page's command
+/// operates the driver, and a read-only Director refuses it.
+pub async fn ui_request(app: &Arc<App>, mut a: UiRequestArgs) -> AppResult<Value> {
+    let request = a.data.take().map(|data| {
+        let (param, id) = page_data(data, a.data_param.take());
+        a.params.push(param);
+        id
+    });
+    if a.until.is_none() {
+        a.until = request.clone();
+    }
+    let saved = app.resolve_director(a.director.as_deref())?;
+    app.ensure_writable(&saved)?;
+    let s = app.session(Some(&saved.id)).await?;
+    let wait = Duration::from_secs(a.wait_secs.unwrap_or(30).min(300));
+    // Marked before sending, so a reply that arrives while the command is sent still counts.
+    let mark = s.director.ui.mark();
+    let op = Op::SendCommand { device: a.device, command: a.command.clone(), params: a.params };
+    op.apply(&s.director, None).await?;
+    let (messages, answered) =
+        s.director.ui_replies(a.device, mark, a.reply.as_deref(), a.until.as_deref(), wait).await;
+    // A JSON param is returned parsed, so the caller reads the driver's answer directly.
+    let messages: Vec<Value> = messages
+        .into_iter()
+        .map(|m| {
+            let params: serde_json::Map<String, Value> = m
+                .params
+                .into_iter()
+                .map(|(k, v)| {
+                    let parsed = serde_json::from_str::<Value>(&v).ok().filter(|p| p.is_object() || p.is_array());
+                    (k, parsed.unwrap_or(Value::String(v)))
+                })
+                .collect();
+            json!({ "seq": m.seq, "command": m.command, "params": params })
+        })
+        .collect();
+    let mut out = json!({ "status": "sent", "device": a.device, "command": a.command, "answered": answered });
+    // The answer to a `data` request: the reply's JSON object that carries its id.
+    if let (Some(id), Some(reply)) = (&request, &a.reply) {
+        let answer = messages
+            .iter()
+            .filter(|m| m["command"] == json!(reply))
+            .flat_map(|m| m["params"].as_object().into_iter().flat_map(|p| p.values()))
+            .find(|v| v["request"] == json!(id));
+        out["reply"] = answer.cloned().unwrap_or(Value::Null);
+    }
+    out["messages"] = json!(messages);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod page_data_tests {
+    use super::*;
+
+    #[test]
+    fn sends_the_page_json_as_base64_with_a_request_id() {
+        use base64::Engine;
+        let data = json!({"setup": "fan"}).as_object().unwrap().clone();
+        let (param, id) = page_data(data, None);
+        assert_eq!((param.name.as_str(), id.len()), ("DATA", 16));
+        let sent: Value = serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(param.value).unwrap()).unwrap();
+        assert_eq!(sent, json!({"setup": "fan", "request": id}));
+        let given = json!({"request": "r1"}).as_object().unwrap().clone();
+        assert_eq!(page_data(given, Some("ARGS".into())).1, "r1");
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PropertyFromFileArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    pub device: u32,
+    /// The property's name, as in get_item.
+    pub name: String,
+    /// An absolute path to a file only you can read (mode 0600 or tighter), at most 64 KiB.
+    pub path: String,
+    /// Take this top-level string field of the file's JSON instead of the whole file.
+    #[serde(default)]
+    pub json_key: Option<String>,
+}
+
+/// A secret (a token, a password) read from a private file, so it is never typed into a
+/// tool call or shown in a reply.
+fn read_private_value(path: &str, json_key: Option<&str>) -> AppResult<String> {
+    use std::io::Read;
+    let bad = |why: &str| AppError::Other(format!("{path}: {why}"));
+    if !std::path::Path::new(path).is_absolute() {
+        return Err(bad("give an absolute path"));
+    }
+    let file = open_private(path).map_err(|e| bad(&e))?;
+    let mut text = String::new();
+    file.take(64 * 1024 + 1).read_to_string(&mut text).map_err(|e| bad(&e.to_string()))?;
+    if text.len() > 64 * 1024 {
+        return Err(bad("is larger than 64 KiB"));
+    }
+    let value = match json_key {
+        Some(k) => serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v.get(k).and_then(Value::as_str).map(String::from))
+            .ok_or_else(|| bad(&format!("has no string field “{k}”")))?,
+        None => text.trim_end_matches(['\r', '\n']).to_string(),
+    };
+    if value.is_empty() {
+        return Err(bad("is empty"));
+    }
+    Ok(value)
+}
+
+/// The file itself (not where a link points), when it is a regular file only you can read.
+#[cfg(unix)]
+fn open_private(path: &str) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    // SAFETY: getuid has no preconditions and cannot fail.
+    if !meta.is_file() || meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o077 != 0 {
+        return Err("must be a regular file you own that no one else can read (chmod 600)".into());
+    }
+    Ok(file)
+}
+
+// ponytail: Windows has no mode bits, so only "a regular file, not a link" is checked, not who
+// else may read it. Upgrade path: check that the file's DACL grants access to the current user only.
+#[cfg(not(unix))]
+fn open_private(path: &str) -> Result<std::fs::File, String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("must be a regular file".into());
+    }
+    std::fs::File::open(path).map_err(|e| e.to_string())
+}
+
+/// Set a property to a value read from a private file. The value never appears in the result.
+pub async fn set_property_from_file(app: &Arc<App>, a: PropertyFromFileArgs, source: &str) -> AppResult<Value> {
+    let value = read_private_value(&a.path, a.json_key.as_deref())?;
+    let op = Op::SetProperty { device: a.device, name: a.name.clone(), value: value.clone() };
+    let why = format!("Set “{}” from {}", a.name, a.path);
+    let r = approvals::propose(app, a.director.as_deref(), vec![op], Some(why), source).await?;
+    let shown = outcome(&r).to_string().replace(&value, c4::model::REDACTED);
+    Ok(serde_json::from_str(&shown).unwrap_or(Value::Null))
+}
+
+#[cfg(all(test, unix))]
+mod private_value_tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_secret_only_from_a_private_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("oc-secret-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("token.json");
+        std::fs::write(&path, r#"{"token":"abc"}"#).unwrap();
+        let p = path.to_str().unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(read_private_value(p, Some("token")).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(read_private_value(p, Some("token")).unwrap(), "abc");
+        assert!(read_private_value(p, Some("missing")).is_err());
+        assert!(read_private_value("token.json", None).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -728,6 +1010,82 @@ pub async fn import_scenes(app: &Arc<App>, a: ImportScenesArgs, source: &str) ->
     out["added"] = json!(plan.added);
     out["updated"] = json!(plan.updated);
     out["unmatched"] = json!(plan.unmatched);
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DriverSwapArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The device being replaced.
+    pub old: u32,
+    /// The device replacing it, already added (add_driver) in the same room.
+    pub new: u32,
+    /// Corrections to the plan: each old connection (its owner item and connection id) to a
+    /// new one, or to nothing to leave that wiring on the old device.
+    #[serde(default)]
+    pub overrides: Vec<SwapOverride>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SwapOverride {
+    pub from_owner: u32,
+    pub from_id: u32,
+    /// Leave both out to keep this wiring on the old device.
+    #[serde(default)]
+    pub to_owner: Option<u32>,
+    #[serde(default)]
+    pub to_id: Option<u32>,
+}
+
+fn swap_plan_for(snap: &c4::director::Snapshot, cat: &c4::Catalog, a: &DriverSwapArgs) -> AppResult<c4::swap::SwapPlan> {
+    let overrides = a
+        .overrides
+        .iter()
+        .map(|o| ((o.from_owner, o.from_id), o.to_owner.zip(o.to_id)))
+        .collect();
+    c4::swap::plan(&snap.project, cat, a.old, a.new, &overrides).map_err(AppError::Other)
+}
+
+/// How one device's wiring, settings and name would move onto another: read-only.
+pub async fn plan_driver_swap(app: &Arc<App>, a: DriverSwapArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    // Fresh: the new device was usually added a moment ago.
+    let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
+    let plan = swap_plan_for(&snap, &cat, &a)?;
+    let ops = c4::swap::ops(&plan);
+    let mut out = json!(plan);
+    out["old_name"] = json!(snap.project.name_of(a.old));
+    out["new_name"] = json!(snap.project.name_of(a.new));
+    out["changes"] = json!(ops.len());
+    Ok(out)
+}
+
+/// Propose the swap's rewiring as one approval. The old device stays, unwired and renamed.
+pub async fn apply_driver_swap(app: &Arc<App>, a: DriverSwapArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
+    let plan = swap_plan_for(&snap, &cat, &a)?;
+    let ops = c4::swap::ops(&plan);
+    if ops.is_empty() {
+        return Err(AppError::Other("nothing to move: the old device has no wiring, settings or name the new one lacks".into()));
+    }
+    let mut why = format!("Swap “{}” onto “{}”", snap.project.name_of(a.old), snap.project.name_of(a.new));
+    let left = c4::swap::left_behind(&plan).count();
+    if left > 0 {
+        why.push_str(&format!("; {} stay on the old device", plural(left, "connection")));
+    }
+    if !plan.code.is_empty() {
+        why.push_str(&format!("; {} to redo by hand", plural(plan.code.len(), "programming line")));
+    }
+    if let Some(r) = a.reason {
+        why = format!("{why}. {r}");
+    }
+    let r = approvals::propose_reviewed(app, a.director.as_deref(), ops, Some(why), source).await?;
+    let mut out = outcome(&r);
+    out["notes"] = json!(plan.notes);
     Ok(out)
 }
 
@@ -934,14 +1292,14 @@ pub struct CommandArgs {
 pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppResult<Value> {
     let saved = app.resolve_director(a.director.as_deref())?;
     app.ensure_writable(&saved)?;
+    // Commands operate equipment, like a remote; they change nothing in the project, so they
+    // run straight away from any source (the activity log records who sent what). A read-only
+    // Director still refuses them above.
+    let _ = source;
     let op = Op::SendCommand { device: a.device, command: a.command, params: a.params };
-    if source == crate::commands::UI_SOURCE {
-        let s = app.session(Some(&saved.id)).await?;
-        let r = op.apply(&s.director, None).await?;
-        return Ok(json!({ "status": "sent", "reply": r.notes }));
-    }
-    let r = approvals::propose(app, Some(&saved.id), vec![op], None, source).await?;
-    Ok(outcome(&r))
+    let s = app.session(Some(&saved.id)).await?;
+    let r = op.apply(&s.director, None).await?;
+    Ok(json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4::director::reply_json(n)).collect::<Vec<_>>() }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

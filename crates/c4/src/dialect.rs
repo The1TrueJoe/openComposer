@@ -2,7 +2,15 @@
 //!
 //! Everything version-specific goes through [`Dialect`] so the rest of the code can
 //! ask "how does *this* Director do X" instead of comparing version numbers inline.
-//! Verified so far: 3.3.0 and 3.3.3 (real EA-1 and the Windows Virtual Director).
+//! Verified so far: 3.3.0 and 3.3.3 (real EA-1 and the Windows Virtual Director), and 4.3.0
+//! (a headless Windows Virtual Director — connect + `GetVersionInfo` reports 4.3.0.766019).
+//! On 4.3.0 the project-mutation writes were exercised live and re-read to confirm they land.
+//! A full project was built *from scratch* on an empty bare Director — `AddLocation` (site,
+//! building, floor), `AddRoom`, `AddDevice`, then `RemoveItem` — and each item read back at the
+//! same type codes as 3.x (site 2, building 3, floor 4, room 8, device 6). The blank-project
+//! `FALLBACK_*` bodies in `ops.rs` are accepted as-is, and `AddItem` returns the bare new id.
+//! So the create/mutate path needs no 4.3-specific dialect handling. See the `os4_scratch_build`
+//! example (empty project) and `os4_write_probe` (a populated project loaded from an older set).
 //! 2.x Directors are recognised but untested.
 
 use serde::{Deserialize, Serialize};
@@ -54,7 +62,10 @@ pub struct Dialect {
 
 impl Dialect {
     pub fn for_version(version: Version) -> Self {
-        let verified = version.major == 3 && version.minor == 3;
+        // Exercised against real hardware or a Virtual Director: the 3.3 line (EA-1 + Windows VD)
+        // and 4.3 (a headless Windows VD — see `min_client_key_bits`). Minor-level, since built-in
+        // behaviour is stable within a minor line.
+        let verified = matches!((version.major, version.minor), (3, 3) | (4, 3));
         // ponytail: 2.x and 3.0–3.2 use the 3.3 behaviour until we can test them; the
         // Virtual Directors for 2.5.3 and 2.10.2 on the test PC are the upgrade path.
         Self { version, verified, upload_flags: 32 }
@@ -83,6 +94,25 @@ impl Dialect {
     /// (OS 4.2+), i.e. is the `api.pem` patch + forged JWT relevant?
     pub fn has_mqtt_jwt_auth(&self) -> bool {
         self.takeover_era() == TakeoverEra::Modern
+    }
+
+    /// The smallest RSA client-identity key (in bits) this Director accepts for the mutual-TLS
+    /// handshake on :5021. OS 4.2+ ("Modern") bundles a newer OpenSSL whose security level rejects
+    /// a client-certificate chain containing a key below 2048 bits: the handshake fails with a TLS
+    /// `bad_certificate` alert before any SOAP is exchanged. Older (3.x) Directors still accept the
+    /// legacy 1024-bit Composer certificates — which is why the 1024-bit "Gary" identity works
+    /// against a 3.3 EA-1 but not a 4.3.0 Director.
+    ///
+    /// Verified live against a 4.3.0 Virtual Director: a 1024-bit client cert is refused at both
+    /// TLS 1.2 and 1.3; a 2048-bit one connects. openComposer mints 2048-bit identities
+    /// ([`crate::takeover::ca`]), so this is a floor to check a *supplied* or *adopted* identity
+    /// against — in particular, don't reuse a 3.x 1024-bit cert or adopt a 1024-bit CA for a 4.2+
+    /// controller ([`crate::takeover::ca::rsa_key_bits`]).
+    pub fn min_client_key_bits(&self) -> u32 {
+        match self.takeover_era() {
+            TakeoverEra::Modern => 2048,
+            TakeoverEra::Derived | TakeoverEra::Legacy => 1024,
+        }
     }
 
     /// The `Director` entry of a `GetVersionInfo` reply.
@@ -129,5 +159,23 @@ mod tests {
     fn mqtt_jwt_by_era() {
         assert!(!Dialect::for_version(Version::parse("3.3.3").unwrap()).has_mqtt_jwt_auth());
         assert!(Dialect::for_version(Version::parse("4.2.1").unwrap()).has_mqtt_jwt_auth());
+    }
+
+    #[test]
+    fn verified_versions() {
+        // The two lines exercised against a Director: 3.3 and 4.3.
+        assert!(Dialect::for_version(Version::parse("3.3.3.660628").unwrap()).verified);
+        assert!(Dialect::for_version(Version::parse("4.3.0.766019").unwrap()).verified);
+        // Recognised but not yet exercised.
+        assert!(!Dialect::for_version(Version::parse("4.2.1.758346").unwrap()).verified);
+        assert!(!Dialect::for_version(Version::parse("2.10.2").unwrap()).verified);
+    }
+
+    #[test]
+    fn client_key_floor_by_era() {
+        // 3.x accepts the legacy 1024-bit Composer cert; 4.2+ requires >= 2048.
+        assert_eq!(Dialect::for_version(Version::parse("3.3.3").unwrap()).min_client_key_bits(), 1024);
+        assert_eq!(Dialect::for_version(Version::parse("4.2.1.758346").unwrap()).min_client_key_bits(), 2048);
+        assert_eq!(Dialect::for_version(Version::parse("4.3.0.766019").unwrap()).min_client_key_bits(), 2048);
     }
 }

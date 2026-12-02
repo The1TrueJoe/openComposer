@@ -362,6 +362,13 @@ impl Op {
         true
     }
 
+    /// Whether the op can change the project. Commands, driver Actions and Zigbee mesh
+    /// controls act on equipment only, so a project restore point can't take them back and
+    /// isn't taken for them.
+    pub fn changes_project(&self) -> bool {
+        !matches!(self, Op::SendCommand { .. } | Op::RunAction { .. } | Op::ZigbeeControl { .. })
+    }
+
     /// Fill in what the op's calls need from the project it is about to be predicted on and
     /// applied to (how many steps a light has in a scene, an announcement's hidden parts).
     /// Approvals call this for every op, in order, on the predicted project.

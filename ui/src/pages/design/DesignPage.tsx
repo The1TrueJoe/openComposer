@@ -1,4 +1,4 @@
-import { Copy, FolderInput, Gamepad2, MousePointerClick, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Copy, FolderInput, Gamepad2, MousePointerClick, Pencil, Plus, RefreshCw, Repeat2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, type TreeNode } from "../../api";
 import { ContextMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
@@ -13,6 +13,7 @@ import { DeviceControl } from "./DeviceControl";
 import { Inspector, type ItemActions } from "./Inspector";
 import { ItemsPane } from "./ItemsPane";
 import { ProjectTree } from "./ProjectTree";
+import { SwapWizard } from "./SwapWizard";
 
 /** Composer's System Design: the project tree, the selected item, and adding devices — plus
  *  the ask bar, which talks to the agent about whatever is selected. Every change made here
@@ -25,6 +26,8 @@ export function DesignPage({ shell }: { shell: Shell }) {
   const [findDriver, setFindDriver] = useState(0);
   // The device whose control panel is open.
   const [control, setControl] = useState<number | null>(null);
+  // The device the swap wizard is replacing.
+  const [swap, setSwap] = useState<number | null>(null);
   const menu = useContextMenu<TreeNode>();
   const { ask, confirm, choose } = useDialog();
   const idx = useMemo(() => indexTree(tree.data?.tree ?? null), [tree.data]);
@@ -96,6 +99,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
     if (n.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(n.id) });
     if (n.kind !== "project") {
       items.push({ label: "Rename…", icon: <Pencil size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.rename(n.id, n.name) });
+      if (n.kind === "device") items.push({ label: "Swap driver…", icon: <Repeat2 size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setSwap(n.id) });
       if (parentKindFor(n.kind)) items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(n.id, n.name, n.kind) });
     }
     items.push({ divider: true }, { label: `Copy id (#${n.id})`, icon: <Copy size={14} strokeWidth={1.8} />, onSelect: () => void copy(String(n.id)) });
@@ -145,6 +149,12 @@ export function DesignPage({ shell }: { shell: Shell }) {
       </Panes>
       {menu.open && <ContextMenu x={menu.open.x} y={menu.open.y} items={menuItems(menu.open.target)} onClose={menu.close} />}
       <DeviceControl id={control} shell={shell} onClose={() => setControl(null)} />
+      {swap != null && (() => {
+        const roomNode = chain(idx, swap).reverse().find((x) => x.kind === "room");
+        const siblings = roomNode ? (idx.get(roomNode.id)?.node.children ?? []).filter((c) => c.kind === "device" && c.id !== swap).map((c) => ({ id: c.id, name: c.name })) : [];
+        return <SwapWizard shell={shell} onClose={() => setSwap(null)}
+                           device={{ id: swap, name: idx.get(swap)?.node.name ?? `#${swap}`, room: roomNode ? { id: roomNode.id, name: roomNode.name } : null, siblings }} />;
+      })()}
     </>
   );
 }

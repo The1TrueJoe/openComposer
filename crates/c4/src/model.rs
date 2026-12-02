@@ -467,6 +467,27 @@ mod tests {
     pub(crate) const SAMPLE: &str = include_str!("../tests/fixtures/sample-project.xml");
 
     #[test]
+    fn item_type_codes_round_trip() {
+        // Director's `<item type=…>` codes for the project hierarchy. Confirmed identical on a
+        // real OS 4.3.0 Director (a from-scratch site→building→floor→room→device create read each
+        // item back at these codes — see the `os4_scratch_build` example), so they are not
+        // era-specific. Lock them against an accidental change.
+        for (kind, code) in [
+            (ItemKind::Project, 1),
+            (ItemKind::Site, 2),
+            (ItemKind::Building, 3),
+            (ItemKind::Floor, 4),
+            (ItemKind::Device, 6),
+            (ItemKind::Proxy, 7),
+            (ItemKind::Room, 8),
+            (ItemKind::Agent, 9),
+        ] {
+            assert_eq!(kind.code(), code, "{kind:?} code");
+            assert_eq!(ItemKind::from_code(code), kind, "from_code({code})");
+        }
+    }
+
+    #[test]
     fn parses_hierarchy_bindings_and_programming() {
         let p = Project::parse(SAMPLE).unwrap();
         assert_eq!(p.name, "Sample House");
