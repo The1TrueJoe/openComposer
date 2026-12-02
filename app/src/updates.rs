@@ -125,6 +125,32 @@ fn announce(handle: &AppHandle, s: &UpdateStatus) {
     let _ = handle.emit("update", s);
 }
 
+/// Compare the running version with the one stored at the last launch and, if it changed (and
+/// this isn't a first run), tell the UI so it can show a one-time "updated to vX" notice. The
+/// current version is then recorded. Dev builds carry a `+build` suffix that moves every CI
+/// build, so this also fires between dev builds — exactly the "did the update land" signal.
+pub fn note_version(handle: &AppHandle, app: &std::sync::Arc<crate::state::App>) {
+    let current = handle.package_info().version.to_string();
+    let previous = app.config().last_seen_version;
+    // Record the current version now, so the next launch compares against it.
+    if previous.as_deref() != Some(current.as_str()) {
+        let cur = current.clone();
+        let _ = app.update_config(move |c| c.last_seen_version = Some(cur));
+    }
+    // Changed since last launch (and not a first run): tell the window so it can show a one-time
+    // "updated to vX" notice — after a short delay so the UI has mounted and subscribed.
+    if let Some(prev) = previous {
+        if prev != current {
+            tracing::info!(from = %prev, to = %current, "updated since last launch");
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                app.emit("update-installed", serde_json::json!({ "from": prev, "to": current }));
+            });
+        }
+    }
+}
+
 /// Look for a newer build; the result is also sent to the window as an `update` event.
 pub async fn check(handle: &AppHandle) -> UpdateStatus {
     let me = state(handle);

@@ -8,7 +8,7 @@
 import type {
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  SceneFile, TreeNode, UiContext, UpdateStatus,
+  SceneFile, TreeNode, UiContext, UpdateStatus, TakeoverStage, TakeoverStepStatus,
 } from "../api/types";
 import { splitContext } from "./agent.ts";
 import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule } from "./mockAgents.ts";
@@ -1709,6 +1709,16 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       config.updates.auto_check = !!a.enabled;
       emit("config", config);
       return null;
+    case "get_logs":
+      return [
+        "2026-12-02T20:00:00.000Z  INFO openComposer: openComposer starting version=0.3.1",
+        "2026-12-02T20:00:02.100Z  INFO mcp: server listening port=7710",
+        "2026-12-02T20:01:10.400Z  INFO takeover: stage host=192.168.10.230 stage=connect status=running",
+        "2026-12-02T20:01:14.900Z  INFO takeover: stage host=192.168.10.230 stage=connect status=ok",
+        "(this is sample log text from the browser fixture)",
+      ].join("\n");
+    case "open_logs_dir":
+      return null;
     case "takeover_status":
       return takeoverCa
         ? { has_ca: true, ca_label: takeoverCa.label, ca_cn: takeoverCa.cn }
@@ -1724,7 +1734,38 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       const modern = /^(4\.[2-9]|[5-9])/.test(ver);
       if (modern && (!p.account_email || !p.account_password))
         throw "this controller (OS 4.2+) needs your Control4 account email and password to re-enable SSH for the takeover";
-      await sleep(1400);
+      const host = String(p.host ?? "");
+      const step = (stage: TakeoverStage, status: TakeoverStepStatus, detail = "") => emit("takeover-progress", { host, stage, status, detail });
+      step("connect", "running", "connecting over SSH");
+      await sleep(600);
+      if (modern) {
+        step("connect", "running", "SSH is off — signing in to your Control4 account to turn it on");
+        await sleep(700);
+        step("connect", "running", "turning SSH on");
+        await sleep(500);
+      }
+      step("connect", "ok", "logged in as root");
+      await sleep(200);
+      step("trust", "running");
+      await sleep(800);
+      step("trust", "ok", modern ? "3 patched, 0 already trusted, 0 not present" : "1 patched, 0 already trusted, 0 not present");
+      if (modern && p.mqtt) {
+        step("mqtt", "running");
+        await sleep(400);
+        step("mqtt", "ok", "message bus set up");
+      } else {
+        step("mqtt", "skip");
+      }
+      if (p.reboot) {
+        step("reboot", "running");
+        await sleep(400);
+        step("reboot", "ok", "rebooting — back in a few minutes");
+      } else {
+        step("reboot", "skip", "nothing changed");
+      }
+      step("identity", "running");
+      await sleep(300);
+      step("identity", "ok", "client certificate ready");
       takeoverCa ??= { label: "generated", cn: "openComposer CA" };
       identity = { loaded: true, unlocked: true, label: `issued by ${takeoverCa.cn}`, fingerprint: "b7:3c:91:de:04:2a:11:22", error: null };
       return {

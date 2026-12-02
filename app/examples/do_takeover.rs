@@ -77,6 +77,7 @@ async fn main() -> anyhow::Result<()> {
             // harmless command. Proves SSH is reachable and root works — no writes, no reboot.
             let mac = args.next();
             let session = takeover::root_login(
+                &takeover::Prog::new(&app, &host),
                 &host,
                 c4::dialect::TakeoverEra::Derived,
                 None,
@@ -101,10 +102,18 @@ async fn main() -> anyhow::Result<()> {
             let (priv_pem, pub_line) =
                 ssh::generate_keypair("openComposer-keytest").map_err(|e| anyhow::anyhow!(e.to_string()))?;
             println!("generated {}", pub_line.split_whitespace().take(2).collect::<Vec<_>>().join(" "));
-            let session =
-                takeover::root_login(&host, c4::dialect::TakeoverEra::Derived, None, mac, &None, &None, None)
-                    .await
-                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            let session = takeover::root_login(
+                &takeover::Prog::new(&app, &host),
+                &host,
+                c4::dialect::TakeoverEra::Derived,
+                None,
+                mac,
+                &None,
+                &None,
+                None,
+            )
+            .await
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
             {
                 let (s, pk) = (session.clone(), pub_line.clone());
                 tokio::task::spawn_blocking(move || ssh::install_authorized_key(&s, &pk))

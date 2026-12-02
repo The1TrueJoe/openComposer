@@ -23,10 +23,28 @@ pub mod webui;
 
 use tauri::{Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
+use tracing_subscriber::prelude::*;
+
+/// Send logs to stderr (for a terminal launch) and to a rolling daily file under the data
+/// dir, so a packaged build still keeps a log the UI can hand back for support. Returns the
+/// writer guard, which must stay alive for the file to keep flushing.
+fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::WorkerGuard {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("OPENCOMPOSER_LOG")
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let (file_writer, guard) =
+        tracing_appender::non_blocking(tracing_appender::rolling::daily(paths.logs(), "openComposer.log"));
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+        .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(file_writer))
+        .init();
+    guard
+}
 
 pub fn run() {
-    tracing_subscriber::fmt().with_env_filter(std::env::var("OPENCOMPOSER_LOG").unwrap_or_else(|_| "info".into())).init();
     let paths = config::Paths::resolve().expect("app data directory");
+    let _log_guard = init_logging(&paths);
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "openComposer starting");
     let app = state::App::new(paths);
 
     tauri::Builder::default()
@@ -57,6 +75,7 @@ pub fn run() {
             app.unlock_identity();
             tauri_app.manage(updates::Updates::new(tauri_app.handle()));
             updates::spawn_auto_check(tauri_app.handle().clone(), app.clone());
+            updates::note_version(tauri_app.handle(), &app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -100,6 +119,8 @@ pub fn run() {
             commands::check_for_update,
             commands::install_update,
             commands::set_auto_update,
+            commands::get_logs,
+            commands::open_logs_dir,
         ])
         .build(tauri::generate_context!())
         .expect("error while building openComposer")

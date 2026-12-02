@@ -531,3 +531,42 @@ pub async fn install_update(handle: tauri::AppHandle) -> R<()> {
 pub async fn set_auto_update(app: S<'_>, enabled: bool) -> R<()> {
     app.update_config(|c| c.updates.auto_check = enabled).map(|_| ()).map_err(err)
 }
+
+// ---- diagnostics / logs ---------------------------------------------------------------------
+
+/// The tail of the diagnostic log (the newest rolling files), for the UI's "copy logs" so a
+/// tester can hand back what happened on a packaged build. Account passwords never reach the
+/// log — the takeover path keeps them out.
+#[tauri::command]
+pub async fn get_logs(app: S<'_>) -> R<String> {
+    let dir = app.paths.logs();
+    let mut files: Vec<PathBuf> =
+        std::fs::read_dir(&dir).map_err(err)?.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    files.sort(); // rolling files are date-suffixed, so lexical order is chronological
+    let mut text = String::new();
+    for p in files.iter().rev().take(2).rev() {
+        if let Ok(s) = std::fs::read_to_string(p) {
+            text.push_str(&s);
+        }
+    }
+    if text.is_empty() {
+        return Ok(format!("No log entries yet. Logs are written under {}", dir.display()));
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(4000);
+    Ok(lines[start..].join("\n"))
+}
+
+/// Open the folder holding the log files in the OS file manager, so the person can attach them.
+#[tauri::command]
+pub async fn open_logs_dir(app: S<'_>) -> R<()> {
+    let dir = app.paths.logs();
+    #[cfg(target_os = "macos")]
+    let prog = "open";
+    #[cfg(target_os = "windows")]
+    let prog = "explorer";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let prog = "xdg-open";
+    std::process::Command::new(prog).arg(&dir).spawn().map_err(err)?;
+    Ok(())
+}

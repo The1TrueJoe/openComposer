@@ -840,6 +840,8 @@ export interface Events {
   identity: { unlocked: boolean };
   update: UpdateStatus;
   "update-progress": { downloaded: number; total: number | null };
+  "update-installed": { from: string; to: string };
+  "takeover-progress": TakeoverProgress;
 }
 
 // ---- built-in agents' own views (app/src/agent_views.rs, crates/c4/src/agents.rs) --------------
@@ -1019,4 +1021,17 @@ export interface TakeoverReport {
   issued_cn: string;
   ca_label: string;
   mqtt_patched?: boolean;
+  /** Whether openComposer installed its own SSH key for password-free logins next time. */
+  key_installed?: boolean;
+}
+
+/** The stages a takeover/revert reports as it runs (app/src/takeover.rs `Prog`). */
+export type TakeoverStage = "connect" | "trust" | "mqtt" | "reboot" | "identity";
+export type TakeoverStepStatus = "running" | "ok" | "skip" | "error";
+/** One live step update during a takeover or revert. */
+export interface TakeoverProgress {
+  host: string;
+  stage: TakeoverStage;
+  status: TakeoverStepStatus;
+  detail: string;
 }

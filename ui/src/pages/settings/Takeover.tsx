@@ -1,11 +1,28 @@
-import { CircleCheck, FolderOpen, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CircleCheck, Copy, FolderOpen, Minus, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type TakeoverReport } from "../../api";
+import { api, errText, type TakeoverReport, type TakeoverStage, type TakeoverStepStatus } from "../../api";
 import { useDialog } from "../../components/Dialogs";
 import { Spinner, Switch } from "../../components/controls";
 import { pickDir } from "../../lib/files";
-import { useLoad } from "../../lib/ui";
+import { useBackendEvent, useLoad } from "../../lib/ui";
+
+/** The live stages a run reports, in order, with the labels shown in the checklist. */
+const STAGE_ORDER: TakeoverStage[] = ["connect", "trust", "mqtt", "reboot", "identity"];
+const STAGE_LABELS: Record<TakeoverStage, string> = {
+  connect: "Get access",
+  trust: "Install trust",
+  mqtt: "Message bus",
+  reboot: "Reboot",
+  identity: "Finish",
+};
+
+function StepIcon({ status }: { status: TakeoverStepStatus }) {
+  if (status === "running") return <Spinner />;
+  if (status === "ok") return <CircleCheck size={14} strokeWidth={1.8} className="ok" />;
+  if (status === "error") return <TriangleAlert size={14} strokeWidth={1.8} className="err" />;
+  return <Minus size={14} strokeWidth={1.8} className="dim" />;
+}
 
 /** Taking over a controller you own: install openComposer's CA so its certificate is
  *  trusted. Writes to the controller and reboots it, so every run is confirmed first. */
@@ -34,6 +51,30 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<TakeoverReport | null>(null);
   const [reverting, setReverting] = useState(false);
+  const [steps, setSteps] = useState<Partial<Record<TakeoverStage, { status: TakeoverStepStatus; detail: string }>>>({});
+  const [failed, setFailed] = useState<string | null>(null);
+
+  // Live per-stage progress from the backend (app/src/takeover.rs). One run at a time.
+  useBackendEvent("takeover-progress", (p) => {
+    setSteps((s) => ({ ...s, [p.stage]: { status: p.status, detail: p.detail } }));
+  });
+
+  const copyLogs = async () => {
+    let text: string;
+    try {
+      text = await api.getLogs();
+    } catch (e) {
+      toast.error("Couldn't read the logs", { description: errText(e) });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Logs copied — paste them to whoever's helping");
+    } catch {
+      await api.openLogsDir().catch(() => {});
+      toast.message("Opened the logs folder", { description: "Couldn't copy automatically — attach the newest file." });
+    }
+  };
 
   // OS 4.2+ needs the account sign-in to re-enable SSH; show that need as the person types.
   const modern = /^(4\.[2-9]|[5-9])/.test(osVersion.trim());
@@ -54,17 +95,15 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
   const run = async () => {
     const ok = await confirm({
       title: `Take over ${host.trim()}?`,
-      description:
-        "openComposer will log into the controller, add its certificate authority to the controller's " +
-        "trust store" +
-        (reboot ? ", and reboot the controller" : " (no reboot — the change won't take effect until it reboots)") +
-        ". Do this only on a controller you own. The original trust files are backed up on the controller and on this computer.",
+      description: `openComposer installs its certificate authority on ${host.trim()}${reboot ? " and reboots it" : " (reboot it later to apply)"}. Originals are backed up. Only do this on a controller you own.`,
       confirmLabel: "Take over",
       danger: true,
     });
     if (!ok) return;
     setBusy(true);
     setReport(null);
+    setFailed(null);
+    setSteps({});
     try {
       const r = await api.takeOver({
         host: host.trim(),
@@ -78,11 +117,13 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
       });
       setReport(r);
       setPassword("");
-      toast.success(`Took over ${host.trim()} — client certificate imported`);
+      toast.success(`Set up access to ${host.trim()}`);
       onChanged();
       onDone?.();
     } catch (e) {
-      toast.error(errText(e));
+      const msg = errText(e);
+      setFailed(msg);
+      toast.error("Takeover didn't finish", { description: msg });
     } finally {
       setBusy(false);
     }
@@ -91,17 +132,15 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
   const revert = async () => {
     const ok = await confirm({
       title: `Undo the takeover on ${host.trim()}?`,
-      description:
-        "openComposer will remove its certificate authority from the controller's trust store" +
-        (modern ? ", remove the MQTT signing certificate, turn password SSH back off," : "") +
-        (reboot ? " and reboot the controller." : " (no reboot — the change won't take effect until it reboots).") +
-        " The client certificate it imported stays; remove it above if you no longer want it.",
+      description: `openComposer takes its certificate authority back out${modern ? " and turns password SSH back off" : ""}${reboot ? " and reboots the controller" : ""}. The client certificate it imported stays — remove it above if you don't want it.`,
       confirmLabel: "Undo takeover",
       danger: true,
     });
     if (!ok) return;
     setReverting(true);
     setReport(null);
+    setFailed(null);
+    setSteps({});
     try {
       const r = await api.revert({
         host: host.trim(),
@@ -116,7 +155,9 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
       setPassword("");
       toast.success(`Reverted the takeover on ${host.trim()}`);
     } catch (e) {
-      toast.error(errText(e));
+      const msg = errText(e);
+      setFailed(msg);
+      toast.error("Undo didn't finish", { description: msg });
     } finally {
       setReverting(false);
     }
@@ -126,9 +167,7 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
     <section className="card" id="takeover">
       <h3>Take over a controller</h3>
       <p className="hint flush">
-        Install openComposer's own certificate authority on a controller you own, so the certificate it
-        issues is trusted — no dealer account needed. It changes the controller and reboots it, so only do
-        this on hardware you own.
+        Installs openComposer's certificate authority on a controller you own, so its certificate is trusted — no dealer account needed. Changes the controller and reboots it.
       </p>
 
       <div className="kv">
@@ -189,7 +228,7 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
         <span className="k">Reboot</span>
         <label className="inline-switch">
           <Switch checked={reboot} onCheckedChange={setReboot} label="Reboot the controller if a trust file changed" />
-          {reboot ? "Reboot when done (needed for the change to take effect)" : "Don't reboot (you'll reboot it yourself later)"}
+          {reboot ? "Reboot when done (needed to apply)" : "Don't reboot — you'll do it yourself"}
         </label>
       </div>
 
@@ -198,9 +237,7 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
           <span className="k">MQTT bus</span>
           <label className="inline-switch">
             <Switch checked={mqtt} onCheckedChange={setMqtt} label="Also set up the OS 4.2 message bus" />
-            {mqtt
-              ? "Also patch api.pem so the message bus accepts openComposer (restarts the broker plugin, no reboot)"
-              : "Leave the message bus alone — the certificate swap is enough for the main connection"}
+            {mqtt ? "Also set up the OS 4.2 message bus (no reboot)" : "Leave the message bus alone — the certificate is enough"}
           </label>
         </div>
       )}
@@ -218,16 +255,43 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
         {!canRun && !busy && !reverting && <span className="dim small"><TriangleAlert size={12} strokeWidth={1.8} /> address and OS version{modern ? ", and your Control4 account" : ""} needed</span>}
       </div>
 
-      {report && (
+      {(busy || reverting || report || failed || STAGE_ORDER.some((st) => steps[st])) && (
         <div className="kv" style={{ marginTop: "0.5rem" }}>
-          <span className="k">Result</span>
-          <span className="row"><CircleCheck size={14} strokeWidth={1.8} className="ok" /> {report.era} controller{report.issued_cn ? <> — issued <span className="mono">{report.issued_cn}</span></> : " — takeover undone"}</span>
-          {report.mqtt_patched && <><span className="k">MQTT</span><span>api.pem patched — the message bus will accept openComposer</span></>}
-          {report.patched.length > 0 && <><span className="k">{report.issued_cn ? "Patched" : "Reverted"}</span><span className="col">{report.patched.map((p) => <span key={p} className="mono small">{p}</span>)}</span></>}
-          {report.already_patched.length > 0 && <><span className="k">Already</span><span className="col">{report.already_patched.map((p) => <span key={p} className="mono small dim">{p}</span>)}</span></>}
-          {report.missing.length > 0 && <><span className="k">Not present</span><span className="col">{report.missing.map((p) => <span key={p} className="mono small dim">{p}</span>)}</span></>}
-          <span className="k">Reboot</span>
-          <span>{report.rebooted ? "rebooting — it'll be back in a few minutes" : report.patched.length ? "not rebooted; reboot it for the change to take effect" : "not needed"}</span>
+          {STAGE_ORDER.filter((st) => steps[st]).map((st) => {
+            const s = steps[st]!;
+            return (
+              <Fragment key={st}>
+                <span className="k">{STAGE_LABELS[st]}</span>
+                <span className="row">
+                  <StepIcon status={s.status} />
+                  <span className={s.status === "error" ? "err" : s.status === "ok" ? "small" : "dim small"}>
+                    {s.detail || (s.status === "running" ? "working…" : s.status === "skip" ? "skipped" : s.status === "ok" ? "done" : "failed")}
+                  </span>
+                </span>
+              </Fragment>
+            );
+          })}
+          {failed && (
+            <>
+              <span className="k">Problem</span>
+              <span className="col">
+                <span className="err">{failed}</span>
+                <span className="row">
+                  <button className="act small" onClick={() => void copyLogs()}><Copy size={13} strokeWidth={1.8} />Copy logs</button>
+                  <span className="dim small">paste them to whoever's helping</span>
+                </span>
+              </span>
+            </>
+          )}
+          {report && !failed && (
+            <>
+              <span className="k">Done</span>
+              <span className="row">
+                <CircleCheck size={14} strokeWidth={1.8} className="ok" />
+                {report.issued_cn ? "Access set up — certificate ready" : "Takeover undone"}{report.rebooted ? " · rebooting, back in a few minutes" : ""}
+              </span>
+            </>
+          )}
         </div>
       )}
     </section>

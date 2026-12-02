@@ -156,6 +156,11 @@ export const api = {
   installUpdate: () => call<void>("install_update"),
   setAutoUpdate: (enabled: boolean) => call<void>("set_auto_update", { enabled }),
 
+  /** The tail of the diagnostic log, to copy and hand back for support. */
+  getLogs: () => call<string>("get_logs"),
+  /** Open the folder holding the log files in the OS file manager. */
+  openLogsDir: () => call<void>("open_logs_dir"),
+
   /** Tell the backend what the window shows (for the agent's `ui_context`). */
   setUiContext: (context: UiContext) => call<void>("set_ui_context", { context }),
 
