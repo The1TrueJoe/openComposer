@@ -8,7 +8,7 @@ license-file.workspace = true
 anyhow = "1.0.104"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
-c4 = { version = "0.3.0", path = "../crates/c4" }
+c4 = { version = "0.3.1", path = "../crates/c4" }
 chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["serde"] }
 directories = "6.0.0"
