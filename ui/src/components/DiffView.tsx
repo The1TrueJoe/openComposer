@@ -2,7 +2,7 @@ import {
   ArrowRight, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, EyeOff, MapPin, Network, Package, Plug, Sparkles, User,
 } from "lucide-react";
 import { Fragment, memo, useMemo, useState } from "react";
-import type { Change, CodeLine, ConnectionDef, Diff, Endpoint, ItemDetail, ItemRef, PropertyView } from "../api";
+import type { Change, CodeLine, ConnectionDef, Diff, DriverFile, Endpoint, ItemDetail, ItemRef, PropertyView } from "../api";
 import { effectOf, groupByLocation, inlineDiff, isCascade, subjectOf, tally, type Effect, type LocGroup, type Seg } from "../lib/diff";
 import { ago, cx, dateTime, plural } from "../lib/ui";
 import { DiffGraph } from "./DiffGraph";
@@ -23,7 +23,7 @@ export interface DiffHeader {
   /** One line per op, in the project's own names. */
   descriptions?: string[];
   /** Driver files being put on the controller: not a project change, so not in the diff. */
-  installs?: { filename: string; source: string }[];
+  drivers?: DriverFile[];
 }
 
 /** Rows drawn per section before "show more". Each page is cheap; thousands at once are not,
@@ -40,7 +40,8 @@ export function DiffView({ diff, header, graph = true, empty = "No differences."
   header?: DiffHeader;
   /** The affected-devices map above the sections (off for nested side-effect diffs). */
   graph?: boolean;
-  empty?: string;
+  /** Said when nothing in the project changes; null says nothing (the header said it all). */
+  empty?: string | null;
   /** When given (a live approval), a changed device can expand to show its other settings as
    *  context, the way git shows the lines around a change. */
   fetchItem?: FetchItem;
@@ -63,7 +64,7 @@ export function DiffView({ diff, header, graph = true, empty = "No differences."
   return (
     <div className="dv">
       {header && <DiffHead header={header} />}
-      <div className="dv-bar">
+      {!!diff.changes.length && <div className="dv-bar">
         <span className="dv-chip added" title="added">+{t.added}</span>
         <span className="dv-chip removed" title="removed">−{t.removed}</span>
         <span className="dv-chip changed" title="changed">~{t.changed}</span>
@@ -87,9 +88,9 @@ export function DiffView({ diff, header, graph = true, empty = "No differences."
             </button>
           </Tip>
         )}
-      </div>
+      </div>}
       {graph && hasConnections && showGraph && <DiffGraph changes={diff.changes} />}
-      {!diff.changes.length && <p className="empty dv-empty">{empty}</p>}
+      {!diff.changes.length && empty && <p className="dv-empty">{empty}</p>}
       {!!diff.changes.length && !shown.length && <p className="empty dv-empty">No change matches “{filter}”.</p>}
       {groups.map((g) => (
         <LocationGroup key={g.key} group={g} open={!closed.has(g.key)} fetchItem={fetchItem}
@@ -112,15 +113,65 @@ function DiffHead({ header: h }: { header: DiffHeader }) {
       {!!h.descriptions?.length && (
         <ol className="dv-ops">{h.descriptions.map((d, i) => <li key={i}>{d}</li>)}</ol>
       )}
-      {h.installs?.map((x) => (
-        <div key={x.filename} className="dv-install">
-          <Package size={14} strokeWidth={1.8} />
-          <span>Installs driver file <code>{x.filename}</code></span>
-          <span className="dim">from {x.source}</span>
-        </div>
-      ))}
+      {h.drivers?.map((d) => <DriverFileView key={d.filename} d={d} />)}
     </div>
   );
+}
+
+/** A driver file on the controller-to-be: what it is (from its own driver.xml), what it
+ *  replaces, and where it came from. Not a project change, so it sits above the diff. */
+function DriverFileView({ d }: { d: DriverFile }) {
+  const [kind, where] = sourceParts(d.source);
+  const facts = [d.manufacturer, d.control_method && CONTROL[d.control_method.toLowerCase()] || d.control_method,
+                 d.kb ? `${d.kb} KB` : null].filter(Boolean);
+  const replacing = d.installed && d.installed_version != null && d.version != null && d.installed_version !== d.version;
+  return (
+    <div className="dv-driver">
+      <Package size={16} strokeWidth={1.8} />
+      <div className="dv-driver-main">
+        <div className="dv-driver-name">
+          <span>{d.name ?? d.filename}</span>
+          {d.version != null && (
+            <span className="dv-driver-ver">
+              {replacing && <><s>v{d.installed_version}</s><ArrowRight size={11} strokeWidth={2} /></>}v{d.version}
+            </span>
+          )}
+        </div>
+        <div className="dv-driver-facts">
+          {d.name && <code>{d.filename}</code>}
+          {facts.map((f) => <span key={f}>{f}</span>)}
+        </div>
+        <div className="dv-driver-src" title={d.source}>
+          <span className="dim">From {kind}</span>
+          {where && <span className="dv-driver-path">{"\u200e" + where}</span>}
+        </div>
+        <div className="dv-driver-effect">{effect(d)}</div>
+      </div>
+    </div>
+  );
+}
+
+const CONTROL: Record<string, string> = { ip: "IP", ir: "IR", serial: "Serial", zigbee: "Zigbee", lua_gen: "Lua", relay: "Relay" };
+
+/** `file <path>` → this computer + path; `backup <file>`, `Director <name>` likewise. */
+function sourceParts(s: string): [string, string] {
+  if (s.startsWith("file ")) return ["this computer", s.slice(5)];
+  if (s.startsWith("backup ")) return ["backup", s.slice(7)];
+  if (s.startsWith("Director ")) return ["Director", s.slice(9)];
+  return [s, ""];
+}
+
+/** What installing does to the controller and the devices on it, in one sentence. */
+function effect(d: DriverFile): string {
+  const users = d.in_use ? `${plural(d.in_use, "device")} ${d.in_use === 1 ? "uses" : "use"} it` : "No device uses it yet";
+  if (d.installed === null) return `${users}. The project itself doesn't change.`;
+  if (!d.installed) return `New to this controller. ${users}; the project itself doesn't change.`;
+  if (d.installed_version != null && d.version != null) {
+    if (d.installed_version === d.version) return `Replaces the copy already on the controller (same version). ${users}.`;
+    const dir = d.version > d.installed_version ? "Replaces" : "Goes back from";
+    return `${dir} version ${d.installed_version} on the controller. ${users}.`;
+  }
+  return `Replaces the copy already on the controller. ${users}.`;
 }
 
 export function SourceBadge({ source }: { source: string }) {

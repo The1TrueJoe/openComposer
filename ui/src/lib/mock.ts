@@ -6,7 +6,7 @@
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
 import type {
-  AccessMode, Activity, Announcement, Approval, BackupInfo, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
+  AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   SceneFile, TreeNode, UiContext, UpdateStatus,
 } from "../api/types";
@@ -882,6 +882,46 @@ function outcome(a: Approval): Outcome {
   };
 }
 
+/** What the app reads out of a driver file for the card; the preview makes it up from the name. */
+function mockDriverFile(filename: string, source: string): DriverFile {
+  const users = [...project.items.values()].filter((i) => i.driver === filename).length;
+  return {
+    filename, source, name: filename.replace(/\.c4[zi]$/, "").replace(/_/g, " "), manufacturer: "Sony", model: null,
+    version: 3, control_method: "ip", kb: 27, installed: true, installed_version: 1, in_use: users,
+  };
+}
+
+/** The garage receiver's swap (IR .c4i to IP .c4z), as the app's planner maps it. */
+function mockSwapPlan(old: number, next: number, overrides: SwapOverride[]): SwapPlan {
+  const c = (owner: number, id: number, name: string, classes: string[], consumer = true, conn_type = 5): SwapConn => ({ owner, id, name, consumer, conn_type, classes });
+  const row = (from: SwapConn, label: string, to: SwapConn | null, confidence: SwapMapping["confidence"], reason: string, candidates: SwapConn[] = []): SwapMapping =>
+    ({ from, links: [{ device: 1, binding: 1, label, class: from.classes[0] }], to, confidence, reason, candidates: candidates.length ? candidates : to ? [to] : [], already: false });
+  const hdmi = [c(next + 1, 1000, "BD", ["HDMI"]), c(next + 1, 1004, "VIDEO", ["COMPOSITE", "HDMI"]), c(next + 1, 1005, "SA-CD/CD", ["HDMI"])];
+  let rows = [
+    row(c(old, 1, "IR Sensor", ["IR_OUT"], true, 1), "Control4 EA-1 › IR OUT 2", c(next, 1, "IR Sensor", ["IR_OUT"], true, 1), "same", "same id and name"),
+    row(c(old + 1, 1000, "BD", ["HDMI"]), "PS3 › Output", hdmi[0], "same", "same id and name", hdmi),
+    row(c(old + 1, 1004, "CD", ["HDMI"]), "XBOX 360 › Output", hdmi[2], "name", "same name (id 1005 on the new driver)", hdmi),
+    row(c(old + 1, 2000, "TV Out", ["HDMI"], false), "Roku TV › HDMI 3", c(next + 1, 2000, "Main Zone Video Out", ["HDMI"], false), "same", "same id, and the only one of its kind"),
+    row(c(old + 1, 3006, "TV", ["DIGITAL_OPTICAL"], true, 6), "Roku TV › Digital Audio Out", c(next + 1, 3006, "TV", ["DIGITAL_OPTICAL"], true, 6), "same", "same id and name"),
+    row(c(old + 1, 3007, "AM", ["RF_AM"], true, 6), "AM Radio › AM Radio", c(next + 2, 3007, "AM Antenna", ["RF_AM"], true, 6), "same", "same id and name"),
+    row(c(old + 1, 3003, "SAT/CATV", ["STEREO"], true, 6), "Cable box › Audio Out", null, null, "more than one could fit; pick one", [c(next + 1, 3003, "SAT/CATV", ["STEREO"], true, 6), c(next + 1, 3005, "VIDEO", ["STEREO"], true, 6)]),
+  ];
+  rows = rows.map((r) => {
+    const o = overrides.find((x) => x.from_owner === r.from.owner && x.from_id === r.from.id);
+    if (!o) return r;
+    const to = o.to_owner == null ? null : r.candidates.find((k) => k.owner === o.to_owner && k.id === o.to_id) ?? null;
+    return { ...r, to, confidence: to ? "chosen" : null, reason: to ? "chosen" : "left on the old device (chosen)" };
+  });
+  return {
+    old, new: next, old_name: item(old).name, new_name: item(next).name, mappings: rows,
+    properties: [], renames: [[old + 1, `${item(old).name} (old)`], [next + 1, item(old).name]],
+    code: [{ event: `${old}:1`, line: "When STR-DN840 turns on: Set Front Garage Lights to 40%", on_old: true }],
+    notes: ["1 programming line(s) name the old device; the swap doesn't move them yet, so redo them on the new one",
+            "Rooms' Watch and Listen lists are rebuilt from the connections; check them after"],
+    changes: rows.filter((r) => r.to).length * 2 + 2,
+  };
+}
+
 function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string): Promise<Outcome> {
   if (!ops.length) throw "no changes were given";
   const d = config.directors.find((x) => x.id === config.active_director);
@@ -894,6 +934,7 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
     id: `ap-${Date.now().toString(36)}`, created: now(), decided: null, director_id: d.id, director_name: d.name, project: project.name,
     source, reason, ops, descriptions: label ? [label] : ops.map(describe), diff: { changes, summary }, status: "pending",
     note: null, error: null, applied: [], restore_point: null, verification: null, undo: null, undo_of: undoOf ?? null,
+    drivers: ops.flatMap((o) => o.op === "install_driver" || o.op === "update_driver" ? [mockDriverFile(o.filename, o.source)] : []),
   };
   approvals.unshift(a);
   emit("approval", a);
@@ -1307,6 +1348,13 @@ async function act(name: string, a: Args): Promise<unknown> {
     }
     case "director_read":
       return { [`${a.method}Response`]: { note: "mock Director: reads return this placeholder" } };
+    case "plan_driver_swap":
+      return mockSwapPlan(Number(a.old), Number(a.new), (a.overrides as SwapOverride[]) ?? []);
+    case "apply_driver_swap": {
+      const plan = mockSwapPlan(Number(a.old), Number(a.new), (a.overrides as SwapOverride[]) ?? []);
+      const ops: Op[] = plan.renames.map(([id, name]) => ({ op: "rename_item", id, name }));
+      return propose(ops, `Swap “${plan.old_name}” onto “${plan.new_name}”`, "You (openComposer)");
+    }
     case "propose_changes": {
       log("You (openComposer)", "propose_changes", `${(a.ops as Op[]).length} ops`);
       return propose(a.ops as Op[], (a.reason as string) ?? null, "You (openComposer)");

@@ -320,7 +320,8 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Send a command to a device now (e.g. ON, SET_LEVEL with LEVEL=50, SET_VOLUME_LEVEL, \
-        SELECT_AUDIO_DEVICE, MUTE_TOGGLE) — it acts on real equipment, so the user approves it first. Commands \
+        SELECT_AUDIO_DEVICE, MUTE_TOGGLE). It runs at once, without an approval card, and acts on real equipment: \
+        send only what the user asked for. Refused when the Director is read-only. Commands \
         come from get_item → commands. For GET_*/IS_* reads (media browse, current state) use device_read instead.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
@@ -363,6 +364,26 @@ impl OpenComposerMcp {
         a.path = None; // the file comes in the call; only the app's Open dialog reads from disk.
         let s = a.file.as_ref().map(|f| format!("{} scene(s)", f.scenes.len())).unwrap_or_default();
         self.run("import_scenes", s, actions::import_scenes(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Plan replacing one device with another that runs a different driver (an IR .c4i \
+        with an IP .c4z, one maker's driver with another's): how each wired connection maps across, by \
+        meaning rather than id, with a confidence and reason; settings that carry; the names; programming \
+        lines that name the old device (not moved). Add the new device to the same room first (add_driver). \
+        Read-only; apply_driver_swap proposes it.",
+        annotations(read_only_hint = true))]
+    async fn plan_driver_swap(&self, Parameters(a): Parameters<DriverSwapArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} -> {}", a.old, a.new);
+        self.run("plan_driver_swap", s, actions::plan_driver_swap(&self.app, a)).await
+    }
+
+    #[tool(description = "Propose a driver swap as one approval: unwire the old device, wire the new one the \
+        way plan_driver_swap mapped it (with any overrides), carry matching settings, give the new device \
+        the old one's name and rename the old one \"(old)\". The old device stays in the project.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn apply_driver_swap(&self, Parameters(a): Parameters<DriverSwapArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} -> {}", a.old, a.new);
+        self.run("apply_driver_swap", s, actions::apply_driver_swap(&self.app, a, self.source)).await
     }
 }
 

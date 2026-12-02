@@ -284,6 +284,8 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "undo_change" => actions::undo_change(app, req(a)?, UI_SOURCE).await,
         "export_scenes" => actions::export_scenes(app, self::args(a)?).await,
         "import_scenes" => actions::import_scenes(app, req(a)?, UI_SOURCE).await,
+        "plan_driver_swap" => actions::plan_driver_swap(app, req(a)?).await,
+        "apply_driver_swap" => actions::apply_driver_swap(app, req(a)?, UI_SOURCE).await,
         "driver_status" => actions::driver_status(app, req(a)?).await,
         "install_driver" => actions::install_driver(app, req(a)?, UI_SOURCE).await,
         "update_driver" => actions::update_driver(app, req(a)?, UI_SOURCE).await,
@@ -299,7 +301,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "agent_view" => actions::agent_view(app, req(a)?).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "backup_project" | "install_driver" | "update_driver" | "add_driver" | "import_driver" | "send_command") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "install_driver" | "update_driver" | "add_driver" | "import_driver" | "send_command") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)
