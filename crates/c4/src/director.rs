@@ -171,6 +171,42 @@ impl Catalog {
         }
         n
     }
+
+    /// Fill in built-in proxy event names from a loaded management package.
+    ///
+    /// `GetItems` returns a built-in-proxy device (a light, a TV) with its event *ids* but no
+    /// names — Control4 keeps those in the proxy definition, which ships in the management
+    /// package, not in the project (see the "proxy event names" gap in `CLAUDE.md`). When the
+    /// owner has loaded the matching package, this names a device's events from its proxy's
+    /// definition: for each of the device's proxies, any event the package defines that the
+    /// device is missing (absent id, or an id whose name came through blank) is filled in.
+    ///
+    /// Additive and gated: it only adds names, never overwrites one Director already gave, and
+    /// does nothing when no package is loaded — so behaviour is unchanged without one. The
+    /// decision of *whether* a package applies to a given Director is version policy and lives
+    /// in [`crate::dialect::Dialect::package_applies`]; this is the mechanical merge. Returns
+    /// the number of event names added.
+    pub fn name_proxy_events(&mut self, package: &crate::package::MgmtPackage) -> usize {
+        let mut added = 0;
+        for device in self.devices.values_mut() {
+            for proxy in &device.proxies {
+                let Some(def) = package.proxy(proxy) else { continue };
+                for (eid, name) in &def.def.events {
+                    if name.is_empty() {
+                        continue;
+                    }
+                    match device.events.get(eid) {
+                        Some(existing) if !existing.is_empty() => {} // keep what Director named
+                        _ => {
+                            device.events.insert(*eid, name.clone());
+                            added += 1;
+                        }
+                    }
+                }
+            }
+        }
+        added
+    }
 }
 
 fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
@@ -194,6 +230,121 @@ fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
         minimum: t("minimum"),
         maximum: t("maximum"),
     }
+}
+
+/// Build a [`DeviceInfo`] from a `<devicedata>` node: a device's or proxy's declarative
+/// interface — proxies, connections, events, properties, actions, icon, capabilities, web tabs,
+/// commands and conditionals. Shared by [`Director::catalog`], which reads this document from
+/// `GetItems`, and [`crate::package`], which reads the identical document from a management
+/// package's driver files, so both parse it one way. `id` is the project item id when known
+/// (a package definition has no item, so it passes 0).
+pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> DeviceInfo {
+    let t = |n: &str| child_text(dd, n).unwrap_or_default().to_string();
+    let mut info = DeviceInfo {
+        id,
+        manufacturer: t("manufacturer"),
+        model: t("model"),
+        driver_name: t("name"),
+        version: t("version"),
+        search_type: t("search_type"),
+        control_method: t("controlmethod"),
+        ..Default::default()
+    };
+    if let Some(px) = child(dd, "proxies") {
+        info.proxies = px.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    }
+    if let Some(cs) = child(dd, "connections") {
+        for c in cs.children().filter(|c| c.has_tag_name("connection")) {
+            info.connections.push(ConnectionDef {
+                id: child_u32(c, "id").unwrap_or(0),
+                name: child_text(c, "connectionname").unwrap_or_default().into(),
+                consumer: child_text(c, "consumer").is_some_and(|v| v.eq_ignore_ascii_case("true")),
+                conn_type: child_u32(c, "type").unwrap_or(0),
+                classes: c
+                    .descendants()
+                    .filter(|n| n.has_tag_name("classname"))
+                    .filter_map(|n| n.text())
+                    .map(|s| s.trim().to_string())
+                    .collect(),
+            });
+        }
+    }
+    if let Some(evs) = child(dd, "events") {
+        for e in evs.children().filter(|c| c.has_tag_name("event")) {
+            if let Some(eid) = child_u32(e, "id") {
+                info.events.insert(eid, child_text(e, "name").unwrap_or_default().into());
+            }
+        }
+    }
+    if let Some(props) = child(dd, "config").and_then(|c| child(c, "properties")) {
+        for pr in props.children().filter(|c| c.has_tag_name("property")) {
+            info.properties.push(PropertyDef {
+                name: child_text(pr, "name").unwrap_or_default().into(),
+                prop_type: child_text(pr, "type").unwrap_or_default().into(),
+                default: child_text(pr, "default").map(String::from),
+                readonly: child_text(pr, "readonly").is_some_and(|v| v.eq_ignore_ascii_case("true")),
+                items: child(pr, "items")
+                    .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+                    .unwrap_or_default(),
+                minimum: child_text(pr, "minimum").map(String::from),
+                maximum: child_text(pr, "maximum").map(String::from),
+            });
+        }
+    }
+    if let Some(acts) = child(dd, "config").and_then(|c| child(c, "actions")) {
+        for a in acts.children().filter(|c| c.has_tag_name("action")) {
+            info.actions.push((
+                child_text(a, "name").unwrap_or_default().into(),
+                child_text(a, "command").unwrap_or_default().into(),
+            ));
+        }
+    }
+    info.icon = child(dd, "small")
+        .filter(|n| n.attribute("image_source") == Some("c4z"))
+        .and_then(|n| n.text())
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    if let Some(caps) = child(dd, "capabilities") {
+        info.capabilities = caps
+            .children()
+            .filter(|c| c.is_element())
+            .map(|c| (c.tag_name().name().to_string(), c.text().unwrap_or_default().trim().to_string()))
+            .collect();
+    }
+    info.tabs = dd
+        .descendants()
+        .filter(|n| n.has_tag_name("tab"))
+        .filter_map(|t| Some(DriverTab { name: t.attribute("name")?.to_string(), file: t.attribute("file")?.to_string() }))
+        .collect();
+    if let Some(cmds) = child(dd, "commands") {
+        for c in cmds.children().filter(|c| c.has_tag_name("command")) {
+            info.commands.push(CommandDef {
+                name: child_text(c, "name").unwrap_or_default().into(),
+                description: child_text(c, "description").unwrap_or_default().into(),
+                params: child(c, "params")
+                    .map(|ps| {
+                        ps.children()
+                            .filter(|p| p.has_tag_name("param"))
+                            .map(|p| PropertyDef {
+                                name: child_text(p, "name").unwrap_or_default().into(),
+                                prop_type: child_text(p, "type").unwrap_or_default().into(),
+                                items: child(p, "items")
+                                    .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+                                    .unwrap_or_default(),
+                                minimum: child_text(p, "minimum").map(String::from),
+                                maximum: child_text(p, "maximum").map(String::from),
+                                ..Default::default()
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            });
+        }
+    }
+    if let Some(cs) = child(dd, "conditionals") {
+        info.conditionals = cs.children().filter(|c| c.has_tag_name("conditional")).map(conditional_def).collect();
+    }
+    info
 }
 
 /// Built-in agents' events as the project has them now: (agent, [(event id, name)]).
@@ -349,111 +500,7 @@ impl Director {
                 }
             }
             let (Some(id), Some(dd)) = (child_u32(item, "id"), child(item, "devicedata")) else { continue };
-            let t = |n: &str| child_text(dd, n).unwrap_or_default().to_string();
-            let mut info = DeviceInfo {
-                id,
-                manufacturer: t("manufacturer"),
-                model: t("model"),
-                driver_name: t("name"),
-                version: t("version"),
-                search_type: t("search_type"),
-                control_method: t("controlmethod"),
-                ..Default::default()
-            };
-            if let Some(px) = child(dd, "proxies") {
-                info.proxies = px.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-            }
-            if let Some(cs) = child(dd, "connections") {
-                for c in cs.children().filter(|c| c.has_tag_name("connection")) {
-                    info.connections.push(ConnectionDef {
-                        id: child_u32(c, "id").unwrap_or(0),
-                        name: child_text(c, "connectionname").unwrap_or_default().into(),
-                        consumer: child_text(c, "consumer").is_some_and(|v| v.eq_ignore_ascii_case("true")),
-                        conn_type: child_u32(c, "type").unwrap_or(0),
-                        classes: c
-                            .descendants()
-                            .filter(|n| n.has_tag_name("classname"))
-                            .filter_map(|n| n.text())
-                            .map(|s| s.trim().to_string())
-                            .collect(),
-                    });
-                }
-            }
-            if let Some(evs) = child(dd, "events") {
-                for e in evs.children().filter(|c| c.has_tag_name("event")) {
-                    if let Some(eid) = child_u32(e, "id") {
-                        info.events.insert(eid, child_text(e, "name").unwrap_or_default().into());
-                    }
-                }
-            }
-            if let Some(props) = child(dd, "config").and_then(|c| child(c, "properties")) {
-                for pr in props.children().filter(|c| c.has_tag_name("property")) {
-                    info.properties.push(PropertyDef {
-                        name: child_text(pr, "name").unwrap_or_default().into(),
-                        prop_type: child_text(pr, "type").unwrap_or_default().into(),
-                        default: child_text(pr, "default").map(String::from),
-                        readonly: child_text(pr, "readonly").is_some_and(|v| v.eq_ignore_ascii_case("true")),
-                        items: child(pr, "items")
-                            .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
-                            .unwrap_or_default(),
-                        minimum: child_text(pr, "minimum").map(String::from),
-                        maximum: child_text(pr, "maximum").map(String::from),
-                    });
-                }
-            }
-            if let Some(acts) = child(dd, "config").and_then(|c| child(c, "actions")) {
-                for a in acts.children().filter(|c| c.has_tag_name("action")) {
-                    info.actions.push((
-                        child_text(a, "name").unwrap_or_default().into(),
-                        child_text(a, "command").unwrap_or_default().into(),
-                    ));
-                }
-            }
-            info.icon = child(dd, "small")
-                .filter(|n| n.attribute("image_source") == Some("c4z"))
-                .and_then(|n| n.text())
-                .map(|t| t.trim().to_string())
-                .filter(|t| !t.is_empty());
-            if let Some(caps) = child(dd, "capabilities") {
-                info.capabilities = caps
-                    .children()
-                    .filter(|c| c.is_element())
-                    .map(|c| (c.tag_name().name().to_string(), c.text().unwrap_or_default().trim().to_string()))
-                    .collect();
-            }
-            info.tabs = dd
-                .descendants()
-                .filter(|n| n.has_tag_name("tab"))
-                .filter_map(|t| Some(DriverTab { name: t.attribute("name")?.to_string(), file: t.attribute("file")?.to_string() }))
-                .collect();
-            if let Some(cmds) = child(dd, "commands") {
-                for c in cmds.children().filter(|c| c.has_tag_name("command")) {
-                    info.commands.push(CommandDef {
-                        name: child_text(c, "name").unwrap_or_default().into(),
-                        description: child_text(c, "description").unwrap_or_default().into(),
-                        params: child(c, "params")
-                            .map(|ps| {
-                                ps.children()
-                                    .filter(|p| p.has_tag_name("param"))
-                                    .map(|p| PropertyDef {
-                                        name: child_text(p, "name").unwrap_or_default().into(),
-                                        prop_type: child_text(p, "type").unwrap_or_default().into(),
-                                        items: child(p, "items")
-                                            .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
-                                            .unwrap_or_default(),
-                                        minimum: child_text(p, "minimum").map(String::from),
-                                        maximum: child_text(p, "maximum").map(String::from),
-                                        ..Default::default()
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                    });
-                }
-            }
-            if let Some(cs) = child(dd, "conditionals") {
-                info.conditionals = cs.children().filter(|c| c.has_tag_name("conditional")).map(conditional_def).collect();
-            }
+            let info = device_info_from_devicedata(id, dd);
             if cat.room_template.is_none() && child_u32(item, "type") == Some(8) {
                 let itemdata = child(item, "itemdata").map(|n| inner_xml(n, &r.raw)).unwrap_or_default();
                 cat.room_template = Some(format!(

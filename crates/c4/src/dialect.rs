@@ -85,6 +85,19 @@ impl Dialect {
         self.takeover_era() == TakeoverEra::Modern
     }
 
+    /// Whether a loaded management package describes *this* Director's version, i.e. may be used
+    /// to name its built-in proxies' events/conditionals/commands
+    /// ([`crate::director::Catalog::name_proxy_events`]).
+    ///
+    /// Policy: the package must match on major and minor (a 3.3.x package for a 3.3.x Director).
+    /// Built-in proxy interfaces are stable within a minor line, so patch/build need not match;
+    /// requiring the minor avoids naming events from a mismatched OS. A package whose version
+    /// couldn't be parsed from its folder name doesn't apply. The *mechanics* of the merge stay
+    /// in `director.rs`; only this yes/no lives with the rest of the version knowledge.
+    pub fn package_applies(&self, package: &crate::package::MgmtPackage) -> bool {
+        matches!(package.version, Some(v) if v.major == self.version.major && v.minor == self.version.minor)
+    }
+
     /// The `Director` entry of a `GetVersionInfo` reply.
     pub fn from_version_info(xml: &str) -> Option<Self> {
         let doc = roxmltree::Document::parse(xml).ok()?;
