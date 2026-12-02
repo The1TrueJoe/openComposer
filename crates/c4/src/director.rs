@@ -566,11 +566,7 @@ impl Director {
     /// device's current settings. Only reads are sent (same gate as [`Self::agent_read`]); a
     /// command that changes something is a write and goes through an [`Op`]/approval instead.
     pub async fn device_read(&self, device: u32, command: &str, params: &[(&str, &str, &str)]) -> Result<serde_json::Value> {
-        let body = self.agent_read(device, command, params).await?;
-        Ok(match roxmltree::Document::parse(&body) {
-            Ok(d) => to_json(d.root_element()),
-            Err(_) => serde_json::Value::String(body),
-        })
+        Ok(reply_json(&self.agent_read(device, command, params).await?))
     }
 
     /// What `device` pushed to its UI after `mark` (from `self.ui.mark()` taken before sending
@@ -609,6 +605,11 @@ impl Director {
             if r.method == "SendToDevice" {
                 if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
                     return Err(DirectorError::Other(format!("the agent refused it: {why}")));
+                }
+                // What the driver answered (its ExecuteCommand return), for the caller to read.
+                let body = r.body().trim();
+                if !body.is_empty() {
+                    applied.notes.push(body.to_string());
                 }
             }
             let doc = r.doc()?;
@@ -676,5 +677,24 @@ mod live_connection_tests {
         cat.devices.insert(236, DeviceInfo { id: 236, connections: vec![got[1].clone()], ..Default::default() });
         cat.add_runtime_connections(236, got);
         assert_eq!(cat.devices[&236].connections.iter().map(|c| c.id).collect::<Vec<_>>(), vec![500, 1]);
+    }
+}
+
+/// A device's answer to a command as JSON when it is XML, else as text.
+pub fn reply_json(body: &str) -> serde_json::Value {
+    match roxmltree::Document::parse(body) {
+        Ok(d) => to_json(d.root_element()),
+        Err(_) => serde_json::Value::String(body.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::reply_json;
+
+    #[test]
+    fn reads_xml_answers_as_json_and_keeps_text() {
+        assert_eq!(reply_json("<result><ok>1</ok></result>")["ok"], serde_json::json!("1"));
+        assert_eq!(reply_json("plain text"), serde_json::json!("plain text"));
     }
 }

@@ -1299,7 +1299,7 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
     let op = Op::SendCommand { device: a.device, command: a.command, params: a.params };
     let s = app.session(Some(&saved.id)).await?;
     let r = op.apply(&s.director, None).await?;
-    Ok(json!({ "status": "sent", "reply": r.notes }))
+    Ok(json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4::director::reply_json(n)).collect::<Vec<_>>() }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

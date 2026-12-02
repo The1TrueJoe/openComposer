@@ -353,7 +353,8 @@ impl OpenComposerMcp {
     #[tool(description = "Send a command to a device now (e.g. ON, SET_LEVEL with LEVEL=50, SET_VOLUME_LEVEL, \
         SELECT_AUDIO_DEVICE, MUTE_TOGGLE). It runs at once, without an approval card, and acts on real equipment: \
         send only what the user asked for. Refused when the Director is read-only. Commands \
-        come from get_item → commands. For GET_*/IS_* reads (media browse, current state) use device_read instead.",
+        come from get_item → commands. Returns what the driver answered, if anything (as JSON when it is XML). \
+        For GET_*/IS_* reads (media browse, current state) use device_read instead.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);
