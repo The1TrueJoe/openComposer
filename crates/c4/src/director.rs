@@ -361,6 +361,8 @@ pub struct Director {
     pub info: DirectorInfo,
     /// Drivers' `LUA_OUTPUT` lines, filled from the event stream for as long as this connection lives.
     pub lua: crate::lua_output::LuaLog,
+    /// What drivers pushed to their UI (replies to commands a page sent), from the event stream.
+    pub ui: crate::ui_events::UiLog,
 }
 
 impl Director {
@@ -384,15 +386,19 @@ impl Director {
             server_fingerprint: conn.server_fingerprint.clone(),
         };
         let lua = crate::lua_output::LuaLog::default();
+        let ui = crate::ui_events::UiLog::default();
         // Subscribe before EnableEvents so no line is missed; ends when the connection closes.
         let mut rx = conn.events();
         let sink = lua.clone();
+        let ui_sink = ui.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
                     Ok(e) if e.name == "OnDataToUI" => {
                         if let Some((device, time, text)) = crate::lua_output::parse_lua_output(&e.raw) {
                             sink.push(device, time, text);
+                        } else if let Some((device, command, params)) = crate::ui_events::parse_ui_message(&e.raw) {
+                            ui_sink.push(device, command, params);
                         }
                     }
                     Ok(e) if e.name == "Disconnected" => break,
@@ -402,7 +408,7 @@ impl Director {
             }
         });
         conn.enable_events().await?;
-        Ok(Self { conn, dialect, info, lua })
+        Ok(Self { conn, dialect, info, lua, ui })
     }
 
     /// Lines a driver printed: what is buffered, then whatever arrives within `wait`.
@@ -546,6 +552,30 @@ impl Director {
             Ok(d) => to_json(d.root_element()),
             Err(_) => serde_json::Value::String(body),
         })
+    }
+
+    /// What `device` pushed to its UI after `mark` (from `self.ui.mark()` taken before sending
+    /// it a command), waiting until a message named `reply` arrives (with a param containing
+    /// `until`, when given) or `wait` passes. Returns the messages and whether the reply came.
+    pub async fn ui_replies(
+        &self,
+        device: u32,
+        mark: u64,
+        reply: Option<&str>,
+        until: Option<&str>,
+        wait: Duration,
+    ) -> (Vec<crate::ui_events::UiMessage>, bool) {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let got = self.ui.since(device, mark);
+            let done = reply.is_some_and(|r| {
+                got.iter().any(|m| m.command == r && until.is_none_or(|u| m.params.values().any(|v| v.contains(u))))
+            });
+            if done || tokio::time::Instant::now() >= deadline {
+                return (got, done);
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
 
     /// Send a prepared sequence of calls and collect what Director created. Generic: turning an

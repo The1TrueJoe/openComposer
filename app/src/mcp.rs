@@ -291,6 +291,17 @@ impl OpenComposerMcp {
         self.run("device_state", format!("#{}", a.device), actions::device_state(&self.app, a)).await
     }
 
+    #[tool(description = "Drive a driver's own UI page (its setup or web tab) the way the page does: send the \
+        command the page sends, then return what the driver pushed back to its UI (replies and progress, JSON \
+        params parsed) once `reply` arrives or the wait ends. For a page that sends base64 JSON, give the request \
+        as `data` and read the matching answer from `reply`. Like send_command it runs at once, so send only what \
+        the user asked for; a read-only Director refuses it.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn ui_request(&self, Parameters(a): Parameters<actions::UiRequestArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} → #{}", a.command, a.device);
+        self.run("ui_request", s, actions::ui_request(&self.app, a)).await
+    }
+
     #[tool(description = "Read a device/room/proxy with a GET_*/IS_* command and get its reply — how Composer \
         browses a room's audio media (GET_AUDIO_MEDIA, to find and play a station into a room) or reads live \
         settings (GET_VOLUME_LEVEL, IS_MUTED). Read-only, no approval. Non-read commands go through send_command.",
