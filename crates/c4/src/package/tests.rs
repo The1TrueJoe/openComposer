@@ -174,6 +174,21 @@ fn classifies_proxies_and_agents_and_extracts_binds() {
 }
 
 #[test]
+fn loads_an_app_rooted_extracted_package() {
+    // A freshly fetched package nests the Shared/<ver>/ tree under app/ after innoextract
+    // (app/Drivers/Virtual/...), unlike an installed set. load must accept that root too.
+    let tmp = TmpDir::new();
+    tmp.write("app/Drivers/Virtual/demo_light_v2.c4i", PROXY_XML);
+    // A Director-side file that must be ignored (the real tree has compiled .c4w binaries here).
+    tmp.write("app/Director/Drivers/placeholder.txt", "not a driver");
+
+    let pkg = MgmtPackage::load(tmp.0.as_path()).expect("load app-rooted package");
+    let proxy = pkg.proxies.get("demo_light_v2").expect("proxy found under app/Drivers/Virtual");
+    assert_eq!(proxy.def.events.get(&2).map(String::as_str), Some("PUSH"));
+    assert_eq!(proxy.source, "app/Drivers/Virtual/demo_light_v2.c4i");
+}
+
+#[test]
 fn consumer_fills_missing_names_but_keeps_director_names() {
     let tmp = TmpDir::new();
     tmp.write("Drivers/Virtual/demo_light_v2.c4i", PROXY_XML);

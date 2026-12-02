@@ -91,11 +91,20 @@ impl MgmtPackage {
 
         let mut pkg = MgmtPackage { label, version, root: path.to_path_buf(), ..Default::default() };
 
-        // Declarative drivers live under Drivers/ (Virtual, Control). If a caller points us at a
-        // single extracted driver dir with no Drivers/ subtree, scan what they gave us instead.
+        // Two layouts carry the same tree. An *installed* set is `Shared/<ver>/{Agents,Director,
+        // Drivers,...}`. A *freshly fetched* set, after innoextract unpacks the Inno Setup
+        // installer, nests that tree under `app/` (`app/Drivers/Virtual/...`). Accept either, so
+        // the fetcher can hand us its extraction dir unchanged.
+        let base = {
+            let app = path.join("app");
+            if app.join("Drivers").is_dir() || app.join("Director").is_dir() { app } else { path.to_path_buf() }
+        };
+
+        // Declarative drivers live under Drivers/ (Virtual, Control). If there's no Drivers/
+        // subtree (a caller pointed us at a single extracted driver dir), scan what we were given.
         let scan_root = {
-            let drivers = path.join("Drivers");
-            if drivers.is_dir() { drivers } else { path.to_path_buf() }
+            let drivers = base.join("Drivers");
+            if drivers.is_dir() { drivers } else { base }
         };
 
         let mut files = Vec::new();
