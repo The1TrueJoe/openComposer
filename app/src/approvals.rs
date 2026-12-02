@@ -369,9 +369,15 @@ async fn propose_with(
         a.note = note.clone();
     });
 
-    let restore_point = backups::save_snapshot(app, &saved, &session.director.info.version, &before, "before change")
-        .map_err(|e| tracing::warn!("restore point not saved: {e}"))
-        .ok();
+    // Only for changes to the project: a command or Action leaves nothing a restore point
+    // could put back.
+    let restore_point = if ops.iter().any(Op::changes_project) {
+        backups::save_snapshot(app, &saved, &session.director.info.version, &before, "before change")
+            .map_err(|e| tracing::warn!("restore point not saved: {e}"))
+            .ok()
+    } else {
+        None
+    };
 
     let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes).await;
     if !applied.is_empty() || error.is_none() {

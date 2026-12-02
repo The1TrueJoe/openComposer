@@ -92,6 +92,11 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
   );
 }
 
+/** Mirrors `Op::changes_project`: commands, Actions and Zigbee controls get no restore point. */
+function changesProject(a: Approval): boolean {
+  return a.ops.some((o) => o.op !== "send_command" && o.op !== "run_action" && o.op !== "zigbee_control");
+}
+
 /** Driver files on the card. Older approvals (before the app read the files) fall back to the op. */
 function driverFiles(a: Approval): DriverFile[] {
   if (a.drivers?.length) return a.drivers;
@@ -135,7 +140,7 @@ function Footer({ a, note, setNote, busy, decide }: {
     case "applying":
       return (
         <div className="ac-foot">
-          <p className="ac-line"><Spinner />Saving a restore point, applying to {a.director_name} and reading the project back…</p>
+          <p className="ac-line"><Spinner />{changesProject(a) ? `Saving a restore point, applying to ${a.director_name} and reading the project back…` : `Sending to ${a.director_name}…`}</p>
         </div>
       );
     case "applied":
