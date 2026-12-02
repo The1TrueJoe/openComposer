@@ -244,7 +244,7 @@ impl PackageSource for Control4UpdatesSource {
         ensure_innoextract()?;
 
         let http = reqwest::Client::builder()
-            .user_agent(crate::soap::USER_AGENT)
+            .user_agent(c4::soap::USER_AGENT)
             .build()
             .map_err(|source| FetchError::Http { url: UPDATE_FILES_HOST.into(), source })?;
 

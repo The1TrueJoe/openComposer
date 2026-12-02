@@ -1,0 +1,21 @@
+# Reading a Control4 "management package" (Composer Pro's Version-Independence download) as a
+# version-definition library, and fetching one. Split out of `c4` so anything that wants to read a
+# package's declarative proxy/driver manifests can depend on just this (it pulls `c4` for the
+# manifest types and parser). Universal protocol bits (c4soap) live in their own repo instead.
+[package]
+name = "c4-mgmt-package"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+c4 = { path = "../c4" }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query"] }
+roxmltree = "0.21.1"
+md-5 = "0.10"
+hex = "0.4.3"
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tokio = { version = "1.54.0", features = ["rt-multi-thread", "macros"] }

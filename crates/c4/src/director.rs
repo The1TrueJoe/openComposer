@@ -171,42 +171,6 @@ impl Catalog {
         }
         n
     }
-
-    /// Fill in built-in proxy event names from a loaded management package.
-    ///
-    /// `GetItems` returns a built-in-proxy device (a light, a TV) with its event *ids* but no
-    /// names — Control4 keeps those in the proxy definition, which ships in the management
-    /// package, not in the project (see the "proxy event names" gap in `CLAUDE.md`). When the
-    /// owner has loaded the matching package, this names a device's events from its proxy's
-    /// definition: for each of the device's proxies, any event the package defines that the
-    /// device is missing (absent id, or an id whose name came through blank) is filled in.
-    ///
-    /// Additive and gated: it only adds names, never overwrites one Director already gave, and
-    /// does nothing when no package is loaded — so behaviour is unchanged without one. The
-    /// decision of *whether* a package applies to a given Director is version policy and lives
-    /// in [`crate::dialect::Dialect::package_applies`]; this is the mechanical merge. Returns
-    /// the number of event names added.
-    pub fn name_proxy_events(&mut self, package: &crate::package::MgmtPackage) -> usize {
-        let mut added = 0;
-        for device in self.devices.values_mut() {
-            for proxy in &device.proxies {
-                let Some(def) = package.proxy(proxy) else { continue };
-                for (eid, name) in &def.def.events {
-                    if name.is_empty() {
-                        continue;
-                    }
-                    match device.events.get(eid) {
-                        Some(existing) if !existing.is_empty() => {} // keep what Director named
-                        _ => {
-                            device.events.insert(*eid, name.clone());
-                            added += 1;
-                        }
-                    }
-                }
-            }
-        }
-        added
-    }
 }
 
 fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
@@ -235,7 +199,7 @@ fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
 /// Build a [`DeviceInfo`] from a `<devicedata>` node: a device's or proxy's declarative
 /// interface — proxies, connections, events, properties, actions, icon, capabilities, web tabs,
 /// commands and conditionals. Shared by [`Director::catalog`], which reads this document from
-/// `GetItems`, and [`crate::package`], which reads the identical document from a management
+/// `GetItems`, and the `c4-mgmt-package` crate, which reads the identical document from a management
 /// package's driver files, so both parse it one way. `id` is the project item id when known
 /// (a package definition has no item, so it passes 0).
 pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> DeviceInfo {
