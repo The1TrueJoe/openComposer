@@ -4,6 +4,10 @@
 //! ask "how does *this* Director do X" instead of comparing version numbers inline.
 //! Verified so far: 3.3.0 and 3.3.3 (real EA-1 and the Windows Virtual Director), and 4.3.0
 //! (a headless Windows Virtual Director — connect + `GetVersionInfo` reports 4.3.0.766019).
+//! On 4.3.0 the project-mutation writes were exercised live and re-read to confirm they land:
+//! `AddDevice`, `AddRoom` (via the room-template copy), `RenameItem`, `RemoveItem` (see the
+//! `os4_write_probe` example). The VD was made non-empty by loading a project.db from an older
+//! set — a bare Director boots an empty project with no room to add into.
 //! 2.x Directors are recognised but untested.
 
 use serde::{Deserialize, Serialize};
