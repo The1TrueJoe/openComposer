@@ -4,10 +4,13 @@
 //! ask "how does *this* Director do X" instead of comparing version numbers inline.
 //! Verified so far: 3.3.0 and 3.3.3 (real EA-1 and the Windows Virtual Director), and 4.3.0
 //! (a headless Windows Virtual Director — connect + `GetVersionInfo` reports 4.3.0.766019).
-//! On 4.3.0 the project-mutation writes were exercised live and re-read to confirm they land:
-//! `AddDevice`, `AddRoom` (via the room-template copy), `RenameItem`, `RemoveItem` (see the
-//! `os4_write_probe` example). The VD was made non-empty by loading a project.db from an older
-//! set — a bare Director boots an empty project with no room to add into.
+//! On 4.3.0 the project-mutation writes were exercised live and re-read to confirm they land.
+//! A full project was built *from scratch* on an empty bare Director — `AddLocation` (site,
+//! building, floor), `AddRoom`, `AddDevice`, then `RemoveItem` — and each item read back at the
+//! same type codes as 3.x (site 2, building 3, floor 4, room 8, device 6). The blank-project
+//! `FALLBACK_*` bodies in `ops.rs` are accepted as-is, and `AddItem` returns the bare new id.
+//! So the create/mutate path needs no 4.3-specific dialect handling. See the `os4_scratch_build`
+//! example (empty project) and `os4_write_probe` (a populated project loaded from an older set).
 //! 2.x Directors are recognised but untested.
 
 use serde::{Deserialize, Serialize};
