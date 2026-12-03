@@ -556,9 +556,7 @@ impl Director {
         if !crate::devicecommand::is_read_command(command) {
             return Err(DirectorError::Other(format!("{command} is not a read (only GET_*/IS_* agent commands are sent here)")));
         }
-        let data = crate::devicecommand::device_command(command, params);
-        let r = self.conn.call(Call::new("SendToDevice").num("iddevice", agent).xml("data", data)).await?;
-        Ok(r.body().to_string())
+        self.send_device_command(agent, command, params).await
     }
 
     /// One page of the History agent's records (what Composer's History Agent › History Data
@@ -588,8 +586,11 @@ impl Director {
                 .send_device_command(agent, "GET_NEXT_EVENTS", &[("QUERY_ID", "STRING", &id), ("LENGTH", "INTEGER", &len), ("OFFSET", "INTEGER", &off)])
                 .await;
             let pending = r.as_ref().is_ok_and(|b| b.contains("<error_code>-5</error_code>"));
-            if !pending || tokio::time::Instant::now() >= deadline {
+            if !pending {
                 break r;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break Err(DirectorError::Other("the History agent is still preparing these records; try again in a moment".into()));
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         };
@@ -598,6 +599,9 @@ impl Director {
         Ok(reply_json(&page?))
     }
 
+    /// Send a devicecommand and return the reply's XML. Unchecked: callers send only reads
+    /// ([`Self::agent_read`] gates on `GET_*`/`IS_*`; [`Self::history_events`] sends the
+    /// History agent's query commands, which change nothing).
     async fn send_device_command(&self, device: u32, command: &str, params: &[(&str, &str, &str)]) -> Result<String> {
         let data = crate::devicecommand::device_command(command, params);
         let r = self.conn.call(Call::new("SendToDevice").num("iddevice", device).xml("data", data)).await?;
