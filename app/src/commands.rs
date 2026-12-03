@@ -299,6 +299,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "device_state" => actions::device_state(app, req(a)?).await,
         "driver_tabs" => actions::driver_tabs(app, req(a)?).await,
         "agent_view" => actions::agent_view(app, req(a)?).await,
+        "history" => actions::history(app, req(a)?).await,
         other => return Err(format!("unknown action {other}")),
     };
     if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "install_driver" | "update_driver" | "add_driver" | "import_driver" | "send_command") {

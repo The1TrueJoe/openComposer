@@ -331,6 +331,15 @@ impl OpenComposerMcp {
         self.run("device_read", s, actions::device_read(&self.app, a)).await
     }
 
+    #[tool(description = "The History agent's records, newest first — what Composer's History Agent › History Data and \
+        the app's History list show (lock and door changes with who did them, sign-ins, driver updates). Filter by \
+        device, category or start time. Read-only.",
+        annotations(read_only_hint = true))]
+    async fn history(&self, Parameters(a): Parameters<actions::HistoryArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.device.map(|d| format!("#{d}")).unwrap_or_else(|| "all".into());
+        self.run("history", s, actions::history(&self.app, a)).await
+    }
+
     #[tool(description = "What a room can play: its Watch/Listen source lists from the controller (the same lists Control4's \
         navigator and real Composer show). Audio sources like TuneIn are under listen_devices. Pass the room id.",
         annotations(read_only_hint = true))]
