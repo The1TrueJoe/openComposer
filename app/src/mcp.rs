@@ -364,7 +364,9 @@ impl OpenComposerMcp {
         SELECT_AUDIO_DEVICE, MUTE_TOGGLE). It runs at once, without an approval card, and acts on real equipment: \
         send only what the user asked for. Refused when the Director is read-only. Commands \
         come from get_item → commands. Returns what the driver answered, if anything (as JSON when it is XML). \
-        For GET_*/IS_* reads (media browse, current state) use device_read instead.",
+        For GET_*/IS_* reads (media browse, current state) use device_read instead. With watch_seconds it then \
+        watches watch_devices (default the device) and returns a `timeline` of the variable changes and Lua output \
+        that followed, each with `ms` after sending, to see what a command set off and in what order.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);

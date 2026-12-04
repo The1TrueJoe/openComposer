@@ -1359,6 +1359,14 @@ pub struct CommandArgs {
     pub command: String,
     #[serde(default)]
     pub params: Vec<c4::ops::CodeParam>,
+    /// Seconds to watch after sending (default 0: answer at once; at most 60). The answer then
+    /// has a `timeline` of the variable changes and Lua output that followed, in order.
+    #[serde(default)]
+    pub watch_seconds: Option<u64>,
+    /// Devices to watch (device, proxy or room ids); default the device the command went to.
+    /// A proxy's driver prints under the protocol device, so name both to see its Lua output.
+    #[serde(default)]
+    pub watch_devices: Vec<u32>,
 }
 
 /// Send a command to a device right now (Composer's device control). It acts on real
@@ -1371,10 +1379,45 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
     // run straight away from any source (the activity log records who sent what). A read-only
     // Director still refuses them above.
     let _ = source;
+    let watch = std::time::Duration::from_secs(a.watch_seconds.unwrap_or(0).min(60));
+    let mut devices = if a.watch_devices.is_empty() { vec![a.device] } else { a.watch_devices };
+    devices.sort_unstable();
+    devices.dedup();
     let op = Op::SendCommand { device: a.device, command: a.command, params: a.params };
     let s = app.session(Some(&saved.id)).await?;
+    // Marked before sending, so what the command sets off is told apart from what came before.
+    let (lua_mark, variable_mark) = (s.director.lua.mark(), s.director.variables.mark());
+    let sent = std::time::Instant::now();
     let r = op.apply(&s.director, None).await?;
-    Ok(json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4::director::reply_json(n)).collect::<Vec<_>>() }))
+    let reply_ms = sent.elapsed().as_millis();
+    let mut out = json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4::director::reply_json(n)).collect::<Vec<_>>() });
+    if watch.is_zero() {
+        return Ok(out);
+    }
+    tokio::time::sleep(watch.saturating_sub(sent.elapsed())).await;
+    let ms = |at: std::time::Instant| at.saturating_duration_since(sent).as_millis();
+    let mut timeline: Vec<(u128, Value)> = Vec::new();
+    for d in &devices {
+        let names = variable_names(&s, *d).await;
+        let (changes, _) = s.director.variables.snapshot(&[*d]);
+        for c in changes.into_iter().filter(|c| c.seq > variable_mark) {
+            let name = names.get(&c.variable).cloned();
+            timeline.push((ms(c.at), json!({ "ms": ms(c.at), "device": d, "variable": c.variable, "name": name, "value": c.value })));
+        }
+        for l in s.director.lua.lines(*d, None).into_iter().filter(|l| l.seq > lua_mark) {
+            timeline.push((ms(l.at), json!({ "ms": ms(l.at), "device": d, "lua": l.text })));
+        }
+    }
+    timeline.sort_by_key(|(at, _)| *at);
+    out["reply_ms"] = json!(reply_ms);
+    out["watched_seconds"] = json!(watch.as_secs());
+    out["watched_devices"] = json!(devices);
+    out["timeline"] = Value::Array(timeline.into_iter().map(|(_, e)| e).collect());
+    if out["timeline"].as_array().is_some_and(Vec::is_empty) {
+        out["hint"] = json!("Nothing changed and nothing printed on the watched devices. A proxy's driver prints under \
+            its protocol device, and most drivers print only with their debug property on; watch both, or a longer time.");
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
