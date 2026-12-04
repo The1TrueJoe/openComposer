@@ -8,7 +8,7 @@ import { useState } from "react";
 import type { CommandParam, ParamDef } from "../../api";
 import { Select, Switch } from "../../components/controls";
 import { DriverIcon } from "../../components/icons";
-import { initialValue, paramProblem, paramType, type Available } from "../../lib/control";
+import { initialValue, isListType, paramProblem, paramType, type Available } from "../../lib/control";
 import { cx } from "../../lib/ui";
 import { displayFor, withName } from "./code";
 
@@ -70,9 +70,9 @@ export function Field({ p, value, problem, onChange }: { p: ParamDef; value: str
   const t = paramType(p);
   const numeric = t.includes("INTEGER") || t.includes("FLOAT") || t === "NUMBER";
   const ranged = numeric && p.minimum != null && p.maximum != null;
-  const hint = ranged ? `${p.minimum}–${p.maximum}` : numeric ? (t.includes("FLOAT") ? "number" : "whole number") : t === "LIST" ? "one of the list" : "text";
+  const hint = ranged ? `${p.minimum}–${p.maximum}` : numeric ? (t.includes("FLOAT") ? "number" : "whole number") : isListType(t) ? "one of the list" : "text";
   let input: React.ReactNode;
-  if (t === "LIST" && p.items.length) {
+  if (isListType(t) && p.items.length) {
     input = <Select value={value} onValueChange={onChange} label={p.name} options={p.items.map((o) => ({ value: o, label: o }))} />;
   } else if (t === "BOOL" || t === "BOOLEAN") {
     input = <Switch checked={/^(1|true)$/i.test(value)} label={p.name} onCheckedChange={(c) => onChange(c ? "True" : "False")} />;

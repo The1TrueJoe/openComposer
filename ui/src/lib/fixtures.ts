@@ -154,6 +154,8 @@ const CATALOG: [number, MDevice][] = [
     actions: [["Discover", "DISCOVER"], ["Reboot TV", "REBOOT"]],
     commands: [
       cmd("SET_PICTURE_MODE", "Set NAME picture mode to MODE", param("MODE", "LIST", { items: ["Standard", "Vivid", "Cinema", "Custom"] })),
+      // A command param the driver fills at runtime (Director returns the choices).
+      cmd("SELECT_APP", "Launch APP on NAME", param("APP", "DYNAMIC_LIST", { items: ["YouTube", "Netflix", "Prime Video", "Disney+"] })),
       cmd("SEND_IRCC", "Send IRCC code CODE to NAME", param("CODE", "STRING")),
     ],
   }],
