@@ -144,6 +144,11 @@ const CATALOG: [number, MDevice][] = [
       { name: "PIN Code", prop_type: "STRING" },
       { name: "Driver Version", prop_type: "STRING", readonly: true, default: "2024.11.02" },
       { name: "Connected", prop_type: "STRING", readonly: true, default: "Yes" },
+      // A driver that fills its action list at runtime (Director returns the choices).
+      { name: "Driver Actions", prop_type: "DYNAMIC_LIST", default: "(Select)",
+        items: ["(Select)", "Print Documentation", "Check for Update", "Reboot Device", "Reset to Defaults"] },
+      // The same control before the driver has sent any choices: an editable fallback, not a dead box.
+      { name: "Pending Actions", prop_type: "DYNAMIC_LIST", default: "(Select)", items: [] },
       DEBUG,
     ],
     actions: [["Discover", "DISCOVER"], ["Reboot TV", "REBOOT"]],
