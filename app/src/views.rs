@@ -188,7 +188,7 @@ pub fn instances(p: &Project, cat: &Catalog, files: &[String], properties: &[Str
 
 /// Everything about one item: driver, properties (with schema), connections, network
 /// identity, variables, events with their programming, and child proxies.
-pub fn item(p: &Project, cat: &Catalog, id: u32) -> Option<Value> {
+pub fn item(p: &Project, cat: &Catalog, id: u32, runtime_lists: &std::collections::BTreeMap<String, Vec<String>>) -> Option<Value> {
     let it = p.item(id)?;
     let info = cat.devices.get(&id);
     let properties: Vec<Value> = match info {
@@ -197,8 +197,10 @@ pub fn item(p: &Project, cat: &Catalog, id: u32) -> Option<Value> {
             .iter()
             .map(|def| {
                 let v = it.properties.get(&def.name).cloned().or_else(|| def.default.clone()).unwrap_or_default();
+                // A DYNAMIC_LIST's choices aren't in the catalog; use what the driver published.
+                let options = if def.items.is_empty() { runtime_lists.get(&def.name).cloned().unwrap_or_default() } else { def.items.clone() };
                 json!({ "name": def.name, "value": masked(&def.name, &v), "type": def.prop_type,
-                    "readonly": def.readonly, "options": def.items, "min": def.minimum, "max": def.maximum })
+                    "readonly": def.readonly, "options": options, "min": def.minimum, "max": def.maximum })
             })
             .collect(),
         _ => it.properties.iter().map(|(k, v)| json!({ "name": k, "value": masked(k, v) })).collect(),

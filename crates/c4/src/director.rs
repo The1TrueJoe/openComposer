@@ -375,6 +375,8 @@ pub struct Director {
     pub lua: crate::lua_output::LuaLog,
     /// What drivers pushed to their UI (replies to commands a page sent), from the event stream.
     pub ui: crate::ui_events::UiLog,
+    /// DYNAMIC_LIST choices drivers published (`UPDATE_PROPERTY_LIST`), which `GetItems` omits.
+    pub prop_lists: crate::ui_events::PropertyLists,
 }
 
 impl Director {
@@ -399,10 +401,12 @@ impl Director {
         };
         let lua = crate::lua_output::LuaLog::default();
         let ui = crate::ui_events::UiLog::default();
+        let prop_lists = crate::ui_events::PropertyLists::default();
         // Subscribe before EnableEvents so no line is missed; ends when the connection closes.
         let mut rx = conn.events();
         let sink = lua.clone();
         let ui_sink = ui.clone();
+        let prop_sink = prop_lists.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
@@ -410,6 +414,10 @@ impl Director {
                         if let Some((device, time, text)) = crate::lua_output::parse_lua_output(&e.raw) {
                             sink.push(device, time, text);
                         } else if let Some((device, command, params)) = crate::ui_events::parse_ui_message(&e.raw) {
+                            // A DYNAMIC_LIST's choices arrive this way (GetItems never carries them).
+                            if command == "UPDATE_PROPERTY_LIST" {
+                                prop_sink.set_from_push(device, &params);
+                            }
                             ui_sink.push(device, command, params);
                         }
                     }
@@ -420,7 +428,7 @@ impl Director {
             }
         });
         conn.enable_events().await?;
-        Ok(Self { conn, dialect, info, lua, ui })
+        Ok(Self { conn, dialect, info, lua, ui, prop_lists })
     }
 
     /// A device's connections as Director has them now, including the ones its driver adds at
@@ -547,6 +555,26 @@ impl Director {
         let r = self.conn.call(call).await?;
         let doc = r.doc()?;
         Ok(to_json(doc.root_element()))
+    }
+
+    /// A device's DYNAMIC_LIST choices (the "Driver Actions" and like dropdowns), which `GetItems`
+    /// never carries. The driver publishes them with `C4:UpdatePropertyList` at init or when asked,
+    /// so — as Composer does when its property page opens — we send `GET_PROPERTIES`, which makes
+    /// the driver re-publish; the `UPDATE_PROPERTY_LIST` pushes land in `self.prop_lists`. Returns
+    /// property name -> choices. A read (nothing changes); best-effort, so send errors are ignored.
+    pub async fn property_lists(&self, device: u32) -> std::collections::BTreeMap<String, Vec<String>> {
+        let had = self.prop_lists.has(device);
+        let _ = self.agent_read(device, "GET_PROPERTIES", &[]).await;
+        // Wait briefly for the pushes — a touch longer when we have nothing cached yet.
+        for _ in 0..(if had { 4 } else { 16 }) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if self.prop_lists.has(device) {
+                // Give any sibling lists in the same burst a moment to arrive too.
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                break;
+            }
+        }
+        self.prop_lists.for_device(device)
     }
 
     /// Ask an agent for its data the way Composer's agent editors do (`SendToDevice` with a

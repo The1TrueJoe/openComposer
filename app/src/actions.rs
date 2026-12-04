@@ -279,7 +279,18 @@ pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
             cat = Arc::new(merged);
         }
     }
-    views::item(&snap.project, &cat, a.id).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
+    // DYNAMIC_LIST choices ("Driver Actions" and the like) aren't in the catalog; when a property
+    // declares one with no static items, ask the driver to publish them, as Composer does.
+    let runtime_lists = if cat
+        .devices
+        .get(&a.id)
+        .is_some_and(|d| d.properties.iter().any(|p| p.prop_type.eq_ignore_ascii_case("DYNAMIC_LIST") && p.items.is_empty()))
+    {
+        s.director.property_lists(a.id).await
+    } else {
+        Default::default()
+    };
+    views::item(&snap.project, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
 }
 
 pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value> {
