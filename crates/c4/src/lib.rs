@@ -31,6 +31,7 @@ pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"))
 pub mod takeover;
 pub mod ui_events;
 pub mod undo;
+pub mod variable_events;
 pub mod zigbee;
 
 pub use director::{Catalog, Director, DirectorError, DirectorInfo, Snapshot};

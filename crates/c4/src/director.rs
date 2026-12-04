@@ -375,6 +375,8 @@ pub struct Director {
     pub lua: crate::lua_output::LuaLog,
     /// What drivers pushed to their UI (replies to commands a page sent), from the event stream.
     pub ui: crate::ui_events::UiLog,
+    /// Variable changes, from the event stream.
+    pub variables: crate::variable_events::VariableLog,
 }
 
 impl Director {
@@ -399,10 +401,12 @@ impl Director {
         };
         let lua = crate::lua_output::LuaLog::default();
         let ui = crate::ui_events::UiLog::default();
+        let variables = crate::variable_events::VariableLog::default();
         // Subscribe before EnableEvents so no line is missed; ends when the connection closes.
         let mut rx = conn.events();
         let sink = lua.clone();
         let ui_sink = ui.clone();
+        let variable_sink = variables.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
@@ -413,6 +417,11 @@ impl Director {
                             ui_sink.push(device, command, params);
                         }
                     }
+                    Ok(e) if e.name == "OnVariableChanged" => {
+                        if let Some((device, variable, value)) = crate::variable_events::parse_variable_changed(&e.raw) {
+                            variable_sink.push(device, variable, value);
+                        }
+                    }
                     Ok(e) if e.name == "Disconnected" => break,
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -420,7 +429,7 @@ impl Director {
             }
         });
         conn.enable_events().await?;
-        Ok(Self { conn, dialect, info, lua, ui })
+        Ok(Self { conn, dialect, info, lua, ui, variables })
     }
 
     /// A device's connections as Director has them now, including the ones its driver adds at
@@ -438,6 +447,18 @@ impl Director {
             tokio::time::sleep(wait).await;
         }
         self.lua.lines(device, contains).into_iter().map(|l| { let new = l.seq > mark; (l, new) }).collect()
+    }
+
+    /// Variable changes of the given devices (every device when empty): what is buffered, then
+    /// whatever arrives within `wait`. Returns `(change, arrived_during_wait)` and the newest
+    /// `seq` seen when they were read, to resume from.
+    pub async fn variable_changes(&self, devices: &[u32], wait: Duration) -> (Vec<(crate::variable_events::VariableChange, bool)>, u64) {
+        let mark = self.variables.mark();
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+        let (changes, last) = self.variables.snapshot(devices);
+        (changes.into_iter().map(|c| { let new = c.seq > mark; (c, new) }).collect(), last)
     }
 
     /// Ask the Driver Update agent whether `filename` may replace the installed driver of that
