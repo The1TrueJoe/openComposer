@@ -238,6 +238,16 @@ impl OpenComposerMcp {
         self.run("lua_output", s, actions::lua_output(&self.app, a)).await
     }
 
+    #[tool(description = "Variable changes in the order Director reported them, for devices you name (device, \
+        proxy or room ids; empty = every device, without names): what is buffered since openComposer connected (up \
+        to 500 per device) plus what arrives within `seconds` (max 60), marked new=true. To see what a command \
+        changed, read once for `last_seq`, send the command, then read with `after` set to it. Optional `variable` \
+        filters by name (any case). For current values use get_variables.", annotations(read_only_hint = true))]
+    async fn watch_variables(&self, Parameters(a): Parameters<WatchVariablesArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{:?}", a.devices);
+        self.run("watch_variables", s, actions::watch_variables(&self.app, a)).await
+    }
+
     #[tool(description = "Driver files installed on the controller (manufacturer, model, version, SDDP search types).",
         annotations(read_only_hint = true))]
     async fn controller_drivers(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {

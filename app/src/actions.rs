@@ -859,6 +859,81 @@ pub async fn lua_output(app: &Arc<App>, a: LuaOutputArgs) -> AppResult<Value> {
     Ok(r)
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct WatchVariablesArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Devices whose variables to report (device, proxy or room ids). Empty reports every
+    /// device's changes, without names.
+    #[serde(default)]
+    pub devices: Vec<u32>,
+    /// How long to wait for new changes before answering (default 0: answer at once; at most 60).
+    #[serde(default)]
+    pub seconds: Option<u64>,
+    /// Only variables whose name contains this text (any case). Needs `devices`.
+    #[serde(default)]
+    pub variable: Option<String>,
+    /// Only changes newer than this `seq` (from an earlier answer's `last_seq`), so a caller can
+    /// mark a point, act, and read just what followed.
+    #[serde(default)]
+    pub after: Option<u64>,
+}
+
+/// Names of a device's variables by id, from Director's current list.
+async fn variable_names(s: &crate::state::Session, device: u32) -> std::collections::BTreeMap<u32, String> {
+    let Ok(v) = s.director.read("GetVariablesByDevice", &[("iddevice".into(), json!(device))]).await else {
+        return Default::default();
+    };
+    let list = &v["variables"]["variable"];
+    let items: Vec<&Value> = match list {
+        Value::Array(a) => a.iter().collect(),
+        Value::Object(_) => vec![list],
+        _ => Vec::new(),
+    };
+    items
+        .into_iter()
+        .filter_map(|i| Some((i["@variableid"].as_str()?.parse().ok()?, i["@name"].as_str()?.to_string())))
+        .collect()
+}
+
+/// Variable changes in the order Director reported them: what is buffered since openComposer
+/// connected (up to 500 per device) plus what arrives during the wait. Answers "what did this
+/// command change, and in what order", which a current-value read can't.
+pub async fn watch_variables(app: &Arc<App>, a: WatchVariablesArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    if a.variable.is_some() && a.devices.is_empty() {
+        return Err(AppError::Other("`variable` filters by name, which needs `devices`: name the devices to watch.".into()));
+    }
+    let secs = a.seconds.unwrap_or(0).min(60);
+    let (changes, last_seq) = s.director.variable_changes(&a.devices, std::time::Duration::from_secs(secs)).await;
+    let after = a.after.unwrap_or(0);
+    let mut names = std::collections::BTreeMap::new();
+    for d in &a.devices {
+        names.insert(*d, variable_names(&s, *d).await);
+    }
+    let want = a.variable.as_deref().map(str::to_lowercase);
+    let out: Vec<Value> = changes
+        .into_iter()
+        .filter(|(c, _)| c.seq > after)
+        .filter_map(|(c, new)| {
+            let name = names.get(&c.device).and_then(|n| n.get(&c.variable)).cloned();
+            if let Some(w) = &want {
+                if !name.as_deref().is_some_and(|n| n.to_lowercase().contains(w.as_str())) {
+                    return None;
+                }
+            }
+            Some(json!({ "seq": c.seq, "device": c.device, "variable": c.variable, "name": name, "value": c.value, "new": new }))
+        })
+        .collect();
+    let new = out.iter().filter(|c| c["new"] == json!(true)).count();
+    let mut r = json!({ "waited_seconds": secs, "new_changes": new, "last_seq": last_seq, "changes": out });
+    if r["changes"].as_array().is_some_and(Vec::is_empty) {
+        r["hint"] = json!("No variable changes for these devices since openComposer connected (or since `after`). \
+            Make the device do something, then ask again with `seconds` to wait for it.");
+    }
+    Ok(r)
+}
+
 async fn load_source(app: &Arc<App>, src: &str) -> AppResult<(String, Project, c4::agents::AgentState, c4::Names)> {
     if let Some(file) = src.strip_prefix("backup:") {
         let path = backups::resolve(app, file)?;
