@@ -245,6 +245,9 @@ pub enum Op {
         #[schemars(skip)]
         bytes: Vec<u8>,
     },
+    /// Delete a driver file from the controller (via its web API). Refused while any device
+    /// in the project runs it. The project is unchanged.
+    RemoveDriverFile { filename: String },
     /// Replace a driver devices already use: put the file on the controller, then have its
     /// Driver Update agent swap it in (see [`crate::driver_update`]). `agent` is that agent's
     /// item id; `restart` is what its evaluation said about a Director restart.
@@ -353,6 +356,16 @@ pub enum OpError {
     /// Where a programming line can't go, or what it can't be (crate::program's rules).
     #[error("{0}")]
     Code(String),
+    #[error("{filename} is still used by {devices}; remove those devices first")]
+    DriverInUse { filename: String, devices: String },
+    #[error("“{0}” isn't a driver file name; give the .c4z file's name as controller_drivers lists it")]
+    BadDriverFile(String),
+}
+
+/// A name `remove_driver_file` can take: a plain `.c4z` file name. The broker deletes from
+/// its .c4z folder by name, so a path or a .c4i name would reach something else or nothing.
+pub fn is_driver_file_name(name: &str) -> bool {
+    !name.contains(['/', '\\']) && name.len() > 4 && name.to_ascii_lowercase().ends_with(".c4z")
 }
 
 impl Op {
@@ -366,7 +379,7 @@ impl Op {
     /// controls act on equipment only, so a project restore point can't take them back and
     /// isn't taken for them.
     pub fn changes_project(&self) -> bool {
-        !matches!(self, Op::SendCommand { .. } | Op::RunAction { .. } | Op::ZigbeeControl { .. })
+        !matches!(self, Op::SendCommand { .. } | Op::RunAction { .. } | Op::ZigbeeControl { .. } | Op::RemoveDriverFile { .. })
     }
 
     /// Fill in what the op's calls need from the project it is about to be predicted on and
@@ -449,8 +462,9 @@ impl Op {
             Op::InstallDriver { filename, source, bytes } => {
                 format!("Install driver file {filename} ({} KB) from {source}", bytes.len().div_ceil(1024))
             }
+            Op::RemoveDriverFile { filename } => format!("Delete driver file {filename} from the controller"),
             Op::UpdateDriver { filename, source, bytes, restart, .. } => {
-                let using = p.items.values().filter(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(filename))).count();
+                let using = p.devices_running(filename).count();
                 format!(
                     "Update driver {filename} ({} KB) from {source}; {} use{} it{}",
                     bytes.len().div_ceil(1024),
@@ -759,6 +773,15 @@ impl Op {
             // Mesh management changes no project data (like SendCommand); just validate it.
             Op::ZigbeeControl { action, .. } => action.validate().map_err(OpError::BadAgentChange)?,
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } => {}
+            Op::RemoveDriverFile { filename } => {
+                if !is_driver_file_name(filename) {
+                    return Err(OpError::BadDriverFile(filename.clone()));
+                }
+                let users: Vec<String> = p.devices_running(filename).map(|i| format!("#{} “{}”", i.id, p.name_of(i.id))).collect();
+                if !users.is_empty() {
+                    return Err(OpError::DriverInUse { filename: filename.clone(), devices: users.join(", ") });
+                }
+            }
             Op::LoadProject { xml, .. } => {
                 *p = Project::parse(xml).map_err(|e| OpError::BadProject(e.to_string()))?;
             }
@@ -913,7 +936,7 @@ impl Op {
             agent_op!() => crate::agent_ops::calls(self).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.calls(*iddevice),
             // Sent by the app: the file goes over the web API, then the agent call is async.
-            Op::InstallDriver { .. } | Op::UpdateDriver { .. } => vec![],
+            Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::RemoveDriverFile { .. } => vec![],
             Op::LoadProject { xml, .. } => {
                 let body = xml.trim_start();
                 let body = match body.strip_prefix("<?xml") {
@@ -1142,6 +1165,27 @@ mod tests {
 
     fn sample() -> Project {
         Project::parse(include_str!("../tests/fixtures/sample-project.xml")).unwrap()
+    }
+
+    #[test]
+    fn a_driver_file_a_device_runs_is_not_deleted() {
+        let mut p = sample();
+        let err = Op::RemoveDriverFile { filename: "TV_Samsung_IP.c4z".into() }.predict(&mut p, &mut AgentState::default());
+        let Err(OpError::DriverInUse { devices, .. }) = err else { panic!("{err:?}") };
+        assert!(devices.contains("#20 “TV”"), "names the devices that use it: {devices}");
+    }
+
+    #[test]
+    fn only_a_plain_c4z_name_can_be_deleted() {
+        for bad in ["../c4z/x.c4z", "dir/x.c4z", "x.c4i", ".c4z", "", "x.c4z\\y"] {
+            let r = Op::RemoveDriverFile { filename: bad.into() }.predict(&mut sample(), &mut AgentState::default());
+            assert!(matches!(r, Err(OpError::BadDriverFile(_))), "{bad:?}: {r:?}");
+        }
+        let mut p = sample();
+        let before = p.clone();
+        Op::RemoveDriverFile { filename: "unused_driver.c4z".into() }.predict(&mut p, &mut AgentState::default()).unwrap();
+        assert_eq!(format!("{p:?}"), format!("{before:?}"), "deleting a file changes no project data");
+        assert!(!Op::RemoveDriverFile { filename: "x.c4z".into() }.changes_project());
     }
 
     #[test]

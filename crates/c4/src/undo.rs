@@ -307,6 +307,7 @@ fn inverse(
             }
         }
         Op::InstallDriver { filename, .. } => skip(format!("the driver file {filename} stays on the controller")),
+        Op::RemoveDriverFile { filename } => skip(format!("deleting {filename} (install the file again to put it back)")),
         Op::UpdateDriver { filename, .. } => skip(format!("the update of {filename} (install the old file again to go back)")),
         Op::ZigbeeControl { .. } => skip("a Zigbee mesh action".into()),
         Op::LoadProject { label, .. } => skip(format!("loading {label} (load the restore point instead)")),

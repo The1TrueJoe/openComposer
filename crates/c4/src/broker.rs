@@ -8,7 +8,9 @@
 //!
 //! Driver files: `GET /api/v1/drivers/files/<name>/info` (404 when absent),
 //! `GET /api/v1/drivers/files/<name>` (download), `PUT` same path with the file as the
-//! raw body (install; the broker tells Director's driver-update agent to rescan).
+//! raw body (install; the broker tells Director's driver-update agent to rescan), `DELETE`
+//! same path (removes the file from the controller's driver folder; a name it doesn't have
+//! answers ENOENT).
 
 use std::time::Duration;
 
@@ -162,6 +164,17 @@ impl Broker {
             Ok(())
         } else {
             Err(BrokerError::Status { what: format!("install of {name}"), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) })
+        }
+    }
+
+    /// Delete a driver file from the controller. Changes the controller: approval required.
+    /// Devices that run the file would lose it, so callers refuse files in use first.
+    pub async fn delete_driver(&self, name: &str) -> Result<()> {
+        let r = self.http.delete(self.url(name, "")).bearer_auth(&self.token).send().await.map_err(|e| self.http_err(e))?;
+        if r.status().is_success() {
+            Ok(())
+        } else {
+            Err(BrokerError::Status { what: format!("deletion of {name}"), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) })
         }
     }
 
