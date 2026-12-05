@@ -219,6 +219,10 @@ function Act({ icon, label, onClick, why, danger }: { icon: React.ReactNode; lab
 /** Property types that are layout, not values (Composer draws them as section headings). */
 const NOT_A_VALUE = new Set(["LABEL"]);
 const isMasked = (v: string) => v.startsWith("••");
+// A LIST property is a fixed dropdown; a DYNAMIC_LIST is the same control, but the driver fills
+// its choices while it runs (Composer shows "Driver Actions" and the like this way), so Director
+// returns the options rather than the static driver file. Both render as a dropdown.
+const isList = (type: string) => type === "LIST" || type === "DYNAMIC_LIST";
 
 function Properties({ d, shell }: { d: ItemDetail; shell: Shell }) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -274,7 +278,7 @@ function PropValue({ p, editable }: { p: PropertyView; editable: boolean }) {
     return <span className="masked"><Lock size={12} strokeWidth={1.8} />{p.value}<span className="dim small">hidden</span>{edit}</span>;
   }
   const type = (p.type ?? "").toUpperCase();
-  if (type === "LIST" && p.options?.length) {
+  if (isList(type) && p.options?.length) {
     return (
       <span className="pv">
         <span>{p.value || <i className="dim">none</i>}</span>
@@ -327,11 +331,12 @@ function PropEditor({ p, onSubmit, onCancel }: { p: PropertyView; onSubmit: (v: 
 
   return (
     <span className="pe" onKeyDown={keys}>
-      {type === "LIST" && p.options?.length
-        ? <Select value={value} onValueChange={setValue} label={p.name} options={p.options.map((o) => ({ value: o, label: o }))} />
+      {isList(type) && p.options?.length
+        ? <Select value={value} onValueChange={setValue} label={p.name} placeholder="Select…"
+                  options={p.options.map((o) => ({ value: o, label: o }))} />
         : <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} aria-label={p.name}
                  type={masked ? "password" : "text"} inputMode={numeric ? "decimal" : undefined}
-                 placeholder={masked ? "New value (the current one stays hidden)" : undefined}
+                 placeholder={isList(type) ? "This driver lists its choices while it runs" : masked ? "New value (the current one stays hidden)" : undefined}
                  className={cx(numeric && "mono", "pe-input")} />}
       {numeric && p.min != null && p.max != null && <span className="dim small">{p.min}–{p.max}</span>}
       {problem && value !== "" && <span className="err small">{problem}</span>}

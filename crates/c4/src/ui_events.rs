@@ -54,6 +54,41 @@ impl UiLog {
     }
 }
 
+/// A DYNAMIC_LIST property's current choices, as the driver publishes them with
+/// `C4:UpdatePropertyList` (an `UPDATE_PROPERTY_LIST` push). These are NOT in `GetItems`, and the
+/// driver only publishes them at init or when asked (`GET_PROPERTIES`), so we keep the latest per
+/// (device, property name) as they arrive.
+#[derive(Clone, Default)]
+pub struct PropertyLists {
+    inner: Arc<Mutex<BTreeMap<(u32, String), Vec<String>>>>,
+}
+
+impl PropertyLists {
+    /// Record a list from an `UPDATE_PROPERTY_LIST` push (its `Value` is comma-joined; a leading
+    /// empty entry is the driver's "(Select)" blank and is kept so the control can show it).
+    pub fn set_from_push(&self, device: u32, params: &BTreeMap<String, String>) {
+        let (Some(name), Some(value)) = (params.get("Name"), params.get("Value")) else { return };
+        let items: Vec<String> = value.split(',').map(|s| s.trim().to_string()).collect();
+        self.inner.lock().unwrap().insert((device, name.clone()), items);
+    }
+
+    /// Every list captured for a device so far: property name -> choices.
+    pub fn for_device(&self, device: u32) -> BTreeMap<String, Vec<String>> {
+        self.inner
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((d, _), _)| *d == device)
+            .map(|((_, name), v)| (name.clone(), v.clone()))
+            .collect()
+    }
+
+    /// Whether anything is stored for this device yet.
+    pub fn has(&self, device: u32) -> bool {
+        self.inner.lock().unwrap().keys().any(|(d, _)| *d == device)
+    }
+}
+
 /// `(device, command, params)` from an `OnDataToUI` event, other than Lua output.
 pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, String>)> {
     let doc = roxmltree::Document::parse(raw).ok()?;

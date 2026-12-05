@@ -377,6 +377,8 @@ pub struct Director {
     pub ui: crate::ui_events::UiLog,
     /// Variable changes, from the event stream.
     pub variables: crate::variable_events::VariableLog,
+    /// DYNAMIC_LIST choices drivers published (`UPDATE_PROPERTY_LIST`), which `GetItems` omits.
+    pub prop_lists: crate::ui_events::PropertyLists,
 }
 
 impl Director {
@@ -402,11 +404,13 @@ impl Director {
         let lua = crate::lua_output::LuaLog::default();
         let ui = crate::ui_events::UiLog::default();
         let variables = crate::variable_events::VariableLog::default();
+        let prop_lists = crate::ui_events::PropertyLists::default();
         // Subscribe before EnableEvents so no line is missed; ends when the connection closes.
         let mut rx = conn.events();
         let sink = lua.clone();
         let ui_sink = ui.clone();
         let variable_sink = variables.clone();
+        let prop_sink = prop_lists.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
@@ -414,6 +418,10 @@ impl Director {
                         if let Some((device, time, text)) = crate::lua_output::parse_lua_output(&e.raw) {
                             sink.push(device, time, text);
                         } else if let Some((device, command, params)) = crate::ui_events::parse_ui_message(&e.raw) {
+                            // A DYNAMIC_LIST's choices arrive this way (GetItems never carries them).
+                            if command == "UPDATE_PROPERTY_LIST" {
+                                prop_sink.set_from_push(device, &params);
+                            }
                             ui_sink.push(device, command, params);
                         }
                     }
@@ -429,7 +437,7 @@ impl Director {
             }
         });
         conn.enable_events().await?;
-        Ok(Self { conn, dialect, info, lua, ui, variables })
+        Ok(Self { conn, dialect, info, lua, ui, variables, prop_lists })
     }
 
     /// A device's connections as Director has them now, including the ones its driver adds at
@@ -570,6 +578,26 @@ impl Director {
         Ok(to_json(doc.root_element()))
     }
 
+    /// A device's DYNAMIC_LIST choices (the "Driver Actions" and like dropdowns), which `GetItems`
+    /// never carries. The driver publishes them with `C4:UpdatePropertyList` at init or when asked,
+    /// so — as Composer does when its property page opens — we send `GET_PROPERTIES`, which makes
+    /// the driver re-publish; the `UPDATE_PROPERTY_LIST` pushes land in `self.prop_lists`. Returns
+    /// property name -> choices. A read (nothing changes); best-effort, so send errors are ignored.
+    pub async fn property_lists(&self, device: u32) -> std::collections::BTreeMap<String, Vec<String>> {
+        let had = self.prop_lists.has(device);
+        let _ = self.agent_read(device, "GET_PROPERTIES", &[]).await;
+        // Wait briefly for the pushes — a touch longer when we have nothing cached yet.
+        for _ in 0..(if had { 4 } else { 16 }) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if self.prop_lists.has(device) {
+                // Give any sibling lists in the same burst a moment to arrive too.
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                break;
+            }
+        }
+        self.prop_lists.for_device(device)
+    }
+
     /// Ask an agent for its data the way Composer's agent editors do (`SendToDevice` with a
     /// `GET_…` devicecommand, answered synchronously); returns the reply's XML. Only reads
     /// are sent: anything else is a change and goes through an [`Op`].
@@ -577,8 +605,55 @@ impl Director {
         if !crate::devicecommand::is_read_command(command) {
             return Err(DirectorError::Other(format!("{command} is not a read (only GET_*/IS_* agent commands are sent here)")));
         }
+        self.send_device_command(agent, command, params).await
+    }
+
+    /// One page of the History agent's records (what Composer's History Agent › History Data
+    /// shows), newest first. The agent is queried the way Composer's broker does it:
+    /// `BEGIN_QUERY_EVENTS` with the filters answers a `query_id` at once, `GET_NEXT_EVENTS`
+    /// reads `length` records from `offset`, and `END_QUERY` frees the query. None of these
+    /// changes the project or any device, so this is a read despite the command names.
+    /// `filters` are the agent's own params (`DEVICE_ID`, `CATEGORY`, `SEVERITY`, `TYPE`,
+    /// `BEGIN_TS`/`END_TS` in ms since the epoch, 0 = open).
+    pub async fn history_events(&self, agent: u32, filters: &[(&str, &str)], length: u32, offset: u32) -> Result<serde_json::Value> {
+        let mut params: Vec<(&str, &str, &str)> = vec![("BEGIN_TS", "STRING", "0"), ("END_TS", "STRING", "0")];
+        for (n, v) in filters {
+            params.retain(|(p, _, _)| p != n);
+            params.push((n, "STRING", v));
+        }
+        let begin = self.send_device_command(agent, "BEGIN_QUERY_EVENTS", &params).await?;
+        let id = roxmltree::Document::parse(&begin)
+            .ok()
+            .and_then(|d| d.descendants().find(|n| n.has_tag_name("query_id")).and_then(|n| n.text()).map(str::to_string))
+            .ok_or_else(|| DirectorError::Other(format!("the History agent didn't start a query: {}", begin.trim())))?;
+        let (len, off) = (length.to_string(), offset.to_string());
+        // The agent answers `Query pending` (error -5) until the result set is ready; Composer
+        // waits for its `result_set_ready` push, this asks again until the page comes.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let page = loop {
+            let r = self
+                .send_device_command(agent, "GET_NEXT_EVENTS", &[("QUERY_ID", "STRING", &id), ("LENGTH", "INTEGER", &len), ("OFFSET", "INTEGER", &off)])
+                .await;
+            let pending = r.as_ref().is_ok_and(|b| b.contains("<error_code>-5</error_code>"));
+            if !pending {
+                break r;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break Err(DirectorError::Other("the History agent is still preparing these records; try again in a moment".into()));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        // Free the query whatever the page read did; the agent expires it anyway.
+        let _ = self.send_device_command(agent, "END_QUERY", &[("QUERY_ID", "STRING", &id)]).await;
+        Ok(reply_json(&page?))
+    }
+
+    /// Send a devicecommand and return the reply's XML. Unchecked: callers send only reads
+    /// ([`Self::agent_read`] gates on `GET_*`/`IS_*`; [`Self::history_events`] sends the
+    /// History agent's query commands, which change nothing).
+    async fn send_device_command(&self, device: u32, command: &str, params: &[(&str, &str, &str)]) -> Result<String> {
         let data = crate::devicecommand::device_command(command, params);
-        let r = self.conn.call(Call::new("SendToDevice").num("iddevice", agent).xml("data", data)).await?;
+        let r = self.conn.call(Call::new("SendToDevice").num("iddevice", device).xml("data", data)).await?;
         Ok(r.body().to_string())
     }
 
