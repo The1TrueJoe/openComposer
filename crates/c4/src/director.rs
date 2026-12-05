@@ -584,8 +584,55 @@ impl Director {
         if !crate::devicecommand::is_read_command(command) {
             return Err(DirectorError::Other(format!("{command} is not a read (only GET_*/IS_* agent commands are sent here)")));
         }
+        self.send_device_command(agent, command, params).await
+    }
+
+    /// One page of the History agent's records (what Composer's History Agent › History Data
+    /// shows), newest first. The agent is queried the way Composer's broker does it:
+    /// `BEGIN_QUERY_EVENTS` with the filters answers a `query_id` at once, `GET_NEXT_EVENTS`
+    /// reads `length` records from `offset`, and `END_QUERY` frees the query. None of these
+    /// changes the project or any device, so this is a read despite the command names.
+    /// `filters` are the agent's own params (`DEVICE_ID`, `CATEGORY`, `SEVERITY`, `TYPE`,
+    /// `BEGIN_TS`/`END_TS` in ms since the epoch, 0 = open).
+    pub async fn history_events(&self, agent: u32, filters: &[(&str, &str)], length: u32, offset: u32) -> Result<serde_json::Value> {
+        let mut params: Vec<(&str, &str, &str)> = vec![("BEGIN_TS", "STRING", "0"), ("END_TS", "STRING", "0")];
+        for (n, v) in filters {
+            params.retain(|(p, _, _)| p != n);
+            params.push((n, "STRING", v));
+        }
+        let begin = self.send_device_command(agent, "BEGIN_QUERY_EVENTS", &params).await?;
+        let id = roxmltree::Document::parse(&begin)
+            .ok()
+            .and_then(|d| d.descendants().find(|n| n.has_tag_name("query_id")).and_then(|n| n.text()).map(str::to_string))
+            .ok_or_else(|| DirectorError::Other(format!("the History agent didn't start a query: {}", begin.trim())))?;
+        let (len, off) = (length.to_string(), offset.to_string());
+        // The agent answers `Query pending` (error -5) until the result set is ready; Composer
+        // waits for its `result_set_ready` push, this asks again until the page comes.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let page = loop {
+            let r = self
+                .send_device_command(agent, "GET_NEXT_EVENTS", &[("QUERY_ID", "STRING", &id), ("LENGTH", "INTEGER", &len), ("OFFSET", "INTEGER", &off)])
+                .await;
+            let pending = r.as_ref().is_ok_and(|b| b.contains("<error_code>-5</error_code>"));
+            if !pending {
+                break r;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break Err(DirectorError::Other("the History agent is still preparing these records; try again in a moment".into()));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        // Free the query whatever the page read did; the agent expires it anyway.
+        let _ = self.send_device_command(agent, "END_QUERY", &[("QUERY_ID", "STRING", &id)]).await;
+        Ok(reply_json(&page?))
+    }
+
+    /// Send a devicecommand and return the reply's XML. Unchecked: callers send only reads
+    /// ([`Self::agent_read`] gates on `GET_*`/`IS_*`; [`Self::history_events`] sends the
+    /// History agent's query commands, which change nothing).
+    async fn send_device_command(&self, device: u32, command: &str, params: &[(&str, &str, &str)]) -> Result<String> {
         let data = crate::devicecommand::device_command(command, params);
-        let r = self.conn.call(Call::new("SendToDevice").num("iddevice", agent).xml("data", data)).await?;
+        let r = self.conn.call(Call::new("SendToDevice").num("iddevice", device).xml("data", data)).await?;
         Ok(r.body().to_string())
     }
 
