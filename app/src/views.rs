@@ -4,7 +4,7 @@
 //! what a question needs: the room tree, one item in depth, the connection list.
 //! Credential-like property values are masked here, at the boundary.
 
-use c4::director::{Catalog, DeviceInfo};
+use c4::director::{Catalog, ConnectionDef, DeviceInfo};
 use c4::model::{CodeItem, ItemKind, REDACTED, is_sensitive_property, event_key};
 use c4::Project;
 use serde_json::{Value, json};
@@ -98,31 +98,40 @@ fn device_info(d: &DeviceInfo) -> Value {
     })
 }
 
+/// Combo drivers can repeat a proxy's connection in their own definition.
+/// Binding numbers can also be reused for different connections on the two items.
+pub(crate) fn proxy_connection_owner(
+    p: &Project, cat: &Catalog, device: u32, connection: &ConnectionDef, class: &str,
+) -> Option<u32> {
+    p.item(device)?.children.iter().copied().find(|id| {
+        p.item(*id).is_some_and(|item| item.kind == ItemKind::Proxy)
+            && cat.devices.get(id).is_some_and(|proxy| {
+                proxy.connections.iter().any(|candidate| {
+                    candidate.id == connection.id
+                        && candidate.consumer == connection.consumer
+                        && candidate.conn_type == connection.conn_type
+                        && candidate.classes.iter().any(|name| name.eq_ignore_ascii_case(class))
+                })
+            })
+    })
+}
+
 /// Connection definitions of one item, with what each is connected to.
 fn connections_of(p: &Project, cat: &Catalog, id: u32) -> Vec<Value> {
     let Some(info) = cat.devices.get(&id) else { return vec![] };
     let names = cat.names();
-    // A combo driver and its proxies declare the same connection ids; the binding
-    // belongs to the proxy, so list each connection only under its owner. Only proxies: a
-    // room's children are devices whose ids (1, 2…) collide with the room's own end-points.
-    let proxy_owned: std::collections::HashSet<u32> = p
-        .item(id)
-        .map(|it| {
-            it.children
-                .iter()
-                .filter(|c| p.item(**c).is_some_and(|x| x.kind == ItemKind::Proxy))
-                .filter_map(|c| cat.devices.get(c))
-                .flat_map(|d| d.connections.iter().map(|c| c.id))
-                .collect()
-        })
-        .unwrap_or_default();
     info.connections
         .iter()
-        .filter(|c| !proxy_owned.contains(&c.id))
         // Type 4 (ids 6000-6999) is how the device is reached on the network — what
         // `add_network_binding` identifies, not something to wire. See `network_connections`.
         .filter(|c| c.conn_type != 4)
-        .map(|c| {
+        .filter_map(|c| {
+            let classes: Vec<_> = c.classes.iter()
+                .filter(|class| proxy_connection_owner(p, cat, id, c, class).is_none())
+                .collect();
+            if !c.classes.is_empty() && classes.is_empty() {
+                return None;
+            }
             let peers: Vec<Value> = p
                 .bindings
                 .iter()
@@ -138,8 +147,8 @@ fn connections_of(p: &Project, cat: &Catalog, id: u32) -> Vec<Value> {
                     }
                 })
                 .collect();
-            json!({ "id": c.id, "name": c.name, "role": if c.consumer { "input" } else { "output" }, "type": c.conn_type,
-                "classes": c.classes, "connected_to": peers })
+            Some(json!({ "id": c.id, "name": c.name, "role": if c.consumer { "input" } else { "output" }, "type": c.conn_type,
+                "classes": classes, "connected_to": peers }))
         })
         .collect()
 }
