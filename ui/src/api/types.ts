@@ -456,6 +456,16 @@ export interface BackupResult extends BackupInfo {
   note: string | null;
 }
 
+/** A controller snapshot (its logs) saved by `download_logs`. */
+export interface LogsResult {
+  path: string;
+  /** The file name the controller gave it. */
+  name: string;
+  kb: number;
+  /** Files in the zip. */
+  files: number;
+}
+
 /** One driver file installed on the controller, as its web API lists it (`controller_drivers`).
  *  The shape is the controller's own (camelCase), so every field but the file name is optional. */
 export interface ControllerDriver {

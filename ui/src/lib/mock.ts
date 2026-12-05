@@ -1340,6 +1340,12 @@ async function act(name: string, a: Args): Promise<unknown> {
       log("You (openComposer)", "backup_project", "");
       return { ...b, drivers_missing: missing, note: null };
     }
+    case "download_logs": {
+      await sleep(1500);
+      const name = `snapshot-${project.name.replace(/\W+/g, "_")}-${new Date().toISOString().slice(0, 10)}.zip`;
+      log("You (openComposer)", "download_logs", "");
+      return { path: (a.path as string | undefined) ?? `/Users/you/Library/Application Support/openComposer/logs/${name}`, name, kb: 4392, files: 190 };
+    }
     case "compare_projects": {
       await sleep(700);
       const base = showcaseApproval().diff;
