@@ -440,7 +440,7 @@ async fn driver_files(app: &Arc<App>, session: &Session, ops: &[Op], p: &c4::Pro
             },
             None => (None, None),
         };
-        let in_use = p.items.values().filter(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(filename))).count();
+        let in_use = p.devices_running(filename).count();
         let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
         out.push(DriverFile {
             filename: filename.into(),
@@ -474,10 +474,25 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
             _ => None,
         })
         .collect();
-    if wanted.is_empty() {
+    let removing: Vec<&str> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::RemoveDriverFile { filename } => Some(filename.as_str()),
+            _ => None,
+        })
+        .collect();
+    if wanted.is_empty() && removing.is_empty() {
         return Ok(());
     }
+    if let Some(d) = removing.iter().find(|d| !c4::ops::is_driver_file_name(d)) {
+        return Err(AppError::Other(c4::ops::OpError::BadDriverFile(d.to_string()).to_string()));
+    }
     let Ok(broker) = app.broker(session).await else { return Ok(()) };
+    for d in removing {
+        if let Ok(None) = broker.driver_info(d).await {
+            return Err(AppError::Other(format!("{d} isn't on this controller (controller_drivers lists the files it has)")));
+        }
+    }
     for d in wanted {
         if let Ok(None) = broker.driver_info(d).await {
             return Err(AppError::Other(format!(
@@ -698,6 +713,18 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                     .await
                     .map(|_| Applied { created: vec![], notes: vec![format!("installed {filename}")] })
                     .map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            },
+            Op::RemoveDriverFile { filename } => match app.broker(session).await {
+                Ok(b) => match b.delete_driver(filename).await {
+                    // Read it back: only a file the controller no longer lists counts as deleted.
+                    Ok(()) => match b.driver_info(filename).await {
+                        Ok(None) => Ok(Applied { created: vec![], notes: vec![format!("deleted {filename}")] }),
+                        Ok(Some(_)) => Err(format!("the controller accepted deleting {filename} but still lists it")),
+                        Err(e) => Err(format!("{filename} was deleted, but reading the driver list back failed: {e}")),
+                    },
+                    Err(e) => Err(format!("{filename} couldn't be deleted, nothing changed: {e}")),
+                },
                 Err(e) => Err(e.to_string()),
             },
             Op::UpdateDriver { filename, bytes, agent, restart, .. } => match app.broker(session).await {
