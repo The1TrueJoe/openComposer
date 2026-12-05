@@ -504,6 +504,19 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
     Ok(())
 }
 
+/// Whether the controller has stopped listing a driver file it was just told to delete. Its
+/// list can lag the DELETE by a moment (seen on a controller: a file still listed right after
+/// the DELETE was gone on the next read), so look a few times before calling it still there.
+async fn gone_from_store(b: &c4::broker::Broker, filename: &str) -> Result<bool, c4::broker::BrokerError> {
+    for _ in 0..10 {
+        if b.driver_info(filename).await?.is_none() {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Ok(false)
+}
+
 /// Property values are checked against the driver's declared schema, as Composer's
 /// property grid would restrict them.
 fn check_properties(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
@@ -718,9 +731,9 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
             Op::RemoveDriverFile { filename } => match app.broker(session).await {
                 Ok(b) => match b.delete_driver(filename).await {
                     // Read it back: only a file the controller no longer lists counts as deleted.
-                    Ok(()) => match b.driver_info(filename).await {
-                        Ok(None) => Ok(Applied { created: vec![], notes: vec![format!("deleted {filename}")] }),
-                        Ok(Some(_)) => Err(format!("the controller accepted deleting {filename} but still lists it")),
+                    Ok(()) => match gone_from_store(&b, filename).await {
+                        Ok(true) => Ok(Applied { created: vec![], notes: vec![format!("deleted {filename}")] }),
+                        Ok(false) => Err(format!("the controller accepted deleting {filename} but still lists it 5 seconds later")),
                         Err(e) => Err(format!("{filename} was deleted, but reading the driver list back failed: {e}")),
                     },
                     Err(e) => Err(format!("{filename} couldn't be deleted, nothing changed: {e}")),
