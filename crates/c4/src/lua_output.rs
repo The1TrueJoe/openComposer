@@ -26,6 +26,9 @@ pub struct LuaLine {
     /// Director's timestamp (seconds since 1970), 0 if the event had none.
     pub time: u64,
     pub text: String,
+    /// When openComposer received it, to time it against a command.
+    #[serde(skip)]
+    pub at: std::time::Instant,
 }
 
 const KEEP_PER_DEVICE: usize = 500;
@@ -36,7 +39,7 @@ impl LuaLog {
         g.seq += 1;
         let seq = g.seq;
         let q = g.lines.entry(device).or_default();
-        q.push_back(LuaLine { seq, time, text });
+        q.push_back(LuaLine { seq, time, text, at: std::time::Instant::now() });
         while q.len() > KEEP_PER_DEVICE {
             q.pop_front();
         }

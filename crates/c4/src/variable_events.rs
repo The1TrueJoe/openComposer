@@ -27,6 +27,9 @@ pub struct VariableChange {
     pub device: u32,
     pub variable: u32,
     pub value: String,
+    /// When openComposer received it, to time it against a command.
+    #[serde(skip)]
+    pub at: std::time::Instant,
 }
 
 const KEEP_PER_DEVICE: usize = 500;
@@ -37,7 +40,7 @@ impl VariableLog {
         g.seq += 1;
         let seq = g.seq;
         let q = g.changes.entry(device).or_default();
-        q.push_back(VariableChange { seq, device, variable, value });
+        q.push_back(VariableChange { seq, device, variable, value, at: std::time::Instant::now() });
         while q.len() > KEEP_PER_DEVICE {
             q.pop_front();
         }
