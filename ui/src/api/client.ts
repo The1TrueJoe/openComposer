@@ -1,7 +1,7 @@
 import type {
   Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
-  ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, BackupResult,
+  ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus,
 } from "./types";
@@ -109,6 +109,8 @@ export const api = {
     action<{ total: number; drivers: DriverDoc[] }>("search_drivers", { ...q, text: q.text ?? "" }),
   listBackups: () => action<{ backups: BackupInfo[] }>("list_backups"),
   backupNow: () => action<BackupResult>("backup_project"),
+  /** The controller's logs as a snapshot zip, as Composer's Device Logs › Download saves it. */
+  downloadLogs: (path?: string) => action<LogsResult>("download_logs", { path }),
   compare: (from: string, to: string, runtime = false) => action<{ from: string; to: string; diff: Diff }>("compare_projects", { from, to, runtime }),
   directorRead: (method: string, params: Record<string, unknown> = {}) => action<unknown>("director_read", { method, params }),
   /** Resolves only once the change was approved and applied, declined, or expired. */

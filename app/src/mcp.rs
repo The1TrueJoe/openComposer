@@ -254,6 +254,15 @@ impl OpenComposerMcp {
         self.run("controller_drivers", String::new(), actions::controller_drivers(&self.app, a)).await
     }
 
+    #[tool(description = "Download a controller snapshot: a zip of its logs (director.log, driver_debug.log, broker.log and their \
+        rotated copies), the file Composer's Tools > Device Logs > Download saves. Logs in RAM are lost on a reboot, so take it first. \
+        The controller builds it on request (about 15-20 s). Saved under logs/ in openComposer's data folder; returns the path.",
+        annotations(read_only_hint = true))]
+    async fn download_logs(&self, Parameters(mut a): Parameters<DownloadLogsArgs>) -> Result<CallToolResult, McpError> {
+        a.path = None; // MCP clients get logs/ in the data folder; only the app's Save dialog picks a path.
+        self.run("download_logs", String::new(), actions::download_logs(&self.app, a)).await
+    }
+
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
         annotations(read_only_hint = true))]
     async fn library_drivers(&self) -> Result<CallToolResult, McpError> {
