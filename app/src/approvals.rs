@@ -501,6 +501,18 @@ fn check_properties(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult
         if def.readonly {
             return Err(AppError::Other(format!("“{who}” property “{name}” is read-only; the driver sets it")));
         }
+        // A DEVICE_SELECTOR's `items` are the c4i/c4z filters for the devices it offers; its
+        // value is the chosen device ids, comma-separated (empty clears it).
+        if def.prop_type.contains("DEVICE_SELECTOR") {
+            for part in value.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+                if part.parse::<u32>().ok().and_then(|id| p.item(id)).is_none() {
+                    return Err(AppError::Other(format!(
+                        "“{name}” takes device ids, comma-separated; {part} is not a device in this project"
+                    )));
+                }
+            }
+            continue;
+        }
         // A LIST property's `items` are only what driver.xml declared; the driver can replace the
         // choices at runtime (`C4:UpdatePropertyList`), so a value outside that static list may be
         // perfectly valid. Director is the authority when the change is applied, so don't refuse a
