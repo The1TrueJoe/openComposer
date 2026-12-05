@@ -919,7 +919,7 @@ mod tests {
             (connection(true, 1, &["COORDINATOR", "RELAY"]), json!([])),
         ] {
             catalog.devices.insert(11, DeviceInfo { id: 11, connections: vec![proxy], ..Default::default() });
-            let view = crate::views::item(&project, &catalog, 10).unwrap();
+            let view = crate::views::item(&project, &catalog, 10, &Default::default()).unwrap();
             let connections = view["connections"].as_array().unwrap();
             if visible_classes == json!([]) {
                 assert!(connections.is_empty());
