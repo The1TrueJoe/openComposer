@@ -501,6 +501,18 @@ fn check_properties(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult
         if def.readonly {
             return Err(AppError::Other(format!("“{who}” property “{name}” is read-only; the driver sets it")));
         }
+        // A DEVICE_SELECTOR's `items` are the c4i/c4z filters for the devices it offers; its
+        // value is the chosen device ids, comma-separated (empty clears it).
+        if def.prop_type.contains("DEVICE_SELECTOR") {
+            for part in value.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+                if part.parse::<u32>().ok().and_then(|id| p.item(id)).is_none() {
+                    return Err(AppError::Other(format!(
+                        "“{name}” takes device ids, comma-separated; {part} is not a device in this project"
+                    )));
+                }
+            }
+            continue;
+        }
         // A LIST property's `items` are only what driver.xml declared; the driver can replace the
         // choices at runtime (`C4:UpdatePropertyList`), so a value outside that static list may be
         // perfectly valid. Director is the authority when the change is applied, so don't refuse a
@@ -614,20 +626,6 @@ async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4
 /// nothing), so check both ends against the drivers' declared connections first.
 fn check_connections(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
     let declared = |dev: u32, binding: u32| cat.devices.get(&dev).and_then(|d| d.connections.iter().find(|c| c.id == binding));
-    let proxy_owner = |dev: u32, binding: u32| {
-        // A room's children are the devices in it, not proxies.
-        p.item(dev)
-            .filter(|i| i.kind != c4::model::ItemKind::Room)
-            .and_then(|i| i.children.iter().copied().find(|k| declared(*k, binding).is_some()))
-    };
-    // A combo driver repeats its proxies' connection ids; only the proxy can be bound.
-    let find = |dev: u32, binding: u32| declared(dev, binding).filter(|_| proxy_owner(dev, binding).is_none());
-    let owner_hint = |dev: u32, binding: u32| -> String {
-        match proxy_owner(dev, binding) {
-            Some(k) => format!(" — it belongs to its proxy #{k} “{}”", p.name_of(k)),
-            None => String::new(),
-        }
-    };
     for op in ops {
         let Op::AddConnection { consumer_device, consumer_binding, provider_device, provider_binding, class, .. } = op else {
             continue;
@@ -636,11 +634,10 @@ fn check_connections(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResul
             (*consumer_device, *consumer_binding, true, "input"),
             (*provider_device, *provider_binding, false, "output"),
         ] {
-            let Some(c) = find(dev, binding) else {
+            let Some(c) = declared(dev, binding) else {
                 return Err(AppError::Other(format!(
-                    "“{}” (#{dev}) has no connection #{binding}{}",
-                    p.name_of(dev),
-                    owner_hint(dev, binding)
+                    "“{}” (#{dev}) has no connection #{binding}",
+                    p.name_of(dev)
                 )));
             };
             if c.consumer != want_consumer {
@@ -652,6 +649,13 @@ fn check_connections(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResul
                     p.name_of(dev),
                     c.name,
                     c.classes.join(", ")
+                )));
+            }
+            if let Some(proxy) = crate::views::proxy_connection_owner(p, cat, dev, c, class) {
+                return Err(AppError::Other(format!(
+                    "“{}” (#{dev}) has no {class} connection #{binding} — it belongs to its proxy #{proxy} “{}”",
+                    p.name_of(dev),
+                    p.name_of(proxy)
                 )));
             }
         }
@@ -866,6 +870,74 @@ fn verify(predicted: &Diff, actual: Diff) -> Verification {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use c4::director::{Catalog, ConnectionDef, DeviceInfo};
+    use c4::model::{Item, ItemKind, Project};
+    use serde_json::json;
+
+    #[test]
+    fn parent_connection_is_hidden_only_for_classes_owned_by_its_proxy() {
+        let item = |id, kind, parent, children| Item {
+            id,
+            name: format!("Item {id}"),
+            kind,
+            parent,
+            children,
+            driver: None,
+            properties: Default::default(),
+        };
+        let mut project = Project::default();
+        project.items.insert(10, item(10, ItemKind::Device, None, vec![11]));
+        project.items.insert(11, item(11, ItemKind::Proxy, Some(10), vec![]));
+        project.items.insert(20, item(20, ItemKind::Device, None, vec![]));
+
+        let connection = |consumer, conn_type, classes: &[&str]| ConnectionDef {
+            id: 1,
+            name: "Test connection".into(),
+            consumer,
+            conn_type,
+            classes: classes.iter().map(|class| (*class).into()).collect(),
+        };
+        let mut catalog = Catalog::default();
+        for (id, consumer) in [(10, true), (20, false)] {
+            catalog.devices.insert(id, DeviceInfo {
+                id,
+                connections: vec![connection(consumer, 1, &["COORDINATOR", "RELAY"])],
+                ..Default::default()
+            });
+        }
+        let connect = |device, class: &str| Op::AddConnection {
+            consumer_device: device, consumer_binding: 1,
+            provider_device: 20, provider_binding: 1,
+            class: class.into(), consumer_name: String::new(),
+        };
+        for (proxy, visible_classes) in [
+            (connection(false, 1, &["TEMPERATURE_VALUE"]), json!(["COORDINATOR", "RELAY"])),
+            (connection(false, 1, &["COORDINATOR"]), json!(["COORDINATOR", "RELAY"])),
+            (connection(true, 1, &["TEMPERATURE_VALUE"]), json!(["COORDINATOR", "RELAY"])),
+            (connection(true, 2, &["COORDINATOR"]), json!(["COORDINATOR", "RELAY"])),
+            (connection(true, 1, &["relay"]), json!(["COORDINATOR"])),
+            (connection(true, 1, &["COORDINATOR", "RELAY"]), json!([])),
+        ] {
+            catalog.devices.insert(11, DeviceInfo { id: 11, connections: vec![proxy], ..Default::default() });
+            let view = crate::views::item(&project, &catalog, 10).unwrap();
+            let connections = view["connections"].as_array().unwrap();
+            if visible_classes == json!([]) {
+                assert!(connections.is_empty());
+            } else {
+                assert_eq!(connections.len(), 1);
+                assert_eq!(connections[0]["classes"], visible_classes);
+            }
+            for class in ["COORDINATOR", "RELAY"] {
+                let result = check_connections(&[connect(10, class)], &catalog, &project);
+                if visible_classes.as_array().unwrap().contains(&json!(class)) {
+                    result.unwrap();
+                } else {
+                    assert!(result.unwrap_err().to_string().contains("belongs to its proxy #11"));
+                    check_connections(&[connect(11, class)], &catalog, &project).unwrap();
+                }
+            }
+        }
+    }
 
     fn light(scene: u32) -> Op {
         Op::SetSceneLight { agent: 3, scene, light: 900, steps: vec![], now: Default::default() }

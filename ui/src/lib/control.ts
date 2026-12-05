@@ -302,6 +302,9 @@ export function numberOf(v: string | null): number | null {
 
 /** The type a parameter is sent as: what the driver declares, upper-cased; STRING if nothing. */
 export const paramType = (d: ParamDef) => (d.prop_type || "STRING").toUpperCase();
+/** LIST and DYNAMIC_LIST both present as a dropdown; a DYNAMIC_LIST's options come from the driver
+ *  at runtime (empty here until Director has them, which falls back to a typed value). */
+export const isListType = (t: string) => t === "LIST" || t === "DYNAMIC_LIST";
 
 /** Why a typed value can't be sent as this parameter, or null when it can. */
 export function paramProblem(d: ParamDef, value: string): string | null {

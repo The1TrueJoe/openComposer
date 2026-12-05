@@ -144,11 +144,18 @@ const CATALOG: [number, MDevice][] = [
       { name: "PIN Code", prop_type: "STRING" },
       { name: "Driver Version", prop_type: "STRING", readonly: true, default: "2024.11.02" },
       { name: "Connected", prop_type: "STRING", readonly: true, default: "Yes" },
+      // A driver that fills its action list at runtime (Director returns the choices).
+      { name: "Driver Actions", prop_type: "DYNAMIC_LIST", default: "(Select)",
+        items: ["(Select)", "Print Documentation", "Check for Update", "Reboot Device", "Reset to Defaults"] },
+      // The same control before the driver has sent any choices: an editable fallback, not a dead box.
+      { name: "Pending Actions", prop_type: "DYNAMIC_LIST", default: "(Select)", items: [] },
       DEBUG,
     ],
     actions: [["Discover", "DISCOVER"], ["Reboot TV", "REBOOT"]],
     commands: [
       cmd("SET_PICTURE_MODE", "Set NAME picture mode to MODE", param("MODE", "LIST", { items: ["Standard", "Vivid", "Cinema", "Custom"] })),
+      // A command param the driver fills at runtime (Director returns the choices).
+      cmd("SELECT_APP", "Launch APP on NAME", param("APP", "DYNAMIC_LIST", { items: ["YouTube", "Netflix", "Prime Video", "Disney+"] })),
       cmd("SEND_IRCC", "Send IRCC code CODE to NAME", param("CODE", "STRING")),
     ],
   }],

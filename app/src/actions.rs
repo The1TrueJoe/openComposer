@@ -279,7 +279,18 @@ pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
             cat = Arc::new(merged);
         }
     }
-    views::item(&snap.project, &cat, a.id).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
+    // DYNAMIC_LIST choices ("Driver Actions" and the like) aren't in the catalog; when a property
+    // declares one with no static items, ask the driver to publish them, as Composer does.
+    let runtime_lists = if cat
+        .devices
+        .get(&a.id)
+        .is_some_and(|d| d.properties.iter().any(|p| p.prop_type.eq_ignore_ascii_case("DYNAMIC_LIST") && p.items.is_empty()))
+    {
+        s.director.property_lists(a.id).await
+    } else {
+        Default::default()
+    };
+    views::item(&snap.project, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
 }
 
 pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value> {
@@ -1459,6 +1470,56 @@ pub async fn device_read(app: &Arc<App>, a: DeviceReadArgs) -> AppResult<Value> 
         a.params.iter().map(|p| (p.name.as_str(), p.r#type.as_str(), p.value.as_str())).collect();
     let reply = s.director.device_read(a.device, &a.command, &params).await?;
     Ok(json!({ "device": a.device, "command": a.command, "reply": reply }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct HistoryArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Only this device's records (a proxy or device id, as the records name it).
+    #[serde(default)]
+    pub device: Option<u32>,
+    /// Only this category, e.g. `Lock`, `Locks & Sensors`, `Identity`.
+    #[serde(default)]
+    pub category: Option<String>,
+    /// Only records from this time on, ms since the epoch.
+    #[serde(default)]
+    pub since_ms: Option<u64>,
+    /// How many records, newest first. Default 20, at most 200.
+    #[serde(default)]
+    pub limit: Option<u32>,
+    /// Skip this many of the newest records first (paging).
+    #[serde(default)]
+    pub offset: Option<u32>,
+}
+
+/// The History agent's records, newest first: what Composer's History Agent › History Data
+/// and the app's History list show (lock and door changes, sign-ins, driver updates, …).
+/// Read-only.
+pub async fn history(app: &Arc<App>, a: HistoryArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let agent = snap
+        .project
+        .items
+        .values()
+        .find(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("control4_agent_history.c4i")))
+        .map(|i| i.id)
+        .ok_or_else(|| AppError::Other("this project has no History agent".into()))?;
+    let (device, since) = (a.device.map(|d| d.to_string()), a.since_ms.map(|t| t.to_string()));
+    let mut filters: Vec<(&str, &str)> = Vec::new();
+    if let Some(d) = &device {
+        filters.push(("DEVICE_ID", d));
+    }
+    if let Some(c) = &a.category {
+        filters.push(("CATEGORY", c));
+    }
+    if let Some(t) = &since {
+        filters.push(("BEGIN_TS", t));
+    }
+    let limit = a.limit.unwrap_or(20).clamp(1, 200);
+    let page = s.director.history_events(agent, &filters, limit, a.offset.unwrap_or(0)).await?;
+    Ok(json!({ "agent": agent, "events": page }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

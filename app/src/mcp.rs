@@ -191,7 +191,10 @@ impl OpenComposerMcp {
         Programming: lines go at `before` (a line id, 0 = the end) under `parent` (an If/While/Else id, 0 = top level). add_conditional adds an If (`loop`: true for a While) \
         testing a device conditional (`{type: device, target, name, logic, params}` from the target's `conditionals` in get_item) or a variable \
         (`{type: variable, variable: {device, id}, logic, value | other}` from get_variables); add_else puts an Else right after an If (parent = the If's parent, before = the line after it); \
-        add_control adds `{type: delay, ms}`, stop, break or `{type: comment, text}`; lines inside a new If go in a later change, once it has an id (get_programming). The user sees a \
+        add_control adds `{type: delay, ms}`, stop, break or `{type: comment, text}`; lines inside a new If go in a later change, once it has an id (get_programming). \
+        To change a line, add_code the new one with parent = the old line's parent and before = the old line's id, then remove_code \
+        the old one, in one change (Composer does the same: there is no in-place edit, and the new line gets a new id); add \
+        set_code_enabled false if the old line was disabled. The user sees a \
         project diff and approves or declines; this call waits for that and returns what happened, including new item ids.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn propose_changes(&self, Parameters(a): Parameters<ProposeArgs>) -> Result<CallToolResult, McpError> {
@@ -339,6 +342,15 @@ impl OpenComposerMcp {
     async fn device_read(&self, Parameters(a): Parameters<DeviceReadArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);
         self.run("device_read", s, actions::device_read(&self.app, a)).await
+    }
+
+    #[tool(description = "The History agent's records, newest first — what Composer's History Agent › History Data and \
+        the app's History list show (lock and door changes with who did them, sign-ins, driver updates). Filter by \
+        device, category or start time. Read-only.",
+        annotations(read_only_hint = true))]
+    async fn history(&self, Parameters(a): Parameters<actions::HistoryArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.device.map(|d| format!("#{d}")).unwrap_or_else(|| "all".into());
+        self.run("history", s, actions::history(&self.app, a)).await
     }
 
     #[tool(description = "What a room can play: its Watch/Listen source lists from the controller (the same lists Control4's \
