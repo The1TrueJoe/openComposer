@@ -1426,7 +1426,8 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
     out["timeline"] = Value::Array(timeline.into_iter().map(|(_, e)| e).collect());
     if out["timeline"].as_array().is_some_and(Vec::is_empty) {
         out["hint"] = json!("Nothing changed and nothing printed on the watched devices. A proxy's driver prints under \
-            its protocol device, and most drivers print only with their debug property on; watch both, or a longer time.");
+            its protocol device, and most drivers print only with their debug property on; watch both, or a longer time. \
+            A proxy ignores a command or param name it doesn't know, without an error, so check the names too.");
     }
     Ok(out)
 }
