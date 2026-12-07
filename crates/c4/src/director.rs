@@ -90,6 +90,10 @@ pub struct ConditionalDef {
     pub items: Vec<String>,
     pub minimum: Option<String>,
     pub maximum: Option<String>,
+    /// For a built-in proxy conditional ([`crate::program::builtin_conditionals`]): the
+    /// parameters Composer sends, each as text, in place of the words of the description.
+    #[serde(default)]
+    pub builtin_params: Vec<String>,
 }
 
 /// What a device's driver declares, from the `devicedata` in `GetItems`.
@@ -205,6 +209,7 @@ fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
         items,
         minimum: t("minimum"),
         maximum: t("maximum"),
+        builtin_params: vec![],
     }
 }
 

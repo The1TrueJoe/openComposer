@@ -241,6 +241,26 @@ fn macros(description: &str) -> Vec<&str> {
 /// ponytail: proxy conditionals with values (light_v2 IS_BRIGHTNESS_CURRENT, a TV's input) are
 /// listed but refused; the upgrade is their parameter names, read back from a project on one of
 /// our own controllers where such a line exists.
+/// Conditionals Composer offers on Control4's built-in proxies that their definitions don't list,
+/// each as Composer was seen sending it on a Control4 controller. Only those seen are here; the
+/// rest stay refused rather than guessed.
+pub fn builtin_conditionals(d: &crate::director::DeviceInfo) -> Vec<ConditionalDef> {
+    let builtin = |name: &str, description: &str, params: &[&str]| ConditionalDef {
+        name: name.into(),
+        kind: "BUILTIN".into(),
+        description: description.into(),
+        builtin_params: params.iter().map(|p| p.to_string()).collect(),
+        ..Default::default()
+    };
+    if d.manufacturer == "Control4" && d.model == "ThermostatV2" {
+        // `<deviceconditional><name>IF_HVAC_MODE</name><params><param><name>MODE</name>
+        // <value type="STRING"><static>Heat</static>…`, displayed "If the HVAC mode on NAME is Heat".
+        vec![builtin("IF_HVAC_MODE", "the HVAC mode on NAME is MODE", &["MODE"])]
+    } else {
+        vec![]
+    }
+}
+
 pub fn shape(def: &ConditionalDef) -> Shape {
     let value = |t: &str| {
         let mut p = param("VALUE", t);
@@ -257,6 +277,7 @@ pub fn shape(def: &ConditionalDef) -> Shape {
     }
     match def.kind.as_str() {
         "SIMPLE" => Shape::default(),
+        "BUILTIN" => Shape { params: def.builtin_params.iter().map(|n| param(n, "STRING")).collect(), ..Default::default() },
         "BOOL" | "BOOLEAN" => {
             let mut p = param("VALUE", "LIST");
             p.items = vec![def.true_text.clone().unwrap_or_else(|| "True".into()), def.false_text.clone().unwrap_or_else(|| "False".into())];
@@ -644,8 +665,10 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
                 Condition::Device { target, name, logic, params } => {
                     let who = p.name_of(*target);
                     let info = cat.devices.get(target).ok_or_else(|| format!("“{who}” has no driver definition to take conditionals from"))?;
-                    let def = info.conditionals.iter().find(|c| c.name == *name).ok_or_else(|| {
-                        let have: Vec<&str> = info.conditionals.iter().filter(|c| !c.name.is_empty()).map(|c| c.name.as_str()).collect();
+                    let builtin = builtin_conditionals(info);
+                    let def = info.conditionals.iter().chain(&builtin).find(|c| c.name == *name).ok_or_else(|| {
+                        let have: Vec<&str> =
+                            info.conditionals.iter().chain(&builtin).filter(|c| !c.name.is_empty()).map(|c| c.name.as_str()).collect();
                         if have.is_empty() {
                             format!("“{who}” has no conditionals")
                         } else {
@@ -844,7 +867,8 @@ pub(crate) fn find_mut(code: &mut [CodeItem], id: u32) -> Option<&mut CodeItem> 
     None
 }
 
-pub(crate) fn find<'a>(code: &'a [CodeItem], id: u32) -> Option<&'a CodeItem> {
+/// The line with this id, at any depth.
+pub fn find<'a>(code: &'a [CodeItem], id: u32) -> Option<&'a CodeItem> {
     for c in code {
         if c.id == id {
             return Some(c);

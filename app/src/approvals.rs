@@ -625,6 +625,17 @@ fn check_actions(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()
 /// which variable it lacks.
 async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) -> c4::Project {
     let mut devices: Vec<u32> = ops.iter().flat_map(c4::program::variable_devices).collect();
+    // A line being removed, moved or switched on or off is described by its text, which can
+    // name such variables too.
+    for op in ops {
+        let (Op::RemoveCode { device, event, id } | Op::MoveCode { device, event, id, .. } | Op::SetCodeEnabled { device, event, id, .. }) = op
+        else {
+            continue;
+        };
+        if let Some(line) = p.programming.get(&c4::model::event_key(*device, *event)).and_then(|c| c4::program::find(c, *id)) {
+            devices.extend(c4::program::variable_devices_in(std::slice::from_ref(line)));
+        }
+    }
     devices.sort_unstable();
     devices.dedup();
     let mut base = p.clone();

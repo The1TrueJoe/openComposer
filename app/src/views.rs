@@ -261,6 +261,7 @@ pub fn item(p: &Project, cat: &Catalog, id: u32, runtime_lists: &std::collection
 fn conditionals(d: &DeviceInfo) -> Vec<Value> {
     d.conditionals
         .iter()
+        .chain(&c4::program::builtin_conditionals(d))
         .map(|c| {
             let s = c4::program::shape(c);
             json!({ "id": c.id, "name": c.name, "type": c.kind, "description": c.description,

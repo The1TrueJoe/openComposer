@@ -1295,6 +1295,30 @@ mod tests {
     }
 
     #[test]
+    fn a_thermostat_hvac_mode_condition_is_sent_as_composer_sends_it() {
+        use crate::program::Condition;
+        let p = sample();
+        let mut cat = crate::director::Catalog::default();
+        cat.devices.insert(21, crate::director::DeviceInfo { manufacturer: "Control4".into(), model: "ThermostatV2".into(), ..Default::default() });
+        let cond = |name: &str, value: &str| Condition::Device {
+            target: 21,
+            name: name.into(),
+            logic: None,
+            params: vec![CodeParam { name: "MODE".into(), r#type: "STRING".into(), value: value.into() }],
+        };
+        let mut op = Op::AddConditional { device: 20, event: 1, parent: 0, before: 0, r#loop: false, condition: cond("IF_HVAC_MODE", "Heat"), display: String::new() };
+        crate::program::complete(&mut op, &p, &cat).unwrap();
+        // As Composer sent it on a Control4 controller: no comparison, MODE as text.
+        let xml = op.calls(None)[0].encode(false);
+        assert!(xml.contains("<name>IF_HVAC_MODE</name>") && xml.contains("<name>MODE</name>") && xml.contains("<static>Heat</static>"), "{xml}");
+        assert!(!xml.contains("<conditional>"), "{xml}");
+        assert!(xml.contains("If the HVAC mode on NAME is Heat"), "{xml}");
+        // A built-in conditional whose format hasn't been seen stays refused.
+        let mut unseen = Op::AddConditional { device: 20, event: 1, parent: 0, before: 0, r#loop: false, condition: cond("IF_FAN_MODE", "Auto"), display: String::new() };
+        assert!(crate::program::complete(&mut unseen, &p, &cat).unwrap_err().contains("has no conditional “IF_FAN_MODE”"));
+    }
+
+    #[test]
     fn add_device_names_the_driver_parameter_by_file_type() {
         let c4i = Op::AddDevice { room: 1, name: "TV".into(), driver: "tv_Vizio_SV421XVT.c4i".into() }.calls(None);
         assert!(c4i[0].encode(false).contains(r#"<param name="c4i_name" type="string">tv_Vizio_SV421XVT.c4i</param>"#));
