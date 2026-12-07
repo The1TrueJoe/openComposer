@@ -261,6 +261,9 @@ pub enum Op {
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`crate::zigbee`].
     ZigbeeControl { iddevice: u32, action: crate::zigbee::ZigbeeAction },
+    /// Add, change or remove a keypad button (Composer's keypad Properties). `keypad` is the
+    /// keypad's proxy (get_item → children). See [`crate::keypad`].
+    KeypadButton { keypad: u32, change: crate::keypad::KeypadChange },
     /// Replace the whole project (Composer's "Load Project"). `xml` is a `<currentstate>`.
     LoadProject {
         label: String,
@@ -446,6 +449,7 @@ impl Op {
             }
             agent_op!() => crate::agent_ops::describe(self, p, agents).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.describe(*iddevice),
+            Op::KeypadButton { keypad, change } => change.describe(&n(*keypad)),
             Op::InstallDriver { filename, source, bytes } => {
                 format!("Install driver file {filename} ({} KB) from {source}", bytes.len().div_ceil(1024))
             }
@@ -758,6 +762,12 @@ impl Op {
             agent_op!() => crate::agent_ops::predict(self, p, agents).unwrap_or(Ok(()))?,
             // Mesh management changes no project data (like SendCommand); just validate it.
             Op::ZigbeeControl { action, .. } => action.validate().map_err(OpError::BadAgentChange)?,
+            // The buttons live on the keypad, not in the project; approvals check the change
+            // against the keypad's buttons as they are now.
+            Op::KeypadButton { keypad, change } => {
+                p.item(*keypad).ok_or(OpError::NoSuchItem(*keypad))?;
+                change.validate().map_err(OpError::BadAgentChange)?;
+            }
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } => {}
             Op::LoadProject { xml, .. } => {
                 *p = Project::parse(xml).map_err(|e| OpError::BadProject(e.to_string()))?;
@@ -912,6 +922,7 @@ impl Op {
             }
             agent_op!() => crate::agent_ops::calls(self).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.calls(*iddevice),
+            Op::KeypadButton { keypad, change } => change.calls(*keypad),
             // Sent by the app: the file goes over the web API, then the agent call is async.
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } => vec![],
             Op::LoadProject { xml, .. } => {

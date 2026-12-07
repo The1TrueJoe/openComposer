@@ -270,6 +270,7 @@ async fn propose_with(
     check_actions(&ops, &catalog, &before.project)?;
     check_code(&ops, &catalog, &before.project)?;
     check_drivers(app, &session, &ops).await?;
+    check_keypads(&session, &ops, &before.project).await?;
     let names = catalog.names();
     let mut predicted = before.project.clone();
     let mut predicted_agents = before.agents.clone();
@@ -485,6 +486,30 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
                  (from a file on this computer, a backup that contains it, or another Director)"
             )));
         }
+    }
+    Ok(())
+}
+
+/// A keypad's buttons live on its proxy, not in the project, so each button change is checked,
+/// in order, against what the keypad reports now: a button that isn't there or one that would
+/// overlap another is refused before the keypad gets a command it would mishandle.
+async fn check_keypads(session: &Session, ops: &[Op], p: &c4::Project) -> AppResult<()> {
+    let n = ops.len();
+    let mut keypads: HashMap<u32, Vec<c4::keypad::KeypadButton>> = HashMap::new();
+    for (i, op) in ops.iter().enumerate() {
+        let Op::KeypadButton { keypad, change } = op else { continue };
+        if !keypads.contains_key(keypad) {
+            let reply = session.director.agent_read(*keypad, "GET_PROPERTIES", &[]).await?;
+            let buttons = c4::keypad::parse_buttons(&reply).ok_or_else(|| {
+                AppError::Other(format!(
+                    "“{}” reports no keypad buttons; give the keypad's proxy (get_item on the keypad → children)",
+                    p.name_of(*keypad)
+                ))
+            })?;
+            keypads.insert(*keypad, buttons);
+        }
+        let buttons = keypads.get_mut(keypad).expect("read above");
+        change.apply(buttons).map_err(|e| AppError::Other(if n > 1 { format!("change {} of {n}: {e}", i + 1) } else { e }))?;
     }
     Ok(())
 }

@@ -828,6 +828,54 @@ mod private_value_tests {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct KeypadButtonsArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The keypad's proxy (get_item on the keypad → children; its driver is keypad_proxy.c4i).
+    pub keypad: u32,
+}
+
+/// A keypad's buttons as its proxy reports them (Composer's Assembled Keypad), top first, each
+/// with the connection other drivers' button links are wired to.
+pub async fn keypad_buttons(app: &Arc<App>, a: KeypadButtonsArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let reply = s.director.agent_read(a.keypad, "GET_PROPERTIES", &[]).await?;
+    let buttons = c4::keypad::parse_buttons(&reply).ok_or_else(|| {
+        AppError::Other(format!("#{} reports no keypad buttons; give the keypad's proxy (get_item on the keypad → children)", a.keypad))
+    })?;
+    // Each button's connection is named after it; match by name rather than by a numbering rule.
+    let links = s.director.live_connections(a.keypad).await.unwrap_or_default();
+    let link = |name: &str| {
+        let want = format!("{name} Button Link");
+        links.iter().find(|c| c.name == want && c.classes.iter().any(|k| k == "BUTTON_LINK")).map(|c| c.id)
+    };
+    let out: Vec<Value> = buttons
+        .iter()
+        .map(|b| {
+            json!({
+                "button": b.id,
+                "name": b.name,
+                "slots": b.slots,
+                "led_behavior": c4::keypad::LedBehavior::name_of(b.led_behavior),
+                "on_color": b.on_color,
+                "off_color": b.off_color,
+                "current_color": b.current_color,
+                "engraving": b.engraving,
+                "connection": link(&b.name),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "keypad": a.keypad,
+        "buttons": out,
+        "hint": "Change buttons with propose_changes op keypad_button {keypad, change: {action: add | set | remove, button, ...}}; \
+            wire one with add_connection on its connection (class BUTTON_LINK); press one with send_command \
+            KEYPAD_BUTTON_ACTION {BUTTON_ID, ACTION: 0 release, 1 push, 2 click}. current_color is what the keypad \
+            last confirmed, so it doesn't change on a keypad with no hardware.",
+    }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct LuaOutputArgs {
     #[serde(default)]
     pub director: Option<String>,

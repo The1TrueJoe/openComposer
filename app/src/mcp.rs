@@ -186,7 +186,10 @@ impl OpenComposerMcp {
         add_schedule_entry, modify_schedule_entry, remove_schedule_entry, and for other built-in agents (ids and current settings from agent_view): \
         add_lighting_scene, rename_lighting_scene, remove_lighting_scene, set_scene_light, remove_scene_light, add_announcement, modify_announcement, \
         remove_announcement, add_wake_sleep_room, modify_wake_sleep_room, remove_wake_sleep_room, add/modify/remove_push_notification, \
-        add/modify/remove_email_template, and zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}). \
+        add/modify/remove_email_template, keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
+        {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
+        led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
+        in one change; wire a new button's connection in a later change), and zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}). \
         For add_code take the event id from the device's events and the command from the target's commands (both in get_item). \
         Programming: lines go at `before` (a line id, 0 = the end) under `parent` (an If/While/Else id, 0 = top level). add_conditional adds an If (`loop`: true for a While) \
         testing a device conditional (`{type: device, target, name, logic, params}` from the target's `conditionals` in get_item) or a variable \
@@ -227,6 +230,15 @@ impl OpenComposerMcp {
     async fn update_driver(&self, Parameters(a): Parameters<UpdateDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} from {}", a.filename, a.from);
         self.run("update_driver", s, actions::update_driver(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "A keypad's buttons, top first, as Composer's Assembled Keypad shows them: each button's id \
+        (its top slot), name, height in slots, LED behavior, colors and the BUTTON_LINK connection other drivers' \
+        button links wire to. `keypad` is the keypad's proxy (get_item on the keypad → children). Change buttons \
+        with propose_changes op keypad_button.", annotations(read_only_hint = true))]
+    async fn keypad_buttons(&self, Parameters(a): Parameters<actions::KeypadButtonsArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("#{}", a.keypad);
+        self.run("keypad_buttons", s, actions::keypad_buttons(&self.app, a)).await
     }
 
     #[tool(description = "What a driver printed (the Lua output Composer shows) for a device id: lines buffered since \
