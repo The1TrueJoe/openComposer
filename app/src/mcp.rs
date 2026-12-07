@@ -378,7 +378,9 @@ impl OpenComposerMcp {
         come from get_item → commands. Returns what the driver answered, if anything (as JSON when it is XML). \
         For GET_*/IS_* reads (media browse, current state) use device_read instead. With watch_seconds it then \
         watches watch_devices (default the device) and returns a `timeline` of the variable changes and Lua output \
-        that followed, each with `ms` after sending, to see what a command set off and in what order.",
+        that followed, each with `ms` after sending, to see what a command set off and in what order. \
+        To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its device with the code \
+        in a COMMANDS param; set watch_seconds to get what it prints.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);
