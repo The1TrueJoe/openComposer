@@ -290,7 +290,12 @@ pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     } else {
         Default::default()
     };
-    views::item(&snap.project, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
+    // Its driver's own variables aren't in the project file either; Director lists them.
+    let mut p = snap.project.clone();
+    if let Ok(live) = s.director.live_variables(a.id).await {
+        p.add_runtime_variables(live);
+    }
+    views::item(&p, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
 }
 
 pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value> {
@@ -302,13 +307,33 @@ pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value>
 pub async fn programming(app: &Arc<App>, a: ProgrammingArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
-    Ok(views::programming(&snap.project, &cat, a.device))
+    // Lines can test or set a driver's own variables, which the project file doesn't list;
+    // read the live variables of the devices the shown lines name, so the lines name them.
+    let shown: Vec<c4::model::CodeItem> = snap
+        .project
+        .programming
+        .iter()
+        .filter(|(k, _)| a.device.is_none_or(|d| k.split(':').next() == Some(d.to_string().as_str())))
+        .flat_map(|(_, lines)| lines.iter().cloned())
+        .collect();
+    let mut p = snap.project.clone();
+    for d in c4::program::variable_devices_in(&shown) {
+        if let Ok(live) = s.director.live_variables(d).await {
+            p.add_runtime_variables(live);
+        }
+    }
+    Ok(views::programming(&p, &cat, a.device))
 }
 
 pub async fn variables(app: &Arc<App>, a: VariablesArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
-    Ok(views::variables(&snap.project, a.device, a.hidden))
+    // A device's own variables (the ones its driver creates while running) aren't in the
+    // project file; read them live when one device is asked for.
+    let Some(device) = a.device else { return Ok(views::variables(&snap.project, None, a.hidden)) };
+    let mut p = snap.project.clone();
+    p.add_runtime_variables(s.director.live_variables(device).await?);
+    Ok(views::variables(&p, Some(device), a.hidden))
 }
 
 /// What Director knows about the network: identified devices and everything it has

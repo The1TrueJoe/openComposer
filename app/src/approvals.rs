@@ -259,20 +259,24 @@ async fn propose_with(
 
     let before = session.snapshot(true).await?;
     let catalog = with_runtime_connections(&session, &ops, session.catalog(false).await?).await;
+    // What the changes are checked and predicted against: the snapshot plus the variables the
+    // devices they program on created while running, which the project file leaves out. The
+    // before and predicted projects both have them, so they don't show in the diff.
+    let base = with_runtime_variables(&session, &ops, &before.project).await;
     // Programming lines get their text and variable types from the project and drivers.
     let n = ops.len();
     for (i, op) in ops.iter_mut().enumerate() {
-        c4::program::complete(op, &before.project, &catalog)
+        c4::program::complete(op, &base, &catalog)
             .map_err(|e| AppError::Other(if n > 1 { format!("change {} of {n}: {e}", i + 1) } else { e }))?;
     }
-    check_connections(&ops, &catalog, &before.project)?;
-    check_properties(&ops, &catalog, &before.project)?;
-    check_actions(&ops, &catalog, &before.project)?;
-    check_code(&ops, &catalog, &before.project)?;
+    check_connections(&ops, &catalog, &base)?;
+    check_properties(&ops, &catalog, &base)?;
+    check_actions(&ops, &catalog, &base)?;
+    check_code(&ops, &catalog, &base)?;
     check_drivers(app, &session, &ops).await?;
-    check_keypads(&session, &ops, &before.project).await?;
+    check_keypads(&session, &ops, &base).await?;
     let names = catalog.names();
-    let mut predicted = before.project.clone();
+    let mut predicted = base.clone();
     let mut predicted_agents = before.agents.clone();
     let mut descriptions = Vec::new();
     // The id each new lighting scene is predicted to get, so later changes to it in the same
@@ -289,7 +293,7 @@ async fn propose_with(
         new_scenes.push(free);
         op.predict(&mut predicted, &mut predicted_agents).map_err(|e| AppError::Other(format!("change {} of {n} can't be applied: {e}", i + 1)))?;
     }
-    let predicted_diff = redact(diff(&before.project, &predicted, &before.agents, &predicted_agents, &names, DiffOptions { runtime: true }));
+    let predicted_diff = redact(diff(&base, &predicted, &before.agents, &predicted_agents, &names, DiffOptions { runtime: true }));
     // An undo puts things back as they were before the change; anything edited since then is
     // overwritten (or, for an added device, removed with what was wired to it). Say which.
     let mut reason = reason;
@@ -389,7 +393,10 @@ async fn propose_with(
     let verification = match session.snapshot(true).await {
         Ok(after) => {
             let names = session.names().await.unwrap_or(names);
-            let actual = redact(diff(&before.project, &after.project, &before.agents, &after.agents, &names, DiffOptions::default()));
+            // Compare like with like: the prediction named the live variables of the devices
+            // these changes program on, so name them in the project as it is now too.
+            let now = with_runtime_variables(&session, &ops, &after.project).await;
+            let actual = redact(diff(&base, &now, &before.agents, &after.agents, &names, DiffOptions::default()));
             if ok {
                 undo = Some(app.approvals.keep_for_undo(&id, &ops, before.clone(), after));
             }
@@ -611,6 +618,22 @@ fn check_actions(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()
         }
     }
     Ok(())
+}
+
+/// The project with the live variables of every device the changes test or set a variable
+/// on. A device Director can't list keeps what the project file has, and `complete` then says
+/// which variable it lacks.
+async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) -> c4::Project {
+    let mut devices: Vec<u32> = ops.iter().flat_map(c4::program::variable_devices).collect();
+    devices.sort_unstable();
+    devices.dedup();
+    let mut base = p.clone();
+    for d in devices {
+        if let Ok(live) = session.director.live_variables(d).await {
+            base.add_runtime_variables(live);
+        }
+    }
+    base
 }
 
 /// A connection a driver adds at runtime isn't in its driver file, so the catalog lacks it.

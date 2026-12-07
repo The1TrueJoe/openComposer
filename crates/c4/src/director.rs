@@ -447,6 +447,13 @@ impl Director {
         Ok(parse_live_connections(r.doc()?.root_element()))
     }
 
+    /// A device's variables as Director has them now, including the ones its driver created
+    /// while running, which the project file (and so the snapshot) leaves out.
+    pub async fn live_variables(&self, device: u32) -> Result<Vec<crate::model::Variable>> {
+        let r = self.conn.call(Call::new("GetVariablesByDevice").num("iddevice", device as i64)).await?;
+        Ok(r.doc()?.descendants().filter(|n| n.has_tag_name("variable")).map(crate::model::parse_variable).collect())
+    }
+
     /// Lines a driver printed: what is buffered, then whatever arrives within `wait`.
     /// Returns `(line, arrived_during_wait)`.
     pub async fn lua_output(&self, device: u32, wait: Duration, contains: Option<&str>) -> Vec<(crate::lua_output::LuaLine, bool)> {

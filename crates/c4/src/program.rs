@@ -567,6 +567,25 @@ pub fn render(display: &str, device: u32, p: &Project) -> String {
     if out.contains("NAME") { replace_word(&out, "NAME", &p.name_of(device)) } else { out }
 }
 
+/// The devices whose variables a stored line names (`VNAME:dev,var` in its `#!` template), so
+/// a view can read their live variables to name them.
+pub fn variable_devices_in(lines: &[CodeItem]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for line in lines {
+        for (i, _) in line.display.match_indices("VNAME:").chain(line.display.match_indices("VAR:")) {
+            let rest = &line.display[i..];
+            let digits: String = rest.split(':').nth(1).unwrap_or("").chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(d) = digits.parse::<u32>() {
+                out.push(d);
+            }
+        }
+        out.extend(variable_devices_in(&line.children));
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// `VNAME:dev,var`, `DEV:id,…`, `RNAME:id` in a `#!` template, named.
 fn reference(v: &str, p: &Project) -> String {
     let ids = |s: &str| s.split(',').filter_map(|x| x.trim().parse::<u32>().ok()).collect::<Vec<_>>();
@@ -740,6 +759,24 @@ pub fn condition_display(c: &Condition, word: &str, def: Option<&ConditionalDef>
     c.display(word, def)
 }
 
+/// The devices whose variables a change tests or sets, so their live variables can be read
+/// before it is checked (a driver's own variables aren't in the project file).
+pub fn variable_devices(op: &Op) -> Vec<u32> {
+    match op {
+        Op::AddConditional { condition: Condition::Variable { variable, other, .. }, .. } => {
+            std::iter::once(variable.device).chain(other.iter().map(|o| o.device)).collect()
+        }
+        Op::AddVariableCommand { variable, action, .. } => {
+            let from = match action {
+                VarAction::Copy { from } => Some(from.device),
+                _ => None,
+            };
+            std::iter::once(variable.device).chain(from).collect()
+        }
+        _ => vec![],
+    }
+}
+
 fn find_var<'a>(p: &'a Project, r: &VarRef) -> Result<&'a crate::model::Variable, String> {
     p.variables
         .iter()
@@ -867,6 +904,17 @@ mod tests {
 
     fn line(cmdcond: &str) -> CodeItem {
         CodeItem { id: 1, kind: 1, device: 20, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![] }
+    }
+
+    #[test]
+    fn lines_name_the_devices_whose_variables_they_use() {
+        // As Director stored an If on a driver's own variable on a Control4 controller.
+        let mut outer = line("");
+        outer.display = r#"#!"If {VNAME} GREATER THAN 10";VNAME="VNAME:255,1003""#.into();
+        let mut inner = line("");
+        inner.display = r#"#!"Set {VNAME} to the value of {SRC_VNAME}";VNAME="VNAME:100001,1125";SRC_VNAME="VNAME:381,1007""#.into();
+        outer.children.push(inner);
+        assert_eq!(variable_devices_in(&[outer, line("")]), [255, 381, 100001]);
     }
 
     #[test]

@@ -159,6 +159,35 @@ pub struct CodeItem {
     pub children: Vec<CodeItem>,
 }
 
+/// A `<variable>` as both the project file and `GetVariablesByDevice` write it.
+pub fn parse_variable(v: roxmltree::Node) -> Variable {
+    let a = |n: &str| v.attribute(n).unwrap_or_default();
+    Variable {
+        device: a("deviceid").parse().unwrap_or(0),
+        id: a("variableid").parse().unwrap_or(0),
+        name: a("name").into(),
+        var_type: a("type").parse().unwrap_or(0),
+        readonly: a("readonly") == "1",
+        hidden: a("hidden") == "1",
+        description: a("description").into(),
+        value: v.text().unwrap_or_default().into(),
+    }
+}
+
+impl Project {
+    /// Add the variables a driver created while running (`C4:AddVariable`), which the project
+    /// file leaves out but Programming can test and set; a variable already listed takes the
+    /// live value.
+    pub fn add_runtime_variables(&mut self, live: Vec<Variable>) {
+        for v in live {
+            match self.variables.iter_mut().find(|k| k.device == v.device && k.id == v.id) {
+                Some(known) => known.value = v.value,
+                None => self.variables.push(v),
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub name: String,
@@ -241,19 +270,7 @@ impl Project {
         }
 
         if let Some(vs) = child(root, "variables") {
-            for v in vs.children().filter(|c| c.has_tag_name("variable")) {
-                let a = |n: &str| v.attribute(n).unwrap_or_default();
-                p.variables.push(Variable {
-                    device: a("deviceid").parse().unwrap_or(0),
-                    id: a("variableid").parse().unwrap_or(0),
-                    name: a("name").into(),
-                    var_type: a("type").parse().unwrap_or(0),
-                    readonly: a("readonly") == "1",
-                    hidden: a("hidden") == "1",
-                    description: a("description").into(),
-                    value: v.text().unwrap_or_default().into(),
-                });
-            }
+            p.variables.extend(vs.children().filter(|c| c.has_tag_name("variable")).map(parse_variable));
         }
 
         if let Some(em) = child(root, "event_mgr") {
@@ -465,6 +482,22 @@ mod tests {
     use super::*;
 
     pub(crate) const SAMPLE: &str = include_str!("../tests/fixtures/sample-project.xml");
+
+    #[test]
+    fn a_drivers_runtime_variables_join_the_project() {
+        // Trimmed from a GetVariablesByDevice reply on a Control4 controller: a driver's own
+        // variables, which the project file doesn't list.
+        let reply = r#"<c4soap><variables><variable deviceid="255" variableid="1003" name="SENSOR_STATE_FLOAT" type="3" readonly="0" hidden="0" description="">15.6</variable><variable deviceid="255" variableid="1008" name="Available" type="4" readonly="1" hidden="0" description="">1</variable></variables></c4soap>"#;
+        let doc = roxmltree::Document::parse(reply).unwrap();
+        let live: Vec<Variable> = doc.descendants().filter(|n| n.has_tag_name("variable")).map(parse_variable).collect();
+        let mut p = Project::default();
+        p.variables.push(Variable { device: 255, id: 1008, name: "Available".into(), var_type: 4, readonly: true, hidden: false, description: String::new(), value: "0".into() });
+        p.add_runtime_variables(live);
+        assert_eq!(p.variables.len(), 2, "a variable already listed isn't added twice");
+        let float = p.variables.iter().find(|v| v.id == 1003).unwrap();
+        assert_eq!((float.name.as_str(), float.var_type, float.value.as_str(), float.readonly), ("SENSOR_STATE_FLOAT", 3, "15.6", false));
+        assert_eq!(p.variables.iter().find(|v| v.id == 1008).unwrap().value, "1", "a listed variable takes the live value");
+    }
 
     #[test]
     fn item_type_codes_round_trip() {
