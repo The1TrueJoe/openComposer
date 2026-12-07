@@ -375,16 +375,20 @@ impl OpenComposerMcp {
     #[tool(description = "Send a command to a device now (e.g. ON, SET_LEVEL with LEVEL=50, SET_VOLUME_LEVEL, \
         SELECT_AUDIO_DEVICE, MUTE_TOGGLE). It runs at once, without an approval card, and acts on real equipment: \
         send only what the user asked for. Refused when the Director is read-only. Commands \
-        come from get_item → commands. A built-in proxy lists its commands there without their params \
+        come from get_item → commands. A built-in proxy's commands (ON, SET_LEVEL_TARGET…) go to the proxy's id; \
+        a DriverWorks driver's own go to its device under the name get_item shows there (e.g. `Turn On`, or \
+        `Set Option` with an `Option` param). A built-in proxy lists its commands there without their params \
         (light_v2) or not at all (thermostatV2), nor the settings Composer's property pages send, which are \
         commands too. \
-        Param names verified live: light_v2 SET_BRIGHTNESS_RATE_DEFAULT (LIGHT_BRIGHTNESS_RATE_DEFAULT in ms, \
+        Verified live: ON and OFF (light_v2, fan), LOCK and UNLOCK (lock), PLAY and PAUSE (media_service) take \
+        no params; light_v2 SET_BRIGHTNESS_RATE_DEFAULT (LIGHT_BRIGHTNESS_RATE_DEFAULT in ms, \
         Composer's Default Brightness and Color Rate); thermostatV2 SET_SETPOINT_HEAT and SET_SETPOINT_SINGLE \
         (CELSIUS or FAHRENHEIT), SET_SETPOINT_DEHUMIDIFY (SETPOINT); blind SET_LEVEL_TARGET (LEVEL_TARGET, \
-        0–100); security PARTITION_ARM (ArmType, UserCode, InterfaceID) and PARTITION_DISARM (UserCode, \
-        InterfaceID). For any other, make the change once in Composer: director.log in a log snapshot \
-        (download_logs) shows each command Composer sent to the device, with its params when the log is detailed \
-        enough. Returns what the driver answered, if anything (as JSON when it is XML). \
+        0–100; SET_LEVEL doesn't move a blind); security PARTITION_ARM (ArmType, UserCode, InterfaceID) and \
+        PARTITION_DISARM (UserCode, InterfaceID); ARM_AWAY and the like are ignored. For any other, make the \
+        change once in Composer: director.log in a log snapshot (download_logs) shows each command Composer sent \
+        to the device, with its params when the log is detailed enough. Returns what the driver answered, if \
+        anything (as JSON when it is XML). \
         For GET_*/IS_* reads (media browse, current state) use device_read instead. With watch_seconds it then \
         watches watch_devices (default the device) and returns a `timeline` of the variable changes and Lua output \
         that followed, each with `ms` after sending, to see what a command set off and in what order. \
