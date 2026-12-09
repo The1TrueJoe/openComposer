@@ -297,6 +297,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "install_driver" => actions::install_driver(app, req(a)?, UI_SOURCE).await,
         "update_driver" => actions::update_driver(app, req(a)?, UI_SOURCE).await,
         "lua_output" => actions::lua_output(app, req(a)?).await,
+        "keypad_buttons" => actions::keypad_buttons(app, req(a)?).await,
         "watch_variables" => actions::watch_variables(app, req(a)?).await,
         "controller_drivers" => actions::controller_drivers(app, self::args(a)?).await,
         "download_logs" => actions::download_logs(app, self::args(a)?).await,

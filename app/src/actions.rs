@@ -291,7 +291,12 @@ pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     } else {
         Default::default()
     };
-    views::item(&snap.project, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
+    // Its driver's own variables aren't in the project file either; Director lists them.
+    let mut p = snap.project.clone();
+    if let Ok(live) = s.director.live_variables(a.id).await {
+        p.add_runtime_variables(live);
+    }
+    views::item(&p, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
 }
 
 pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value> {
@@ -303,13 +308,33 @@ pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value>
 pub async fn programming(app: &Arc<App>, a: ProgrammingArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
-    Ok(views::programming(&snap.project, &cat, a.device))
+    // Lines can test or set a driver's own variables, which the project file doesn't list;
+    // read the live variables of the devices the shown lines name, so the lines name them.
+    let shown: Vec<c4::model::CodeItem> = snap
+        .project
+        .programming
+        .iter()
+        .filter(|(k, _)| a.device.is_none_or(|d| k.split(':').next() == Some(d.to_string().as_str())))
+        .flat_map(|(_, lines)| lines.iter().cloned())
+        .collect();
+    let mut p = snap.project.clone();
+    for d in c4::program::variable_devices_in(&shown) {
+        if let Ok(live) = s.director.live_variables(d).await {
+            p.add_runtime_variables(live);
+        }
+    }
+    Ok(views::programming(&p, &cat, a.device))
 }
 
 pub async fn variables(app: &Arc<App>, a: VariablesArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
-    Ok(views::variables(&snap.project, a.device, a.hidden))
+    // A device's own variables (the ones its driver creates while running) aren't in the
+    // project file; read them live when one device is asked for.
+    let Some(device) = a.device else { return Ok(views::variables(&snap.project, None, a.hidden)) };
+    let mut p = snap.project.clone();
+    p.add_runtime_variables(s.director.live_variables(device).await?);
+    Ok(views::variables(&p, Some(device), a.hidden))
 }
 
 /// What Director knows about the network: identified devices and everything it has
@@ -839,6 +864,54 @@ mod private_value_tests {
         assert!(read_private_value("token.json", None).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct KeypadButtonsArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The keypad's proxy (get_item on the keypad → children; its driver is keypad_proxy.c4i).
+    pub keypad: u32,
+}
+
+/// A keypad's buttons as its proxy reports them (Composer's Assembled Keypad), top first, each
+/// with the connection other drivers' button links are wired to.
+pub async fn keypad_buttons(app: &Arc<App>, a: KeypadButtonsArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let reply = s.director.agent_read(a.keypad, "GET_PROPERTIES", &[]).await?;
+    let buttons = c4::keypad::parse_buttons(&reply).ok_or_else(|| {
+        AppError::Other(format!("#{} reports no keypad buttons; give the keypad's proxy (get_item on the keypad → children)", a.keypad))
+    })?;
+    // Each button's connection is named after it; match by name rather than by a numbering rule.
+    let links = s.director.live_connections(a.keypad).await.unwrap_or_default();
+    let link = |name: &str| {
+        let want = format!("{name} Button Link");
+        links.iter().find(|c| c.name == want && c.classes.iter().any(|k| k == "BUTTON_LINK")).map(|c| c.id)
+    };
+    let out: Vec<Value> = buttons
+        .iter()
+        .map(|b| {
+            json!({
+                "button": b.id,
+                "name": b.name,
+                "slots": b.slots,
+                "led_behavior": c4::keypad::LedBehavior::name_of(b.led_behavior),
+                "on_color": b.on_color,
+                "off_color": b.off_color,
+                "current_color": b.current_color,
+                "engraving": b.engraving,
+                "connection": link(&b.name),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "keypad": a.keypad,
+        "buttons": out,
+        "hint": "Change buttons with propose_changes op keypad_button {keypad, change: {action: add | set | remove, button, ...}}; \
+            wire one with add_connection on its connection (class BUTTON_LINK); press one with send_command \
+            KEYPAD_BUTTON_ACTION {BUTTON_ID, ACTION: 0 release, 1 push, 2 click}. current_color is what the keypad \
+            last confirmed, so it doesn't change on a keypad with no hardware.",
+    }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

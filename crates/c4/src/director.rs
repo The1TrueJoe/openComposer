@@ -90,6 +90,10 @@ pub struct ConditionalDef {
     pub items: Vec<String>,
     pub minimum: Option<String>,
     pub maximum: Option<String>,
+    /// For a built-in proxy conditional ([`crate::program::builtin_conditionals`]): the
+    /// parameters Composer sends, each as text, in place of the words of the description.
+    #[serde(default)]
+    pub builtin_params: Vec<String>,
 }
 
 /// What a device's driver declares, from the `devicedata` in `GetItems`.
@@ -205,6 +209,7 @@ fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
         items,
         minimum: t("minimum"),
         maximum: t("maximum"),
+        builtin_params: vec![],
     }
 }
 
@@ -445,6 +450,13 @@ impl Director {
     pub async fn live_connections(&self, device: u32) -> Result<Vec<ConnectionDef>> {
         let r = self.conn.call(Call::new("GetBindingsByDevice").num("iddevice", device as i64)).await?;
         Ok(parse_live_connections(r.doc()?.root_element()))
+    }
+
+    /// A device's variables as Director has them now, including the ones its driver created
+    /// while running, which the project file (and so the snapshot) leaves out.
+    pub async fn live_variables(&self, device: u32) -> Result<Vec<crate::model::Variable>> {
+        let r = self.conn.call(Call::new("GetVariablesByDevice").num("iddevice", device as i64)).await?;
+        Ok(r.doc()?.descendants().filter(|n| n.has_tag_name("variable")).map(crate::model::parse_variable).collect())
     }
 
     /// Lines a driver printed: what is buffered, then whatever arrives within `wait`.

@@ -310,6 +310,11 @@ fn inverse(
         Op::RemoveDriverFile { filename } => skip(format!("deleting {filename} (install the file again to put it back)")),
         Op::UpdateDriver { filename, .. } => skip(format!("the update of {filename} (install the old file again to go back)")),
         Op::ZigbeeControl { .. } => skip("a Zigbee mesh action".into()),
+        Op::KeypadButton { keypad, change: crate::keypad::KeypadChange::Add { button, .. } } => {
+            u.ops.push(Op::KeypadButton { keypad: *keypad, change: crate::keypad::KeypadChange::Remove { button: *button } })
+        }
+        // The snapshot doesn't hold a keypad's buttons, so what a button was isn't known here.
+        Op::KeypadButton { keypad, .. } => skip(format!("a button change on “{}” (set it back in its keypad settings)", name(*keypad))),
         Op::LoadProject { label, .. } => skip(format!("loading {label} (load the restore point instead)")),
     }
 }
@@ -555,5 +560,18 @@ mod tests {
         let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
         assert!(u.ops.is_empty());
         assert_eq!(u.not_undone.len(), 2, "{:?}", u.not_undone);
+    }
+
+    #[test]
+    fn an_added_keypad_button_is_removed_and_other_button_changes_are_reported() {
+        use crate::keypad::KeypadChange;
+        let (p0, a0) = (project(), agents());
+        let add = KeypadChange::Add { button: 2, name: "Lamp".into(), slots: 1, led_behavior: None, on_color: None, off_color: None };
+        let ops = [Op::KeypadButton { keypad: 20, change: add }, Op::KeypadButton { keypad: 20, change: KeypadChange::Remove { button: 0 } }];
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        run(&mut p, &mut a, &ops);
+        let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+        assert_eq!(u.ops, [Op::KeypadButton { keypad: 20, change: KeypadChange::Remove { button: 2 } }]);
+        assert_eq!(u.not_undone.len(), 1, "{:?}", u.not_undone);
     }
 }

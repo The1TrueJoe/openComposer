@@ -241,6 +241,26 @@ fn macros(description: &str) -> Vec<&str> {
 /// ponytail: proxy conditionals with values (light_v2 IS_BRIGHTNESS_CURRENT, a TV's input) are
 /// listed but refused; the upgrade is their parameter names, read back from a project on one of
 /// our own controllers where such a line exists.
+/// Conditionals Composer offers on Control4's built-in proxies that their definitions don't list,
+/// each as Composer was seen sending it on a Control4 controller. Only those seen are here; the
+/// rest stay refused rather than guessed.
+pub fn builtin_conditionals(d: &crate::director::DeviceInfo) -> Vec<ConditionalDef> {
+    let builtin = |name: &str, description: &str, params: &[&str]| ConditionalDef {
+        name: name.into(),
+        kind: "BUILTIN".into(),
+        description: description.into(),
+        builtin_params: params.iter().map(|p| p.to_string()).collect(),
+        ..Default::default()
+    };
+    if d.manufacturer == "Control4" && d.model == "ThermostatV2" {
+        // `<deviceconditional><name>IF_HVAC_MODE</name><params><param><name>MODE</name>
+        // <value type="STRING"><static>Heat</static>…`, displayed "If the HVAC mode on NAME is Heat".
+        vec![builtin("IF_HVAC_MODE", "the HVAC mode on NAME is MODE", &["MODE"])]
+    } else {
+        vec![]
+    }
+}
+
 pub fn shape(def: &ConditionalDef) -> Shape {
     let value = |t: &str| {
         let mut p = param("VALUE", t);
@@ -257,6 +277,7 @@ pub fn shape(def: &ConditionalDef) -> Shape {
     }
     match def.kind.as_str() {
         "SIMPLE" => Shape::default(),
+        "BUILTIN" => Shape { params: def.builtin_params.iter().map(|n| param(n, "STRING")).collect(), ..Default::default() },
         "BOOL" | "BOOLEAN" => {
             let mut p = param("VALUE", "LIST");
             p.items = vec![def.true_text.clone().unwrap_or_else(|| "True".into()), def.false_text.clone().unwrap_or_else(|| "False".into())];
@@ -567,6 +588,25 @@ pub fn render(display: &str, device: u32, p: &Project) -> String {
     if out.contains("NAME") { replace_word(&out, "NAME", &p.name_of(device)) } else { out }
 }
 
+/// The devices whose variables a stored line names (`VNAME:dev,var` in its `#!` template), so
+/// a view can read their live variables to name them.
+pub fn variable_devices_in(lines: &[CodeItem]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for line in lines {
+        for (i, _) in line.display.match_indices("VNAME:").chain(line.display.match_indices("VAR:")) {
+            let rest = &line.display[i..];
+            let digits: String = rest.split(':').nth(1).unwrap_or("").chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(d) = digits.parse::<u32>() {
+                out.push(d);
+            }
+        }
+        out.extend(variable_devices_in(&line.children));
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// `VNAME:dev,var`, `DEV:id,…`, `RNAME:id` in a `#!` template, named.
 fn reference(v: &str, p: &Project) -> String {
     let ids = |s: &str| s.split(',').filter_map(|x| x.trim().parse::<u32>().ok()).collect::<Vec<_>>();
@@ -625,8 +665,10 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
                 Condition::Device { target, name, logic, params } => {
                     let who = p.name_of(*target);
                     let info = cat.devices.get(target).ok_or_else(|| format!("“{who}” has no driver definition to take conditionals from"))?;
-                    let def = info.conditionals.iter().find(|c| c.name == *name).ok_or_else(|| {
-                        let have: Vec<&str> = info.conditionals.iter().filter(|c| !c.name.is_empty()).map(|c| c.name.as_str()).collect();
+                    let builtin = builtin_conditionals(info);
+                    let def = info.conditionals.iter().chain(&builtin).find(|c| c.name == *name).ok_or_else(|| {
+                        let have: Vec<&str> =
+                            info.conditionals.iter().chain(&builtin).filter(|c| !c.name.is_empty()).map(|c| c.name.as_str()).collect();
                         if have.is_empty() {
                             format!("“{who}” has no conditionals")
                         } else {
@@ -740,6 +782,24 @@ pub fn condition_display(c: &Condition, word: &str, def: Option<&ConditionalDef>
     c.display(word, def)
 }
 
+/// The devices whose variables a change tests or sets, so their live variables can be read
+/// before it is checked (a driver's own variables aren't in the project file).
+pub fn variable_devices(op: &Op) -> Vec<u32> {
+    match op {
+        Op::AddConditional { condition: Condition::Variable { variable, other, .. }, .. } => {
+            std::iter::once(variable.device).chain(other.iter().map(|o| o.device)).collect()
+        }
+        Op::AddVariableCommand { variable, action, .. } => {
+            let from = match action {
+                VarAction::Copy { from } => Some(from.device),
+                _ => None,
+            };
+            std::iter::once(variable.device).chain(from).collect()
+        }
+        _ => vec![],
+    }
+}
+
 fn find_var<'a>(p: &'a Project, r: &VarRef) -> Result<&'a crate::model::Variable, String> {
     p.variables
         .iter()
@@ -807,7 +867,8 @@ pub(crate) fn find_mut(code: &mut [CodeItem], id: u32) -> Option<&mut CodeItem> 
     None
 }
 
-pub(crate) fn find<'a>(code: &'a [CodeItem], id: u32) -> Option<&'a CodeItem> {
+/// The line with this id, at any depth.
+pub fn find<'a>(code: &'a [CodeItem], id: u32) -> Option<&'a CodeItem> {
     for c in code {
         if c.id == id {
             return Some(c);
@@ -867,6 +928,17 @@ mod tests {
 
     fn line(cmdcond: &str) -> CodeItem {
         CodeItem { id: 1, kind: 1, device: 20, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![] }
+    }
+
+    #[test]
+    fn lines_name_the_devices_whose_variables_they_use() {
+        // As Director stored an If on a driver's own variable on a Control4 controller.
+        let mut outer = line("");
+        outer.display = r#"#!"If {VNAME} GREATER THAN 10";VNAME="VNAME:255,1003""#.into();
+        let mut inner = line("");
+        inner.display = r#"#!"Set {VNAME} to the value of {SRC_VNAME}";VNAME="VNAME:100001,1125";SRC_VNAME="VNAME:381,1007""#.into();
+        outer.children.push(inner);
+        assert_eq!(variable_devices_in(&[outer, line("")]), [255, 381, 100001]);
     }
 
     #[test]

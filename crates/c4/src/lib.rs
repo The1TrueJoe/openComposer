@@ -13,6 +13,7 @@ pub mod diff;
 pub mod director;
 pub mod driver_update;
 pub mod drivers;
+pub mod keypad;
 pub mod lua_output;
 pub mod model;
 pub mod ops;

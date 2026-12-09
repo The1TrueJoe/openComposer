@@ -264,6 +264,9 @@ pub enum Op {
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`crate::zigbee`].
     ZigbeeControl { iddevice: u32, action: crate::zigbee::ZigbeeAction },
+    /// Add, change or remove a keypad button (Composer's keypad Properties). `keypad` is the
+    /// keypad's proxy (get_item → children). See [`crate::keypad`].
+    KeypadButton { keypad: u32, change: crate::keypad::KeypadChange },
     /// Replace the whole project (Composer's "Load Project"). `xml` is a `<currentstate>`.
     LoadProject {
         label: String,
@@ -459,6 +462,7 @@ impl Op {
             }
             agent_op!() => crate::agent_ops::describe(self, p, agents).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.describe(*iddevice),
+            Op::KeypadButton { keypad, change } => change.describe(&n(*keypad)),
             Op::InstallDriver { filename, source, bytes } => {
                 format!("Install driver file {filename} ({} KB) from {source}", bytes.len().div_ceil(1024))
             }
@@ -772,6 +776,12 @@ impl Op {
             agent_op!() => crate::agent_ops::predict(self, p, agents).unwrap_or(Ok(()))?,
             // Mesh management changes no project data (like SendCommand); just validate it.
             Op::ZigbeeControl { action, .. } => action.validate().map_err(OpError::BadAgentChange)?,
+            // The buttons live on the keypad, not in the project; approvals check the change
+            // against the keypad's buttons as they are now.
+            Op::KeypadButton { keypad, change } => {
+                p.item(*keypad).ok_or(OpError::NoSuchItem(*keypad))?;
+                change.validate().map_err(OpError::BadAgentChange)?;
+            }
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } => {}
             Op::RemoveDriverFile { filename } => {
                 if !is_driver_file_name(filename) {
@@ -935,6 +945,7 @@ impl Op {
             }
             agent_op!() => crate::agent_ops::calls(self).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.calls(*iddevice),
+            Op::KeypadButton { keypad, change } => change.calls(*keypad),
             // Sent by the app: the file goes over the web API, then the agent call is async.
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::RemoveDriverFile { .. } => vec![],
             Op::LoadProject { xml, .. } => {
@@ -1325,6 +1336,30 @@ mod tests {
             action: VarAction::Add { value: "1".into() }, display: String::new(), var_type: 0,
         };
         assert!(crate::program::complete(&mut bad, &p, &cat).unwrap_err().contains("arithmetic"));
+    }
+
+    #[test]
+    fn a_thermostat_hvac_mode_condition_is_sent_as_composer_sends_it() {
+        use crate::program::Condition;
+        let p = sample();
+        let mut cat = crate::director::Catalog::default();
+        cat.devices.insert(21, crate::director::DeviceInfo { manufacturer: "Control4".into(), model: "ThermostatV2".into(), ..Default::default() });
+        let cond = |name: &str, value: &str| Condition::Device {
+            target: 21,
+            name: name.into(),
+            logic: None,
+            params: vec![CodeParam { name: "MODE".into(), r#type: "STRING".into(), value: value.into() }],
+        };
+        let mut op = Op::AddConditional { device: 20, event: 1, parent: 0, before: 0, r#loop: false, condition: cond("IF_HVAC_MODE", "Heat"), display: String::new() };
+        crate::program::complete(&mut op, &p, &cat).unwrap();
+        // As Composer sent it on a Control4 controller: no comparison, MODE as text.
+        let xml = op.calls(None)[0].encode(false);
+        assert!(xml.contains("<name>IF_HVAC_MODE</name>") && xml.contains("<name>MODE</name>") && xml.contains("<static>Heat</static>"), "{xml}");
+        assert!(!xml.contains("<conditional>"), "{xml}");
+        assert!(xml.contains("If the HVAC mode on NAME is Heat"), "{xml}");
+        // A built-in conditional whose format hasn't been seen stays refused.
+        let mut unseen = Op::AddConditional { device: 20, event: 1, parent: 0, before: 0, r#loop: false, condition: cond("IF_FAN_MODE", "Auto"), display: String::new() };
+        assert!(crate::program::complete(&mut unseen, &p, &cat).unwrap_err().contains("has no conditional “IF_FAN_MODE”"));
     }
 
     #[test]
