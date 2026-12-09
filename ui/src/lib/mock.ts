@@ -237,6 +237,7 @@ function describe(op: Op): string {
     case "set_property": return `Set ${n(op.device)} property “${op.name}” to “${masked(op.name, op.value)}”`;
     case "install_driver": return `Install driver file ${op.filename} from ${op.source}`;
     case "update_driver": return `Update driver ${op.filename} from ${op.source}${op.restart ? "; Director will restart" : ""}`;
+    case "remove_driver_file": return `Delete driver file ${op.filename} from the controller`;
     case "run_action": return `Run action “${op.command}” on ${n(op.device)}`;
     case "zigbee_control":
       switch (op.action.zigbee) {
@@ -362,6 +363,7 @@ function predict(ops: Op[]): Change[] {
       }
       case "install_driver":
       case "update_driver":
+      case "remove_driver_file":
       case "run_action":
       case "send_command":
       case "zigbee_control":
@@ -453,6 +455,9 @@ function apply(op: Op): number[] {
     case "install_driver":
     case "update_driver":
       installed.add(op.filename);
+      return [];
+    case "remove_driver_file":
+      installed.delete(op.filename);
       return [];
     case "send_command":
       command(op.device, op.command, op.params ?? []);

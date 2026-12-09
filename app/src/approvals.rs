@@ -440,7 +440,7 @@ async fn driver_files(app: &Arc<App>, session: &Session, ops: &[Op], p: &c4::Pro
             },
             None => (None, None),
         };
-        let in_use = p.items.values().filter(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(filename))).count();
+        let in_use = p.devices_running(filename).count();
         let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
         out.push(DriverFile {
             filename: filename.into(),
@@ -474,10 +474,25 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
             _ => None,
         })
         .collect();
-    if wanted.is_empty() {
+    let removing: Vec<&str> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::RemoveDriverFile { filename } => Some(filename.as_str()),
+            _ => None,
+        })
+        .collect();
+    if wanted.is_empty() && removing.is_empty() {
         return Ok(());
     }
+    if let Some(d) = removing.iter().find(|d| !c4::ops::is_driver_file_name(d)) {
+        return Err(AppError::Other(c4::ops::OpError::BadDriverFile(d.to_string()).to_string()));
+    }
     let Ok(broker) = app.broker(session).await else { return Ok(()) };
+    for d in removing {
+        if let Ok(None) = broker.driver_info(d).await {
+            return Err(AppError::Other(format!("{d} isn't on this controller (controller_drivers lists the files it has)")));
+        }
+    }
     for d in wanted {
         if let Ok(None) = broker.driver_info(d).await {
             return Err(AppError::Other(format!(
@@ -487,6 +502,19 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
         }
     }
     Ok(())
+}
+
+/// Whether the controller has stopped listing a driver file it was just told to delete. Its
+/// list can lag the DELETE by a moment (seen on a controller: a file still listed right after
+/// the DELETE was gone on the next read), so look a few times before calling it still there.
+async fn gone_from_store(b: &c4::broker::Broker, filename: &str) -> Result<bool, c4::broker::BrokerError> {
+    for _ in 0..10 {
+        if b.driver_info(filename).await?.is_none() {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Ok(false)
 }
 
 /// Property values are checked against the driver's declared schema, as Composer's
@@ -698,6 +726,18 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                     .await
                     .map(|_| Applied { created: vec![], notes: vec![format!("installed {filename}")] })
                     .map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            },
+            Op::RemoveDriverFile { filename } => match app.broker(session).await {
+                Ok(b) => match b.delete_driver(filename).await {
+                    // Read it back: only a file the controller no longer lists counts as deleted.
+                    Ok(()) => match gone_from_store(&b, filename).await {
+                        Ok(true) => Ok(Applied { created: vec![], notes: vec![format!("deleted {filename}")] }),
+                        Ok(false) => Err(format!("the controller accepted deleting {filename} but still lists it 5 seconds later")),
+                        Err(e) => Err(format!("{filename} was deleted, but reading the driver list back failed: {e}")),
+                    },
+                    Err(e) => Err(format!("{filename} couldn't be deleted, nothing changed: {e}")),
+                },
                 Err(e) => Err(e.to_string()),
             },
             Op::UpdateDriver { filename, bytes, agent, restart, .. } => match app.broker(session).await {
