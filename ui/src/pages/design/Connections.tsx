@@ -5,12 +5,12 @@
  *  disconnect. Each change is a proposal with its approval card. */
 
 import { createColumnHelper, flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type SortingState } from "@tanstack/react-table";
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, ChevronDown, ChevronRight, Link2, Search, Unlink, X } from "lucide-react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, ChevronDown, ChevronRight, ChevronUp, Link2, Search, Unlink, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { api, type ConnectionDef, type ConnectionRow, type ItemDetail, type KindLabel, type Peer } from "../../api";
+import { api, type ConnectionDef, type ConnectionRow, type ItemDetail, type KindLabel, type Op, type Peer } from "../../api";
 import { DataTable } from "../../components/DataTable";
 import { Tip } from "../../components/Dialogs";
-import { BottomPane, Grip, MainPane, Panes } from "../../components/Panes";
+import { CollapsibleBottomPane, Grip, MainPane, Panes } from "../../components/Panes";
 import { Select, Spinner } from "../../components/controls";
 import { ConnChip, ConnIcon, KindIcon } from "../../components/icons";
 import { classLook, classRank, CONN_KINDS, connectOp, disconnectOp, kindOf, shared, type ConnKind } from "../../lib/connections";
@@ -22,6 +22,31 @@ interface Conn { key: string; owner: Owner; def: ConnectionDef; kind: ConnKind }
 
 const ALL = "";
 const connCol = createColumnHelper<Conn>();
+
+/** Whether the connection `from` (what it's joined to) can be dragged onto `to`: same side, a
+ *  class in common, `from` actually joined to something, and — for an input, which takes one
+ *  provider — `to` still free. Moving re-points `from`'s peers onto `to`. */
+function canMoveOnto(from: Conn, to: Conn): boolean {
+  return from.key !== to.key
+    && from.def.connected_to.length > 0
+    && from.def.role === to.def.role
+    && shared(from.def.classes, to.def.classes).length > 0
+    && !(to.def.role === "input" && to.def.connected_to.length > 0);
+}
+
+/** Move every peer of `from` onto `to`: disconnect it from `from`, connect it to `to`. For an
+ *  input that's its one provider; for an output, every consumer it feeds. */
+function moveOps(from: Conn, to: Conn): Op[] {
+  const providerRole = from.def.role === "input" ? "output" : "input";
+  const toRow: ConnectionRow = { device: { id: to.owner.id, name: to.owner.name, room: null }, connection: to.def };
+  return from.def.connected_to.flatMap((p) => {
+    const peerRow: ConnectionRow = {
+      device: { id: p.device.id, name: p.device.name, room: null },
+      connection: { id: p.binding, name: p.connection ?? "", role: providerRole, classes: p.classes, connected_to: [] },
+    };
+    return [disconnectOp(from.owner.id, from.def.id, from.def.role, p), connectOp(toRow, peerRow)];
+  });
+}
 
 export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shell; onSelect: (id: number) => void }) {
   const conns: Conn[] = useMemo(() => {
@@ -90,16 +115,22 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
 
   if (!conns.length) return <p className="empty pad">{d.name} has no connections.</p>;
 
+  const move = (from: Conn, to: Conn) => shell.propose(moveOps(from, to));
+
   return (
     <div className="conn-split">
       <Panes id="connections" orientation="vertical">
         <MainPane id="mine" minSize={90}>
-          <GroupedTable data={conns} columns={columns} label={`${d.name}'s connections`} selected={sel?.key ?? null} onSelect={(c) => setPicked(c.key)} />
+          <GroupedTable data={conns} columns={columns} label={`${d.name}'s connections`} selected={sel?.key ?? null}
+                        onSelect={(c) => setPicked(c.key)} onMove={shell.writable ? move : undefined} />
         </MainPane>
         <Grip />
-        <BottomPane id="ends" defaultSize="55%" minSize={130} maxSize="85%">
-          {sel && <Endpoints key={sel.key} c={sel} room={d.room} family={family} shell={shell} onSelect={onSelect} why={why} />}
-        </BottomPane>
+        <CollapsibleBottomPane id="ends" defaultSize="55%" minSize={130} maxSize="85%" collapsedSize={34}>
+          {({ collapsed, toggle }) => sel && (
+            <Endpoints key={sel.key} c={sel} room={d.room} family={family} shell={shell} onSelect={onSelect} why={why}
+                       collapsed={collapsed} onToggle={toggle} />
+          )}
+        </CollapsibleBottomPane>
       </Panes>
     </div>
   );
@@ -129,16 +160,21 @@ const saveFolded = (s: Set<string>) => { try { localStorage.setItem(FOLDED, JSON
 
 /** DataTable's look and keys with two levels of group rows: Inputs / Outputs, then the kind. Sorting
  *  by a header sorts within each group. Not a general grouping table — DataTable stays flat. */
-function GroupedTable({ data, columns, label, selected, onSelect }: {
+function GroupedTable({ data, columns, label, selected, onSelect, onMove }: {
   data: Conn[];
   // Columns hold differently typed values; `unknown` would not accept them.
   columns: ColumnDef<Conn, any>[];
   label: string;
   selected: string | null;
   onSelect: (c: Conn) => void;
+  /** Drag a connection onto another to move what it's joined to. Absent when read-only. */
+  onMove?: (from: Conn, to: Conn) => void;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [folded, setFolded] = useState<Set<string>>(readFolded);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [overKey, setOverKey] = useState<string | null>(null);
+  const dragged = dragKey ? data.find((c) => c.key === dragKey) ?? null : null;
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
@@ -232,12 +268,24 @@ function GroupedTable({ data, columns, label, selected, onSelect }: {
                   return (
                     <Fragment key={k.key}>
                       {head(k.key, true, kOpen, <KindLabelOf kind={k.id} label={k.label} rows={k.rows.map((r) => r.original)} />, k.rows.length)}
-                      {kOpen && k.rows.map((r) => (
-                        <tr key={r.id} data-key={r.id} aria-selected={r.id === selected} className={cx(r.id === selected && "sel", "pick")}
-                            onClick={() => onSelect(r.original)}>
-                          {r.getVisibleCells().map((c) => <td key={c.id}>{flexRender(c.column.columnDef.cell, c.getContext())}</td>)}
-                        </tr>
-                      ))}
+                      {kOpen && k.rows.map((r) => {
+                        const o = r.original;
+                        const canDrag = !!onMove && o.def.connected_to.length > 0;
+                        const isTarget = !!onMove && !!dragged && canMoveOnto(dragged, o);
+                        return (
+                          <tr key={r.id} data-key={r.id} aria-selected={r.id === selected}
+                              className={cx(r.id === selected && "sel", "pick", canDrag && "draggable", dragKey === r.id && "dragging", isTarget && overKey === r.id && "drop-into")}
+                              draggable={canDrag || undefined}
+                              onClick={() => onSelect(o)}
+                              onDragStart={canDrag ? (e) => { setDragKey(r.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.id); } : undefined}
+                              onDragEnd={canDrag ? () => { setDragKey(null); setOverKey(null); } : undefined}
+                              onDragOver={isTarget ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (overKey !== r.id) setOverKey(r.id); } : undefined}
+                              onDragLeave={isTarget ? () => setOverKey((k2) => (k2 === r.id ? null : k2)) : undefined}
+                              onDrop={isTarget ? (e) => { e.preventDefault(); onMove?.(dragged, o); setDragKey(null); setOverKey(null); } : undefined}>
+                            {r.getVisibleCells().map((c) => <td key={c.id}>{flexRender(c.column.columnDef.cell, c.getContext())}</td>)}
+                          </tr>
+                        );
+                      })}
                     </Fragment>
                   );
                 })}
@@ -275,7 +323,7 @@ interface End {
   status: 0 | 1 | 2;
 }
 
-function Endpoints({ c, room, family, shell, onSelect, why }: { c: Conn; room: string | null; family: Set<number>; shell: Shell; onSelect: (id: number) => void; why?: string }) {
+function Endpoints({ c, room, family, shell, onSelect, why, collapsed, onToggle }: { c: Conn; room: string | null; family: Set<number>; shell: Shell; onSelect: (id: number) => void; why?: string; collapsed: boolean; onToggle: () => void }) {
   const all = useLoad(() => api.connections(), [shell.rev]);
   const [roomF, setRoomF] = useState(ALL);
   const [classF, setClassF] = useState(ALL);
@@ -355,13 +403,24 @@ function Endpoints({ c, room, family, shell, onSelect, why }: { c: Conn; room: s
     }),
   ], [c, full, why, shell, onSelect]);
 
+  const title = (
+    <span className="conn-ends-title">
+      <Tip text={collapsed ? "Show the sources list" : "Hide the sources list"}>
+        <button className="chip-x conn-collapse" aria-label={collapsed ? "Expand sources list" : "Collapse sources list"} aria-expanded={!collapsed} onClick={onToggle}>
+          {collapsed ? <ChevronUp size={13} strokeWidth={2} /> : <ChevronDown size={13} strokeWidth={2} />}
+        </button>
+      </Tip>
+      {c.def.role === "input" ? "Sources for" : "Destinations for"} <b>{c.owner.name} › {c.def.name}</b>
+      <span className="chips conn-ends-cls">{c.def.classes.map((k) => <ConnChip key={k} cls={k} />)}</span>
+    </span>
+  );
+
+  if (collapsed) return <div className="conn-ends collapsed"><div className="filters conn-filters">{title}</div></div>;
+
   return (
     <div className="conn-ends">
       <div className="filters conn-filters">
-        <span className="conn-ends-title">
-          {c.def.role === "input" ? "Sources for" : "Destinations for"} <b>{c.owner.name} › {c.def.name}</b>
-          <span className="chips conn-ends-cls">{c.def.classes.map((k) => <ConnChip key={k} cls={k} />)}</span>
-        </span>
+        {title}
         <Select value={roomF} onValueChange={setRoomF} label="Room" options={[{ value: ALL, label: "All rooms" }, ...rooms.map((r) => ({ value: r, label: r }))]} />
         <Select value={classF} onValueChange={setClassF} label="Class" options={[{ value: ALL, label: "All types" }, ...classes.map((k) => ({ value: k, label: `${classLook(k).label} · ${k}` }))]} />
         <span className="search-box inline"><Search size={12} strokeWidth={1.8} />

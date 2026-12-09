@@ -1,6 +1,7 @@
-import { AppWindow, FolderInput, SquareCode, Gamepad2, Lock, Pencil, Plus, RefreshCw, Trash2, Wifi } from "lucide-react";
+import { AppWindow, FolderInput, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, Plus, RefreshCw, Trash2, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText, type AgentView, type ItemDetail, type KindLabel, type PropertyView } from "../../api";
+import { ContextMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
 import { CodeRow } from "../../components/DiffView";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Select, Spinner, Tabs } from "../../components/controls";
@@ -52,6 +53,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
     [id, isAgent, shell.rev],
   );
   const [agentOn, setAgentOn] = useState(false);
+  const menu = useContextMenu<null>();
   const nv = native.data?.id === id && native.data.v?.view ? (native.data.v as NativeAgentView) : null;
   const nativeError = native.data?.id === id ? native.data.error : null;
   const hasNative = !!nv || !!nativeError;
@@ -89,13 +91,40 @@ export function Inspector({ id, shell, onSelect, actions }: {
   };
   const shown = has[tab] ? tab : "properties";
 
+  // Rename / Move / Remove (and Add) live in a right-click menu off the header and its ⋮ button,
+  // so the header stays one slim row; Control is the one action kept in reach.
+  const headerMenu = (): MenuItem[] => {
+    const items: MenuItem[] = [];
+    if (controllable) items.push({ label: d.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => actions.control(d.id) });
+    if (d.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(d.id) });
+    if (d.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(d.id) });
+    if (d.kind !== "project") {
+      if (items.length) items.push({ divider: true });
+      items.push({ label: "Rename…", icon: <Pencil size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.rename(d.id, d.name) });
+      if (d.kind !== "proxy" && d.kind !== "agent" && d.kind !== "site")
+        items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(d.id, d.name, d.kind) });
+      if (d.kind !== "proxy")
+        items.push({ divider: true }, { label: "Remove…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => actions.remove(d.id, d.name, d.kind) });
+    }
+    return items;
+  };
+  const items = headerMenu();
+
   return (
     <div className="panel insp">
-      <div className="insp-head">
-        <div className="insp-id">
-        <span className="insp-ic"><DriverIcon driver={d.driver} kind={d.kind} proxy={d.device?.proxies[0] ?? (d.kind === "proxy" ? d.driver?.replace(/\.c4[iz]$/i, "") : null)} size={22} /></span>
+      <div className="insp-head" onContextMenu={(e) => items.length && menu.show(e, null)}>
+        <span className="insp-ic"><DriverIcon driver={d.driver} kind={d.kind} proxy={d.device?.proxies[0] ?? (d.kind === "proxy" ? d.driver?.replace(/\.c4[iz]$/i, "") : null)} size={18} /></span>
         <div className="insp-title">
           <h2>{d.name} <span className="tag">{d.kind}</span> <span className="dim mono small">#{d.id}</span></h2>
+          {d.device ? (
+            <div className="insp-facts" title={[`${d.device.manufacturer} ${d.device.model}`, d.driver, d.device.version && `v${d.device.version}`, d.device.control_method, d.device.search_type].filter(Boolean).join(" · ")}>
+              <span><b>{d.device.manufacturer}</b> {d.device.model}</span>
+              {d.driver && <code>{d.driver}</code>}
+              {d.device.version && <span className="dim">v{d.device.version}</span>}
+              {d.device.control_method && <span className="tag">{d.device.control_method}</span>}
+              {d.device.search_type && <span className="dim mono">{d.device.search_type}</span>}
+            </div>
+          ) : d.driver && <div className="insp-facts"><code>{d.driver}</code></div>}
         </div>
         <div className="insp-acts">
           {controllable && (
@@ -103,26 +132,14 @@ export function Inspector({ id, shell, onSelect, actions }: {
               <span><button className="act small" onClick={() => actions.control(d.id)}><Gamepad2 size={14} strokeWidth={1.8} />Control</button></span>
             </Tip>
           )}
-          {d.kind === "floor" && <Act icon={<Plus size={14} strokeWidth={1.8} />} label="Add room" why={why} onClick={() => actions.addRoom(d.id)} />}
-          {d.kind === "room" && <Act icon={<Plus size={14} strokeWidth={1.8} />} label="Add device" why={why} onClick={() => actions.addDevice(d.id)} />}
-          {d.kind !== "project" && <>
-            <Act icon={<Pencil size={14} strokeWidth={1.8} />} label="Rename" why={why} onClick={() => actions.rename(d.id, d.name)} />
-            {d.kind !== "proxy" && d.kind !== "agent" && d.kind !== "site" &&
-              <Act icon={<FolderInput size={14} strokeWidth={1.8} />} label="Move" why={why} onClick={() => actions.move(d.id, d.name, d.kind)} />}
-            {d.kind !== "proxy" && <Act icon={<Trash2 size={14} strokeWidth={1.8} />} label="Remove" danger why={why} onClick={() => actions.remove(d.id, d.name, d.kind)} />}
-          </>}
+          {items.length > 0 && (
+            <Tip text="More actions (or right-click the header)">
+              <button className="icon-btn" aria-label="More actions" aria-haspopup="menu" onClick={(e) => menu.show(e, null)}><MoreVertical size={16} strokeWidth={1.8} /></button>
+            </Tip>
+          )}
         </div>
-        </div>
-        {d.device ? (
-          <div className="insp-facts">
-            <span><b>{d.device.manufacturer}</b> {d.device.model}</span>
-            {d.driver && <code>{d.driver}</code>}
-            {d.device.version && <span className="dim">v{d.device.version}</span>}
-            {d.device.control_method && <span className="tag">{d.device.control_method}</span>}
-            {d.device.search_type && <span className="dim mono">{d.device.search_type}</span>}
-          </div>
-        ) : d.driver && <div className="insp-facts"><code>{d.driver}</code></div>}
       </div>
+      {menu.open && <ContextMenu x={menu.open.x} y={menu.open.y} items={items} onClose={menu.close} />}
       <Tabs<string> tabs={[
               ...(hasNative ? [{ id: "agent:", label: <>{nv?.title ?? d.name}</> }] : []),
               ...webTabs.map((t) => ({ id: `web:${t.name}`, label: <><AppWindow size={12} strokeWidth={1.8} />{t.name}</> })),
@@ -203,14 +220,6 @@ function WebTab({ name, url, shown }: { name: string; url: string; shown: boolea
         </>
       )}
     </div>
-  );
-}
-
-function Act({ icon, label, onClick, why, danger }: { icon: React.ReactNode; label: string; onClick: () => void; why?: string; danger?: boolean }) {
-  return (
-    <Tip text={why}>
-      <span><button className={cx("act small", danger && "danger")} disabled={!!why} onClick={onClick}>{icon}{label}</button></span>
-    </Tip>
   );
 }
 
