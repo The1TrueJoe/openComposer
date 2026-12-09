@@ -323,6 +323,11 @@ impl Project {
         self.items.get(&id)
     }
 
+    /// The items that run a driver file (any case, as Director matches file names).
+    pub fn devices_running<'a>(&'a self, filename: &'a str) -> impl Iterator<Item = &'a Item> + 'a {
+        self.items.values().filter(move |i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(filename)))
+    }
+
     /// The name people know an item by. A device with a single proxy is named on its proxy:
     /// the device keeps the driver's own name ("Philips Hue Light (OS 3.3.0+)") and the proxy
     /// holds the one the dealer gave it ("Left Lamp"), which is what Composer shows.

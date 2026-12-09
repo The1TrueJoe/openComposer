@@ -189,7 +189,7 @@ impl OpenComposerMcp {
         add/modify/remove_email_template, keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
-        in one change; wire a new button's connection in a later change), and zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}). \
+        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), and zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}). \
         For add_code take the event id from the device's events and the command from the target's commands (both in get_item). \
         Programming: lines go at `before` (a line id, 0 = the end) under `parent` (an If/While/Else id, 0 = top level). add_conditional adds an If (`loop`: true for a While) \
         testing a device conditional (`{type: device, target, name, logic, params}` from the target's `conditionals` in get_item) or a variable \
@@ -213,7 +213,8 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Put a driver file on the controller so devices can use it. The file comes from \
-        `path:<absolute path>`, `backup:<library file>` or `director:<another Director>`. Needs approval.",
+        `path:<absolute path>`, `backup:<library file>`, `director:<another Director>` or `online` (Control4's \
+        driver database, checksum verified, as Composer downloads a driver). Needs approval.",
         annotations(read_only_hint = false, destructive_hint = false))]
     async fn install_driver(&self, Parameters(a): Parameters<InstallDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} from {}", a.filename, a.from);
@@ -222,7 +223,8 @@ impl OpenComposerMcp {
 
     #[tool(description = "Replace a driver that devices already use with a newer file, as Composer's Update Driver does. \
         The controller's Driver Update agent is asked first; if versions are equal or older nothing happens unless force=true. \
-        The file comes from `path:<absolute path>`, `backup:<library file>` or `director:<another Director>`. Needs approval \
+        The file comes from `path:<absolute path>`, `backup:<library file>`, `director:<another Director>` or \
+        `online` (Control4's driver database, checksum verified). Needs approval \
         (a restore point is made). Returns the agent's evaluation and the installed version a few seconds later; with \
         wait_secs it waits through any Director restart until every device running the file (and `also` files) reports \
         the new version, and returns them.",
@@ -266,6 +268,15 @@ impl OpenComposerMcp {
         self.run("controller_drivers", String::new(), actions::controller_drivers(&self.app, a)).await
     }
 
+    #[tool(description = "Download a controller snapshot: a zip of its logs (director.log, driver_debug.log, broker.log and their \
+        rotated copies), the file Composer's Tools > Device Logs > Download saves. Logs in RAM are lost on a reboot, so take it first. \
+        The controller builds it on request (about 15-20 s). Saved under logs/ in openComposer's data folder; returns the path.",
+        annotations(read_only_hint = true))]
+    async fn download_logs(&self, Parameters(mut a): Parameters<DownloadLogsArgs>) -> Result<CallToolResult, McpError> {
+        a.path = None; // MCP clients get logs/ in the data folder; only the app's Save dialog picks a path.
+        self.run("download_logs", String::new(), actions::download_logs(&self.app, a)).await
+    }
+
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
         annotations(read_only_hint = true))]
     async fn library_drivers(&self) -> Result<CallToolResult, McpError> {
@@ -280,8 +291,9 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Add a device to a room from a driver file, installing the file first when the controller \
-        doesn't have it (from the library or another Director) and optionally identifying it on the network — one \
-        approval. Use this rather than propose_changes when adding drivers.",
+        doesn't have it (from the library, another Director or Control4's driver database, checksum verified, as \
+        Composer does) and optionally identifying it on the network — one approval. Use this rather than \
+        propose_changes when adding drivers.",
         annotations(read_only_hint = false, destructive_hint = false))]
     async fn add_driver(&self, Parameters(a): Parameters<AddDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.filename, a.room);
@@ -387,10 +399,25 @@ impl OpenComposerMcp {
     #[tool(description = "Send a command to a device now (e.g. ON, SET_LEVEL with LEVEL=50, SET_VOLUME_LEVEL, \
         SELECT_AUDIO_DEVICE, MUTE_TOGGLE). It runs at once, without an approval card, and acts on real equipment: \
         send only what the user asked for. Refused when the Director is read-only. Commands \
-        come from get_item → commands. Returns what the driver answered, if anything (as JSON when it is XML). \
+        come from get_item → commands. A built-in proxy's commands (ON, SET_LEVEL_TARGET…) go to the proxy's id; \
+        a DriverWorks driver's own go to its device under the name get_item shows there (e.g. `Turn On`, or \
+        `Set Option` with an `Option` param). A built-in proxy lists its commands there without their params \
+        (light_v2) or not at all (thermostatV2), nor the settings Composer's property pages send, which are \
+        commands too. \
+        Verified live: ON and OFF (light_v2, fan), LOCK and UNLOCK (lock), PLAY and PAUSE (media_service) take \
+        no params; light_v2 SET_BRIGHTNESS_RATE_DEFAULT (LIGHT_BRIGHTNESS_RATE_DEFAULT in ms, \
+        Composer's Default Brightness and Color Rate); thermostatV2 SET_SETPOINT_HEAT and SET_SETPOINT_SINGLE \
+        (CELSIUS or FAHRENHEIT), SET_SETPOINT_DEHUMIDIFY (SETPOINT); blind SET_LEVEL_TARGET (LEVEL_TARGET, \
+        0–100; SET_LEVEL doesn't move a blind); security PARTITION_ARM (ArmType, UserCode, InterfaceID) and \
+        PARTITION_DISARM (UserCode, InterfaceID); ARM_AWAY and the like are ignored. For any other, make the \
+        change once in Composer: director.log in a log snapshot (download_logs) shows each command Composer sent \
+        to the device, with its params when the log is detailed enough. Returns what the driver answered, if \
+        anything (as JSON when it is XML). \
         For GET_*/IS_* reads (media browse, current state) use device_read instead. With watch_seconds it then \
         watches watch_devices (default the device) and returns a `timeline` of the variable changes and Lua output \
-        that followed, each with `ms` after sending, to see what a command set off and in what order.",
+        that followed, each with `ms` after sending, to see what a command set off and in what order. \
+        To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its device with the code \
+        in a COMMANDS param; set watch_seconds to get what it prints.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);

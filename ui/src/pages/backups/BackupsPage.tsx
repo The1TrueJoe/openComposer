@@ -1,4 +1,4 @@
-import { ArrowRight, Archive, GitCompareArrows, HardDriveUpload, Upload } from "lucide-react";
+import { ArrowRight, Archive, FileDown, GitCompareArrows, HardDriveUpload, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type BackupInfo, type BackupResult, type Diff } from "../../api";
@@ -7,6 +7,7 @@ import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Select, Spinner, Switch } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
+import { pickSavePath } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
 import { bytes, cx, useBackendEvent, useLoad } from "../../lib/ui";
 
@@ -57,6 +58,24 @@ export function BackupsPage({ shell }: { shell: Shell }) {
     }
   };
 
+  // The controller's logs, as Composer's Tools › Device Logs › Download saves them. Logs kept in
+  // RAM are gone after a reboot, so this is the way to keep them.
+  const [fetchingLogs, setFetchingLogs] = useState(false);
+  const downloadLogs = async () => {
+    const who = (shell.director?.name ?? "Controller").replace(/[\\/:*?"<>|]+/g, "_");
+    const path = await pickSavePath("Save controller logs", `${who} logs ${new Date().toISOString().slice(0, 10)}.zip`, ["zip"]);
+    if (!path) return;
+    setFetchingLogs(true);
+    try {
+      const r = await api.downloadLogs(path);
+      toast.success(`Saved the controller's logs (${bytes(r.kb * 1024)}, ${r.files} files)`, { description: r.path, duration: 12_000 });
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setFetchingLogs(false);
+    }
+  };
+
   const compare = async (f = from, t = to) => {
     if (!f || !t) return;
     setComparing(true);
@@ -89,8 +108,14 @@ export function BackupsPage({ shell }: { shell: Shell }) {
   return (
     <Panes id="backups">
       <SidePane id="library" side="left" title="Library" defaultSize={380} minSize={280} maxSize={620}
-                actions={<button className="act small primary" disabled={saving} onClick={backupNow}>
-                  {saving ? <Spinner /> : <HardDriveUpload size={13} strokeWidth={1.8} />}Back up now</button>}>
+                actions={<>
+                  <Tip text="The controller builds a zip of its logs, as Composer's Device Logs download does; it takes about 20 seconds">
+                    <button className="act small" disabled={fetchingLogs} onClick={downloadLogs}>
+                      {fetchingLogs ? <Spinner /> : <FileDown size={13} strokeWidth={1.8} />}Download logs…</button>
+                  </Tip>
+                  <button className="act small primary" disabled={saving} onClick={backupNow}>
+                    {saving ? <Spinner /> : <HardDriveUpload size={13} strokeWidth={1.8} />}Back up now</button>
+                </>}>
         <div className="panel-body">
           {!lib.data && (lib.error ? <Failure error={lib.error} retry={lib.reload} /> : <Loading />)}
           {lastSaved && (lastSaved.note || lastSaved.drivers_missing.length > 0) && (

@@ -300,6 +300,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "keypad_buttons" => actions::keypad_buttons(app, req(a)?).await,
         "watch_variables" => actions::watch_variables(app, req(a)?).await,
         "controller_drivers" => actions::controller_drivers(app, self::args(a)?).await,
+        "download_logs" => actions::download_logs(app, self::args(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
         "import_driver" => actions::import_driver(app, req(a)?),
         "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
@@ -311,7 +312,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "history" => actions::history(app, req(a)?).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "install_driver" | "update_driver" | "add_driver" | "import_driver" | "send_command") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "add_driver" | "import_driver" | "send_command") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)

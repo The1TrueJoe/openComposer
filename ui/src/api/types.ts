@@ -456,6 +456,16 @@ export interface BackupResult extends BackupInfo {
   note: string | null;
 }
 
+/** A controller snapshot (its logs) saved by `download_logs`. */
+export interface LogsResult {
+  path: string;
+  /** The file name the controller gave it. */
+  name: string;
+  kb: number;
+  /** Files in the zip. */
+  files: number;
+}
+
 /** One driver file installed on the controller, as its web API lists it (`controller_drivers`).
  *  The shape is the controller's own (camelCase), so every field but the file name is optional. */
 export interface ControllerDriver {
@@ -638,6 +648,8 @@ export type Op =
   | { op: "zigbee_control"; iddevice: number; action: ZigbeeAction }
   /** Only ever produced by `install_driver`; the file's bytes are not serialized back. */
   | { op: "install_driver"; filename: string; source: string }
+  /** Deletes a .c4z from the controller; refused while a device runs it. No project change. */
+  | { op: "remove_driver_file"; filename: string }
   /** Only ever produced by `update_driver`: replaces a driver devices already run. */
   | { op: "update_driver"; filename: string; source: string; agent: number; restart: boolean }
   /** Only ever produced by `load_backup`; the XML is not serialized back. */

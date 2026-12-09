@@ -162,7 +162,8 @@ pub struct InstallDriverArgs {
     /// Driver file name to install, e.g. sony_strdn840.c4z
     pub filename: String,
     /// Where to take the file from: `path:<absolute path on this computer>`,
-    /// `backup:<file in the library>`, or `director:<another Director>`.
+    /// `backup:<file in the library>`, `director:<another Director>`, or `online`
+    /// (Control4's driver database, checked against its md5).
     pub from: String,
     #[serde(default)]
     pub reason: Option<String>,
@@ -504,7 +505,19 @@ async fn driver_bytes(app: &Arc<App>, filename: &str, from: &str) -> AppResult<(
             .ok_or_else(|| AppError::Other(format!("{other} doesn't have {filename}")))?;
         return Ok((bytes, format!("Director {}", s.director.info.name)));
     }
-    Err(AppError::Other("from must be path:<file>, backup:<file> or director:<name>".into()))
+    if from == "online" {
+        return online_driver(app, filename).await;
+    }
+    Err(AppError::Other("from must be path:<file>, backup:<file>, director:<name> or online".into()))
+}
+
+/// A driver file from Control4's driver database, as Composer downloads one it doesn't have.
+/// `c4::drivers::download` checks it against the database's md5; the library keeps a copy so a
+/// later install doesn't download it again.
+async fn online_driver(app: &Arc<App>, filename: &str) -> AppResult<(Vec<u8>, String)> {
+    let bytes = c4::drivers::download(&app.http, filename).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let _ = crate::library::store(app, filename, &bytes);
+    Ok((bytes, "Control4's driver database (checksum verified)".to_string()))
 }
 
 pub async fn install_driver(app: &Arc<App>, a: InstallDriverArgs, source: &str) -> AppResult<Value> {
@@ -521,7 +534,8 @@ pub struct UpdateDriverArgs {
     /// Driver file name already on the controller, e.g. daylight_lighting_scheduler.c4z
     pub filename: String,
     /// Where to take the new file from: `path:<absolute path on this computer>`,
-    /// `backup:<file in the library>`, or `director:<another Director>`.
+    /// `backup:<file in the library>`, `director:<another Director>`, or `online`
+    /// (Control4's driver database, checked against its md5).
     pub from: String,
     /// Update even when the versions are equal or the new one is older. Default false.
     #[serde(default)]
@@ -1259,6 +1273,37 @@ pub async fn controller_drivers(app: &Arc<App>, a: DirectorArg) -> AppResult<Val
     Ok(json!({ "drivers": list }))
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct DownloadLogsArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Save it here instead of under `logs/` (the app's Save dialog).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub path: Option<String>,
+}
+
+/// Download a controller snapshot (its logs), as Composer's Device Logs › Download does, to
+/// `path` or under `logs/` in openComposer's data folder. Changes nothing in the project.
+pub async fn download_logs(app: &Arc<App>, a: DownloadLogsArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let b = app.broker(&s).await?;
+    let (name, bytes) = b.snapshot().await.map_err(|e| AppError::Other(e.to_string()))?;
+    let files = zip::ZipArchive::new(std::io::Cursor::new(&bytes))
+        .map_err(|e| AppError::Other(format!("the controller's snapshot isn't a readable zip: {e}")))?
+        .len();
+    let path = match a.path {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let dir = app.paths.data.join("logs");
+            std::fs::create_dir_all(&dir).map_err(|e| AppError::Other(format!("can't create {}: {e}", dir.display())))?;
+            dir.join(&name)
+        }
+    };
+    std::fs::write(&path, &bytes).map_err(|e| AppError::Other(format!("can't save {}: {e}", path.display())))?;
+    Ok(json!({ "path": path.display().to_string(), "name": name, "kb": (bytes.len() as u64).div_ceil(1024), "files": files }))
+}
+
 pub fn library_drivers(app: &App) -> Value {
     json!({ "drivers": crate::library::list(app) })
 }
@@ -1285,16 +1330,12 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
             Some((bytes, d)) => (bytes, if d.source == "composer" { "Composer's driver folder".to_string() } else { "the driver library".to_string() }),
             None => match from_other_director(app, &s.id, &a.filename).await {
                 Some(found) => found,
-                None => {
-                    let bytes = c4::drivers::download(&app.http, &a.filename).await.map_err(|e| {
-                        AppError::Other(format!(
-                            "{e}. It isn't on this controller, in the driver library or on another connected \
-                             Director either; import the file into the library first."
-                        ))
-                    })?;
-                    let _ = crate::library::store(app, &a.filename, &bytes);
-                    (bytes, "Control4's driver database (checksum verified)".to_string())
-                }
+                None => online_driver(app, &a.filename).await.map_err(|e| {
+                    AppError::Other(format!(
+                        "{e}. It isn't on this controller, in the driver library or on another connected \
+                         Director either; import the file into the library first."
+                    ))
+                })?,
             },
         };
         if meta.is_none() {
@@ -1499,7 +1540,8 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
     out["timeline"] = Value::Array(timeline.into_iter().map(|(_, e)| e).collect());
     if out["timeline"].as_array().is_some_and(Vec::is_empty) {
         out["hint"] = json!("Nothing changed and nothing printed on the watched devices. A proxy's driver prints under \
-            its protocol device, and most drivers print only with their debug property on; watch both, or a longer time.");
+            its protocol device, and most drivers print only with their debug property on; watch both, or a longer time. \
+            A proxy ignores a command or param name it doesn't know, without an error, so check the names too.");
     }
     Ok(out)
 }
