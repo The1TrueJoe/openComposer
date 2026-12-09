@@ -979,11 +979,8 @@ async function decide(id: string, approve: boolean, note: string | null): Promis
   a.status = "applying";
   emit("approval", a);
   void (async () => {
-    await sleep(1400);
-    const stamp = new Date().toISOString().slice(0, 19).replace("T", " ").replace(/:/g, "");
-    const file = `${project.name} ${stamp} before change.c4p`;
-    a.restore_point = `${BACKUPS[0].path.replace(/[^/]*$/, "")}${file}`;
-    restorePoints.unshift({ ...BACKUPS[0], file, path: a.restore_point, created: new Date().toLocaleString() });
+    // The controller round-trip, not the restore write: the change shows as soon as this lands.
+    await sleep(120);
     // The preview only knows how to take a rename back; the app plans every kind of change.
     const back = a.ops.flatMap((op): Op[] => (op.op === "rename_item" ? [{ op: "rename_item", id: op.id, name: item(op.id).name }] : []));
     const left = a.ops.filter((op) => op.op !== "rename_item").map(describe);
@@ -1011,9 +1008,21 @@ async function decide(id: string, approve: boolean, note: string | null): Promis
       a.status = "failed";
       a.error = String(e);
     }
+    // Settle the caller and show the applied project right away; the restore point follows, off
+    // the critical path, so the edit never waits on a backup being written.
     finish();
     emit("project-changed", { director: a.director_id });
-    emit("backups", backups());
+    if (a.status === "applied") {
+      void (async () => {
+        await sleep(1300);
+        const stamp = new Date().toISOString().slice(0, 19).replace("T", " ").replace(/:/g, "");
+        const file = `${project.name} ${stamp} before change.c4p`;
+        a.restore_point = `${BACKUPS[0].path.replace(/[^/]*$/, "")}${file}`;
+        restorePoints.unshift({ ...BACKUPS[0], file, path: a.restore_point, created: new Date().toLocaleString() });
+        emit("approval", a);
+        emit("backups", backups());
+      })();
+    }
   })();
   return true;
 }

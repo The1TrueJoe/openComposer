@@ -211,10 +211,14 @@
 .conn-collapse { color: var(--dim); }
 .conn-collapse:hover { color: var(--text); }
 
-/* Drag a connection onto another (same side, compatible, target free) to move what it feeds. */
-.dt tr.pick.draggable { cursor: grab; }
-.dt tr.pick.dragging { opacity: .45; cursor: grabbing; }
-.dt tr.pick.drop-into td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* Drag a connection pill onto another binding (same side, compatible, free) to re-point it. */
+.chip.peer.grab { cursor: grab; }
+.chip.peer.grab:active { cursor: grabbing; }
+.chip.peer[draggable="true"] .link { cursor: inherit; }
+/* While a pill is in flight, the bindings it could land on. */
+.dt tr.pick.can-drop td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.dt tr.pick.can-drop td:first-child { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+.dt tr.pick.drop-into td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .dt tr.pick.drop-into td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 
 /* A driver's own web page, full size. */

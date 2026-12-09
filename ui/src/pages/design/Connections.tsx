@@ -19,33 +19,34 @@ import { cx, useLoad } from "../../lib/ui";
 
 interface Owner { id: number; name: string; kind: KindLabel; driver: string | null }
 interface Conn { key: string; owner: Owner; def: ConnectionDef; kind: ConnKind }
+/** A pill being dragged: one peer, and the binding it currently sits on. */
+interface DragPeer { from: Conn; peer: Peer }
 
 const ALL = "";
 const connCol = createColumnHelper<Conn>();
 
-/** Whether the connection `from` (what it's joined to) can be dragged onto `to`: same side, a
- *  class in common, `from` actually joined to something, and — for an input, which takes one
- *  provider — `to` still free. Moving re-points `from`'s peers onto `to`. */
-function canMoveOnto(from: Conn, to: Conn): boolean {
+const samePeer = (a: Peer, b: Peer) => a.device.id === b.device.id && a.binding === b.binding;
+
+/** Whether the dragged peer (now on `from`) can be dropped onto binding `to`: same side as `from`,
+ *  a class in common, not already there, and — for an input, which takes one provider — `to` free.
+ *  Dropping re-points just that one peer from `from` onto `to`. */
+function canDropPeer(from: Conn, to: Conn, peer: Peer): boolean {
   return from.key !== to.key
-    && from.def.connected_to.length > 0
     && from.def.role === to.def.role
     && shared(from.def.classes, to.def.classes).length > 0
+    && !to.def.connected_to.some((p) => samePeer(p, peer))
     && !(to.def.role === "input" && to.def.connected_to.length > 0);
 }
 
-/** Move every peer of `from` onto `to`: disconnect it from `from`, connect it to `to`. For an
- *  input that's its one provider; for an output, every consumer it feeds. */
-function moveOps(from: Conn, to: Conn): Op[] {
+/** Move one peer from `from` onto `to`: disconnect it from `from`, connect it to `to`. */
+function movePeerOps(from: Conn, to: Conn, peer: Peer): Op[] {
   const providerRole = from.def.role === "input" ? "output" : "input";
   const toRow: ConnectionRow = { device: { id: to.owner.id, name: to.owner.name, room: null }, connection: to.def };
-  return from.def.connected_to.flatMap((p) => {
-    const peerRow: ConnectionRow = {
-      device: { id: p.device.id, name: p.device.name, room: null },
-      connection: { id: p.binding, name: p.connection ?? "", role: providerRole, classes: p.classes, connected_to: [] },
-    };
-    return [disconnectOp(from.owner.id, from.def.id, from.def.role, p), connectOp(toRow, peerRow)];
-  });
+  const peerRow: ConnectionRow = {
+    device: { id: peer.device.id, name: peer.device.name, room: null },
+    connection: { id: peer.binding, name: peer.connection ?? "", role: providerRole, classes: peer.classes, connected_to: [] },
+  };
+  return [disconnectOp(from.owner.id, from.def.id, from.def.role, peer), connectOp(toRow, peerRow)];
 }
 
 export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shell; onSelect: (id: number) => void }) {
@@ -63,6 +64,9 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
   // Plug and its light_v2 proxy are one device, so the proxy must not be offered as an endpoint.
   const family = useMemo(() => new Set<number>([d.id, ...d.children.map((c) => c.id)]), [d]);
   const [picked, setPicked] = useState<string | null>(null);
+  // The pill being dragged to re-point a connection. Kept here (not in the table) because the
+  // pills live in a column cell: the rows read it to light up as drop targets.
+  const [drag, setDrag] = useState<DragPeer | null>(null);
   const sel = conns.find((c) => c.key === picked) ?? conns[0] ?? null;
   const proxies = new Set(conns.map((c) => c.owner.id)).size > 1;
   const why = shell.writable ? undefined : `${shell.director?.name ?? "This Director"} is read-only`;
@@ -97,7 +101,11 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
         return (
           <span className="chips">
             {c.def.connected_to.map((p, i) => (
-              <span key={i} className="chip peer">
+              <span key={i} className={cx("chip peer", shell.writable && "grab")}
+                    draggable={shell.writable || undefined}
+                    title={shell.writable ? "Drag onto another binding to move this connection" : undefined}
+                    onDragStart={shell.writable ? (e) => { setDrag({ from: c, peer: p }); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.key); } : undefined}
+                    onDragEnd={shell.writable ? () => setDrag(null) : undefined}>
                 {p.classes[0] && <ConnIcon cls={p.classes[0]} size={12} />}
                 <button className="link" onClick={(e) => { e.stopPropagation(); onSelect(p.device.id); }}>{p.device.name} › {p.connection ?? `#${p.binding}`}</button>
                 {shell.writable && (
@@ -115,14 +123,14 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
 
   if (!conns.length) return <p className="empty pad">{d.name} has no connections.</p>;
 
-  const move = (from: Conn, to: Conn) => shell.propose(moveOps(from, to));
+  const move = (from: Conn, to: Conn, peer: Peer) => shell.propose(movePeerOps(from, to, peer));
 
   return (
     <div className="conn-split">
       <Panes id="connections" orientation="vertical">
         <MainPane id="mine" minSize={90}>
           <GroupedTable data={conns} columns={columns} label={`${d.name}'s connections`} selected={sel?.key ?? null}
-                        onSelect={(c) => setPicked(c.key)} onMove={shell.writable ? move : undefined} />
+                        onSelect={(c) => setPicked(c.key)} drag={drag} onMove={shell.writable ? move : undefined} />
         </MainPane>
         <Grip />
         <CollapsibleBottomPane id="ends" defaultSize="55%" minSize={130} maxSize="85%" collapsedSize={34}>
@@ -160,21 +168,21 @@ const saveFolded = (s: Set<string>) => { try { localStorage.setItem(FOLDED, JSON
 
 /** DataTable's look and keys with two levels of group rows: Inputs / Outputs, then the kind. Sorting
  *  by a header sorts within each group. Not a general grouping table — DataTable stays flat. */
-function GroupedTable({ data, columns, label, selected, onSelect, onMove }: {
+function GroupedTable({ data, columns, label, selected, onSelect, drag, onMove }: {
   data: Conn[];
   // Columns hold differently typed values; `unknown` would not accept them.
   columns: ColumnDef<Conn, any>[];
   label: string;
   selected: string | null;
   onSelect: (c: Conn) => void;
-  /** Drag a connection onto another to move what it's joined to. Absent when read-only. */
-  onMove?: (from: Conn, to: Conn) => void;
+  /** The pill being dragged, if any — rows it can take light up as drop targets. */
+  drag: DragPeer | null;
+  /** Drop a dragged pill onto another binding to move that one connection. Absent when read-only. */
+  onMove?: (from: Conn, to: Conn, peer: Peer) => void;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [folded, setFolded] = useState<Set<string>>(readFolded);
-  const [dragKey, setDragKey] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
-  const dragged = dragKey ? data.find((c) => c.key === dragKey) ?? null : null;
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
@@ -270,18 +278,14 @@ function GroupedTable({ data, columns, label, selected, onSelect, onMove }: {
                       {head(k.key, true, kOpen, <KindLabelOf kind={k.id} label={k.label} rows={k.rows.map((r) => r.original)} />, k.rows.length)}
                       {kOpen && k.rows.map((r) => {
                         const o = r.original;
-                        const canDrag = !!onMove && o.def.connected_to.length > 0;
-                        const isTarget = !!onMove && !!dragged && canMoveOnto(dragged, o);
+                        const isTarget = !!onMove && !!drag && canDropPeer(drag.from, o, drag.peer);
                         return (
                           <tr key={r.id} data-key={r.id} aria-selected={r.id === selected}
-                              className={cx(r.id === selected && "sel", "pick", canDrag && "draggable", dragKey === r.id && "dragging", isTarget && overKey === r.id && "drop-into")}
-                              draggable={canDrag || undefined}
+                              className={cx(r.id === selected && "sel", "pick", isTarget && "can-drop", isTarget && overKey === r.id && "drop-into")}
                               onClick={() => onSelect(o)}
-                              onDragStart={canDrag ? (e) => { setDragKey(r.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.id); } : undefined}
-                              onDragEnd={canDrag ? () => { setDragKey(null); setOverKey(null); } : undefined}
                               onDragOver={isTarget ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (overKey !== r.id) setOverKey(r.id); } : undefined}
                               onDragLeave={isTarget ? () => setOverKey((k2) => (k2 === r.id ? null : k2)) : undefined}
-                              onDrop={isTarget ? (e) => { e.preventDefault(); onMove?.(dragged, o); setDragKey(null); setOverKey(null); } : undefined}>
+                              onDrop={isTarget && drag ? (e) => { e.preventDefault(); onMove?.(drag.from, o, drag.peer); setOverKey(null); } : undefined}>
                             {r.getVisibleCells().map((c) => <td key={c.id}>{flexRender(c.column.columnDef.cell, c.getContext())}</td>)}
                           </tr>
                         );
