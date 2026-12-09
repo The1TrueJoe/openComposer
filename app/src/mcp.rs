@@ -148,11 +148,25 @@ impl OpenComposerMcp {
         self.run("zigbee", s, actions::zigbee(&self.app, a)).await
     }
 
-    #[tool(description = "Search Control4's online driver database (~25k drivers) by text or by SDDP search type. \
-        Returns driver file names, connections, proxies and certification.", annotations(read_only_hint = true))]
+    #[tool(description = "Search for a driver across Control4's online database (~25k drivers) and the open \
+        registry (Open C4 Drivers) at once, by text; or by SDDP search type (Control4 only). Returns `drivers` \
+        with each result's `source` (control4 | openc4drivers) and `install_from` token to pass to \
+        install_driver/add_driver (`online` for Control4, `registry:<id>` for the registry), plus file names, \
+        proxies, and for registry drivers the GitHub `repo_url` and star count. For a registry driver's full \
+        details, version history and bundled docs, call registry_driver with its id.", annotations(read_only_hint = true))]
     async fn search_drivers(&self, Parameters(a): Parameters<DriverSearchArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("“{}” {:?}", a.text, a.search_type);
         self.run("search_drivers", s, actions::search_drivers(&self.app, a)).await
+    }
+
+    #[tool(description = "Full record of one Open C4 Drivers registry driver, by its id (from a search_drivers \
+        result): version history (each with release notes and a download), what it works with and requires, the \
+        bundled documentation (HTML/text), and the GitHub repository it comes from. Install it with \
+        install_driver/add_driver using from `registry:<id>` (or `registry:<id>@<tag>` for a specific release).",
+        annotations(read_only_hint = true))]
+    async fn registry_driver(&self, Parameters(a): Parameters<RegistryDriverArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.id.clone();
+        self.run("registry_driver", s, actions::registry_driver(&self.app, a)).await
     }
 
     #[tool(description = "Backups (.c4p) in openComposer's library, including restore points taken before each approved change.",
@@ -213,8 +227,9 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Put a driver file on the controller so devices can use it. The file comes from \
-        `path:<absolute path>`, `backup:<library file>`, `director:<another Director>` or `online` (Control4's \
-        driver database, checksum verified, as Composer downloads a driver). Needs approval.",
+        `path:<absolute path>`, `backup:<library file>`, `director:<another Director>`, `online` (Control4's \
+        driver database, checksum verified, as Composer downloads a driver) or `registry:<id>` (the Open C4 \
+        Drivers registry, checksum verified; id from search_drivers). Needs approval.",
         annotations(read_only_hint = false, destructive_hint = false))]
     async fn install_driver(&self, Parameters(a): Parameters<InstallDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} from {}", a.filename, a.from);
@@ -223,8 +238,9 @@ impl OpenComposerMcp {
 
     #[tool(description = "Replace a driver that devices already use with a newer file, as Composer's Update Driver does. \
         The controller's Driver Update agent is asked first; if versions are equal or older nothing happens unless force=true. \
-        The file comes from `path:<absolute path>`, `backup:<library file>`, `director:<another Director>` or \
-        `online` (Control4's driver database, checksum verified). Needs approval \
+        The file comes from `path:<absolute path>`, `backup:<library file>`, `director:<another Director>`, \
+        `online` (Control4's driver database, checksum verified) or `registry:<id>` (the Open C4 Drivers \
+        registry, checksum verified). Needs approval \
         (a restore point is made). Returns the agent's evaluation and the installed version a few seconds later; with \
         wait_secs it waits through any Director restart until every device running the file (and `also` files) reports \
         the new version, and returns them.",

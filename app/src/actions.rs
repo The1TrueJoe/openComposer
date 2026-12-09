@@ -114,6 +114,12 @@ pub struct DriverSearchArgs {
     pub rows: Option<u32>,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct RegistryDriverArgs {
+    /// The open-registry driver id, from a search result's `id` (e.g. AirGradient_LocalAPI).
+    pub id: String,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CompareArgs {
     /// `live`, `live:<director>`, or `backup:<file name in the library>`.
@@ -429,10 +435,76 @@ pub async fn zigbee(app: &Arc<App>, a: ZigbeeArgs) -> AppResult<Value> {
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {
     let rows = a.rows.unwrap_or(20).clamp(1, 100);
-    let r = c4::drivers::search(&app.http, &a.text, a.search_type.as_deref(), rows)
-        .await
-        .map_err(|e| AppError::Other(format!("driver database unreachable: {e}")))?;
-    Ok(serde_json::to_value(r).unwrap_or_default())
+    // Control4's own database and the open registry are queried together; a result's `source` and
+    // `install_from` say which it is and how to install it. The open registry has no SDDP search
+    // type, so a search_type query is Control4-only.
+    let c4 = c4::drivers::search(&app.http, &a.text, a.search_type.as_deref(), rows).await;
+    let reg = if a.search_type.is_some() {
+        Ok(c4::registry::RegistrySearch::default())
+    } else {
+        c4::registry::search(&app.http, &a.text, rows).await
+    };
+
+    let mut merged: Vec<Value> = Vec::new();
+    let mut sources = serde_json::Map::new();
+    match &c4 {
+        Ok(r) => {
+            for d in &r.drivers {
+                let mut v = serde_json::to_value(d).unwrap_or_default();
+                if let Value::Object(m) = &mut v {
+                    m.insert("source".into(), json!("control4"));
+                    m.insert("install_from".into(), json!("online"));
+                }
+                merged.push(v);
+            }
+            sources.insert("control4".into(), json!({ "total": r.total, "shown": r.drivers.len() }));
+        }
+        Err(e) => {
+            sources.insert("control4".into(), json!({ "error": format!("driver database unreachable: {e}") }));
+        }
+    }
+    match &reg {
+        Ok(r) => {
+            for d in &r.drivers {
+                let mut v = serde_json::to_value(d).unwrap_or_default();
+                if let Value::Object(m) = &mut v {
+                    m.insert("source".into(), json!("openc4drivers"));
+                    m.insert("install_from".into(), json!(format!("registry:{}", d.id)));
+                    if let Some(u) = d.repo_url() {
+                        m.insert("repo_url".into(), json!(u));
+                    }
+                }
+                merged.push(v);
+            }
+            sources.insert("openc4drivers".into(), json!({ "total": r.total, "shown": r.drivers.len() }));
+        }
+        Err(e) => {
+            sources.insert("openc4drivers".into(), json!({ "error": e.to_string() }));
+        }
+    }
+    // If neither source answered, surface that as an error rather than an empty list.
+    if c4.is_err() && reg.is_err() {
+        return Err(AppError::Other(format!(
+            "no driver source reachable: Control4 ({}), registry ({})",
+            c4.err().map(|e| e.to_string()).unwrap_or_default(),
+            reg.err().map(|e| e.to_string()).unwrap_or_default(),
+        )));
+    }
+    Ok(json!({ "sources": sources, "drivers": merged }))
+}
+
+/// One open-registry driver's full record: version history, what it works with, bundled docs and
+/// the GitHub repository it comes from. Read-only.
+pub async fn registry_driver(app: &Arc<App>, a: RegistryDriverArgs) -> AppResult<Value> {
+    let det = c4::registry::detail(&app.http, &a.id).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let mut v = serde_json::to_value(&det).unwrap_or_default();
+    if let Value::Object(m) = &mut v {
+        if let Some(u) = det.repo_url() {
+            m.insert("repo_url".into(), json!(u));
+        }
+        m.insert("install_from".into(), json!(format!("registry:{}", det.id)));
+    }
+    Ok(v)
 }
 
 pub fn list_backups(app: &App) -> Value {
@@ -508,7 +580,25 @@ async fn driver_bytes(app: &Arc<App>, filename: &str, from: &str) -> AppResult<(
     if from == "online" {
         return online_driver(app, filename).await;
     }
-    Err(AppError::Other("from must be path:<file>, backup:<file>, director:<name> or online".into()))
+    if let Some(spec) = from.strip_prefix("registry:") {
+        return registry_driver_bytes(app, filename, spec).await;
+    }
+    Err(AppError::Other(
+        "from must be path:<file>, backup:<file>, director:<name>, online or registry:<id>".into(),
+    ))
+}
+
+/// A driver file from the open registry (`registry:<id>`, or `registry:<id>@<tag>` for a specific
+/// release). The download is checked against the version's sha256 and kept in the library under the
+/// name it is being installed as.
+async fn registry_driver_bytes(app: &Arc<App>, filename: &str, spec: &str) -> AppResult<(Vec<u8>, String)> {
+    let (id, tag) = match spec.split_once('@') {
+        Some((id, tag)) => (id, Some(tag)),
+        None => (spec, None),
+    };
+    let (bytes, ver) = c4::registry::download(&app.http, id, tag).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let _ = crate::library::store(app, filename, &bytes);
+    Ok((bytes, format!("the open registry ({id} {}, checksum verified)", ver.tag)))
 }
 
 /// A driver file from Control4's driver database, as Composer downloads one it doesn't have.
