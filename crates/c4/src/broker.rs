@@ -1,5 +1,6 @@
 //! The controller's REST "broker" (Node.js; HTTPS 443 on a controller, 127.0.0.1:8443
-//! for the Windows Virtual Director). Used for what c4soap doesn't carry: driver files.
+//! for the Windows Virtual Director). Used for what c4soap doesn't carry: driver files and
+//! log snapshots (see [`Broker::snapshot`]).
 //!
 //! Auth: `POST /api/v1/localjwt` over mutual TLS with a client certificate the
 //! controller trusts returns `{"token": <JWT>}` (RS256, signed by the controller,
@@ -27,6 +28,8 @@ pub enum BrokerError {
     Status { what: String, status: u16, body: String },
     #[error("controller did not issue a token: {0}")]
     NoToken(String),
+    #[error("the controller's {what} has no {field}")]
+    Missing { what: &'static str, field: &'static str },
 }
 
 pub type Result<T, E = BrokerError> = std::result::Result<T, E>;
@@ -212,6 +215,40 @@ impl Broker {
         self.get_json(&format!("/api/v1/items/{item}/variables"), "variables").await
     }
 
+    /// The controller's id for its system manager: `directorUUID` from
+    /// `GET /api/v1/director_info`, e.g. `c4:control4_ea5-home-000FFF000000`.
+    pub async fn director_uuid(&self) -> Result<String> {
+        let v = self.get_json("/api/v1/director_info", "director info").await?;
+        v["directorUUID"].as_str().map(String::from).ok_or(BrokerError::Missing { what: "director info", field: "directorUUID" })
+    }
+
+    /// A controller snapshot: a zip of its log folders, including `director.log` and
+    /// `driver_debug.log`, which live in RAM and are lost on a reboot.
+    /// `GET /api/v1/sysman/snapshot?timeout=<s>&uuid=<directorUUID>` has the controller build
+    /// it (15–20 s seen) and answers with the zip, `Content-Disposition` naming it. Composer's
+    /// Tools › Device Logs › Download sends the same request, with `timeout=600` (seen in a
+    /// controller's broker.log). Returns the file name and the bytes.
+    pub async fn snapshot(&self) -> Result<(String, Vec<u8>)> {
+        const TIMEOUT_SECS: u64 = 600; // what Composer gives the controller
+        let uuid = self.director_uuid().await?;
+        let r = self
+            .http
+            .get(format!("{}/api/v1/sysman/snapshot", self.base))
+            .query(&[("timeout", TIMEOUT_SECS.to_string()), ("uuid", uuid.clone())])
+            .bearer_auth(&self.token)
+            // The controller's whole window, plus the transfer.
+            .timeout(Duration::from_secs(TIMEOUT_SECS + 60))
+            .send()
+            .await
+            .map_err(|e| self.http_err(e))?;
+        if !r.status().is_success() {
+            return Err(BrokerError::Status { what: "a snapshot".into(), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) });
+        }
+        let disposition = r.headers().get(reqwest::header::CONTENT_DISPOSITION).and_then(|v| v.to_str().ok()).map(String::from);
+        let bytes = r.bytes().await.map_err(|e| self.http_err(e))?.to_vec();
+        Ok((snapshot_file_name(disposition.as_deref(), &uuid), bytes))
+    }
+
     fn http_err(&self, source: reqwest::Error) -> BrokerError {
         BrokerError::Http { addr: self.base.clone(), source }
     }
@@ -229,4 +266,32 @@ pub mod room_var {
 
 fn trim(s: &str) -> String {
     s.chars().take(300).collect()
+}
+
+/// The snapshot's file name from its `Content-Disposition` (`attachment; filename=x.zip`),
+/// kept to characters safe in a file name on any OS; one from the uuid when there is none.
+fn snapshot_file_name(disposition: Option<&str>, uuid: &str) -> String {
+    let safe = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect::<String>();
+    let given = disposition
+        .and_then(|d| d.split(';').find_map(|p| p.trim().strip_prefix("filename=")))
+        .map(|f| safe(f.trim_matches('"')))
+        .filter(|f| !f.is_empty() && !f.starts_with('.'));
+    given.unwrap_or_else(|| format!("snapshot-{}.zip", safe(uuid)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snapshot_file_name;
+
+    #[test]
+    fn snapshot_names_come_from_the_controller_and_stay_plain() {
+        let uuid = "c4:control4_ea5-home-000FFF000000";
+        let name = |d| snapshot_file_name(d, uuid);
+        assert_eq!(name(Some("attachment; filename=snapshot-x-2026-12-05-13-20-28.zip")), "snapshot-x-2026-12-05-13-20-28.zip");
+        assert_eq!(name(Some("attachment; filename=\"a b.zip\"; size=10")), "a_b.zip");
+        assert_eq!(name(Some("attachment; filename=../../x.zip")), "snapshot-c4_control4_ea5-home-000FFF000000.zip", "no path survives");
+        assert_eq!(name(Some("attachment; filename=C:\\x.zip")), "C__x.zip");
+        assert_eq!(name(Some("attachment; filename=..")), "snapshot-c4_control4_ea5-home-000FFF000000.zip");
+        assert_eq!(name(None), "snapshot-c4_control4_ea5-home-000FFF000000.zip");
+    }
 }

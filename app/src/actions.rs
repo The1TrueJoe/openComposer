@@ -1186,6 +1186,37 @@ pub async fn controller_drivers(app: &Arc<App>, a: DirectorArg) -> AppResult<Val
     Ok(json!({ "drivers": list }))
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct DownloadLogsArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Save it here instead of under `logs/` (the app's Save dialog).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub path: Option<String>,
+}
+
+/// Download a controller snapshot (its logs), as Composer's Device Logs › Download does, to
+/// `path` or under `logs/` in openComposer's data folder. Changes nothing in the project.
+pub async fn download_logs(app: &Arc<App>, a: DownloadLogsArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let b = app.broker(&s).await?;
+    let (name, bytes) = b.snapshot().await.map_err(|e| AppError::Other(e.to_string()))?;
+    let files = zip::ZipArchive::new(std::io::Cursor::new(&bytes))
+        .map_err(|e| AppError::Other(format!("the controller's snapshot isn't a readable zip: {e}")))?
+        .len();
+    let path = match a.path {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let dir = app.paths.data.join("logs");
+            std::fs::create_dir_all(&dir).map_err(|e| AppError::Other(format!("can't create {}: {e}", dir.display())))?;
+            dir.join(&name)
+        }
+    };
+    std::fs::write(&path, &bytes).map_err(|e| AppError::Other(format!("can't save {}: {e}", path.display())))?;
+    Ok(json!({ "path": path.display().to_string(), "name": name, "kb": (bytes.len() as u64).div_ceil(1024), "files": files }))
+}
+
 pub fn library_drivers(app: &App) -> Value {
     json!({ "drivers": crate::library::list(app) })
 }
