@@ -221,6 +221,14 @@
 .dt tr.pick.drop-into td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .dt tr.pick.drop-into td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 
+/* A connection shown the instant it's made, before the controller confirms it. */
+.chip.peer.pending { opacity: .6; }
+.chip.peer.pending .link { cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  .chip.peer.pending { animation: conn-pending 1.1s ease-in-out infinite; }
+}
+@keyframes conn-pending { 0%, 100% { opacity: .5; } 50% { opacity: .8; } }
+
 /* A driver's own web page, full size. */
 .webtab { flex: 1; min-height: 0; position: relative; display: flex; }
 .webtab[hidden] { display: none; }
