@@ -282,6 +282,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "detect_sidecar" => actions::detect_sidecar().await,
         "zigbee" => actions::zigbee(app, req(a)?).await,
         "search_drivers" => actions::search_drivers(app, self::args(a)?).await,
+        "registry_driver" => actions::registry_driver(app, self::args(a)?).await,
         "list_backups" => Ok(actions::list_backups(app)),
         "backup_project" => actions::backup_now(app, self::args(a)?).await,
         "compare_projects" => actions::compare(app, req(a)?).await,
