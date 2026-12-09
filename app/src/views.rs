@@ -116,6 +116,44 @@ pub(crate) fn proxy_connection_owner(
     })
 }
 
+/// Several subdriver proxies of one device can each declare the same physical connection (same id,
+/// side, type and class) — a Roku's HDMI out shows up once per subdriver. Only one should carry it:
+/// the proxy that's actually wired, else the lowest id, so the port is listed once, not two or
+/// three times. Returns that owner when `device` is a proxy whose siblings repeat the connection,
+/// and `None` when there's nothing to merge (one declarer, or `device` isn't a proxy).
+fn subdriver_connection_owner(
+    p: &Project, cat: &Catalog, device: u32, connection: &ConnectionDef, class: &str,
+) -> Option<u32> {
+    let item = p.item(device)?;
+    if item.kind != ItemKind::Proxy {
+        return None;
+    }
+    let declares = |id: u32| {
+        cat.devices.get(&id).is_some_and(|d| {
+            d.connections.iter().any(|candidate| {
+                candidate.id == connection.id
+                    && candidate.consumer == connection.consumer
+                    && candidate.conn_type == connection.conn_type
+                    && candidate.classes.iter().any(|name| name.eq_ignore_ascii_case(class))
+            })
+        })
+    };
+    let siblings: Vec<u32> = p.item(item.parent?)?.children.iter().copied()
+        .filter(|id| p.item(*id).is_some_and(|i| i.kind == ItemKind::Proxy) && declares(*id))
+        .collect();
+    if siblings.len() <= 1 {
+        return None;
+    }
+    // The one with the real wiring keeps the connection and its peers; the rest are phantom copies.
+    let wired = siblings.iter().copied().find(|&id| {
+        p.bindings.iter().any(|b| {
+            (b.consumer_device == id && b.consumer_binding == connection.id)
+                || (b.provider_device == id && b.provider_binding == connection.id)
+        })
+    });
+    Some(wired.unwrap_or_else(|| siblings.iter().copied().min().unwrap()))
+}
+
 /// Connection definitions of one item, with what each is connected to.
 fn connections_of(p: &Project, cat: &Catalog, id: u32) -> Vec<Value> {
     let Some(info) = cat.devices.get(&id) else { return vec![] };
@@ -127,7 +165,8 @@ fn connections_of(p: &Project, cat: &Catalog, id: u32) -> Vec<Value> {
         .filter(|c| c.conn_type != 4)
         .filter_map(|c| {
             let classes: Vec<_> = c.classes.iter()
-                .filter(|class| proxy_connection_owner(p, cat, id, c, class).is_none())
+                .filter(|class| proxy_connection_owner(p, cat, id, c, class).is_none()
+                    && subdriver_connection_owner(p, cat, id, c, class).is_none_or(|owner| owner == id))
                 .collect();
             if !c.classes.is_empty() && classes.is_empty() {
                 return None;
