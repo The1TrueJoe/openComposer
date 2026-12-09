@@ -1051,6 +1051,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn subdriver_proxies_sharing_a_physical_connection_show_it_once() {
+        let item = |id, kind, parent, children| Item {
+            id, name: format!("Item {id}"), kind, parent, children, driver: None, properties: Default::default(),
+        };
+        let mut project = Project::default();
+        // A Roku: one device with three subdriver proxies, each declaring the same HDMI output.
+        project.items.insert(10, item(10, ItemKind::Device, None, vec![11, 12, 13]));
+        for p in [11, 12, 13] {
+            project.items.insert(p, item(p, ItemKind::Proxy, Some(10), vec![]));
+        }
+        project.items.insert(20, item(20, ItemKind::Device, None, vec![])); // a TV it feeds
+
+        let hdmi_out = ConnectionDef { id: 2000, name: "HDMI Out".into(), consumer: false, conn_type: 1, classes: vec!["HDMI".into()] };
+        let mut catalog = Catalog::default();
+        for p in [11, 12, 13] {
+            catalog.devices.insert(p, DeviceInfo { id: p, connections: vec![hdmi_out.clone()], ..Default::default() });
+        }
+        catalog.devices.insert(20, DeviceInfo {
+            id: 20, connections: vec![ConnectionDef { id: 1, name: "HDMI In".into(), consumer: true, conn_type: 1, classes: vec!["HDMI".into()] }],
+            ..Default::default()
+        });
+        // Only proxy 12 is actually wired to the TV.
+        project.bindings.push(c4::model::Binding {
+            consumer_device: 20, consumer_binding: 1, provider_device: 12, provider_binding: 2000,
+            consumer_name: String::new(), classes: vec!["HDMI".into()],
+        });
+
+        let view = crate::views::item(&project, &catalog, 10, &Default::default()).unwrap();
+        let children = view["children"].as_array().unwrap();
+        // The HDMI port shows once — on the wired proxy — not once per subdriver.
+        let with_conn: Vec<_> = children.iter().filter(|c| !c["connections"].as_array().unwrap().is_empty()).collect();
+        assert_eq!(with_conn.len(), 1, "the shared connection is shown by one subdriver, not three");
+        assert_eq!(with_conn[0]["id"], 12);
+        let conn = &with_conn[0]["connections"].as_array().unwrap()[0];
+        assert_eq!(conn["classes"], json!(["HDMI"]));
+        assert_eq!(conn["connected_to"].as_array().unwrap().len(), 1);
+    }
+
     fn light(scene: u32) -> Op {
         Op::SetSceneLight { agent: 3, scene, light: 900, steps: vec![], now: Default::default() }
     }
