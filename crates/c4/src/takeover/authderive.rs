@@ -149,19 +149,19 @@ mod tests {
         assert_eq!(normalize_mac("00:0f:ff:94:ee"), None); // five octets
     }
 
-    // The EA3 lab unit (MAC 00:0F:FF:1F:35:65) has a confirmed-working derived root
-    // password; this pins the whole chain (canon, KDF params, base64).
+    // A fixed MAC pins the whole chain (canon, KDF params, base64) so a regression in any
+    // step is caught. The value is this made-up Control4-OUI MAC's derivation, not a real unit.
     #[test]
-    fn known_ea3() {
+    fn derivation_is_pinned() {
         assert_eq!(
-            derive_root_pw("00:0F:FF:1F:35:65").as_deref(),
-            Some("P3jnsCkGx+DApstYaNEFO10eNYiFdTJISTR4AZ2nDemR")
+            derive_root_pw("00:0F:FF:00:00:01").as_deref(),
+            Some("aqwWTPcVCUfIcsbwBKwF7wJTbwHmBTNoEC4Zb10I9aTf")
         );
     }
 
     #[test]
     fn separators_and_case_do_not_matter() {
-        assert_eq!(derive_root_pw("000fff1f3565"), derive_root_pw("00:0F:FF:1F:35:65"));
+        assert_eq!(derive_root_pw("000fff000001"), derive_root_pw("00:0F:FF:00:00:01"));
     }
 
     #[test]
@@ -188,8 +188,8 @@ mod tests {
 
     #[test]
     fn oui_gate() {
-        assert!(is_control4_mac("00:0F:FF:1F:35:65"));
-        assert!(is_control4_mac("0:f:ff:1f:35:65"));
+        assert!(is_control4_mac("00:0F:FF:00:00:01"));
+        assert!(is_control4_mac("0:f:ff:0:0:1"));
         assert!(!is_control4_mac("ac:de:48:00:11:22"));
     }
 }

@@ -44,31 +44,29 @@ fn md5_check_matches_known_vector_and_rejects_mismatch() {
 
 #[test]
 fn parses_catalog_and_selects_the_management_set() {
-    // A representative GetPackagesByVersion response (our own fixture; namespaces vary in the
-    // wild, so the parser keys on local names).
+    // A GetPackagesByVersion answer for 4.3.0.766043-res+Composer, plus a sibling.
     let xml = r#"<?xml version="1.0"?>
       <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-        <soap:Body><GetPackagesByVersionResponse xmlns="http://services.control4.com/">
-          <Packages>
-            <Package><Name>ComposerPro-4.3.0.766043-res</Name><Url>http://update2.control4.com/release/x/ComposerPro.exe</Url><Size>200000000</Size><Checksum>aaaa</Checksum></Package>
-            <Package><Name>Drivers-4.3.0.766043-res</Name><Url>http://update2.control4.com/release/4.3.0.766043-res+Composer/win/Drivers-4.3.0.766043-res.exe</Url><Size>117000000</Size><Checksum>d41d8cd98f00b204e9800998ecf8427e</Checksum></Package>
-          </Packages>
+        <soap:Body><GetPackagesByVersionResponse xmlns="http://services.control4.com/updates/v2_0/">
+          <GetPackagesByVersionResult>
+            <Package><Name>ComposerPro-4.3.0.766043-res.exe</Name><Url>http://update2.control4.com/release/x/ComposerPro.exe</Url><Size>200000000</Size><Checksum>aaaa</Checksum></Package>
+            <Package><Name>Drivers-4.3.0.766043-res.exe</Name><Url>http://update2.control4.com/release/4.3.0.766043-res+Composer/win/Drivers-4.3.0.766043-res.exe</Url><Size>117007648</Size><Checksum>f3910be55a63b9fa239ac0aaf0c6d43a</Checksum></Package>
+          </GetPackagesByVersionResult>
         </GetPackagesByVersionResponse></soap:Body></soap:Envelope>"#;
-    let pkgs = parse_packages(xml);
+    let pkgs = c4::updates::parse_packages("GetPackagesByVersion", xml).unwrap();
     assert_eq!(pkgs.len(), 2);
     let set = driver_package(&pkgs).expect("the Drivers- entry");
-    assert_eq!(set.name, "Drivers-4.3.0.766043-res");
-    assert_eq!(set.checksum, "d41d8cd98f00b204e9800998ecf8427e");
-    assert_eq!(set.size, Some(117_000_000));
-    assert!(set.url.starts_with("http://"));
-    assert_eq!(https_url(&set.url), package_exe_url("4.3.0.766043"));
+    assert_eq!(set.name, "Drivers-4.3.0.766043-res.exe");
+    assert_eq!(set.checksum, "f3910be55a63b9fa239ac0aaf0c6d43a");
+    assert_eq!(set.size, 117_007_648);
+    assert_eq!(set.url, package_exe_url("4.3.0.766043"));
 }
 
 #[test]
-fn soap_body_carries_the_version() {
-    let body = packages_by_version_body("4.3.0.766043");
-    assert!(body.contains("GetPackagesByVersion"));
-    assert!(body.contains("<version>4.3.0.766043</version>"));
+fn composer_release_name_for_a_version() {
+    assert_eq!(composer_release_name("4.3.0.766043"), "4.3.0.766043-res+Composer");
+    assert_eq!(composer_release_name("4.3.0.766043-res"), "4.3.0.766043-res+Composer");
+    assert_eq!(composer_release_name("4.3.0.766043-res+Composer"), "4.3.0.766043-res+Composer");
 }
 
 // ---- Cache layout (offline) ------------------------------------------------------------------

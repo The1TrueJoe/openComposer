@@ -5,13 +5,13 @@
 //!
 //!   cargo run -p c4 --example ssh_live -- <host> <mac|-> [password]
 //!
-//! e.g. cargo run -p c4 --example ssh_live -- 192.168.1.172 00:0F:FF:91:63:CB
+//! e.g. cargo run -p c4 --example ssh_live -- 192.168.1.50 00:0F:FF:00:00:01
 
 use c4::takeover::{authderive, ssh};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let host = args.first().cloned().unwrap_or_else(|| "192.168.1.172".into());
+    let host = args.first().cloned().unwrap_or_else(|| "192.168.1.50".into());
     let mac = args.get(1).filter(|m| *m != "-").cloned();
     let explicit_pw = args.get(2).cloned();
 

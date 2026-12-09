@@ -89,7 +89,9 @@ impl PropertyLists {
     }
 }
 
-/// `(device, command, params)` from an `OnDataToUI` event, other than Lua output.
+/// `(device, command, params)` from an `OnDataToUI` event, other than Lua output. The Update
+/// Manager agent pushes `<updateagent><status>…</status>…</updateagent>` instead: its status is
+/// the command, its single-valued fields the params, and the whole element is `xml`.
 pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, String>)> {
     let doc = roxmltree::Document::parse(raw).ok()?;
     let device = doc
@@ -99,6 +101,16 @@ pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, Stri
         .trim()
         .parse()
         .ok()?;
+    if let Some(u) = doc.descendants().find(|n| n.has_tag_name("updateagent")) {
+        let mut params: BTreeMap<String, String> = u
+            .children()
+            .filter(|c| c.is_element() && !c.children().any(|g| g.is_element()))
+            .map(|c| (c.tag_name().name().to_string(), c.text().unwrap_or_default().trim().to_string()))
+            .collect();
+        let status = params.remove("status")?;
+        params.insert("xml".into(), raw[u.range()].to_string());
+        return Some((device, status, params));
+    }
     let cmd = doc
         .descendants()
         .find(|n| n.has_tag_name("devicecommand"))?;
@@ -150,6 +162,15 @@ mod tests {
         let (device, command, params) = parse_ui_message(raw).unwrap();
         assert_eq!((device, command.as_str()), (30, "SETUP_REPLY"));
         assert_eq!(params["json"], r#"{"request":"a1","rows":[]}"#);
+    }
+
+    #[test]
+    fn reads_update_agent_pushes() {
+        let raw = r#"<c4soap async="1" name="OnDataToUI" result="0"><param name="iddevice" type="ulong">100200</param><param name="data" type="xml"><updateagent><status>device_status</status><deviceid>52</deviceid><devicetype>ts-t4-tabletop8</devicetype><version>3.4.3.727848-res</version><devicestate>Updating</devicestate><valueinfo/></updateagent></param><param name="time" type="ulong">1700000000</param></c4soap>"#;
+        let (device, command, params) = parse_ui_message(raw).unwrap();
+        assert_eq!((device, command.as_str()), (100200, "device_status"));
+        assert_eq!((params["deviceid"].as_str(), params["devicestate"].as_str()), ("52", "Updating"));
+        assert!(params["xml"].starts_with("<updateagent>") && params["xml"].ends_with("</updateagent>"));
     }
 
     #[test]

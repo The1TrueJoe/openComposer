@@ -68,7 +68,7 @@ export interface MProject {
 type Row = [id: number, name: string, kind: KindLabel, parent: number | null, driver: string | null, props?: Record<string, string>];
 
 const ROWS: Row[] = [
-  [1, "Telaak House", "project", null, null],
+  [1, "Main House", "project", null, null],
   [2, "Home", "site", 1, null],
   [3, "Main House", "building", 2, null],
   [4, "Main Floor", "floor", 3, null],
@@ -352,7 +352,7 @@ export function seedProject(): MProject {
   }
   for (const it of items.values()) if (it.parent != null) items.get(it.parent)!.children.push(it.id);
   return {
-    name: "Telaak House",
+    name: "Main House",
     items,
     catalog: new Map(CATALOG.map(([id, d]) => [id, structuredClone(d)])),
     bindings: structuredClone(BINDINGS),
@@ -365,7 +365,7 @@ export function seedProject(): MProject {
 // ---- around the project --------------------------------------------------------------------
 
 export const DIRECTORS: SavedDirector[] = [
-  { id: "d-telaak", name: "Telaak House EA-5", host: "192.168.1.10", fingerprint: "5f:1c:9a:e2:44:0b:8d:37", mode: "approve",
+  { id: "d-main", name: "Main House EA-5", host: "192.168.1.10", fingerprint: "5f:1c:9a:e2:44:0b:8d:37", mode: "approve",
     web_api: true, web_api_addr: null, web_api_fingerprint: "91:0c:4e:aa:17:d3:62:5b" },
   { id: "d-cabin", name: "Lake Cabin CORE 3", host: "cabin-core3.local", fingerprint: null, mode: "read_only",
     web_api: false, web_api_addr: null, web_api_fingerprint: null },
@@ -431,12 +431,12 @@ export const SDDP = [
 ];
 
 export const BACKUPS: BackupInfo[] = [
-  { file: "Telaak House 2026-10-20 091412 before change.c4p", path: "~/Library/Application Support/com.openComposer.openComposer/backups/Telaak House 2026-10-20 091412 before change.c4p",
-    project: "Telaak House", created: "10/20/2026 9:14:12 AM", source: "openComposer", director: "3.4.3.741215 (Telaak House EA-5)", size: 1_612_331, drivers: 0 },
-  { file: "Telaak House 2026-10-19 174502 backup.c4p", path: "~/Library/Application Support/com.openComposer.openComposer/backups/Telaak House 2026-10-19 174502 backup.c4p",
-    project: "Telaak House", created: "10/19/2026 5:45:02 PM", source: "openComposer", director: "3.4.3.741215 (Telaak House EA-5)", size: 1_598_870, drivers: 0 },
-  { file: "Telaak House 2026-09-30 composer.c4p", path: "~/Documents/Telaak House 2026-09-30 composer.c4p",
-    project: "Telaak House", created: "9/30/2026 2:03:44 PM", source: "Composer Pro 3.4.3", director: "3.4.3.741215", size: 18_402_119, drivers: 42 },
+  { file: "Main House 2026-10-20 091412 before change.c4p", path: "~/Library/Application Support/com.openComposer.openComposer/backups/Main House 2026-10-20 091412 before change.c4p",
+    project: "Main House", created: "10/20/2026 9:14:12 AM", source: "openComposer", director: "3.4.3.741215 (Main House EA-5)", size: 1_612_331, drivers: 0 },
+  { file: "Main House 2026-10-19 174502 backup.c4p", path: "~/Library/Application Support/com.openComposer.openComposer/backups/Main House 2026-10-19 174502 backup.c4p",
+    project: "Main House", created: "10/19/2026 5:45:02 PM", source: "openComposer", director: "3.4.3.741215 (Main House EA-5)", size: 1_598_870, drivers: 0 },
+  { file: "Main House 2026-09-30 composer.c4p", path: "~/Documents/Main House 2026-09-30 composer.c4p",
+    project: "Main House", created: "9/30/2026 2:03:44 PM", source: "Composer Pro 3.4.3", director: "3.4.3.741215", size: 18_402_119, drivers: 42 },
   { file: "Lake Cabin 2026-08-02 backup.c4p", path: "~/Library/Application Support/com.openComposer.openComposer/backups/Lake Cabin 2026-08-02 backup.c4p",
     project: "Lake Cabin", created: "8/2/2026 11:20:00 AM", source: "openComposer", director: "3.4.1.735110 (Lake Cabin CORE 3)", size: 702_115, drivers: 0 },
 ];
@@ -477,8 +477,8 @@ export function showcaseApproval(): Approval {
   const thermo = ref(50, "Bedroom Thermostat", "device", BEDROOM);
   const keypad = ref(32, "Kitchen Keypad", "device", KITCHEN);
   return {
-    id: "ap-showcase", created: ago(2), decided: null, director_id: "d-telaak", director_name: "Telaak House EA-5",
-    project: "Telaak House", source: "MCP client",
+    id: "ap-showcase", created: ago(2), decided: null, director_id: "d-main", director_name: "Main House EA-5",
+    project: "Main House", source: "MCP client",
     reason: "Move the Apple TV to the theater, replace the bedroom TV with the new OLED, and tidy up names.",
     ops: [
       { op: "rename_item", id: 22, name: "Living AVR" },
@@ -542,7 +542,7 @@ export function showcaseApproval(): Approval {
 export function historyApprovals(): Approval[] {
   const ea5 = ref(44, "EA-5 Controller", "device", THEATER);
   const avr = ref(22, "Living Receiver", "device", LIVING);
-  const base = { director_id: "d-telaak", director_name: "Telaak House EA-5", project: "Telaak House", note: null, error: null,
+  const base = { director_id: "d-main", director_name: "Main House EA-5", project: "Main House", note: null, error: null,
     applied: [], restore_point: null, verification: null };
   return [
     {
@@ -554,7 +554,7 @@ export function historyApprovals(): Approval[] {
         { kind: "connection_added", connection: { classes: ["IR_OUT"], provider: { device: ea5, binding: 1, connection: "IR 1" }, consumer: { device: avr, binding: 1, connection: "IR" } } },
       ] },
       status: "applied", applied: [{ created: [], notes: [] }],
-      restore_point: "~/Library/Application Support/com.openComposer.openComposer/backups/Telaak House 2026-10-20 091412 before change.c4p",
+      restore_point: "~/Library/Application Support/com.openComposer.openComposer/backups/Main House 2026-10-20 091412 before change.c4p",
       verification: { matched: 1, missing: [], side_effects: { summary: { added: 0, removed: 0, changed: 0 }, changes: [
         { kind: "variable_added", owner: avr, id: 1010, name: "IR_EMITTER_MODE", value: "IR" },
         { kind: "property_changed", item: ea5, property: "IR 1 Mode", from: "Off", to: "IR" },
@@ -588,8 +588,8 @@ export function agentApproval(): Approval {
   const ea5 = ref(44, "EA-5 Controller", "device", THEATER);
   const tv = ref(52, "Bedroom TV", "device", BEDROOM);
   return {
-    id: "ap-agent", created: ago(1), decided: null, director_id: "d-telaak", director_name: "Telaak House EA-5",
-    project: "Telaak House", source: "In-app agent", reason: "Give the bedroom TV a second IR emitter for its input switching.",
+    id: "ap-agent", created: ago(1), decided: null, director_id: "d-main", director_name: "Main House EA-5",
+    project: "Main House", source: "In-app agent", reason: "Give the bedroom TV a second IR emitter for its input switching.",
     ops: [{ op: "add_connection", consumer_device: 52, consumer_binding: 1, provider_device: 44, provider_binding: 2, class: "IR_OUT", consumer_name: "IR" }],
     descriptions: ["Connect “EA-5 Controller” #2 → “Bedroom TV” #1 (IR_OUT)"],
     diff: { summary: { added: 1, removed: 1, changed: 0 }, changes: [

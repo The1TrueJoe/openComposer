@@ -85,7 +85,7 @@ mod tests {
     fn projects_a_device() {
         // Build a Device the way the sddp crate does, then project it.
         let msg: sddp::Message = "NOTIFY ALIVE SDDP/1.0\r\n\
-From: \"192.168.1.172:1902\"\r\n\
+From: \"192.168.1.50:1902\"\r\n\
 Host: \"control4_ea1-0010abcd\"\r\n\
 Type: \"c4:control4_ea1\"\r\n\
 Driver: \"control4_ea1.c4i\"\r\n\r\n"
@@ -93,7 +93,7 @@ Driver: \"control4_ea1.c4i\"\r\n\r\n"
             .unwrap();
         let d = sddp::Device::from_message(&msg, None).unwrap();
         let a = Announcement::from(d);
-        assert_eq!(a.address, "192.168.1.172");
+        assert_eq!(a.address, "192.168.1.50");
         assert_eq!(a.driver, "control4_ea1.c4i");
         assert!(a.is_controller());
     }

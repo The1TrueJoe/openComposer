@@ -44,7 +44,7 @@ const fresh = typeof location !== "undefined" && new URLSearchParams(location.se
 const project: MProject = seedProject();
 const config: Config = {
   directors: fresh ? [] : structuredClone(DIRECTORS),
-  active_director: fresh ? null : "d-telaak",
+  active_director: fresh ? null : "d-main",
   mcp: { port: 7710, lan: true, token: "3f9a1c0e5d7b42a8c6e1f0b9d2a4c7e8f1a3b5c7d9e0f2a4" },
   agent: { provider: "claude", claude_path: null, codex_path: null, model: null },
   updates: { auto_check: true },
@@ -55,8 +55,8 @@ const update: UpdateStatus = {
 };
 let identity = fresh
   ? { loaded: false, unlocked: true, label: null as string | null, fingerprint: null as string | null, error: null as string | null }
-  : { loaded: true, unlocked: true, label: "client.pem (Telaak Integration)", fingerprint: "a4:9e:20:7c:1b:f3:58:d2:6a:0e", error: null };
-const connected = new Set<string>(fresh ? [] : ["d-telaak"]);
+  : { loaded: true, unlocked: true, label: "client.pem (Example Integration)", fingerprint: "a4:9e:20:7c:1b:f3:58:d2:6a:0e", error: null };
+const connected = new Set<string>(fresh ? [] : ["d-main"]);
 const approvals: Approval[] = fresh ? [] : [showcaseApproval(), agentApproval(), ...historyApprovals()];
 const waiting = new Map<string, (o: Outcome) => void>();
 const conversations: ConversationInfo[] = fresh ? [] : seedConversations();
@@ -238,6 +238,7 @@ function describe(op: Op): string {
     case "install_driver": return `Install driver file ${op.filename} from ${op.source}`;
     case "update_driver": return `Update driver ${op.filename} from ${op.source}${op.restart ? "; Director will restart" : ""}`;
     case "remove_driver_file": return `Delete driver file ${op.filename} from the controller`;
+    case "start_os_update": return `Update ${op.changes.length ? op.changes.join(", ") : "devices"} to OS ${op.release}; they restart`;
     case "run_action": return `Run action “${op.command}” on ${n(op.device)}`;
     case "zigbee_control":
       switch (op.action.zigbee) {
@@ -364,6 +365,7 @@ function predict(ops: Op[]): Change[] {
       case "install_driver":
       case "update_driver":
       case "remove_driver_file":
+      case "start_os_update":
       case "run_action":
       case "send_command":
       case "zigbee_control":
@@ -477,6 +479,8 @@ function apply(op: Op): number[] {
     case "run_action":
       return [];
     case "zigbee_control":
+      return [];
+    case "start_os_update":
       return [];
     case "load_project":
       return [];
@@ -1162,7 +1166,7 @@ async function designTurn(c: ConversationInfo, text: string) {
       "Try *“show me the Theater Receiver's connections”* or *“rename this to …”*.",
     ].join("\n"));
   } else {
-    await stream(c, "Nothing is selected, so I looked at the whole project: **Telaak House** has 4 rooms and 10 devices. Name something — *“show me the Bedroom TV”* — and I'll bring it up.");
+    await stream(c, "Nothing is selected, so I looked at the whole project: **Main House** has 4 rooms and 10 devices. Name something — *“show me the Bedroom TV”* — and I'll bring it up.");
   }
   c.busy = false;
   c.cost_usd += 0.0039;
@@ -1514,7 +1518,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     case "import_identity_p12": {
       await sleep(300);
       const file = String(a.cert ?? a.path).split(/[\\/]/).pop();
-      identity = { loaded: true, unlocked: true, label: `${file} (Telaak Integration)`, fingerprint: "a4:9e:20:7c:1b:f3:58:d2:6a:0e", error: null };
+      identity = { loaded: true, unlocked: true, label: `${file} (Example Integration)`, fingerprint: "a4:9e:20:7c:1b:f3:58:d2:6a:0e", error: null };
       return null;
     }
     case "add_director": {
@@ -1580,7 +1584,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       if (stock && a.password) throw `could not open ${stock}: MAC tag mismatch`;
       if (!paths.some((p) => /\.(pem|crt|cer|p12|pfx)$/i.test(p))) throw `no certificate in ${paths.join(", ")}; choose a certificate (.pem with its .key) or a .p12`;
       await sleep(300);
-      identity = { loaded: true, unlocked: true, label: `${paths[0].split(/[\\/]/).pop()} (Telaak Integration)`, fingerprint: "a4:9e:20:7c:1b:f3:58:d2:6a:0e", error: null };
+      identity = { loaded: true, unlocked: true, label: `${paths[0].split(/[\\/]/).pop()} (Example Integration)`, fingerprint: "a4:9e:20:7c:1b:f3:58:d2:6a:0e", error: null };
       return null;
     }
     case "discover_certs":
