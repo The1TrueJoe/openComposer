@@ -210,7 +210,8 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Put a driver file on the controller so devices can use it. The file comes from \
-        `path:<absolute path>`, `backup:<library file>` or `director:<another Director>`. Needs approval.",
+        `path:<absolute path>`, `backup:<library file>`, `director:<another Director>` or `online` (Control4's \
+        driver database, checksum verified, as Composer downloads a driver). Needs approval.",
         annotations(read_only_hint = false, destructive_hint = false))]
     async fn install_driver(&self, Parameters(a): Parameters<InstallDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} from {}", a.filename, a.from);
@@ -219,7 +220,8 @@ impl OpenComposerMcp {
 
     #[tool(description = "Replace a driver that devices already use with a newer file, as Composer's Update Driver does. \
         The controller's Driver Update agent is asked first; if versions are equal or older nothing happens unless force=true. \
-        The file comes from `path:<absolute path>`, `backup:<library file>` or `director:<another Director>`. Needs approval \
+        The file comes from `path:<absolute path>`, `backup:<library file>`, `director:<another Director>` or \
+        `online` (Control4's driver database, checksum verified). Needs approval \
         (a restore point is made). Returns the agent's evaluation and the installed version a few seconds later; with \
         wait_secs it waits through any Director restart until every device running the file (and `also` files) reports \
         the new version, and returns them.",
@@ -277,8 +279,9 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Add a device to a room from a driver file, installing the file first when the controller \
-        doesn't have it (from the library or another Director) and optionally identifying it on the network — one \
-        approval. Use this rather than propose_changes when adding drivers.",
+        doesn't have it (from the library, another Director or Control4's driver database, checksum verified, as \
+        Composer does) and optionally identifying it on the network — one approval. Use this rather than \
+        propose_changes when adding drivers.",
         annotations(read_only_hint = false, destructive_hint = false))]
     async fn add_driver(&self, Parameters(a): Parameters<AddDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.filename, a.room);
