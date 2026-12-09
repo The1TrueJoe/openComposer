@@ -49,6 +49,49 @@ function movePeerOps(from: Conn, to: Conn, peer: Peer): Op[] {
   return [disconnectOp(from.owner.id, from.def.id, from.def.role, peer), connectOp(toRow, peerRow)];
 }
 
+// ---- optimistic edits ------------------------------------------------------------------------
+// A connection edit paints straight away and is reconciled when the project refetch catches up
+// (then the pending entry is dropped) or rolled back if the change is refused.
+
+/** A peer shown before the controller confirms it carries a transient in-flight flag. */
+type DisplayPeer = Peer & { pending?: boolean };
+type Side = { device: number; binding: number };
+/** An unconfirmed add/remove on one binding's own side. */
+interface Pending { id: string; kind: "add" | "remove"; owner: Side; peer: DisplayPeer; rev: number }
+/** Apply an edit optimistically: the ops to send, and the overlay to show until they land. */
+type Propose = (ops: Op[], pends: Omit<Pending, "id" | "rev">[]) => ReturnType<Shell["propose"]>;
+
+const peerFromRow = (row: ConnectionRow): DisplayPeer => ({
+  device: { id: row.device.id, name: row.device.name },
+  binding: row.connection.id, connection: row.connection.name, classes: row.connection.classes, pending: true,
+});
+
+/** One binding's peers to show: real peers, plus pending adds, minus pending removes. */
+function overlayPeers(owner: Side, peers: Peer[], pending: Pending[]): Peer[] {
+  let out = peers;
+  for (const p of pending) {
+    if (p.owner.device !== owner.device || p.owner.binding !== owner.binding) continue;
+    if (p.kind === "remove") out = out.filter((q) => !samePeer(q, p.peer));
+    else if (!out.some((q) => samePeer(q, p.peer))) out = [...out, p.peer];
+  }
+  return out;
+}
+
+let pendingSeq = 0;
+const newId = () => `p${++pendingSeq}`;
+
+/** Holds the unconfirmed edits and overlays them on a connection's peers until the refetch agrees. */
+function usePending(rev: number) {
+  const [list, setList] = useState<Pending[]>([]);
+  const add = (es: Omit<Pending, "id" | "rev">[]): string[] => {
+    const made = es.map((e) => ({ ...e, id: newId(), rev }));
+    setList((l) => [...l, ...made]);
+    return made.map((m) => m.id);
+  };
+  const drop = (ids: string[]) => setList((l) => (ids.length ? l.filter((p) => !ids.includes(p.id)) : l));
+  return { list, add, drop };
+}
+
 export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shell; onSelect: (id: number) => void }) {
   const conns: Conn[] = useMemo(() => {
     const owners: (Owner & { connections: ConnectionDef[] })[] = [
@@ -67,11 +110,43 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
   // The pill being dragged to re-point a connection. Kept here (not in the table) because the
   // pills live in a column cell: the rows read it to light up as drop targets.
   const [drag, setDrag] = useState<DragPeer | null>(null);
-  const sel = conns.find((c) => c.key === picked) ?? conns[0] ?? null;
+  const pend = usePending(shell.rev);
+
+  // Overlay the unconfirmed edits so a change shows the instant it's made, before the controller
+  // round-trip and the refetch land.
+  const viewConns = useMemo(() => (pend.list.length
+    ? conns.map((c) => {
+        const peers = overlayPeers({ device: c.owner.id, binding: c.def.id }, c.def.connected_to, pend.list);
+        return peers === c.def.connected_to ? c : { ...c, def: { ...c.def, connected_to: peers } };
+      })
+    : conns), [conns, pend.list]);
+  // Drop a pending edit once the real project reflects it (checked against the un-overlaid conns),
+  // or when it's two refetches stale; refusals are rolled back by `propose` below.
+  useEffect(() => {
+    const done = pend.list.filter((p) => {
+      const real = conns.find((c) => c.owner.id === p.owner.device && c.def.id === p.owner.binding);
+      const shown = real?.def.connected_to.some((q) => samePeer(q, p.peer)) ?? false;
+      return (p.kind === "add" ? shown : !!real && !shown) || shell.rev - p.rev >= 2;
+    }).map((p) => p.id);
+    pend.drop(done);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conns, shell.rev]);
+
+  const sel = viewConns.find((c) => c.key === picked) ?? viewConns[0] ?? null;
   const proxies = new Set(conns.map((c) => c.owner.id)).size > 1;
   const why = shell.writable ? undefined : `${shell.director?.name ?? "This Director"} is read-only`;
 
-  const disconnect = (c: Conn, p: Peer) => shell.propose([disconnectOp(c.owner.id, c.def.id, c.def.role, p)]);
+  // Apply an edit optimistically: show `pends` now, send `ops`, and undo the overlay only if the
+  // change is refused — a success is cleared by the refetch reconciler above, with no flash.
+  const propose = (ops: Op[], pends: Omit<Pending, "id" | "rev">[]) => {
+    const ids = pend.add(pends);
+    const r = shell.propose(ops);
+    void r.then((o) => { if (!o || o.status !== "applied") pend.drop(ids); }, () => pend.drop(ids));
+    return r;
+  };
+
+  const disconnect = (c: Conn, p: Peer) =>
+    propose([disconnectOp(c.owner.id, c.def.id, c.def.role, p)], [{ kind: "remove", owner: { device: c.owner.id, binding: c.def.id }, peer: p }]);
 
   const col = connCol;
   const columns = useMemo(() => [
@@ -100,21 +175,27 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
         if (!c.def.connected_to.length) return <span className="dim">—</span>;
         return (
           <span className="chips">
-            {c.def.connected_to.map((p, i) => (
-              <span key={i} className={cx("chip peer", shell.writable && "grab")}
-                    draggable={shell.writable || undefined}
-                    title={shell.writable ? "Drag onto another binding to move this connection" : undefined}
-                    onDragStart={shell.writable ? (e) => { setDrag({ from: c, peer: p }); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.key); } : undefined}
-                    onDragEnd={shell.writable ? () => setDrag(null) : undefined}>
-                {p.classes[0] && <ConnIcon cls={p.classes[0]} size={12} />}
-                <button className="link" onClick={(e) => { e.stopPropagation(); onSelect(p.device.id); }}>{p.device.name} › {p.connection ?? `#${p.binding}`}</button>
-                {shell.writable && (
-                  <Tip text="Disconnect">
-                    <button className="chip-x" aria-label="Disconnect" onClick={(e) => { e.stopPropagation(); void disconnect(c, p); }}><Unlink size={11} strokeWidth={1.8} /></button>
-                  </Tip>
-                )}
-              </span>
-            ))}
+            {c.def.connected_to.map((p, i) => {
+              // A pill that's still unconfirmed: shown at once, but not draggable or removable until
+              // the controller confirms it.
+              const inFlight = (p as DisplayPeer).pending === true;
+              const live = shell.writable && !inFlight;
+              return (
+                <span key={i} className={cx("chip peer", live && "grab", inFlight && "pending")}
+                      draggable={live || undefined}
+                      title={inFlight ? "Applying…" : live ? "Drag onto another binding to move this connection" : undefined}
+                      onDragStart={live ? (e) => { setDrag({ from: c, peer: p }); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.key); } : undefined}
+                      onDragEnd={live ? () => setDrag(null) : undefined}>
+                  {p.classes[0] && <ConnIcon cls={p.classes[0]} size={12} />}
+                  <button className="link" onClick={(e) => { e.stopPropagation(); onSelect(p.device.id); }}>{p.device.name} › {p.connection ?? `#${p.binding}`}</button>
+                  {live && (
+                    <Tip text="Disconnect">
+                      <button className="chip-x" aria-label="Disconnect" onClick={(e) => { e.stopPropagation(); void disconnect(c, p); }}><Unlink size={11} strokeWidth={1.8} /></button>
+                    </Tip>
+                  )}
+                </span>
+              );
+            })}
           </span>
         );
       },
@@ -123,19 +204,22 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
 
   if (!conns.length) return <p className="empty pad">{d.name} has no connections.</p>;
 
-  const move = (from: Conn, to: Conn, peer: Peer) => shell.propose(movePeerOps(from, to, peer));
+  const move = (from: Conn, to: Conn, peer: Peer) => propose(movePeerOps(from, to, peer), [
+    { kind: "remove", owner: { device: from.owner.id, binding: from.def.id }, peer },
+    { kind: "add", owner: { device: to.owner.id, binding: to.def.id }, peer: { ...peer, pending: true } },
+  ]);
 
   return (
     <div className="conn-split">
       <Panes id="connections" orientation="vertical">
         <MainPane id="mine" minSize={90}>
-          <GroupedTable data={conns} columns={columns} label={`${d.name}'s connections`} selected={sel?.key ?? null}
+          <GroupedTable data={viewConns} columns={columns} label={`${d.name}'s connections`} selected={sel?.key ?? null}
                         onSelect={(c) => setPicked(c.key)} drag={drag} onMove={shell.writable ? move : undefined} />
         </MainPane>
         <Grip />
         <CollapsibleBottomPane id="ends" defaultSize="55%" minSize={130} maxSize="85%" collapsedSize={34}>
           {({ collapsed, toggle }) => sel && (
-            <Endpoints key={sel.key} c={sel} room={d.room} family={family} shell={shell} onSelect={onSelect} why={why}
+            <Endpoints key={sel.key} c={sel} room={d.room} family={family} shell={shell} propose={propose} onSelect={onSelect} why={why}
                        collapsed={collapsed} onToggle={toggle} />
           )}
         </CollapsibleBottomPane>
@@ -327,7 +411,7 @@ interface End {
   status: 0 | 1 | 2;
 }
 
-function Endpoints({ c, room, family, shell, onSelect, why, collapsed, onToggle }: { c: Conn; room: string | null; family: Set<number>; shell: Shell; onSelect: (id: number) => void; why?: string; collapsed: boolean; onToggle: () => void }) {
+function Endpoints({ c, room, family, shell, propose, onSelect, why, collapsed, onToggle }: { c: Conn; room: string | null; family: Set<number>; shell: Shell; propose: Propose; onSelect: (id: number) => void; why?: string; collapsed: boolean; onToggle: () => void }) {
   const all = useLoad(() => api.connections(), [shell.rev]);
   const [roomF, setRoomF] = useState(ALL);
   const [classF, setClassF] = useState(ALL);
@@ -356,9 +440,11 @@ function Endpoints({ c, room, family, shell, onSelect, why, collapsed, onToggle 
   const filtered = roomF !== ALL || classF !== ALL || !!q;
 
   const act = (e: End) => {
-    if (e.here) return void shell.propose([disconnectOp(c.owner.id, c.def.id, c.def.role, e.here)]);
+    if (e.here) return void propose([disconnectOp(c.owner.id, c.def.id, c.def.role, e.here)],
+      [{ kind: "remove", owner: { device: c.owner.id, binding: c.def.id }, peer: e.here }]);
     if (full || e.takenBy || !shell.writable) return;
-    void shell.propose([connectOp(from, e.row)]);
+    void propose([connectOp(from, e.row)],
+      [{ kind: "add", owner: { device: c.owner.id, binding: c.def.id }, peer: peerFromRow(e.row) }]);
   };
 
   const col = endCol;
