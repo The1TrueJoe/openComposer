@@ -931,7 +931,7 @@ function mockSwapPlan(old: number, next: number, overrides: SwapOverride[]): Swa
   };
 }
 
-function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string): Promise<Outcome> {
+function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string, review = false): Promise<Outcome> {
   if (!ops.length) throw "no changes were given";
   const d = config.directors.find((x) => x.id === config.active_director);
   if (!d) throw "no Director is set up — add one in Directors";
@@ -946,6 +946,14 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
     drivers: ops.flatMap((o) => o.op === "install_driver" || o.op === "update_driver" ? [mockDriverFile(o.filename, o.source)] : []),
   };
   approvals.unshift(a);
+  // The user's own UI actions apply straight away (as a trusted "auto" Director does); only an
+  // agent's change, or a reviewed batch (undo, driver swap, scene import), waits for its card.
+  const auto = (d.mode === "auto" || source === "You (openComposer)") && !review;
+  if (auto) {
+    const done = new Promise<Outcome>((resolve) => waiting.set(a.id, resolve));
+    void decide(a.id, true, null);
+    return done;
+  }
   emit("approval", a);
   emit("attention", { kind: "approval", id: a.id, title: a.descriptions[0] ?? null });
   return new Promise((resolve) => waiting.set(a.id, resolve));
@@ -1021,7 +1029,7 @@ async function undoChange(id: string): Promise<Outcome> {
   if (a.undo?.undone_by) throw "this change was already undone";
   const ops = undoOps.get(id) ?? [];
   if (!ops.length) throw "nothing in this change can be undone with changes; load its restore point instead";
-  const r = await propose(ops, `Undo “${a.descriptions[0] ?? "a change"}”`, "You (openComposer)", undefined, id);
+  const r = await propose(ops, `Undo “${a.descriptions[0] ?? "a change"}”`, "You (openComposer)", undefined, id, true);
   if (r.status === "applied" && a.undo) {
     a.undo.undone_by = r.approval_id;
     emit("approval", a);
@@ -1368,7 +1376,7 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "apply_driver_swap": {
       const plan = mockSwapPlan(Number(a.old), Number(a.new), (a.overrides as SwapOverride[]) ?? []);
       const ops: Op[] = plan.renames.map(([id, name]) => ({ op: "rename_item", id, name }));
-      return propose(ops, `Swap “${plan.old_name}” onto “${plan.new_name}”`, "You (openComposer)");
+      return propose(ops, `Swap “${plan.old_name}” onto “${plan.new_name}”`, "You (openComposer)", undefined, undefined, true);
     }
     case "propose_changes": {
       log("You (openComposer)", "propose_changes", `${(a.ops as Op[]).length} ops`);
@@ -1438,7 +1446,7 @@ async function act(name: string, a: Args): Promise<unknown> {
       const agent = [...project.items.values()].find((i) => i.driver?.includes("adv_lighting"));
       if (!agent) throw "this project has no Advanced Lighting agent";
       const ops: Op[] = SCENE_FILE.scenes.map((s) => ({ op: "add_lighting_scene", agent: agent.id, name: s.name }));
-      const r = await propose(ops, `Import ${SCENE_FILE.scenes.length} lighting scene from ${SCENE_FILE.project}`, "You (openComposer)");
+      const r = await propose(ops, `Import ${SCENE_FILE.scenes.length} lighting scene from ${SCENE_FILE.project}`, "You (openComposer)", undefined, undefined, true);
       return { ...r, added: SCENE_FILE.scenes.map((s) => s.name), updated: [], unmatched: ["“Kitchen / Pendants” in “Dinner”: no light of that name here"] };
     }
     case "load_backup":

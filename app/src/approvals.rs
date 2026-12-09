@@ -340,8 +340,12 @@ async fn propose_with(
     };
     app.approvals.all.lock().unwrap().push(approval.clone());
 
-    // A trusted ("auto") Director applies without a card; others pause for an approval.
-    let (approved, note) = if saved.mode == AccessMode::Auto && !always_ask {
+    // The user's own UI actions apply straight away, as a trusted ("auto") Director does; an
+    // agent's change waits for its approval card — the card is there to review what an agent
+    // proposed, not what the user did themselves. The `always_ask` batches (an undo, a driver
+    // swap, a scene import) still show a card first so their diff can be checked, whoever asked.
+    let from_ui = source == crate::commands::UI_SOURCE;
+    let (approved, note) = if (saved.mode == AccessMode::Auto || from_ui) && !always_ask {
         (true, None)
     } else {
         let (tx, rx) = oneshot::channel();

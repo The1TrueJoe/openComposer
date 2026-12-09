@@ -102,6 +102,28 @@ export function BottomPane({ id, defaultSize = 220, minSize = 80, maxSize = "85%
   return <Panel id={id} className="pane-cell" defaultSize={defaultSize} minSize={minSize} maxSize={maxSize}>{children}</Panel>;
 }
 
+/** A bottom section that can fold to a slim bar (`collapsedSize` px) and back, driven from its
+ *  own content: the child is a render function given `collapsed` and a `toggle`, so the fold
+ *  control can live in the content's own header. Sizes work like `BottomPane`. */
+export function CollapsibleBottomPane({ id, defaultSize = 220, minSize = 80, maxSize = "85%", collapsedSize = 34, children }: {
+  id: string;
+  defaultSize?: number | string;
+  minSize?: number | string;
+  maxSize?: number | string;
+  collapsedSize?: number;
+  children: (api: { collapsed: boolean; toggle: () => void }) => React.ReactNode;
+}) {
+  const ref = usePanelRef();
+  const [collapsed, setCollapsed] = useState(false);
+  const toggle = () => (collapsed ? ref.current?.expand() : ref.current?.collapse());
+  return (
+    <Panel id={id} className="pane-cell" collapsible collapsedSize={collapsedSize} defaultSize={defaultSize} minSize={minSize} maxSize={maxSize}
+           panelRef={ref} onResize={(s) => setCollapsed(s.inPixels <= collapsedSize + 2)}>
+      {children({ collapsed, toggle })}
+    </Panel>
+  );
+}
+
 /** A list with an optional detail under it — the picked driver, the picked device — split by a
  *  grip and remembered under `id`. The list keeps its place in the tree whether or not the
  *  detail shows, so it keeps its scroll and focus when something is picked. */
