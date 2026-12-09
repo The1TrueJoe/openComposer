@@ -814,6 +814,12 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 },
                 Err(e) => Err(e.to_string()),
             },
+            Op::StartOsUpdate { agent, release, catalog, .. } => session
+                .director
+                .start_os_update(*agent, release, catalog)
+                .await
+                .map(|_| Applied { created: vec![], notes: vec![format!("asked the Update Manager agent to install {release}")] })
+                .map_err(|e| e.to_string()),
             _ => op.apply(&session.director, catalog.as_ref().and_then(|c| c4::ops::template_for(c, op))).await.map_err(|e| e.to_string()),
         };
         match result {

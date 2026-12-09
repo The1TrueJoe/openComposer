@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn candidate_ladder_order() {
         use crate::dialect::TakeoverEra;
-        let mac = "00:0F:FF:1F:35:65";
+        let mac = "00:0F:FF:00:00:01";
 
         // Derived era, dealer pw + a Control4 MAC: dealer, then derived, then factory.
         let c = candidates(TakeoverEra::Derived, Some("dealerpw"), Some(mac));

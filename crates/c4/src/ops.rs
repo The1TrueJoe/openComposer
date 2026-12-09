@@ -260,6 +260,11 @@ pub enum Op {
         #[schemars(skip)]
         bytes: Vec<u8>,
     },
+    /// Have the Update Manager agent install controller OS `release` from the catalog at
+    /// `catalog` (see [`crate::updates`]). Devices already on it are left alone; the rest
+    /// update and reboot. `changes` names them for the approval card. Changes no project data,
+    /// but gets a restore point: Composer saves a backup before an update too.
+    StartOsUpdate { agent: u32, release: String, catalog: String, changes: Vec<String> },
     /// Manage the Zigbee mesh (permit-join, remove a node, flash an access point). Changes
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`crate::zigbee`].
@@ -476,6 +481,9 @@ impl Op {
                     if using == 1 { "s" } else { "" },
                     if *restart { "; Director will restart" } else { "" }
                 )
+            }
+            Op::StartOsUpdate { release, changes, .. } => {
+                format!("Update {} to OS {release}; they restart", if changes.is_empty() { "devices".to_string() } else { changes.join(", ") })
             }
             Op::LoadProject { label, .. } => format!("Replace the whole project with {label}"),
         }
@@ -782,7 +790,7 @@ impl Op {
                 p.item(*keypad).ok_or(OpError::NoSuchItem(*keypad))?;
                 change.validate().map_err(OpError::BadAgentChange)?;
             }
-            Op::InstallDriver { .. } | Op::UpdateDriver { .. } => {}
+            Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::StartOsUpdate { .. } => {}
             Op::RemoveDriverFile { filename } => {
                 if !is_driver_file_name(filename) {
                     return Err(OpError::BadDriverFile(filename.clone()));
@@ -948,6 +956,8 @@ impl Op {
             Op::KeypadButton { keypad, change } => change.calls(*keypad),
             // Sent by the app: the file goes over the web API, then the agent call is async.
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::RemoveDriverFile { .. } => vec![],
+            // Async, so `Director::start_os_update` sends it rather than `send_calls`.
+            Op::StartOsUpdate { .. } => vec![],
             Op::LoadProject { xml, .. } => {
                 let body = xml.trim_start();
                 let body = match body.strip_prefix("<?xml") {

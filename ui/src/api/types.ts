@@ -652,6 +652,8 @@ export type Op =
   | { op: "remove_driver_file"; filename: string }
   /** Only ever produced by `update_driver`: replaces a driver devices already run. */
   | { op: "update_driver"; filename: string; source: string; agent: number; restart: boolean }
+  /** Only ever produced by `start_os_update`: the controller installs `release` on devices not on it. */
+  | { op: "start_os_update"; agent: number; release: string; catalog: string; changes: string[] }
   /** Only ever produced by `load_backup`; the XML is not serialized back. */
   | { op: "load_project"; label: string };
 

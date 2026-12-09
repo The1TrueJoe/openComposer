@@ -5,8 +5,8 @@
   commits or PR text (`.claude/settings.json` turns Claude Code's off). Squash-merge outside PRs
   with an explicit message so their trailers don't reach `main`.
 - **Never write to a real controller without the owner's explicit OK.** Develop and test
-  writes against the Windows Virtual Director (`optiplex.local`, OS 3.3.3). The real EA-1
-  (`192.168.1.172`) is read-only unless the owner says otherwise.
+  writes against the Windows Virtual Director (`vd.local`, OS 3.3.3). The real EA-1
+  (`192.168.1.50`) is read-only unless the owner says otherwise.
 - Never commit certificates, keys, project data or Control4's code/logs. `poc/out*`,
   `*.pem`, `*.key`, `*.p12` are ignored; keep it that way.
 - Before you say it works, run it, and say what you could not verify.
@@ -36,7 +36,7 @@ npm --prefix ui run build
 ```
 Live, read-only smoke test (needs a client cert the controller trusts):
 ```bash
-C4_CERT=client.pem C4_KEY=client.key cargo run -p c4 --example live -- optiplex.local 192.168.1.172
+C4_CERT=client.pem C4_KEY=client.key cargo run -p c4 --example live -- vd.local 192.168.1.50
 ```
 Headless MCP server for end-to-end tests (auto-approves writes on the first host only —
 point it at the Virtual Director). It listens on loopback only and writes its token and web UI
@@ -44,7 +44,7 @@ key to `mcp-token` and `webui-key` (mode 0600) in `OPENCOMPOSER_DATA`. `C4_P12`/
 replace the PEM pair, `OC_WRITES=read-only` makes every host read-only, and pinned fingerprints
 are kept between runs:
 ```bash
-OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --example headless -- optiplex.local 192.168.1.172
+OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --example headless -- vd.local 192.168.1.50
 ```
 
 ## Known gaps
@@ -59,7 +59,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 - Driver files go through the controller's web API (`crates/c4/src/broker.rs`): a token
   from `POST /api/v1/localjwt` over mutual TLS, then `/api/v1/drivers/files/<name>`.
   Verified on the Virtual Director (its API is loopback-only; the harness reaches it with
-  `ssh -L 18443:127.0.0.1:8443 admin@optiplex.local` and `VIRTUAL_WEB_API=127.0.0.1:18443`).
+  `ssh -L 18443:127.0.0.1:8443 admin@vd.local` and `VIRTUAL_WEB_API=127.0.0.1:18443`).
   Not yet used against the real EA-1. Backups still lack mm.db / identity.db / images
   (served over SMB by the controller).
 - Programming (`crates/c4/src/program.rs`): commands, If/While on a device conditional or a
@@ -149,6 +149,17 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   release); the channel is read from the version, and dev builds compare by that number. The
   `updater-manifest` job writes `latest.json` after all builds. Local builds make no updater
   artifacts, so they need no key. Checks at launch and every 6 h; installing waits for a click.
+- OS updates (`crates/c4/src/updates.rs`, `os_updates`, `start_os_update`): the Update Manager
+  agent (`control4_agent_updatemanager.c4i`) reports each device (`GET_DEVICES_STATUS` →
+  `device_status` events) and installs a release (`START_UPDATE` with `VERSION` and the
+  catalog's `URL`, async, an `Op` like any write) on every device not already on it, then
+  reboots them; it answers in `<updateagent>` events, which `UiLog` keeps. Releases come from
+  Control4's anonymous catalogs (`Updates2x` to 3.4.3, `Updates2x-experience` 4.0–4.3), asked
+  with the controller's full version (`…-res`), as Composer does. Composer asks with the
+  controller's identity and Control4 gates some releases; we don't, and the controller fetches
+  the release itself. Seen from Composer: the agent refused `START_UPDATE` with "component
+  operation in progress" until the controller was rebooted. Not yet sent by openComposer. Not
+  done: 2026.x, listed only as `+Composer`.
 - Driver swap (`crates/c4/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
   Swap driver…): moves one device's wiring, same-named settings and name onto a device running a
   different driver. Two approvals: add the new device, then one card that unwires the old, wires

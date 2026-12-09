@@ -14,7 +14,7 @@
 //!   1. The management set is published next to the Composer installers at a fixed URL,
 //!      `https://update2.control4.com/release/<ver>-res+Composer/win/Drivers-<ver>-res.exe`
 //!      (the `Drivers-` sibling of the `ComposerPro-*`/`ComposerHE-*` packages). It can also be
-//!      resolved from the `Updates2x` SOAP catalog, which additionally returns an MD5 `Checksum`.
+//!      resolved from the update catalog (`c4::updates`), which additionally returns an MD5 `Checksum`.
 //!   2. GET it anonymously and, when a checksum is known, verify MD5.
 //!   3. The file is a **Windows Inno Setup `.exe`** wrapping the controller-side
 //!      `Agents/Director/Drivers` tree. To stay cross-platform we **never execute it**: we extract
@@ -27,11 +27,8 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+pub use c4::updates::{Package, https_url};
 
-/// Control4's update-catalog SOAP endpoint, and the beta fallback.
-pub const UPDATES_ENDPOINT: &str = "https://services.control4.com/Updates2x/v2_0/Updates.asmx";
-pub const UPDATES_ENDPOINT_BETA: &str = "https://services.control4.com/Updates2x-external/v2_0/Updates.asmx";
 /// Where the package files themselves are served (same host as the Composer installers).
 pub const UPDATE_FILES_HOST: &str = "https://update2.control4.com";
 
@@ -126,14 +123,6 @@ pub fn is_driver_package(name: &str) -> bool {
     name.starts_with("Drivers-")
 }
 
-/// Force a package URL to HTTPS (the catalog sometimes returns `http`).
-pub fn https_url(url: &str) -> String {
-    match url.strip_prefix("http://") {
-        Some(rest) => format!("https://{rest}"),
-        None => url.to_string(),
-    }
-}
-
 /// Verify downloaded bytes against an expected MD5 (hex, case-insensitive). An empty expected
 /// checksum means "not provided" and passes.
 pub fn verify_md5(name: &str, bytes: &[u8], expected_hex: &str) -> Result<(), FetchError> {
@@ -149,63 +138,16 @@ pub fn verify_md5(name: &str, bytes: &[u8], expected_hex: &str) -> Result<(), Fe
     Ok(())
 }
 
-/// One package in the update catalog.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-pub struct PackageEntry {
-    pub name: String,
-    pub url: String,
-    pub size: Option<u64>,
-    /// MD5, hex. Empty when the catalog didn't give one.
-    pub checksum: String,
-}
-
-/// The SOAP body for `GetPackagesByVersion(version)` against the `Updates2x` service. The exact
-/// request shape isn't verified live (optiplex blackholes `services.control4.com`), so the direct
-/// URL in [`package_exe_url`] is the primary path; this is here for callers that resolve through
-/// the catalog to obtain a `Checksum`.
-pub fn packages_by_version_body(version: &str) -> String {
-    format!(
-        concat!(
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
-            "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\">",
-            "<soap:Body><GetPackagesByVersion xmlns=\"http://services.control4.com/\">",
-            "<version>{}</version>",
-            "</GetPackagesByVersion></soap:Body></soap:Envelope>"
-        ),
-        xml_escape(version)
-    )
-}
-
-/// Parse a `GetPackagesByVersion` SOAP response into its packages. Tolerant of namespaces: it
-/// keys on local element names (`Package`, `Name`, `Url`, `Size`, `Checksum`).
-pub fn parse_packages(xml: &str) -> Vec<PackageEntry> {
-    let Ok(doc) = roxmltree::Document::parse(xml) else { return Vec::new() };
-    let field = |n: roxmltree::Node, tag: &str| {
-        n.children()
-            .find(|c| c.has_tag_name(tag) || c.tag_name().name() == tag)
-            .and_then(|c| c.text())
-            .unwrap_or_default()
-            .trim()
-            .to_string()
-    };
-    doc.descendants()
-        .filter(|n| n.tag_name().name() == "Package")
-        .map(|n| PackageEntry {
-            name: field(n, "Name"),
-            url: field(n, "Url"),
-            size: field(n, "Size").parse().ok(),
-            checksum: field(n, "Checksum"),
-        })
-        .collect()
+/// The release the catalog lists the management set under: `4.3.0.766043` → `4.3.0.766043-res+Composer`.
+pub fn composer_release_name(version: &str) -> String {
+    let v = version.strip_suffix("+Composer").unwrap_or(version);
+    let v = v.strip_suffix("-res").unwrap_or(v);
+    format!("{v}-res+Composer")
 }
 
 /// Pick the management-set entry (the `Drivers-` package) from a catalog listing.
-pub fn driver_package(entries: &[PackageEntry]) -> Option<&PackageEntry> {
+pub fn driver_package(entries: &[Package]) -> Option<&Package> {
     entries.iter().find(|e| is_driver_package(&e.name))
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 fn sanitize_version(version: &str) -> String {
@@ -229,8 +171,7 @@ fn sanitize_version(version: &str) -> String {
 #[derive(Clone, Debug, Default)]
 pub struct Control4UpdatesSource {
     /// Resolve the download URL (and MD5) through the SOAP catalog first, falling back to the
-    /// direct URL pattern. Off by default: the direct pattern is the verified path, and the
-    /// catalog request shape is not yet confirmed live.
+    /// direct URL pattern. Off by default: the direct pattern needs no extra round trip.
     pub use_catalog: bool,
 }
 
@@ -275,30 +216,21 @@ impl PackageSource for Control4UpdatesSource {
 }
 
 impl Control4UpdatesSource {
-    async fn resolve_from_catalog(&self, http: &reqwest::Client, version: &str) -> Result<PackageEntry, FetchError> {
-        let body = packages_by_version_body(version);
-        let mut last = String::new();
-        for endpoint in [UPDATES_ENDPOINT, UPDATES_ENDPOINT_BETA] {
-            match http
-                .post(endpoint)
-                .header("Content-Type", "text/xml; charset=utf-8")
-                .header("SOAPAction", "\"http://services.control4.com/GetPackagesByVersion\"")
-                .body(body.clone())
-                .send()
-                .await
-                .and_then(|r| r.error_for_status())
-            {
-                Ok(resp) => {
-                    let xml = resp.text().await.map_err(|e| FetchError::Catalog(e.to_string()))?;
-                    if let Some(entry) = driver_package(&parse_packages(&xml)) {
-                        return Ok(entry.clone());
-                    }
-                    return Err(FetchError::NoDriverPackage { version: version.to_string() });
-                }
-                Err(e) => last = e.to_string(),
+    async fn resolve_from_catalog(&self, http: &reqwest::Client, version: &str) -> Result<Package, FetchError> {
+        use c4::updates::{Catalog, ENDPOINT, ENDPOINT_BETA, ENDPOINT_EXPERIENCE};
+        let release = composer_release_name(version);
+        let mut last = None;
+        // A catalog that doesn't list the release answers with an empty list.
+        for endpoint in [ENDPOINT, ENDPOINT_EXPERIENCE, ENDPOINT_BETA] {
+            match Catalog::at(http.clone(), endpoint).packages(&release).await {
+                Ok(list) => match driver_package(&list) {
+                    Some(entry) => return Ok(entry.clone()),
+                    None => last = Some(FetchError::NoDriverPackage { version: version.to_string() }),
+                },
+                Err(e) => last = Some(FetchError::Catalog(e.to_string())),
             }
         }
-        Err(FetchError::Catalog(last))
+        Err(last.unwrap_or_else(|| FetchError::NoDriverPackage { version: version.to_string() }))
     }
 }
 

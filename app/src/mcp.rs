@@ -293,6 +293,23 @@ impl OpenComposerMcp {
         self.run("download_logs", String::new(), actions::download_logs(&self.app, a)).await
     }
 
+    #[tool(description = "The system's controllers and touch screens with their OS versions and update state, the \
+        controller OS releases Control4's update catalogs offer, and which devices each would update. Read-only.",
+        annotations(read_only_hint = true))]
+    async fn os_updates(&self, Parameters(a): Parameters<OsUpdatesArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.release.clone().unwrap_or_default();
+        self.run("os_updates", s, actions::os_updates(&self.app, a)).await
+    }
+
+    #[tool(description = "Install a controller OS release from os_updates' `available` on every device not already on \
+        it, as Composer's Update Manager does. Needs approval; the devices download it, update and restart, and \
+        can't be taken back to the old version from here. Returns once the agent accepts or refuses it.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn start_os_update(&self, Parameters(a): Parameters<StartOsUpdateArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.release.clone();
+        self.run("start_os_update", s, actions::start_os_update(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
         annotations(read_only_hint = true))]
     async fn library_drivers(&self) -> Result<CallToolResult, McpError> {

@@ -1,5 +1,5 @@
 //! Control4 Director client: protocol, project model, semantic diff, `.c4p` backups,
-//! SDDP discovery and the online driver database.
+//! SDDP discovery, the online driver database and the OS update catalog.
 //!
 //! Nothing here knows about the desktop app or MCP; `app/` builds on it.
 
@@ -33,6 +33,7 @@ pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"))
 pub mod takeover;
 pub mod ui_events;
 pub mod undo;
+pub mod updates;
 pub mod variable_events;
 pub mod zigbee;
 

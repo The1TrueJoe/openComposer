@@ -1173,6 +1173,9 @@ pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<
     if a.ops.iter().any(|o| matches!(o, Op::InstallDriver { .. })) {
         return Err(AppError::Other("use install_driver to put a driver file on a controller".into()));
     }
+    if a.ops.iter().any(|o| matches!(o, Op::StartOsUpdate { .. })) {
+        return Err(AppError::Other("use start_os_update to update controllers and touch screens".into()));
+    }
     let r = approvals::propose(app, a.director.as_deref(), a.ops, a.reason, source).await?;
     Ok(outcome(&r))
 }
@@ -1392,6 +1395,192 @@ pub async fn download_logs(app: &Arc<App>, a: DownloadLogsArgs) -> AppResult<Val
     };
     std::fs::write(&path, &bytes).map_err(|e| AppError::Other(format!("can't save {}: {e}", path.display())))?;
     Ok(json!({ "path": path.display().to_string(), "name": name, "kb": (bytes.len() as u64).div_ceil(1024), "files": files }))
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct OsUpdatesArgs {
+    /// Director id, name or host. Omit for the active Director.
+    #[serde(default)]
+    pub director: Option<String>,
+    /// A release from `available` to describe instead of the newest.
+    #[serde(default)]
+    pub release: Option<String>,
+}
+
+type Offered = (&'static str, &'static str, c4::updates::Release);
+
+/// The controller's OS as Composer asks the catalog about it: the agent's full string
+/// (`4.2.1.757028-res`) when it reported the controller. Without the suffix the catalog also
+/// lists `+Composer` builds.
+fn os_version(d: &c4::Director, devices: &[c4::updates::DeviceStatus]) -> String {
+    devices.iter().find(|s| s.id == d.info.device_id).map(|s| s.version.clone()).unwrap_or_else(|| d.info.version.clone())
+}
+
+/// The controller releases each catalog offers for the controller's OS, as Composer's Update
+/// Manager lists them (one catalog per its dropdown), newest first. Composer looks the list up
+/// with the controller's identity and Control4 may hold some releases back; this asks
+/// anonymously, so the controller has the last word when it fetches one.
+async fn offered(app: &Arc<App>, version: &str) -> AppResult<(Vec<Offered>, Vec<String>)> {
+    use c4::updates::{CONTROLLER_CATALOGS, Catalog, controller_releases};
+    // One catalog being down shouldn't hide what the other offers.
+    let (mut out, mut errors) = (Vec::new(), Vec::new());
+    for (label, endpoint) in CONTROLLER_CATALOGS {
+        match Catalog::at(app.http.clone(), endpoint).versions(version).await {
+            Ok(names) => out.extend(controller_releases(&names).into_iter().map(|r| (label, endpoint, r))),
+            Err(e) => errors.push(format!("{label}: {e}")),
+        }
+    }
+    if out.is_empty() && !errors.is_empty() {
+        return Err(AppError::Other(errors.join("; ")));
+    }
+    out.sort_by_key(|(_, _, r)| std::cmp::Reverse(r.version));
+    Ok((out, errors))
+}
+
+/// Every device the Update Manager agent updates (controllers, touch screens), as it reports them.
+async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4::updates::DeviceStatus>> {
+    let mark = d.ui.mark();
+    d.os_update_status(agent).await?;
+    // One `device_status` per device, all within a moment of the first.
+    let (_, came) = d.ui_replies(agent, mark, Some("device_status"), None, Duration::from_secs(10)).await;
+    if !came {
+        return Err(AppError::Other("the Update Manager agent didn't report its devices within 10 s; try again".into()));
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let mut out: Vec<c4::updates::DeviceStatus> = Vec::new();
+    for m in d.ui.since(agent, mark).iter().filter(|m| m.command == "device_status") {
+        if let Some(s) = c4::updates::DeviceStatus::from_params(&m.params) {
+            out.retain(|o| o.id != s.id);
+            out.push(s);
+        }
+    }
+    Ok(out)
+}
+
+/// The controller OS releases Control4's update catalogs offer this system, which of its devices
+/// each would update, and what the newest (or `release`) installs on each. Read-only.
+pub async fn os_updates(app: &Arc<App>, a: OsUpdatesArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
+    let info = &s.director.info;
+    // Without the agent (a Virtual Director) only the controller's own version is known.
+    let devices = match c4::updates::find_agent(p) {
+        Some(agent) => os_devices(&s.director, agent).await?,
+        None => vec![],
+    };
+    let (available, errors) = offered(app, &os_version(&s.director, &devices)).await?;
+    let name = |d: &c4::updates::DeviceStatus| p.name_of(d.id);
+    let updates = |r: &c4::updates::Release| devices.iter().filter(|d| d.changes_with(r)).map(name).collect::<Vec<_>>();
+
+    let chosen = match &a.release {
+        Some(want) => Some(
+            available
+                .iter()
+                .find(|(_, _, r)| &r.name == want)
+                .ok_or_else(|| AppError::Other(format!("{want} isn't offered for this controller; pick one from `available`")))?,
+        ),
+        None => available.first(),
+    };
+    let target = match chosen {
+        Some((label, endpoint, r)) => {
+            let catalog = c4::updates::Catalog::at(app.http.clone(), endpoint);
+            let models = c4::updates::summarize(&catalog.packages(&r.name).await.map_err(|e| AppError::Other(e.to_string()))?);
+            // `packages` null: the release has nothing for that model, so the agent can't update it.
+            let rows: Vec<Value> = devices
+                .iter()
+                .filter(|d| d.changes_with(r))
+                .map(|d| json!({ "device": name(d), "from": d.version, "packages": models.iter().find(|m| m.device == d.model) }))
+                .collect();
+            json!({ "release": r.name, "catalog": label, "updates": rows })
+        }
+        None => Value::Null,
+    };
+    let devices_json: Vec<Value> = devices
+        .iter()
+        .map(|d| json!({ "id": d.id, "name": name(d), "model": d.model, "address": d.address, "version": d.version, "online": d.online, "state": d.state }))
+        .collect();
+    Ok(json!({
+        "controller": { "version": info.version },
+        "devices": devices_json,
+        "available": available.iter().map(|(label, _, r)| json!({ "release": r.name, "catalog": label, "updates": updates(r) })).collect::<Vec<_>>(),
+        "target": target,
+        "catalog_errors": errors,
+    }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct StartOsUpdateArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// A release from os_updates' `available`, e.g. 4.2.1.757028-res.
+    pub release: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Seconds to wait for the agent to accept or refuse it, up to 120. Default 30.
+    #[serde(default = "thirty")]
+    pub wait_secs: u64,
+}
+
+fn thirty() -> u64 {
+    30
+}
+
+/// Install a controller OS release on the system's devices, as Composer's Update Manager does:
+/// the release must be one a catalog offers, from that catalog. Devices already on it are left
+/// alone. One approved change; the controller downloads and installs it and reboots the devices.
+pub async fn start_os_update(app: &Arc<App>, a: StartOsUpdateArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
+    let agent = c4::updates::find_agent(p).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be updated from here", c4::updates::AGENT_DRIVER))
+    })?;
+    let devices = os_devices(&s.director, agent).await?;
+    let (available, _) = offered(app, &os_version(&s.director, &devices)).await?;
+    let (_, catalog, release) = available
+        .iter()
+        .find(|(_, _, r)| r.name == a.release)
+        .ok_or_else(|| AppError::Other(format!("{} isn't offered for this controller; call os_updates for what is", a.release)))?;
+    if let Some(busy) = devices.iter().find(|d| d.state != "Idle") {
+        return Err(AppError::Other(format!("{} is {}; wait until it's idle", p.name_of(busy.id), busy.state.to_lowercase())));
+    }
+    let changes: Vec<String> = devices
+        .iter()
+        .filter(|d| d.changes_with(release))
+        .map(|d| format!("{} ({})", p.name_of(d.id), d.version.trim_end_matches("-res")))
+        .collect();
+    if changes.is_empty() {
+        return Ok(json!({ "status": "not_updated", "message": format!("Every device is already on {}.", release.name) }));
+    }
+    let op = Op::StartOsUpdate { agent, release: release.name.clone(), catalog: catalog.to_string(), changes };
+    let mark = s.director.ui.mark();
+    let r = approvals::propose(app, a.director.as_deref(), vec![op], a.reason, source).await?;
+    let mut out = outcome(&r);
+    if r.status != Status::Applied || a.wait_secs == 0 {
+        return Ok(out);
+    }
+    // The agent refuses at once with an `ERROR:` message, or says what it will fetch (`update_info`).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(a.wait_secs.min(120));
+    let (messages, error, started) = loop {
+        let got = s.director.ui.since(agent, mark);
+        let messages: Vec<String> = got.iter().filter(|m| m.command == "info_message").filter_map(|m| m.params.get("message").cloned()).collect();
+        let error = messages.iter().find(|m| m.starts_with("ERROR")).cloned();
+        let started = got.iter().any(|m| m.command == "update_info");
+        if error.is_some() || started || tokio::time::Instant::now() >= deadline {
+            break (messages, error, started);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    out["messages"] = json!(messages);
+    out["started"] = json!(started);
+    out["note"] = json!(match (&error, started) {
+        (Some(e), _) => format!("The Update Manager agent refused it: {e}"),
+        (None, true) => "Updating. Devices restart when done; call os_updates to see their state.".to_string(),
+        (None, false) => "The agent hasn't answered yet; call os_updates to see whether devices are updating.".to_string(),
+    });
+    Ok(out)
 }
 
 pub fn library_drivers(app: &App) -> Value {

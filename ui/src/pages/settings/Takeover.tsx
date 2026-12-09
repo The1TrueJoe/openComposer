@@ -188,7 +188,7 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
       <div className="section flush">Controller</div>
       <div className="kv">
         <span className="k">Address</span>
-        <input className="mono" value={host} placeholder="192.168.1.172" aria-label="Controller address"
+        <input className="mono" value={host} placeholder="192.168.1.50" aria-label="Controller address"
                onChange={(e) => setHost(e.target.value)} />
         <span className="k">OS version</span>
         <span className="row">

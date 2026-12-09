@@ -498,6 +498,17 @@ impl Director {
         Ok(self.conn.send_async(&crate::driver_update::update_call(agent, filename, director_restart)).await?)
     }
 
+    /// Ask the Update Manager agent for each device's update status; it answers with
+    /// `device_status` events in [`Self::ui`]. Changes nothing.
+    pub async fn os_update_status(&self, agent: u32) -> Result<()> {
+        Ok(self.conn.send_async(&crate::updates::status_call(agent)).await?)
+    }
+
+    /// Have the Update Manager agent install `release` from `catalog`. Answered by events.
+    pub async fn start_os_update(&self, agent: u32, release: &str, catalog: &str) -> Result<()> {
+        Ok(self.conn.send_async(&crate::updates::start_call(agent, release, catalog)).await?)
+    }
+
     /// The whole project, as a backup would capture it.
     pub async fn snapshot(&self) -> Result<Snapshot> {
         let r = self
