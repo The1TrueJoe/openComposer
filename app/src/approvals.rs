@@ -378,21 +378,25 @@ async fn propose_with(
         a.note = note.clone();
     });
 
-    // Only for changes to the project: a command or Action leaves nothing a restore point
-    // could put back.
-    let restore_point = if ops.iter().any(Op::changes_project) {
-        backups::save_snapshot(app, &saved, &session.director.info.version, &before, "before change")
-            .map_err(|e| tracing::warn!("restore point not saved: {e}"))
-            .ok()
-    } else {
-        None
-    };
-
     let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes).await;
-    if !applied.is_empty() || error.is_none() {
-        session.invalidate().await;
-    }
     let ok = error.is_none();
+    if !applied.is_empty() || ok {
+        session.invalidate().await;
+        // Show the applied project right away. The restore point and the verification below are
+        // bookkeeping; holding the view until they finish is what makes every edit feel laggy.
+        app.emit("project-changed", serde_json::json!({ "director": saved.id }));
+    }
+    // Save the restore point off the critical path. It captures the pre-change snapshot we still
+    // hold, so writing it after applying is fine — only a command or Action leaves nothing to put
+    // back. The card's restore-point link fills in once the write lands.
+    if ok && ops.iter().any(Op::changes_project) {
+        let (app2, saved2, before2, id2) = (app.clone(), saved.clone(), before.clone(), id.clone());
+        let version = session.director.info.version.clone();
+        tokio::task::spawn_blocking(move || match backups::save_snapshot(&app2, &saved2, &version, &before2, "before change") {
+            Ok(p) => { app2.approvals.update(&app2, &id2, |a| a.restore_point = Some(p.display().to_string())); }
+            Err(e) => tracing::warn!("restore point not saved: {e}"),
+        });
+    }
     let mut undo = None;
     let verification = match session.snapshot(true).await {
         Ok(after) => {
@@ -415,12 +419,11 @@ async fn propose_with(
         a.status = if ok { Status::Applied } else { Status::Failed };
         a.error = error;
         a.applied = applied;
-        a.restore_point = restore_point.map(|p| p.display().to_string());
+        // restore_point is filled in by the background task above once its write lands.
         a.verification = verification;
         a.undo = undo;
         a.ops = ops;
     });
-    app.emit("project-changed", serde_json::json!({ "director": saved.id }));
     Ok(a.unwrap_or(approval))
 }
 
