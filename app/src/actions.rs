@@ -162,7 +162,8 @@ pub struct InstallDriverArgs {
     /// Driver file name to install, e.g. sony_strdn840.c4z
     pub filename: String,
     /// Where to take the file from: `path:<absolute path on this computer>`,
-    /// `backup:<file in the library>`, or `director:<another Director>`.
+    /// `backup:<file in the library>`, `director:<another Director>`, or `online`
+    /// (Control4's driver database, checked against its md5).
     pub from: String,
     #[serde(default)]
     pub reason: Option<String>,
@@ -479,7 +480,19 @@ async fn driver_bytes(app: &Arc<App>, filename: &str, from: &str) -> AppResult<(
             .ok_or_else(|| AppError::Other(format!("{other} doesn't have {filename}")))?;
         return Ok((bytes, format!("Director {}", s.director.info.name)));
     }
-    Err(AppError::Other("from must be path:<file>, backup:<file> or director:<name>".into()))
+    if from == "online" {
+        return online_driver(app, filename).await;
+    }
+    Err(AppError::Other("from must be path:<file>, backup:<file>, director:<name> or online".into()))
+}
+
+/// A driver file from Control4's driver database, as Composer downloads one it doesn't have.
+/// `c4::drivers::download` checks it against the database's md5; the library keeps a copy so a
+/// later install doesn't download it again.
+async fn online_driver(app: &Arc<App>, filename: &str) -> AppResult<(Vec<u8>, String)> {
+    let bytes = c4::drivers::download(&app.http, filename).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let _ = crate::library::store(app, filename, &bytes);
+    Ok((bytes, "Control4's driver database (checksum verified)".to_string()))
 }
 
 pub async fn install_driver(app: &Arc<App>, a: InstallDriverArgs, source: &str) -> AppResult<Value> {
@@ -496,7 +509,8 @@ pub struct UpdateDriverArgs {
     /// Driver file name already on the controller, e.g. daylight_lighting_scheduler.c4z
     pub filename: String,
     /// Where to take the new file from: `path:<absolute path on this computer>`,
-    /// `backup:<file in the library>`, or `director:<another Director>`.
+    /// `backup:<file in the library>`, `director:<another Director>`, or `online`
+    /// (Control4's driver database, checked against its md5).
     pub from: String,
     /// Update even when the versions are equal or the new one is older. Default false.
     #[serde(default)]
@@ -1243,16 +1257,12 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
             Some((bytes, d)) => (bytes, if d.source == "composer" { "Composer's driver folder".to_string() } else { "the driver library".to_string() }),
             None => match from_other_director(app, &s.id, &a.filename).await {
                 Some(found) => found,
-                None => {
-                    let bytes = c4::drivers::download(&app.http, &a.filename).await.map_err(|e| {
-                        AppError::Other(format!(
-                            "{e}. It isn't on this controller, in the driver library or on another connected \
-                             Director either; import the file into the library first."
-                        ))
-                    })?;
-                    let _ = crate::library::store(app, &a.filename, &bytes);
-                    (bytes, "Control4's driver database (checksum verified)".to_string())
-                }
+                None => online_driver(app, &a.filename).await.map_err(|e| {
+                    AppError::Other(format!(
+                        "{e}. It isn't on this controller, in the driver library or on another connected \
+                         Director either; import the file into the library first."
+                    ))
+                })?,
             },
         };
         if meta.is_none() {
