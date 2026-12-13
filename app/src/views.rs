@@ -20,6 +20,37 @@ fn short_item(p: &Project, id: u32) -> Value {
     }
 }
 
+/// A room's navigator menus (Watch, Listen, Lights…): every device each menu can list, whether
+/// the room hides it, in the menu's order. From the room's stored lists; None if it isn't a room.
+pub fn navigator(p: &Project, room: u32) -> Option<Value> {
+    let r = p.item(room).filter(|i| i.kind == ItemKind::Room)?;
+    let empty = Default::default();
+    let lists = p.rooms.get(&room).unwrap_or(&empty);
+    let known = c4::model::ROOM_MENUS.iter().map(|(k, _)| *k);
+    let extra = lists.lists.keys().map(String::as_str).filter(|k| !c4::model::ROOM_MENUS.iter().any(|(m, _)| m == k));
+    let menus: Vec<Value> = known
+        .chain(extra)
+        .map(|list| {
+            let mut entries: Vec<(u32, String, Value)> = lists
+                .lists
+                .get(list)
+                .into_iter()
+                .flatten()
+                .filter_map(|e| {
+                    let it = p.item(e.device)?;
+                    let name = p.name_of(e.device);
+                    Some((e.order, name.clone(), json!({ "id": e.device, "name": name, "kind": it.kind.label(), "driver": it.driver,
+                        "room": p.room_of(e.device).map(|x| x.name.clone()), "room_id": p.room_of(e.device).map(|x| x.id), "hidden": e.hidden })))
+                })
+                .collect();
+            // Hand-ordered entries first, in their order; the rest by name, as navigators list them.
+            entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+            json!({ "list": list, "label": c4::model::room_menu_label(list), "entries": entries.into_iter().map(|e| e.2).collect::<Vec<_>>() })
+        })
+        .collect();
+    Some(json!({ "room": room, "name": r.name, "hidden": lists.hidden, "stored": p.rooms.contains_key(&room), "menus": menus }))
+}
+
 /// Rooms with their devices (proxies folded away), plus agents and counts.
 pub fn overview(p: &Project) -> Value {
     let mut rooms = Vec::new();

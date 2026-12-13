@@ -806,6 +806,25 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 },
                 Err(e) => Err(e.to_string()),
             },
+            Op::AddWallpaper { name, bytes } => match app.broker(session).await {
+                Ok(b) => match b.put_wallpaper(name, bytes.clone()).await {
+                    // Read it back: only an image the controller lists counts as added.
+                    Ok(()) => match b.wallpapers("custom").await {
+                        Ok(names) if names.iter().any(|n| n == name) => Ok(Applied { created: vec![], notes: vec![format!("added wallpaper {name}")] }),
+                        Ok(_) => Err(format!("the controller accepted wallpaper {name} but doesn't list it")),
+                        Err(e) => Err(format!("{name} was uploaded, but reading the wallpapers back failed: {e}")),
+                    },
+                    Err(e) => Err(format!("{name} couldn't be uploaded, nothing changed: {e}")),
+                },
+                Err(e) => Err(e.to_string()),
+            },
+            Op::RemoveWallpaper { name } => match app.broker(session).await {
+                Ok(b) => match b.delete_wallpaper(name).await {
+                    Ok(()) => Ok(Applied { created: vec![], notes: vec![format!("deleted wallpaper {name}")] }),
+                    Err(e) => Err(format!("{name} couldn't be deleted, nothing changed: {e}")),
+                },
+                Err(e) => Err(e.to_string()),
+            },
             Op::UpdateDriver { filename, bytes, agent, restart, .. } => match app.broker(session).await {
                 Ok(b) => match b.install_driver(filename, bytes.clone()).await {
                     Ok(()) => session

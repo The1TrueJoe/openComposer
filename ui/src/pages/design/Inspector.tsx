@@ -10,6 +10,7 @@ import { Failure, Loading } from "../../components/shell";
 import type { InspectorTab, Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { Connections } from "./Connections";
+import { RoomNavigatorTab } from "./RoomNavigator";
 import { AgentPanel, type NativeAgentView } from "./agents/AgentPanel";
 
 export interface ItemActions {
@@ -24,11 +25,31 @@ export interface ItemActions {
 
 const TABS: { id: InspectorTab; label: string }[] = [
   { id: "properties", label: "Properties" },
+  { id: "navigator", label: "Navigator" },
   { id: "connections", label: "Connections" },
   { id: "network", label: "Network" },
   { id: "variables", label: "Variables" },
   { id: "events", label: "Events" },
 ];
+
+/** Only the tabs that mean something for this item: a room with no properties, or a driver with
+ *  no connections (or that isn't on the network), has nothing to show there. */
+function tabsOf(d: ItemDetail): Record<InspectorTab, boolean> {
+  return {
+    properties: d.properties.length > 0 || !!d.actions?.length,
+    navigator: d.kind === "room",
+    connections: d.connections.length > 0 || d.children.some((c) => c.connections.length > 0),
+    network: d.network.length > 0 || d.network_connections.length > 0 || !!d.device?.search_type,
+    variables: true,
+    events: true,
+  };
+}
+
+/** The chosen tab, or the first the item has when it lacks that one. */
+function shownTabOf(d: ItemDetail, tab: InspectorTab): InspectorTab {
+  const has = tabsOf(d);
+  return has[tab] ? tab : TABS.find((t) => has[t.id])!.id;
+}
 
 /** Everything about one item, the way Composer's properties pane shows it. */
 export function Inspector({ id, shell, onSelect, actions }: {
@@ -75,21 +96,20 @@ export function Inspector({ id, shell, onSelect, actions }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [native.data?.id, hasNative]);
 
+  // Say which tab is really on screen (a room has no Properties tab, say), for the ask bar and
+  // what an assistant is told.
+  const shownNow = d ? shownTabOf(d, tab) : null;
+  const { reportShownTab } = shell;
+  useEffect(() => { reportShownTab(shownNow); }, [shownNow, reportShownTab]);
+  useEffect(() => () => reportShownTab(null), [reportShownTab]);
+
   if (!d) return item.error ? <Failure error={item.error} retry={item.reload} /> : <Loading what="Reading the item" />;
 
   const w = shell.writable;
   const why = w ? undefined : `${shell.director?.name ?? "This Director"} is read-only`;
   const controllable = d.kind === "device" || d.kind === "proxy" || d.kind === "room";
-  // Only the tabs that mean something for this item: a driver with no connections (or that
-  // isn't on the network) has nothing to show there.
-  const has: Record<InspectorTab, boolean> = {
-    properties: true,
-    connections: d.connections.length > 0 || d.children.some((c) => c.connections.length > 0),
-    network: d.network.length > 0 || d.network_connections.length > 0 || !!d.device?.search_type,
-    variables: true,
-    events: true,
-  };
-  const shown = has[tab] ? tab : "properties";
+  const has = tabsOf(d);
+  const shown = shownTabOf(d, tab);
 
   // Rename / Move / Remove (and Add) live in a right-click menu off the header and its ⋮ button,
   // so the header stays one slim row; Control is the one action kept in reach.
@@ -163,6 +183,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
         {agentOn && nv && <AgentPanel v={nv} shell={shell} onSelect={onSelect} reload={native.reload} />}
         {agentOn && !nv && nativeError && <Failure error={nativeError} retry={native.reload} />}
         {!webTab && !(agentOn && hasNative) && shown === "properties" && <Properties d={d} shell={shell} />}
+        {!webTab && !(agentOn && hasNative) && shown === "navigator" && <RoomNavigatorTab d={d} shell={shell} onSelect={onSelect} />}
         {!webTab && !(agentOn && hasNative) && shown === "connections" && <Connections d={d} shell={shell} onSelect={onSelect} />}
         {!webTab && !(agentOn && hasNative) && shown === "network" && <Network d={d} shell={shell} />}
         {!webTab && !(agentOn && hasNative) && shown === "variables" && <Variables d={d} />}

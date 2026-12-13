@@ -79,14 +79,7 @@ impl Broker {
     }
 
     fn url(&self, name: &str, suffix: &str) -> String {
-        let enc: String = name
-            .bytes()
-            .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
-                _ => format!("%{b:02X}"),
-            })
-            .collect();
-        format!("{}/api/v1/drivers/files/{enc}{suffix}", self.base)
+        format!("{}/api/v1/drivers/files/{}{suffix}", self.base, encode(name))
     }
 
     /// Metadata for an installed driver file, or `None` if the controller doesn't have it.
@@ -209,6 +202,53 @@ impl Broker {
         self.get_json("/api/v1/agents/ui_configuration/favorites/", "favorites").await
     }
 
+    /// The navigators' configuration (`GET /api/v1/agents/ui_configuration`): per-room menus
+    /// ("experiences") and the wallpaper settings the UI Configuration agent keeps.
+    pub async fn ui_configuration(&self) -> Result<serde_json::Value> {
+        self.get_json("/api/v1/agents/ui_configuration", "navigator configuration").await
+    }
+
+    /// A file the controller serves (a wallpaper image): its content type and bytes.
+    pub async fn get_file(&self, path: &str, what: &str) -> Result<(Option<String>, Vec<u8>)> {
+        let r = self.http.get(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await.map_err(|e| self.http_err(e))?;
+        if !r.status().is_success() {
+            return Err(BrokerError::Status { what: what.into(), status: r.status().as_u16(), body: String::new() });
+        }
+        let kind = r.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
+        Ok((kind, r.bytes().await.map_err(|e| self.http_err(e))?.to_vec()))
+    }
+
+    /// Wallpapers on the controller, by file name: `default` (Control4's) or `custom` (added
+    /// by a dealer), as Composer's UI Configuration agent lists them
+    /// (`GET /api/v1/storage/media/wallpaper/onscreen/<folder>`).
+    pub async fn wallpapers(&self, folder: &str) -> Result<Vec<String>> {
+        let v = self.get_json(&format!("{WALLPAPERS}/{folder}"), "wallpapers").await?;
+        Ok(v.as_array().into_iter().flatten().filter(|f| f["type"] == "file").filter_map(|f| f["name"].as_str().map(String::from)).collect())
+    }
+
+    /// Add (or replace) a custom wallpaper, as Composer's "Add Dealer Image" does
+    /// (`PUT …/onscreen/custom/<name>?filetype=file`). Changes the controller: approval required.
+    pub async fn put_wallpaper(&self, name: &str, bytes: Vec<u8>) -> Result<()> {
+        let url = format!("{}{WALLPAPERS}/custom/{}?filetype=file", self.base, encode(name));
+        let r = self.http.put(url).bearer_auth(&self.token).header("content-type", "application/octet-stream").body(bytes).send().await.map_err(|e| self.http_err(e))?;
+        if r.status().is_success() {
+            Ok(())
+        } else {
+            Err(BrokerError::Status { what: format!("upload of wallpaper {name}"), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) })
+        }
+    }
+
+    /// Delete a custom wallpaper (`DELETE …/onscreen/custom/<name>`). Approval required.
+    pub async fn delete_wallpaper(&self, name: &str) -> Result<()> {
+        let url = format!("{}{WALLPAPERS}/custom/{}", self.base, encode(name));
+        let r = self.http.delete(url).bearer_auth(&self.token).send().await.map_err(|e| self.http_err(e))?;
+        if r.status().is_success() {
+            Ok(())
+        } else {
+            Err(BrokerError::Status { what: format!("deletion of wallpaper {name}"), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) })
+        }
+    }
+
     /// An item's live variables (`GET /api/v1/items/:id/variables`) — the state bus. For a room
     /// this carries now-playing and the selected source (ids in `crate::broker::room_var`).
     pub async fn item_variables(&self, item: u32) -> Result<serde_json::Value> {
@@ -254,6 +294,83 @@ impl Broker {
     }
 }
 
+/// What navigators ask the Identity agent for, per room and user (`GET_LOCATION_PREFERENCES`
+/// with `IDS`, `LOCATION_ID` and `USERNAME`, as the controller's broker.log shows them asking).
+pub const WALLPAPER_PREFS: &str = "wallpaper,user_wallpaper,use_user_wallpaper";
+
+/// Where a room's wallpaper is served, from the Identity agent's `GET_LOCATION_PREFERENCES` reply: the
+/// customer's own image when `use_user_wallpaper` is set, else the one the room was given.
+/// The reply names files under `/media/wallpaper/`, which the controller serves at
+/// `/wallpaper/`. None when the room has none (a hidden room answers with nothing).
+pub fn wallpaper_path(prefs: &serde_json::Value) -> Option<String> {
+    let text = |k: &str| prefs.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
+    let user = text("use_user_wallpaper").is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+    let file = if user { text("user_wallpaper").or_else(|| text("wallpaper")) } else { text("wallpaper") }?;
+    let path = file.strip_prefix("/media").unwrap_or(file);
+    // Only the controller's wallpaper folder, never a path that climbs out.
+    (path.starts_with("/wallpaper/") && !path.contains("..")).then(|| path.to_string())
+}
+
+/// One menu a room's navigators show, from `ui_configuration()`'s `experiences`: its kind
+/// (`watch`, `listen`, `lights`…), the room list it comes from, and what it lists, in order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LiveMenu {
+    pub kind: String,
+    pub list: Option<&'static str>,
+    pub sources: Vec<LiveSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LiveSource {
+    /// Item id; the controller's built-in sources (weather, digital media) sit near `u32::MAX`.
+    pub id: u64,
+    pub name: Option<String>,
+    pub kind: Option<String>,
+}
+
+/// The room list (`RoomDeviceData`) each navigator menu draws from.
+pub fn live_menu_list(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "watch" => "OrderedWatchList",
+        "listen" => "OrderedListenList",
+        "lights" => "OrderedLightList",
+        "comfort" => "OrderedComfortList",
+        "security" => "OrderedSecurityList",
+        "cameras" => "OrderedCameraList",
+        "contactrelay" => "OrderedContactRelayList",
+        "blinds" | "shades" => "OrderedBlindList",
+        "pools" | "pool" => "OrderedPoolList",
+        _ => return None,
+    })
+}
+
+/// A room's menus as its navigators get them (an EA-1 on OS 3.3: one `experiences` entry per
+/// room and menu, `sources.source` a list or one object). Menus listing nothing are left out.
+pub fn room_menus(ui: &serde_json::Value, room: u32) -> Vec<LiveMenu> {
+    use serde_json::Value;
+    let many = |v: &Value| match v {
+        Value::Array(a) => a.clone(),
+        Value::Null => vec![],
+        o => vec![o.clone()],
+    };
+    let num = |v: &Value| v.as_u64().or_else(|| v.as_str()?.parse().ok());
+    let text = |v: &Value| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    ui["experiences"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| num(&e["room_id"]) == Some(room as u64))
+        .filter_map(|e| {
+            let kind = e["type"].as_str()?.to_string();
+            let sources: Vec<LiveSource> = many(&e["sources"]["source"])
+                .iter()
+                .filter_map(|x| Some(LiveSource { id: num(&x["id"])?, name: text(&x["name"]), kind: text(&x["type"]) }))
+                .collect();
+            (!sources.is_empty()).then(|| LiveMenu { list: live_menu_list(&kind), kind, sources })
+        })
+        .collect()
+}
+
 /// Well-known room variable ids from `GET /api/v1/items/:roomId/variables`.
 pub mod room_var {
     pub const CURRENT_SELECTED_DEVICE: u32 = 1000;
@@ -262,6 +379,19 @@ pub mod room_var {
     pub const POWER_STATE: u32 = 1010;
     pub const CURRENT_VOLUME: u32 = 1011;
     pub const IS_MUTED: u32 = 1018;
+}
+
+/// The controller's wallpaper store; files in it are served at `/wallpaper/onscreen/<folder>/`.
+const WALLPAPERS: &str = "/api/v1/storage/media/wallpaper/onscreen";
+
+/// A file name as one URL path segment.
+fn encode(name: &str) -> String {
+    name.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 fn trim(s: &str) -> String {
@@ -281,7 +411,35 @@ fn snapshot_file_name(disposition: Option<&str>, uuid: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::snapshot_file_name;
+    use super::{room_menus, snapshot_file_name, wallpaper_path};
+
+    #[test]
+    fn a_rooms_wallpaper_is_served_from_the_wallpaper_folder() {
+        let prefs = |v| serde_json::from_value::<serde_json::Value>(v).unwrap();
+        let stock = prefs(serde_json::json!({ "use_user_wallpaper": "False", "wallpaper": "/media/wallpaper/onscreen/default/3.0-l-ginkgo.jpg", "user_wallpaper": "/media/wallpaper/user/14.jpg" }));
+        assert_eq!(wallpaper_path(&stock).as_deref(), Some("/wallpaper/onscreen/default/3.0-l-ginkgo.jpg"));
+        let own = prefs(serde_json::json!({ "use_user_wallpaper": "True", "wallpaper": "/media/wallpaper/onscreen/default/a.jpg", "user_wallpaper": "/media/wallpaper/user/14.jpg" }));
+        assert_eq!(wallpaper_path(&own).as_deref(), Some("/wallpaper/user/14.jpg"), "the customer's own image wins when chosen");
+        assert_eq!(wallpaper_path(&serde_json::json!("")), None, "a hidden room answers with nothing");
+        assert_eq!(wallpaper_path(&prefs(serde_json::json!({ "wallpaper": "/media/wallpaper/../../etc/passwd" }))), None);
+        assert_eq!(wallpaper_path(&prefs(serde_json::json!({ "wallpaper": "/etc/passwd" }))), None);
+    }
+
+    #[test]
+    fn a_rooms_menus_are_its_experiences_in_order() {
+        let ui = serde_json::json!({ "experiences": [
+            { "room_id": 14, "type": "watch", "sources": { "source": [{ "id": 354, "type": "HDMI" }, { "id": 475, "type": "HDMI" }] } },
+            { "room_id": 14, "type": "comfort", "sources": { "source": { "id": 4294966306u64, "type": "SPECIAL_COMFORT_WEATHER" } } },
+            { "room_id": 14, "type": "history" },
+            { "room_id": 71, "type": "listen", "sources": { "source": [{ "id": 90, "name": "Stations" }] } },
+        ]});
+        let m = room_menus(&ui, 14);
+        assert_eq!(m.iter().map(|x| (x.kind.as_str(), x.list)).collect::<Vec<_>>(), [("watch", Some("OrderedWatchList")), ("comfort", Some("OrderedComfortList"))]);
+        assert_eq!(m[0].sources.iter().map(|s| s.id).collect::<Vec<_>>(), [354, 475]);
+        assert_eq!(m[1].sources[0].id, 4294966306, "one source alone, not in a list");
+        assert_eq!(room_menus(&ui, 71)[0].sources[0].name.as_deref(), Some("Stations"));
+        assert!(room_menus(&serde_json::json!({}), 14).is_empty());
+    }
 
     #[test]
     fn snapshot_names_come_from_the_controller_and_stay_plain() {

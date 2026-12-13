@@ -410,6 +410,55 @@ impl OpenComposerMcp {
         self.run("history", s, actions::history(&self.app, a)).await
     }
 
+    #[tool(description = "What a room's navigators (touch screens, on-screen, the app) show and hide, menu by menu: \
+        Watch, Listen, Lights, Lighting scenes, Comfort, Security, Cameras, Shades… Each entry is a device with `hidden`. \
+        To show or hide one, propose the `set_room_visibility` op with the menu's `list` (or ALL). Pass the room id.",
+        annotations(read_only_hint = true))]
+    async fn room_navigator(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("room #{}", a.id);
+        self.run("room_navigator", s, actions::room_navigator(&self.app, a)).await
+    }
+
+    #[tool(description = "The menus a room's navigators show right now, as the controller hands them out: each menu \
+        (watch, listen, lights, comfort, security, cameras…) with its sources in order, hidden devices and sources that \
+        can't reach the room already left out. Compare with room_navigator to see why a device isn't showing. Pass the room id.",
+        annotations(read_only_hint = true))]
+    async fn room_live_menus(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("room #{}", a.id);
+        self.run("room_live_menus", s, actions::room_live_menus(&self.app, a)).await
+    }
+
+    #[tool(description = "Wallpapers rooms can use: Control4's own (stock) and those added to this controller (custom). \
+        Each `path` is what set_room_wallpaper takes.",
+        annotations(read_only_hint = true))]
+    async fn wallpapers(&self, Parameters(a): Parameters<actions::DirectorArg>) -> Result<CallToolResult, McpError> {
+        self.run("wallpapers", String::new(), actions::wallpapers(&self.app, a)).await
+    }
+
+    #[tool(description = "Set the wallpaper a room's touch screens, on-screen menu and app show, as Composer's UI \
+        Configuration agent does: a `path` from wallpapers, or none to clear it. Needs approval; undo puts back the old one.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_room_wallpaper(&self, Parameters(a): Parameters<actions::SetRoomWallpaperArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("room #{}", a.room);
+        self.run("set_room_wallpaper", s, actions::set_room_wallpaper(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Add a wallpaper image (a .jpg or .png on this computer, best 1920×1080) to the controller, \
+        as Composer's Add Dealer Image does, so any room can use it; with `room`, that room shows it at once. Needs approval.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn add_wallpaper(&self, Parameters(a): Parameters<actions::AddWallpaperArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.name.clone();
+        self.run("add_wallpaper", s, actions::add_wallpaper(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Delete a wallpaper added to the controller (a custom `name` from wallpapers); rooms showing it \
+        go back to none. Needs approval.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn remove_wallpaper(&self, Parameters(a): Parameters<actions::RemoveWallpaperArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.name.clone();
+        self.run("remove_wallpaper", s, actions::remove_wallpaper(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "What a room can play: its Watch/Listen source lists from the controller (the same lists Control4's \
         navigator and real Composer show). Audio sources like TuneIn are under listen_devices. Pass the room id.",
         annotations(read_only_hint = true))]

@@ -49,6 +49,8 @@ export default function App() {
   // Design's selection lives here so an assistant's `ui-command` can move it from anywhere.
   const [selected, setSelected] = useState<number | null>(null);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("properties");
+  const [shownTabReport, reportShownTab] = useState<InspectorTab | null>(null);
+  const shownTab = shownTabReport ?? inspectorTab;
   const [focus, setFocus] = useState<FocusItem | null>(null);
   const [chat, setChat] = useState<string | null>(null);
 
@@ -155,12 +157,12 @@ export default function App() {
       info: director ? info.get(director.id) ?? null : null,
       connected: !!director && status.connected.includes(director.id),
       writable: director?.mode === "approve" || director?.mode === "auto",
-      rev, approvals, propose, addDriver, refreshStatus,
+      rev, approvals, propose, addDriver, settle, refreshStatus,
       openApprovals: () => setDrawer(true),
       go: setView,
-      selected, select: setSelected, inspectorTab, setInspectorTab, reportFocus: setFocus, chat, openChat, programFocus, program,
+      selected, select: setSelected, inspectorTab, setInspectorTab, shownTab, reportShownTab, reportFocus: setFocus, chat, openChat, programFocus, program,
     };
-  }, [status, info, rev, approvals, propose, addDriver, refreshStatus, selected, inspectorTab, chat, openChat, programFocus, program]);
+  }, [status, info, rev, approvals, propose, addDriver, settle, refreshStatus, selected, inspectorTab, shownTab, chat, openChat, programFocus, program]);
 
   // Tell the backend what is on screen, so "this device" means something to an assistant.
   // Debounced: arrowing down the tree shouldn't be a call per row.
@@ -171,9 +173,9 @@ export default function App() {
       view: entered ? view : "connect",
       director: dirId && dirName ? { id: dirId, name: dirName } : null,
       item: design ? focus : null,
-      inspector_tab: design && focus ? inspectorTab : null,
+      inspector_tab: design && focus ? shownTab : null,
     };
-  }, [entered, view, dirId, dirName, focus, inspectorTab]);
+  }, [entered, view, dirId, dirName, focus, shownTab]);
   useEffect(() => {
     const t = setTimeout(() => void api.setUiContext(context).catch(() => {}), 250);
     return () => clearTimeout(t);
