@@ -24,11 +24,13 @@ export function NetworkPage({ shell }: { shell: Shell }) {
     <div className="page">
       <Tabs className="page-tabs" value={tab} onChange={setTab}
             tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "zigbee", label: "Zigbee" }]} />
-      <div className="page-body">
-        {tab === "project" && <ProjectNetwork shell={shell} onScan={() => setTab("sddp")} />}
-        {tab === "sddp" && <Scan shell={shell} />}
-        {tab === "zigbee" && <Zigbee shell={shell} />}
-      </div>
+      {/* Zigbee is panes, like Design; the other tabs are a scrolling page. */}
+      {tab === "zigbee" ? <div className="page-fill"><Zigbee shell={shell} /></div> : (
+        <div className="page-body">
+          {tab === "project" && <ProjectNetwork shell={shell} onScan={() => setTab("sddp")} />}
+          {tab === "sddp" && <Scan shell={shell} />}
+        </div>
+      )}
     </div>
   );
 }

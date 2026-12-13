@@ -139,12 +139,24 @@ impl OpenComposerMcp {
         self.run("detect_sidecar", String::new(), actions::detect_sidecar()).await
     }
 
-    #[tool(description = "Zigbee mesh information from the controller: server, mesh, nodes or zaps. \
-        To manage the mesh (permit-join to pair, remove a node, flash an access point) propose a \
-        zigbee_control op; to pair a joined device to its driver use add_network_binding type 3.",
+    #[tool(description = "Every Zigbee mesh in the project: one per controller that runs a Zigbee server. For each: \
+        the server's state, channel and PAN ids, its access points, and its nodes with the project device bound to \
+        each (by Zigbee address), firmware, online state, signal (RSSI/LQI), counters, failure and reboot rates, \
+        and a health verdict with reasons; plus project devices whose Zigbee address no mesh reports. Start here \
+        for any Zigbee question. Never includes the mesh keys.", annotations(read_only_hint = true))]
+    async fn zigbee_overview(&self, Parameters(a): Parameters<ZigbeeOverviewArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.server.map(|id| id.to_string()).unwrap_or_default();
+        self.run("zigbee_overview", s, actions::zigbee_overview(&self.app, a)).await
+    }
+
+    #[tool(description = "One raw Zigbee answer from a controller's zserver: server, mesh, nodes or zaps, as the \
+        controller's XML turned into JSON (ids are EUI-64s as little-endian decimal; zigbee_overview decodes them). \
+        `server` picks the controller (device id; default the Director's own). Keys are blanked. To manage the mesh \
+        (permit-join to pair, remove a node, flash an access point) propose a zigbee_control op whose iddevice is \
+        that server; to pair a joined device to its driver use add_network_binding type 3.",
         annotations(read_only_hint = true))]
     async fn zigbee(&self, Parameters(a): Parameters<ZigbeeArgs>) -> Result<CallToolResult, McpError> {
-        let s = format!("{:?}", a.query);
+        let s = format!("{:?}{}", a.query, a.server.map(|id| format!(" @{id}")).unwrap_or_default());
         self.run("zigbee", s, actions::zigbee(&self.app, a)).await
     }
 

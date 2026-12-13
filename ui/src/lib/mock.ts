@@ -8,7 +8,7 @@
 import type { ConnectionRow,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, TakeoverStage, TakeoverStepStatus,
+  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
 import { splitContext } from "./agent.ts";
 import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule } from "./mockAgents.ts";
@@ -130,6 +130,82 @@ if (!fresh) {
     const [tool, summary] = tools[Math.floor(Math.random() * tools.length)];
     log("MCP client", tool, summary);
   }, 20_000);
+}
+
+// ---- Zigbee (mirrors crates/c4/src/zigbee_status.rs) ------------------------------------------
+
+/** Nodes an approved remove_node took off the mesh, and meshes opened for pairing. */
+const zigbeeRemoved = new Set<string>();
+const zigbeeJoinOpen = new Map<number, number>();
+
+type ZNodeSeed = { eui: string; product: string; online: boolean; rssi: number; routeFailures: number; reboots: number; battery?: number };
+
+function zigbeeNode(z: ZNodeSeed, zap: string): ZigbeeNode {
+  const binding = project.network.find((n) => n.address_type === 3 && n.address.toLowerCase() === z.eui);
+  const device: ZigbeeDeviceRef | null = binding
+    ? { id: binding.device, name: item(binding.device).name, room: ancestors(binding.device).find((a) => a.kind === "room")?.name ?? null, binding: binding.binding }
+    : null;
+  const hours = 286.8;
+  const reasons = [
+    ...(!z.online ? ["offline"] : []),
+    ...(z.rssi <= -80 ? [`weak signal (${z.rssi} dBm)`] : []),
+    ...(z.routeFailures / hours >= 1 ? [`${(z.routeFailures / hours).toFixed(2)} route failures an hour`] : []),
+  ];
+  return {
+    eui: z.eui, short_address: `0x${(parseInt(z.eui.slice(-4), 16) ^ 0x5a5a).toString(16).padStart(4, "0")}`, product: z.product,
+    firmware: "03.26.17", online: z.online, device_type: z.battery != null ? "end device" : "type 1", label: null, channel: null,
+    rssi: z.rssi, rx_lqi: Math.max(0, 255 + z.rssi * 2), battery: z.battery ?? null, signal_strength: z.rssi > -60 ? 4 : z.rssi > -75 ? 3 : 1,
+    awake: false, max_hops: 1, zap, last_contact: Math.floor(Date.now() / 1000) - (z.online ? 40 : 86_400 * 3), boot_count: 176, reboots: z.reboots,
+    counters_since: "2026-12-01 17:41:08", ap_poll_interval: 300, parent_poll_interval: 0, accepted_packet_failures: 0,
+    accepted_packet_successes: 16_999, packet_delivery_failures: 406, packet_delivery_successes: 16_543, inbound_unicast: 23_680,
+    inbound_multicast: 285, outbound_packets: 16_949, source_route_failures: z.routeFailures, many_to_one_route_failures: 0, pending_queue: 0,
+    inflight_queue: 0, updating: false, update_percentage: 0, update_failed: false, accepted_failures_per_hour: 0,
+    route_failures_per_hour: Math.round((z.routeFailures / hours) * 100) / 100, reboots_per_day: Math.round((z.reboots * 24 / hours) * 100) / 100,
+    recent_reboots_per_day: Math.round((z.reboots / 7) * 100) / 100,
+    health: !z.online ? "critical" : reasons.length ? "warning" : "healthy", health_reasons: reasons, device,
+  };
+}
+
+function zigbeeMesh(server: number, name: string, room: string, channel: number, pan: string, zap: string, ip: string, seeds: ZNodeSeed[]): ZigbeeMesh {
+  return {
+    server, name, room, server_state: "Running", zap_state: "Running", zap_enabled: true, zap_coordinator: true,
+    version: "3.4.3.741215-res", started: 1_796_146_868, status: 1, status_text: "Mesh up", channel, pan_id: pan,
+    extended_pan_id: `0x${zap.split("").reverse().join("")}`,
+    zaps: [{ eui: zap, address: `${ip}:7910`, channel, pan_id: pan, extended_pan_id: null, coordinator: true, configure_as_coordinator: true,
+      status: 1, status_text: "Mesh up", short_address: "0x0000", tx_power: 3, stack_version: 18_208, protocol_version: 4, stack_id: 2,
+      started: 1_796_164_880, no_buffer_count: 0, rollover_count: 0, device: { id: server, name, room, binding: null } }],
+    nodes: seeds.filter((z) => !zigbeeRemoved.has(z.eui)).map((z) => zigbeeNode(z, zap)),
+    errors: [],
+  };
+}
+
+function zigbeeOverview(server?: number): ZigbeeOverview {
+  const meshes = [
+    zigbeeMesh(44, item(44).name, "Theater", 25, "0x4c2f", "000fff0000f7a3d1", "192.168.1.30", [
+      { eui: "000fff0000a1b2c3", product: "c4:control4_light:LDZ-101", online: true, rssi: -48, routeFailures: 12, reboots: 1 },
+      { eui: "000fff0000a1b2d4", product: "c4:control4_keypad:KPZ-6B1", online: true, rssi: -57, routeFailures: 40, reboots: 2 },
+      { eui: "000fff0000c90011", product: "c4:control4_light:LSZ-101", online: true, rssi: -84, routeFailures: 420, reboots: 3 },
+      { eui: "000fff0000c90012", product: "c4:control4_sr250:C4-SR250", online: false, rssi: -88, routeFailures: 0, reboots: 0, battery: 15 },
+    ]),
+    zigbeeMesh(1005, "Pool House EA-1", "Pool House", 20, "0x91d3", "000fff00008a71b2", "192.168.1.31", [
+      { eui: "000fff000042181a", product: "c4:control4_sr250b:C4-SR250B", online: true, rssi: -61, routeFailures: 8, reboots: 4, battery: 90 },
+    ]),
+  ].filter((m) => server == null || m.server === server);
+  const nodes = meshes.flatMap((m) => m.nodes);
+  const count = (h: string) => nodes.filter((n) => n.health === h).length;
+  const warnings = Object.keys(Object.fromEntries(zigbeeJoinOpen)).length
+    ? [...zigbeeJoinOpen].filter(([, s]) => s > 0).map(([id]) => `The mesh on ${id === 44 ? item(44).name : `#${id}`} is open for pairing.`)
+    : [];
+  return {
+    meshes,
+    summary: { meshes: meshes.length, nodes: nodes.length, identified: nodes.filter((n) => n.device).length, online: nodes.filter((n) => n.online).length,
+      healthy: count("healthy"), warning: count("warning"), critical: count("critical") },
+    not_on_any_mesh: project.network
+      .filter((n) => n.address_type === 3 && !nodes.some((z) => z.eui === n.address.toLowerCase()))
+      .map((n) => ({ device: { id: n.device, name: item(n.device).name, room: ancestors(n.device).find((a) => a.kind === "room")?.name ?? null, binding: n.binding },
+        address: n.address, product: n.search_type })),
+    warnings,
+  };
 }
 
 // ---- project views (mirror app/src/views.rs) -------------------------------------------------
@@ -593,6 +669,8 @@ function apply(op: Op): number[] {
     case "run_action":
       return [];
     case "zigbee_control":
+      if (op.action.zigbee === "remove_node") zigbeeRemoved.add(op.action.address);
+      if (op.action.zigbee === "permit_join") zigbeeJoinOpen.set(op.iddevice, op.action.seconds);
       return [];
     case "start_os_update":
       return [];
@@ -1457,6 +1535,9 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "zigbee":
       await sleep(500);
       return ZIGBEE[String(a.query)] ?? "";
+    case "zigbee_overview":
+      await sleep(700);
+      return zigbeeOverview(a.server == null ? undefined : Number(a.server));
     case "backup_project": {
       await sleep(900);
       const used = [...new Set([...project.items.values()].flatMap((i) => (i.driver?.endsWith(".c4z") ? [i.driver] : [])))];

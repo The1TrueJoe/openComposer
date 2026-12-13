@@ -27,9 +27,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("   catalog: {} driver definitions, {} connection names, room template: {}", cat.devices.len(), names.connections.len(), cat.room_template.is_some());
         let phys = d.physical_devices().await?;
         println!("   discovered: {} physical devices, e.g. {:?}", phys.len(), phys.first().map(|p| (&p.device_type, &p.address)));
-        match d.zigbee(ZigbeeQuery::Nodes).await {
+        match d.zigbee(None, ZigbeeQuery::Nodes).await {
             Ok(v) => println!("   zigbee nodes: count={}", v["count"]),
             Err(e) => println!("   zigbee: {e}"),
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+        for server in d.zigbee_servers().await {
+            let mut m = d.zigbee_mesh(server, now).await;
+            c4::zigbee_status::attach_devices(&mut m, p);
+            println!("   zigbee mesh {} ({}): channel {:?}, {} access points, {} nodes ({} identified){}", m.server, m.name,
+                m.channel, m.zaps.len(), m.nodes.len(), m.nodes.iter().filter(|n| n.device.is_some()).count(),
+                if m.errors.is_empty() { String::new() } else { format!(", errors: {:?}", m.errors) });
         }
         snaps.push((host.clone(), s, names));
     }

@@ -412,6 +412,106 @@ export interface PhysicalDevice {
 
 export type ZigbeeQuery = "server" | "mesh" | "nodes" | "zaps";
 
+/** Every Zigbee mesh in the project, decoded (crates/c4/src/zigbee_status.rs). */
+export interface ZigbeeOverview {
+  meshes: ZigbeeMesh[];
+  summary: { meshes: number; nodes: number; identified: number; online: number; healthy: number; warning: number; critical: number };
+  /** Project devices with a Zigbee address no mesh reports. */
+  not_on_any_mesh: { device: ZigbeeDeviceRef; address: string; product: string }[];
+  warnings: string[];
+}
+
+export interface ZigbeeDeviceRef { id: number; name: string; room: string | null; binding: number | null }
+
+/** One controller's Zigbee server and mesh. `server` is the device id Zigbee calls take. */
+export interface ZigbeeMesh {
+  server: number;
+  name: string;
+  room: string | null;
+  server_state: string | null;
+  zap_state: string | null;
+  zap_enabled: boolean | null;
+  zap_coordinator: boolean | null;
+  version: string | null;
+  started: number | null;
+  status: number | null;
+  status_text: string | null;
+  channel: number | null;
+  pan_id: string | null;
+  extended_pan_id: string | null;
+  zaps: ZigbeeZap[];
+  nodes: ZigbeeNode[];
+  errors: string[];
+}
+
+export interface ZigbeeZap {
+  eui: string;
+  address: string;
+  channel: number | null;
+  pan_id: string | null;
+  extended_pan_id: string | null;
+  coordinator: boolean;
+  configure_as_coordinator: boolean;
+  status: number | null;
+  status_text: string | null;
+  short_address: string | null;
+  tx_power: number | null;
+  stack_version: number | null;
+  protocol_version: number | null;
+  stack_id: number | null;
+  started: number | null;
+  no_buffer_count: number | null;
+  rollover_count: number | null;
+  device: ZigbeeDeviceRef | null;
+}
+
+export type ZigbeeHealth = "healthy" | "warning" | "critical";
+
+export interface ZigbeeNode {
+  eui: string;
+  short_address: string | null;
+  product: string;
+  firmware: string | null;
+  online: boolean;
+  device_type: string | null;
+  label: string | null;
+  channel: number | null;
+  rssi: number | null;
+  rx_lqi: number | null;
+  battery: number | null;
+  signal_strength: number | null;
+  awake: boolean | null;
+  max_hops: number | null;
+  zap: string | null;
+  last_contact: number | null;
+  boot_count: number | null;
+  reboots: number | null;
+  counters_since: string | null;
+  ap_poll_interval: number | null;
+  parent_poll_interval: number | null;
+  accepted_packet_failures: number | null;
+  accepted_packet_successes: number | null;
+  packet_delivery_failures: number | null;
+  packet_delivery_successes: number | null;
+  inbound_unicast: number | null;
+  inbound_multicast: number | null;
+  outbound_packets: number | null;
+  source_route_failures: number | null;
+  many_to_one_route_failures: number | null;
+  pending_queue: number | null;
+  inflight_queue: number | null;
+  updating: boolean;
+  update_percentage: number | null;
+  update_failed: boolean;
+  accepted_failures_per_hour: number | null;
+  route_failures_per_hour: number | null;
+  reboots_per_day: number | null;
+  recent_reboots_per_day: number | null;
+  health: ZigbeeHealth;
+  health_reasons: string[];
+  device: ZigbeeDeviceRef | null;
+}
+
 /** A Zigbee mesh management action (crates/c4/src/zigbee.rs). */
 export type ZigbeeAction =
   | { zigbee: "permit_join"; seconds: number }
