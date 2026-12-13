@@ -23,3 +23,62 @@
 .jt-v.jt-number { color: var(--syn-num); }
 .jt-v.jt-boolean { color: var(--syn-bool); }
 .jt-v.jt-null { color: var(--dim); }
+
+/* Zigbee: the mesh tree, the picked mesh's numbers and nodes, the picked node underneath. */
+.page-fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.zb-dot { width: 8px; height: 8px; border-radius: 99px; flex: none; display: inline-block; background: var(--line); }
+.zb-dot.lg { width: 10px; height: 10px; }
+.zb-dot.healthy { background: var(--on); }
+.zb-dot.warning { background: var(--warn); }
+.zb-dot.critical { background: var(--bad); }
+.zb-dot.missing { background: transparent; box-shadow: inset 0 0 0 1.5px var(--dim); }
+.zb-off { color: var(--dim); }
+
+.zb-sum { padding: 12px 12px 10px; border-bottom: 1px solid var(--divider); display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
+.zb-sum-line { display: flex; align-items: baseline; gap: 4px; }
+.zb-sum-line b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.zb-bar { display: flex; gap: 2px; height: 6px; border-radius: 99px; overflow: hidden; background: var(--fill-faint); }
+.zb-bar span { min-width: 4px; }
+.zb-bar .healthy { background: var(--on); }
+.zb-bar .warning { background: var(--warn); }
+.zb-bar .critical { background: var(--bad); }
+.zb-sum-legend { display: flex; gap: 10px; color: var(--dim); font-size: 11px; }
+.zb-sum-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.zb-sum-legend .zb-dot { width: 6px; height: 6px; }
+.zb-warn { margin: 0; padding: 7px 12px; font-size: 11.5px; line-height: 1.45; color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent);
+  border-bottom: 1px solid var(--divider); }
+.zb-tree .tw-row { gap: 7px; }
+.zb-tree .tw-row.head { font-weight: 600; margin-top: 4px; }
+.zb-tree-h { margin: 14px 0 2px; padding: 0 10px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+
+.zb-head-name { font-size: 13px; }
+.zb-facts-strip { flex: none; display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.zb-fact { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.zb-fact .k { font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.zb-fact .v { font-size: 12.5px; white-space: nowrap; }
+.zb-fact.big .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.zb-fact.warn .v { color: var(--warn); }
+.flush-x { border-bottom: 1px solid var(--line); }
+
+.zb-why.warning { color: var(--warn); }
+.zb-why.critical { color: var(--bad); }
+.zb-signal { display: inline-flex; align-items: center; gap: 6px; }
+.zb-signal .bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; }
+.zb-signal .bars i { width: 3px; border-radius: 1px; background: var(--fill-strong); }
+.zb-signal .bars i.on { background: var(--text); }
+.zb-signal.weak .bars i.on { background: var(--warn); }
+.zb-signal .mono { color: var(--dim); font-size: 11px; }
+
+.zb-detail { overflow-y: auto; gap: 12px; }
+.zb-detail .drv-detail-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zb-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 28px; }
+.zb-group { min-width: 0; }
+.zb-group-h { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); padding-bottom: 5px;
+  margin-bottom: 6px; border-bottom: 1px solid var(--divider); }
+.zb-group .drv-facts .k { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.zb-group .drv-facts > span { min-width: 0; overflow-wrap: anywhere; }
+
+.zb-raw .detail-tabs { margin: 0; padding: 0 12px; position: sticky; top: 0; background: var(--bg); z-index: 1; }
+.zb-json { padding: 8px 14px; }
+.zb-ap { margin: 8px 14px 18px; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.zb-check { display: inline-flex; align-items: center; gap: 4px; }

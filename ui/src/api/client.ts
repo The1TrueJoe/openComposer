@@ -1,7 +1,7 @@
 import type {
   Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
-  ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, BackupResult, LogsResult,
+  ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus,
 } from "./types";
@@ -104,7 +104,10 @@ export const api = {
   sddp: (seconds?: number, pattern?: string) => action<{ devices: Announcement[] }>("discover_sddp", { seconds, pattern }),
   /** Detect a Composer Pro remote-support session on this computer (its 10.123.x.y relay). */
   detectSidecar: () => action<SidecarDetection>("detect_sidecar"),
-  zigbee: (query: ZigbeeQuery) => action<unknown>("zigbee", { query }),
+  /** One raw zserver answer; `server` is the controller's device id (default the Director's own). */
+  zigbee: (query: ZigbeeQuery, server?: number) => action<unknown>("zigbee", { query, server }),
+  /** Every Zigbee mesh, decoded, with the bound devices and a health verdict per node. */
+  zigbeeOverview: (server?: number) => action<ZigbeeOverview>("zigbee_overview", { server }),
   searchDrivers: (q: { text?: string; search_type?: string; rows?: number }) =>
     action<{ total: number; drivers: DriverDoc[] }>("search_drivers", { ...q, text: q.text ?? "" }),
   listBackups: () => action<{ backups: BackupInfo[] }>("list_backups"),

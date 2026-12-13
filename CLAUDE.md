@@ -167,3 +167,14 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
   Not done: moving programming (listed only) and agent references. The planner's ops equal a
   hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.
+- Zigbee (`crates/c4/src/zigbee_status.rs`, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
+  every controller running a Zigbee server owns a mesh; `GetZservers` lists their device ids and
+  each async read (`GetZigbeeMeshInfo`, `GetZigbeeZaps`, `GetAllZigbeeNodes`,
+  `GetZigbeeZserverInfo`) is answered by a broadcast `OnZigbee*Changed` event whose `id` param
+  names the server, so `Director::zigbee_xml` filters on it. Node ids are the EUI-64 as a
+  little-endian u64 in decimal; nodes match devices through their type-3 network bindings.
+  Mesh and ZAP answers carry the network and trust-centre keys: `redact_json`/`redact_text`
+  blank them before anything leaves the backend (the Hue driver's Lua output prints them too).
+  Health verdicts are our own thresholds (`judge`), not Composer's score. Verified read-only on
+  the real EA-1 (3 meshes). Permit-join, remove node, identify AP and ENABLE/DISABLE_ZAP are
+  built but unverified: the 3.3.3 Virtual Director has no Zigbee server.

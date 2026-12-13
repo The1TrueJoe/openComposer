@@ -289,6 +289,7 @@ const NETWORK: NetworkBinding[] = [
   { device: 22, binding: 6001, address_type: 1, address: "192.168.1.42", uuid: "denon-avr-x3800h-0005cd", search_type: "c4:av_gen:denon:avr-x3800h", status: "online" },
   { device: 24, binding: 6001, address_type: 1, address: "192.168.1.43", uuid: "apple-tv-4k-a1b2", search_type: "apple-tv", status: "online" },
   { device: 30, binding: 0, address_type: 3, address: "000fff0000a1b2c3", uuid: "000fff0000a1b2c3", search_type: "", status: "online" },
+  { device: 32, binding: 0, address_type: 3, address: "000fff0000a1b2e5", uuid: "000fff0000a1b2e5", search_type: "c4:control4_keypad:KPZ-6B1", status: "offline" },
   { device: 50, binding: 6001, address_type: 1, address: "192.168.1.60", uuid: "ecobee-511843", search_type: "c4:thermostat:ecobee", status: "offline" },
 ];
 
