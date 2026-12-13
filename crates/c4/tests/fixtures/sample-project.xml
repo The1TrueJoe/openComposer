@@ -23,7 +23,7 @@
                     <item>
                       <id>10</id><name>Living</name><type>8</type>
                       <itemdata><config_data_file>roomdevice.c4i</config_data_file></itemdata>
-                      <state />
+                      <state>&lt;RoomDeviceData&gt;&lt;RoomDeviceDataVersion&gt;1.0.0.3&lt;/RoomDeviceDataVersion&gt;&lt;RoomHidden&gt;False&lt;/RoomHidden&gt;&lt;OrderedWatchList&gt;&lt;device&gt;&lt;deviceid&gt;22&lt;/deviceid&gt;&lt;order&gt;4294967295&lt;/order&gt;&lt;hidden&gt;0&lt;/hidden&gt;&lt;/device&gt;&lt;device&gt;&lt;deviceid&gt;21&lt;/deviceid&gt;&lt;order&gt;4294967295&lt;/order&gt;&lt;hidden&gt;1&lt;/hidden&gt;&lt;/device&gt;&lt;/OrderedWatchList&gt;&lt;OrderedLightList /&gt;&lt;OrderedMediaWallDeviceList /&gt;&lt;/RoomDeviceData&gt;</state>
                       <c4i>roomdevice.c4i</c4i>
                       <subitems>
                         <item>

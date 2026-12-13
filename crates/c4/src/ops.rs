@@ -12,6 +12,23 @@ use crate::director::{Applied, Catalog, Director, DirectorError};
 use crate::model::{Binding, Item, ItemKind, NetworkBinding, Project};
 use crate::soap::Call;
 
+/// `SetRoomVisibility`'s list for "every menu the device is in".
+pub const ROOM_LISTS_ALL: &str = "ALL";
+
+/// The user whose room wallpapers Composer sets (and navigators show).
+pub const WALLPAPER_USER: &str = "primaryuser";
+
+/// "ginkgo" for `/media/wallpaper/onscreen/default/3.0-l-ginkgo.jpg`; a custom one's file name.
+pub fn wallpaper_label(path: &str) -> String {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    // Stock ones are `3.0-<letter>-<name>`.
+    match stem.splitn(3, '-').collect::<Vec<_>>()[..] {
+        ["3.0", l, name] if l.len() == 1 => name.to_string(),
+        _ => file.to_string(),
+    }
+}
+
 /// The ops `crate::agent_ops` handles, as one pattern.
 macro_rules! agent_op {
     () => {
@@ -69,6 +86,9 @@ pub enum Op {
     RemoveNetworkBinding { device: u32, binding: u32 },
     /// Set a driver property (what typing into Composer's property grid does).
     SetProperty { device: u32, name: String, value: String },
+    /// Show or hide a device in one of a room's navigator menus (`list` as the room stores it:
+    /// `OrderedWatchList`, `OrderedListenList`, `OrderedLightList`…), or in all of them (`ALL`).
+    SetRoomVisibility { room: u32, list: String, device: u32, hidden: bool },
     /// Add a programming line that sends `command` to `target` when `device`'s `event`
     /// fires. `parent` 0 = top level; `before` 0 = at the end.
     AddCode {
@@ -248,6 +268,27 @@ pub enum Op {
     /// Delete a driver file from the controller (via its web API). Refused while any device
     /// in the project runs it. The project is unchanged.
     RemoveDriverFile { filename: String },
+    /// Put a wallpaper image among the controller's own (dealer) wallpapers, which any room can
+    /// use (via its web API). The project is unchanged.
+    AddWallpaper {
+        name: String,
+        #[serde(skip, default)]
+        #[schemars(skip)]
+        bytes: Vec<u8>,
+    },
+    /// Delete one of the controller's own (dealer) wallpapers (via its web API). Rooms using it
+    /// go back to none; clear those with `SetRoomWallpaper` in the same change.
+    RemoveWallpaper { name: String },
+    /// The wallpaper a room's navigators show: a controller path as `wallpapers` lists it
+    /// (`/media/wallpaper/onscreen/…`), or none. Kept by the Identity agent (`agent`) for the
+    /// main user, not in the project. `before` is what it was, for undo.
+    SetRoomWallpaper {
+        room: u32,
+        agent: u32,
+        wallpaper: Option<String>,
+        #[serde(default)]
+        before: Option<String>,
+    },
     /// Replace a driver devices already use: put the file on the controller, then have its
     /// Driver Update agent swap it in (see [`crate::driver_update`]). `agent` is that agent's
     /// item id; `restart` is what its evaluation said about a Director restart.
@@ -368,6 +409,24 @@ pub enum OpError {
     DriverInUse { filename: String, devices: String },
     #[error("“{0}” isn't a driver file name; give the .c4z file's name as controller_drivers lists it")]
     BadDriverFile(String),
+    #[error("“{0}” isn't a wallpaper: give a .jpg or .png name, or a path the wallpapers list gives")]
+    BadWallpaper(String),
+}
+
+/// A name a dealer wallpaper can have: a plain .jpg/.png file name (it becomes part of a path).
+pub fn is_wallpaper_name(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    !name.starts_with('.')
+        && name.len() <= 100
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_. ".contains(c))
+        && [".jpg", ".jpeg", ".png"].iter().any(|x| l.ends_with(x))
+}
+
+/// A wallpaper path a room can be given: one of the controller's own, under `/media/wallpaper/`.
+pub fn is_wallpaper_path(path: &str) -> bool {
+    path.strip_prefix("/media/wallpaper/onscreen/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(dir, name)| ["default", "custom"].contains(&dir) && is_wallpaper_name(name))
 }
 
 /// A name `remove_driver_file` can take: a plain `.c4z` file name. The broker deletes from
@@ -387,7 +446,16 @@ impl Op {
     /// controls act on equipment only, so a project restore point can't take them back and
     /// isn't taken for them.
     pub fn changes_project(&self) -> bool {
-        !matches!(self, Op::SendCommand { .. } | Op::RunAction { .. } | Op::ZigbeeControl { .. } | Op::RemoveDriverFile { .. })
+        !matches!(
+            self,
+            Op::SendCommand { .. }
+                | Op::RunAction { .. }
+                | Op::ZigbeeControl { .. }
+                | Op::RemoveDriverFile { .. }
+                | Op::AddWallpaper { .. }
+                | Op::RemoveWallpaper { .. }
+                | Op::SetRoomWallpaper { .. }
+        )
     }
 
     /// Fill in what the op's calls need from the project it is about to be predicted on and
@@ -426,6 +494,14 @@ impl Op {
             Op::SetProperty { device, name, value } => {
                 let shown = if crate::model::is_sensitive_property(name) { crate::model::REDACTED } else { value.as_str() };
                 format!("Set {} property “{name}” to “{shown}”", n(*device))
+            }
+            Op::SetRoomVisibility { room, list, device, hidden } => {
+                let (verb, prep) = if *hidden { ("Hide", "from") } else { ("Show", "in") };
+                if list == ROOM_LISTS_ALL {
+                    format!("{verb} {} {prep} every menu in {}", n(*device), n(*room))
+                } else {
+                    format!("{verb} {} {prep} the {} menu of {}", n(*device), crate::model::room_menu_label(list), n(*room))
+                }
             }
             Op::RunAction { device, command } => format!("Run action “{command}” on {}", n(*device)),
             Op::SendCommand { device, command, params } => {
@@ -472,6 +548,12 @@ impl Op {
                 format!("Install driver file {filename} ({} KB) from {source}", bytes.len().div_ceil(1024))
             }
             Op::RemoveDriverFile { filename } => format!("Delete driver file {filename} from the controller"),
+            Op::AddWallpaper { name, bytes } => format!("Add wallpaper {name} ({} KB) to the controller", bytes.len().div_ceil(1024)),
+            Op::RemoveWallpaper { name } => format!("Delete wallpaper {name} from the controller"),
+            Op::SetRoomWallpaper { room, wallpaper, .. } => match wallpaper {
+                Some(w) => format!("Show wallpaper {} in {}", wallpaper_label(w), n(*room)),
+                None => format!("Clear the wallpaper of {}", n(*room)),
+            },
             Op::UpdateDriver { filename, source, bytes, restart, .. } => {
                 let using = p.devices_running(filename).count();
                 format!(
@@ -687,6 +769,26 @@ impl Op {
                 };
                 place(code, *parent, *before, line)?;
             }
+            Op::SetRoomVisibility { room, list, device, hidden } => {
+                let r = p.item(*room).ok_or(OpError::NoSuchItem(*room))?;
+                if r.kind != ItemKind::Room {
+                    return Err(OpError::WrongParent { what: "A menu setting", expected: "room", id: r.id, name: r.name.clone(), actual: r.kind.label().into() });
+                }
+                p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
+                let lists = p.rooms.entry(*room).or_default();
+                if list == ROOM_LISTS_ALL {
+                    // Every menu that lists the device; Director lists a device only where it fits.
+                    for entry in lists.lists.values_mut().flatten().filter(|e| e.device == *device) {
+                        entry.hidden = *hidden;
+                    }
+                } else {
+                    let entries = lists.lists.entry(list.clone()).or_default();
+                    match entries.iter_mut().find(|e| e.device == *device) {
+                        Some(e) => e.hidden = *hidden,
+                        None => entries.push(crate::model::RoomListEntry { device: *device, order: u32::MAX, hidden: *hidden }),
+                    }
+                }
+            }
             Op::RemoveCode { device, event, id } => {
                 let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 // Director removes an If's Else with it.
@@ -791,6 +893,21 @@ impl Op {
                 change.validate().map_err(OpError::BadAgentChange)?;
             }
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::StartOsUpdate { .. } => {}
+            Op::AddWallpaper { name, .. } | Op::RemoveWallpaper { name } => {
+                if !is_wallpaper_name(name) {
+                    return Err(OpError::BadWallpaper(name.clone()));
+                }
+            }
+            Op::SetRoomWallpaper { room, agent, wallpaper, .. } => {
+                let r = p.item(*room).ok_or(OpError::NoSuchItem(*room))?;
+                if r.kind != ItemKind::Room {
+                    return Err(OpError::WrongParent { what: "A wallpaper", expected: "room", id: r.id, name: r.name.clone(), actual: r.kind.label().into() });
+                }
+                p.item(*agent).ok_or(OpError::NoSuchItem(*agent))?;
+                if let Some(w) = wallpaper.as_ref().filter(|w| !is_wallpaper_path(w)) {
+                    return Err(OpError::BadWallpaper(w.clone()));
+                }
+            }
             Op::RemoveDriverFile { filename } => {
                 if !is_driver_file_name(filename) {
                     return Err(OpError::BadDriverFile(filename.clone()));
@@ -890,6 +1007,16 @@ impl Op {
                         .xml("cmdcond", cmdcond),
                 ]
             }
+            // The room driver's own command, as Snap One's public driver library sends it
+            // (`C4:SendToDevice(room, "SET_DEVICE_HIDDEN_STATE", {PROXY_GROUP, DEVICE_ID, IS_HIDDEN})`).
+            // IS_HIDDEN is `True`/`False`: an EA-1 on OS 3.3 reads lower-case "true" as not hidden.
+            Op::SetRoomVisibility { room, list, device, hidden } => {
+                let cmd = crate::devicecommand::device_command(
+                    "SET_DEVICE_HIDDEN_STATE",
+                    &[("PROXY_GROUP", "STRING", list), ("DEVICE_ID", "INT", &device.to_string()), ("IS_HIDDEN", "BOOL", if *hidden { "True" } else { "False" })],
+                );
+                vec![Call::new("SendToDevice").num("iddevice", *room).xml("data", cmd)]
+            }
             Op::SendCommand { device, command, params } => {
                 let e = crate::xml::escape;
                 let ps: String = params
@@ -956,6 +1083,31 @@ impl Op {
             Op::KeypadButton { keypad, change } => change.calls(*keypad),
             // Sent by the app: the file goes over the web API, then the agent call is async.
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::RemoveDriverFile { .. } => vec![],
+            Op::AddWallpaper { .. } | Op::RemoveWallpaper { .. } => vec![],
+            // What Composer's UI Configuration agent sends the Identity agent: the file, then
+            // where to crop it (1920×1080; portrait shows the middle 608 columns).
+            Op::SetRoomWallpaper { room, agent, wallpaper, .. } => {
+                let (file, w, h, portrait) = match wallpaper {
+                    Some(f) => (f.as_str(), "1920", "1080", "656"),
+                    None => ("", "-1", "-1", "-1"),
+                };
+                let mut prefs = vec![("wallpaper", file)];
+                if wallpaper.is_some() {
+                    prefs.push(("use_user_wallpaper", "False"));
+                }
+                prefs.extend([("wallpaper_x_offset", "0"), ("wallpaper_y_offset", "0"), ("wallpaper_width", w), ("wallpaper_height", h), ("wallpaper_portrait_x_pos", portrait)]);
+                let room = room.to_string();
+                prefs
+                    .into_iter()
+                    .map(|(name, value)| {
+                        let cmd = crate::devicecommand::device_command(
+                            "SET_LOCATION_PREFERENCE",
+                            &[("LOCATION_ID", "INTEGER", &room), ("NAME", "STRING", name), ("USERNAME", "STRING", WALLPAPER_USER), ("VALUE", "STRING", value)],
+                        );
+                        Call::new("SendToDevice").num("iddevice", *agent).xml("data", cmd)
+                    })
+                    .collect()
+            }
             // Async, so `Director::start_os_update` sends it rather than `send_calls`.
             Op::StartOsUpdate { .. } => vec![],
             Op::LoadProject { xml, .. } => {
@@ -1320,6 +1472,48 @@ mod tests {
         assert!(en.contains(r#"<param name="enable" type="bool">1</param>"#), "{en}");
         let mv = Op::MoveCode { device: 20, event: 2, id: 2, parent: 4, before: 0 }.calls(None)[0].encode(false);
         assert!(mv.contains(r#"name="idnewparentcodeitem""#), "{mv}");
+    }
+
+    #[test]
+    fn a_rooms_wallpaper_is_the_identity_agents_preference() {
+        let mut p = sample();
+        let op = Op::SetRoomWallpaper { room: 10, agent: 1, wallpaper: Some("/media/wallpaper/onscreen/custom/beach.jpg".into()), before: None };
+        op.predict(&mut p, &mut AgentState::default()).unwrap();
+        assert_eq!(op.describe(&p, &AgentState::default()), "Show wallpaper beach.jpg in “Living”");
+        let calls = op.calls(None);
+        assert_eq!(calls.len(), 7, "the file, user image off, offsets, size, portrait crop");
+        let x = calls[0].encode(false);
+        assert!(x.contains("SET_LOCATION_PREFERENCE") && x.contains("primaryuser") && x.contains("/media/wallpaper/onscreen/custom/beach.jpg"), "{x}");
+        assert!(calls[6].encode(false).contains("<static>656</static>"));
+        let clear = Op::SetRoomWallpaper { room: 10, agent: 1, wallpaper: None, before: None };
+        assert_eq!(clear.calls(None).len(), 6);
+        assert!(clear.calls(None)[4].encode(false).contains("<static>-1</static>"));
+        for bad in ["/etc/passwd", "/media/wallpaper/onscreen/custom/../x.jpg", "/media/wallpaper/onscreen/custom/a/b.jpg", "/media/wallpaper/user/x.jpg"] {
+            let op = Op::SetRoomWallpaper { room: 10, agent: 1, wallpaper: Some(bad.into()), before: None };
+            assert!(op.predict(&mut sample(), &mut AgentState::default()).is_err(), "{bad}");
+        }
+        assert!(Op::SetRoomWallpaper { room: 20, agent: 1, wallpaper: None, before: None }.predict(&mut sample(), &mut AgentState::default()).is_err(), "not a room");
+        assert!(Op::AddWallpaper { name: "../x.jpg".into(), bytes: vec![] }.predict(&mut sample(), &mut AgentState::default()).is_err());
+        assert!(!op.changes_project());
+        assert_eq!(super::wallpaper_label("/media/wallpaper/onscreen/default/3.0-l-ginkgo.jpg"), "ginkgo");
+    }
+
+    #[test]
+    fn a_room_menu_setting_is_the_rooms_own_command() {
+        let mut p = sample();
+        let op = Op::SetRoomVisibility { room: 10, list: "OrderedWatchList".into(), device: 21, hidden: false };
+        op.predict(&mut p, &mut AgentState::default()).unwrap();
+        assert!(!p.rooms[&10].lists["OrderedWatchList"].iter().find(|e| e.device == 21).unwrap().hidden);
+        // A device the menu didn't list yet is added to it.
+        Op::SetRoomVisibility { room: 10, list: "OrderedLightList".into(), device: 22, hidden: true }.predict(&mut p, &mut AgentState::default()).unwrap();
+        assert_eq!(p.rooms[&10].lists["OrderedLightList"].len(), 1);
+        let x = op.calls(None)[0].encode(false);
+        assert!(x.contains("SET_DEVICE_HIDDEN_STATE") && x.contains("OrderedWatchList"), "{x}");
+        assert!(x.contains("<static>False</static>"), "Director takes True/False: {x}");
+        assert_eq!(op.describe(&p, &AgentState::default()), "Show “Receiver” in the Watch menu of “Living”");
+        // Only rooms keep menus.
+        let bad = Op::SetRoomVisibility { room: 20, list: "OrderedWatchList".into(), device: 21, hidden: true };
+        assert!(matches!(bad.predict(&mut p, &mut AgentState::default()), Err(OpError::WrongParent { .. })));
     }
 
     #[test]

@@ -5,14 +5,14 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type {
+import type { ConnectionRow,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  SceneFile, TreeNode, UiContext, UpdateStatus, TakeoverStage, TakeoverStepStatus,
+  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, TakeoverStage, TakeoverStepStatus,
 } from "../api/types";
 import { splitContext } from "./agent.ts";
 import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule } from "./mockAgents.ts";
-import { rgbToHsv, xyToKelvin, xyToRgb } from "./control.ts";
+import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
   type MItem, type MProject,
@@ -157,6 +157,89 @@ const short = (id: number) => {
   return it ? { id, name: it.name, kind: it.kind, driver: it.driver } : { id, name: `#${id}` };
 };
 
+// ---- a room's navigator menus ------------------------------------------------------------------
+
+/** Which menu a proxy belongs in, by its proxy file (the fixture has no stored room lists). */
+const MENU_OF: [RegExp, string[]][] = [
+  [/^(tv|dvd|tuner|satellite|cable|uibutton)/, ["OrderedWatchList"]],
+  [/^media_player/, ["OrderedWatchList", "OrderedListenList"]],
+  [/^receiver/, ["OrderedListenList"]],
+  [/^light/, ["OrderedLightList"]],
+  [/^thermostat/, ["OrderedComfortList"]],
+  [/^(lock|security|contact)/, ["OrderedSecurityList"]],
+  [/^camera/, ["OrderedCameraList"]],
+  [/^blind/, ["OrderedBlindList"]],
+];
+const MENU_LABELS: [string, string][] = [
+  ["OrderedWatchList", "Watch"], ["OrderedListenList", "Listen"], ["OrderedLightList", "Lights"], ["OrderedLightSceneList", "Lighting scenes"],
+  ["OrderedComfortList", "Comfort"], ["OrderedSecurityList", "Security"], ["OrderedCameraList", "Cameras"], ["OrderedBlindList", "Shades"],
+  ["OrderedContactRelayList", "Contacts & relays"], ["OrderedPoolList", "Pool & spa"], ["OrderedMovieList", "Movies"], ["OrderedMusicList", "Music"],
+  ["OrderedTVList", "TV"], ["OrderedRadioList", "Radio"],
+];
+/** `room:list:device` → hidden, once someone changes it. */
+const menuOverrides = new Map<string, boolean>();
+
+function navigatorOf(room: number): RoomNavigator {
+  const r = item(room);
+  if (r.kind !== "room") throw `#${room} isn't a room in this project`;
+  const proxies = [...project.items.values()].filter((i) => i.kind === "proxy" && i.driver);
+  const menus = MENU_LABELS.map(([list, label]) => {
+    const entries = proxies
+      .filter((p) => MENU_OF.some(([re, lists]) => re.test(p.driver!) && lists.includes(list)))
+      .map((p) => {
+        const home = roomOf(p.id);
+        // Like Director's defaults: a room offers its own devices and hides everyone else's.
+        const hidden = menuOverrides.get(`${room}:${list}:${p.id}`) ?? home?.id !== room;
+        return { id: p.id, name: p.name, kind: p.kind, driver: p.driver, room: home?.name ?? null, room_id: home?.id ?? null, hidden };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { list, label, entries };
+  });
+  return { room, name: r.name, hidden: false, stored: true, menus };
+}
+
+/** Stock wallpapers: a name and two colours for a painted gradient. */
+const STOCK_WALLPAPERS: [string, string, string][] = [
+  ["3.0-a-dusk.jpg", "#1d2b53", "#f29e6d"], ["3.0-c-slate.jpg", "#1b1d22", "#3a3f48"], ["3.0-d-seaglass.jpg", "#1f6f6a", "#9be0d0"],
+  ["3.0-g-bananas.jpg", "#2f4d1f", "#e8d36a"], ["3.0-h-lagoon.jpg", "#05385a", "#3fc1c9"], ["3.0-l-ginkgo.jpg", "#3d4a1c", "#d8c25a"],
+  ["3.0-s-californiasunset.jpg", "#3a1c4a", "#ff8a5c"], ["3.0-t-rust.jpg", "#3b1a0e", "#b5562a"],
+];
+const customWallpapers = new Map<string, string>();
+const roomWallpapers = new Map<number, string | null>([[10, "/media/wallpaper/onscreen/default/3.0-a-dusk.jpg"]]);
+const wallpaperLabel = (path: string) => {
+  const file = path.split("/").pop() ?? path, m = /^3\.0-[a-z]-(.+)\.\w+$/.exec(file);
+  return m ? m[1] : file;
+};
+function wallpaperImage(path: string): string {
+  const file = path.split("/").pop() ?? "";
+  if (path.includes("/custom/")) return customWallpapers.get(file) ?? WALLPAPER;
+  if (file === "3.0-a-dusk.jpg") return WALLPAPER;
+  const [, a, b] = STOCK_WALLPAPERS.find(([n]) => n === file) ?? ["", "#222", "#555"];
+  return `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><circle cx="1500" cy="300" r="380" fill="#fff" opacity=".07"/></svg>`)}`;
+}
+
+/** A painted dusk sky for the Living Room, so the preview shows a wallpaper; others have none. */
+const WALLPAPER = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800">
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b53"/><stop offset=".55" stop-color="#7e4a8c"/><stop offset="1" stop-color="#f29e6d"/></linearGradient></defs>
+<rect width="1280" height="800" fill="url(#s)"/><circle cx="930" cy="560" r="120" fill="#ffd9a0" opacity=".85"/>
+<path d="M0 620 L180 520 L330 600 L520 470 L720 590 L900 500 L1080 610 L1280 540 L1280 800 L0 800Z" fill="#2a1f3d"/>
+<path d="M0 700 L240 640 L460 690 L700 620 L960 690 L1280 640 L1280 800 L0 800Z" fill="#160f24"/></svg>`)}`;
+
+function connectionRows(device: number | null, cls?: string, unconnectedOnly = false): ConnectionRow[] {
+  const rows: ConnectionRow[] = [];
+  for (const id of project.catalog.keys()) {
+    const it = project.items.get(id);
+    if (!it) continue;
+    if (device != null && device !== id && it.parent !== device) continue;
+    for (const c of connectionsOf(id)) {
+      if (unconnectedOnly && c.connected_to.length) continue;
+      if (cls && !c.classes.includes(cls)) continue;
+      rows.push({ device: { id, name: it.name, room: roomOf(id)?.name ?? null }, connection: c });
+    }
+  }
+  return rows;
+}
+
 function itemRef(id: number): ItemRef {
   const it = item(id);
   const kind: ItemKind = it.kind === "item" ? { other: 0 } : it.kind;
@@ -235,6 +318,14 @@ function describe(op: Op): string {
     case "add_network_binding": return `Identify ${op.device === 0 ? "the new device" : n(op.device)} as ${op.search_type} at ${op.address}`;
     case "remove_network_binding": return `Remove network identity of ${n(op.device)}`;
     case "set_property": return `Set ${n(op.device)} property “${op.name}” to “${masked(op.name, op.value)}”`;
+    case "add_wallpaper": return `Add wallpaper ${op.name} to the controller`;
+    case "remove_wallpaper": return `Delete wallpaper ${op.name} from the controller`;
+    case "set_room_wallpaper": return op.wallpaper ? `Show wallpaper ${wallpaperLabel(op.wallpaper)} in ${n(op.room)}` : `Clear the wallpaper of ${n(op.room)}`;
+    case "set_room_visibility": {
+      const label = MENU_LABELS.find(([k]) => k === op.list)?.[1] ?? op.list;
+      const [verb, prep] = op.hidden ? ["Hide", "from"] : ["Show", "in"];
+      return op.list === "ALL" ? `${verb} ${n(op.device)} ${prep} every menu in ${n(op.room)}` : `${verb} ${n(op.device)} ${prep} the ${label} menu of ${n(op.room)}`;
+    }
     case "install_driver": return `Install driver file ${op.filename} from ${op.source}`;
     case "update_driver": return `Update driver ${op.filename} from ${op.source}${op.restart ? "; Director will restart" : ""}`;
     case "remove_driver_file": return `Delete driver file ${op.filename} from the controller`;
@@ -335,6 +426,16 @@ function predict(ops: Op[]): Change[] {
           address: nb.address, uuid: nb.uuid, search_type: nb.search_type, cascade: false });
         break;
       }
+      case "add_wallpaper":
+      case "remove_wallpaper":
+        break;
+      case "set_room_wallpaper":
+        if (item(op.room).kind !== "room") throw `A wallpaper must go in a room, but #${op.room} “${item(op.room).name}” is ${item(op.room).kind}`;
+        break;
+      case "set_room_visibility":
+        if (item(op.room).kind !== "room") throw `A menu setting must go in a room, but #${op.room} “${item(op.room).name}” is ${item(op.room).kind}`;
+        item(op.device);
+        break;
       case "set_property": {
         const def = project.catalog.get(op.device)?.properties.find((p) => p.name === op.name);
         if (!def) throw `“${item(op.device).name}” has no property “${op.name}” (get_item lists its properties)`;
@@ -454,6 +555,19 @@ function apply(op: Op): number[] {
     case "set_property":
       item(op.device).properties[op.name] = op.value;
       return [];
+    case "add_wallpaper":
+      return [];
+    case "remove_wallpaper":
+      customWallpapers.delete(op.name);
+      return [];
+    case "set_room_wallpaper":
+      roomWallpapers.set(op.room, op.wallpaper);
+      return [];
+    case "set_room_visibility": {
+      const lists = op.list === "ALL" ? MENU_LABELS.map(([k]) => k) : [op.list];
+      for (const l of lists) menuOverrides.set(`${op.room}:${l}:${op.device}`, op.hidden);
+      return [];
+    }
     case "install_driver":
     case "update_driver":
       installed.add(op.filename);
@@ -1313,18 +1427,7 @@ async function act(name: string, a: Args): Promise<unknown> {
       return itemDetail(Number(a.id));
     case "list_connections": {
       const cls = (a.class as string | undefined)?.toUpperCase();
-      const rows = [];
-      for (const id of project.catalog.keys()) {
-        const it = project.items.get(id);
-        if (!it) continue;
-        if (a.device != null && a.device !== id && it.parent !== a.device) continue;
-        for (const c of connectionsOf(id)) {
-          if (a.unconnected_only && c.connected_to.length) continue;
-          if (cls && !c.classes.includes(cls)) continue;
-          rows.push({ device: { id, name: it.name, room: roomOf(id)?.name ?? null }, connection: c });
-        }
-      }
-      return { connections: rows };
+      return { connections: connectionRows((a.device as number | undefined) ?? null, cls, !!a.unconnected_only) };
     }
     case "get_variables": {
       const owner = (d: number) => (d === 100001 ? "Variables" : project.items.get(d)?.name ?? `#${d}`);
@@ -1425,6 +1528,52 @@ async function act(name: string, a: Args): Promise<unknown> {
       if (id === 20) return { tabs: [{ name: "Remote Buttons", url: tabPage("Remote Buttons", item(20).name) }, { name: "Setup", url: "http://127.0.0.1:9/ui/mock/missing.html" }] };
       if (id === 22) return { tabs: [{ name: "Settings", url: tabPage("Settings", item(22).name) }] };
       return { tabs: [] };
+    }
+    case "room_navigator":
+      await sleep(120);
+      return navigatorOf(Number(a.id));
+    case "room_live_menus": {
+      await sleep(200);
+      // What the controller would hand a navigator: each menu's shown devices, plus Weather.
+      const nav = navigatorOf(Number(a.id));
+      const kinds: Record<string, string> = { OrderedWatchList: "watch", OrderedListenList: "listen", OrderedLightList: "lights", OrderedComfortList: "comfort", OrderedSecurityList: "security", OrderedCameraList: "cameras", OrderedContactRelayList: "contactrelay", OrderedBlindList: "blinds" };
+      // Like the controller, Watch and Listen only list sources with a path to the room.
+      const reach = roomSources(itemDetail(nav.room), connectionRows(null), tree(1));
+      const ok = (list: string, id: number) => list === "OrderedWatchList" ? reach.watch.some((x) => x.id === id) : list === "OrderedListenList" ? reach.listen.some((x) => x.id === id) : true;
+      const menus = nav.menus.filter((m) => kinds[m.list]).map((m) => ({
+        kind: kinds[m.list], list: m.list,
+        sources: [...m.entries.filter((e) => !e.hidden && ok(m.list, e.id)).map((e) => ({ id: e.id, name: null, kind: null })),
+          ...(m.list === "OrderedComfortList" ? [{ id: 4294966306, name: null, kind: "SPECIAL_COMFORT_WEATHER" }] : [])],
+      })).filter((m) => m.sources.length);
+      return { room: nav.room, menus };
+    }
+    case "room_wallpaper": {
+      await sleep(260);
+      const id = Number(a.id), current = roomWallpapers.get(id) ?? null;
+      return { room: id, wallpaper: current ? wallpaperImage(current) : null, path: current?.replace(/^\/media/, "") ?? null, current };
+    }
+    case "wallpapers": {
+      await sleep(180);
+      const item = (folder: string) => (name: string) => { const path = `/media/wallpaper/onscreen/${folder}/${name}`; return { name, path, label: wallpaperLabel(path) }; };
+      return { stock: STOCK_WALLPAPERS.map(([n]) => n).sort().map(item("default")), custom: [...customWallpapers.keys()].map(item("custom")) };
+    }
+    case "wallpaper_image":
+      await sleep(60);
+      return { path: a.path, image: wallpaperImage(String(a.path)) };
+    case "set_room_wallpaper":
+      return propose([{ op: "set_room_wallpaper", room: Number(a.room), agent: 6, wallpaper: (a.wallpaper as string | null) ?? null, before: roomWallpapers.get(Number(a.room)) ?? null }], null, "You (openComposer)");
+    case "add_wallpaper": {
+      const name = String(a.name);
+      if (!/^[\w .-]+\.(jpe?g|png)$/i.test(name) || name.startsWith(".")) throw `“${name}” isn't a wallpaper: give a .jpg or .png name`;
+      customWallpapers.set(name, String(a.data).startsWith("data:") ? String(a.data) : `data:image/jpeg;base64,${a.data}`);
+      const ops: Op[] = [{ op: "add_wallpaper", name }];
+      if (a.room != null) ops.push({ op: "set_room_wallpaper", room: Number(a.room), agent: 6, wallpaper: `/media/wallpaper/onscreen/custom/${name}`, before: roomWallpapers.get(Number(a.room)) ?? null });
+      return propose(ops, null, "You (openComposer)");
+    }
+    case "remove_wallpaper": {
+      const path = `/media/wallpaper/onscreen/custom/${a.name}`;
+      const ops: Op[] = [...roomWallpapers].filter(([, w]) => w === path).map(([room]) => ({ op: "set_room_wallpaper" as const, room, agent: 6, wallpaper: null, before: path }));
+      return propose([...ops, { op: "remove_wallpaper", name: String(a.name) }], null, "You (openComposer)");
     }
     case "agent_view": {
       await sleep(180);

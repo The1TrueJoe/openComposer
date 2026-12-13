@@ -15,8 +15,8 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, DoorOpen, Dot, Droplets, Fan, FastForward, Flame, Gauge, Grid3x3, Headphones, House, Info,
-  LayoutList, Lightbulb, ListTree, LogIn, Menu, Minus, MonitorPlay, Palette, Pause, Play, Plus, Power, RefreshCw, Rewind, Search, Send, SkipBack,
+  AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, DoorOpen, Dot, Droplets, Fan, FastForward, Flame, Gauge, Grid3x3, House, Info,
+  LayoutList, Lightbulb, ListTree, LogIn, Menu, Minus, Palette, Pause, Play, Plus, Power, RefreshCw, Rewind, Search, Send, SkipBack,
   SkipForward, Snowflake, Square, Sun, SunDim, Thermometer, Tv, Undo2, Volume2, VolumeX, X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -28,10 +28,11 @@ import { ReadOnlyLock } from "../../components/shell";
 import {
   capsOf, commandsOf, cssRgb, familyOf, fillParams, findCommand, humanize, hsvToRgb, initialValue, isOn, kelvinToXy, lightStateOf, matrixPorts,
   normName, numberOf, paramProblem, paramType, parseVariables, rgbToXy, ROOM_COMMANDS, roomCommands, roomSources, routeCommand, routesFrom, stateOf, truthy, xyToRgb,
-  type Available, type Family, type LiveVar, type Port, type ProgrammedCommand, type Rgb, type RoomSource,
+  type Available, type Family, type LiveVar, type Port, type ProgrammedCommand, type Rgb,
 } from "../../lib/control";
 import type { Shell } from "../../lib/shell";
-import { cx, time } from "../../lib/ui";
+import { cx, time, useLoad } from "../../lib/ui";
+import { NavigatorScreen, screenMenus, useLiveMenus, useWallpaper, type ScreenItem, type ScreenMenu } from "./RoomNavigator";
 
 /** How often the state is read while the panel is open. */
 const POLL_MS = 3000;
@@ -423,8 +424,9 @@ function Fit({ canWiden = false, children }: { canWiden?: boolean; children: (tw
 
 // ---- rooms ------------------------------------------------------------------------------------
 
-/** A room as a remote: what's on, room off, what to watch and listen to (worked out from the
- *  room's end-points and the AV wiring), and the room's volume. */
+/** A room as a remote, drawn as its navigators draw it: the room's wallpaper, a tile per menu
+ *  that shows something, Watch and Listen worked out from the room's end-points and the AV wiring
+ *  (less what the room hides), room off, and the room's volume. */
 function RoomRemote({ ctl }: { ctl: Ctl }) {
   const room = ctl.d;
   const [sources, setSources] = useState<ReturnType<typeof roomSources> | null>(null);
@@ -435,6 +437,10 @@ function RoomRemote({ ctl }: { ctl: Ctl }) {
       .then(([r, t]) => { if (!gone) setSources(roomSources(room, r.connections, t?.tree)); }, (e) => { if (!gone) setError(errText(e)); });
     return () => { gone = true; };
   }, [room]);
+  const nav = useLoad(() => api.roomNavigator(room.id), [room.id]);
+  const wallpaper = useWallpaper(room.id);
+  const live = useLiveMenus(room.id);
+  const [open, setOpen] = useState<string | null>(null);
   const f = (...n: string[]) => findCommand(ctl.available, ...n);
   const v = (n: string) => stateOf(ctl.vars.filter((x) => x.owner === room.id), n);
   const video = numberOf(v("CURRENT_VIDEO_DEVICE")) ?? 0, audio = numberOf(v("CURRENT_AUDIO_DEVICE")) ?? 0;
@@ -451,59 +457,68 @@ function RoomRemote({ ctl }: { ctl: Ctl }) {
   const mute = discreteMute ? (muted ? f("MUTE_OFF") : f("MUTE_ON")) ?? f("MUTE_TOGGLE") : f("MUTE_TOGGLE") ?? (muted ? f("MUTE_OFF") : f("MUTE_ON"));
   const off = f("ROOM_OFF");
 
-  const pick = (kind: "watch" | "listen", s: RoomSource) => {
+  const pick = (kind: "watch" | "listen", s: ScreenItem) => {
     const a = f(kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE");
     if (!a) return;
     hold({ kind, id: s.id });
     void ctl.send(a, fillParams(a.def, [[/device/i, () => String(s.id)]], [{ name: "deviceid", type: "INTEGER", value: String(s.id) }]));
   };
-  const grid = (kind: "watch" | "listen", list: RoomSource[], current: number) => (
-    <div className="rc-block">
-      <div className="rc-cap">{kind === "watch" ? <MonitorPlay size={12} strokeWidth={2} /> : <Headphones size={12} strokeWidth={2} />}{kind === "watch" ? "Watch" : "Listen"}
-        {sources && <span className="dim"> · {list.length}</span>}</div>
-      {!sources ? <span className="dim small">{error ? "" : "Working out the room's sources…"}</span>
-        : !list.length ? <span className="dim small">{kind === "watch"
-          ? (sources.endpoints.watch.length ? `Nothing feeds ${sources.endpoints.watch.map((e) => e.name).join(", ")} through the AV connections.` : "No video end-point: connect the room's Video End-Point to a display in Connections.")
-          : (sources.endpoints.listen.length ? `Nothing feeds ${sources.endpoints.listen.map((e) => e.name).join(", ")} through the AV connections.` : "No audio end-point: connect the room's Audio End-Point in Connections.")}</span>
-        : (
-          <div className="rc-sources">
-            {list.map((x) => (
-              <button key={x.id} type="button" className={cx("rc-chip rc-source", current === x.id && "on")} disabled={ctl.disabled} aria-pressed={current === x.id}
-                      title={ctl.why ?? `${kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE"} ${x.id}${x.via.length ? ` — through ${x.via.join(" › ")}` : ""}`}
-                      onClick={() => pick(kind, x)}>
-                <span className="rc-source-name"><DriverIcon driver={x.driver} kind="proxy" proxy={x.driver?.replace(/\.c4[iz]$/i, "")} size={14} />{x.name}</span>
-                {x.via.length > 0 && <small>via {x.via[0]}</small>}
-              </button>
-            ))}
-          </div>
-        )}
-    </div>
-  );
+  // What the room hides in a menu stays off it, as on a real navigator.
+  const hidden = (list: string, id: number) => nav.data?.menus.find((m) => m.list === list)?.entries.some((e) => e.id === id && e.hidden) ?? false;
+  // The controller's own lists when it can be asked; else the sources that reach the room.
+  const listed = nav.data && live.data ? screenMenus(nav.data, live.data, room.id) : null;
+  const av = (kind: "watch" | "listen", list: string, label: string, current: number): ScreenMenu => {
+    const known = (id: number) => (sources?.[kind] ?? []).find((x) => x.id === id);
+    const base = listed?.find((m) => m.list === list)?.items.map((it) => ({ ...it, via: known(it.id)?.via ?? [], driver: it.driver ?? known(it.id)?.driver ?? null }))
+      ?? (sources?.[kind] ?? []).filter((x) => !hidden(list, x.id));
+    return {
+      list, label,
+      items: base.map((x) => ({
+        id: x.id, name: x.name, driver: x.driver, on: current === x.id, note: x.via.length ? `via ${x.via[0]}` : undefined,
+        title: ctl.why ?? `${kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE"} ${x.id}${x.via.length ? ` — through ${x.via.join(" › ")}` : ""}`,
+      })),
+      pick: (it) => pick(kind, it),
+    };
+  };
+  const menus: ScreenMenu[] = [
+    av("watch", "OrderedWatchList", "Watch", watching),
+    av("listen", "OrderedListenList", "Listen", listening),
+    ...(listed ?? (nav.data?.menus ?? []).map((m) => ({
+      list: m.list, label: m.label, items: m.entries.filter((e) => !e.hidden).map((e) => ({ id: e.id, name: e.name, driver: e.driver })),
+    }))).filter((m) => m.list !== "OrderedWatchList" && m.list !== "OrderedListenList"),
+  ];
+  const playing = !on ? null : watching ? nameOf(watching) : listening ? nameOf(listening) : null;
+  const hint = (kind: "watch" | "listen") => {
+    if (!sources || sources[kind].length) return null;
+    const ends = sources.endpoints[kind];
+    if (kind === "watch") return ends.length ? `Nothing feeds ${ends.map((e) => e.name).join(", ")} through the AV connections, so Watch isn't shown.` : "No video end-point: connect the room's Video End-Point to a display in Connections.";
+    return ends.length ? `Nothing feeds ${ends.map((e) => e.name).join(", ")} through the AV connections, so Listen isn't shown.` : "No audio end-point: connect the room's Audio End-Point in Connections.";
+  };
+  const hints = [hint("watch"), hint("listen")].filter(Boolean);
 
   return (
-    <div className="rc-room" aria-label={`${room.name} controls`}>
-      <div className="rc-room-head">
-        <div className="rc-room-title">
-          <b>{room.name}</b>
-          <span className="dim small">{on == null ? "State not reported" : !on ? "Off" : watching ? `Watching ${nameOf(watching)}` : listening ? `Listening to ${nameOf(listening)}` : "On"}</span>
-        </div>
-        <span className="grow" />
-        <Key ctl={ctl} a={off} label="Room off" className="rc-pill power" on={on === false}><Power size={14} strokeWidth={2.2} />Room off</Key>
-      </div>
+    <div className="rc-nav" aria-label={`${room.name} controls`}>
+      <NavigatorScreen name={room.name} wallpaper={wallpaper} menus={menus} open={open} onOpen={setOpen} disabled={ctl.disabled}
+        status={on == null ? "State not reported" : !on ? "Off" : playing ? `${watching ? "Watching" : "Listening to"} ${playing}` : "On"}
+        corner={off && (
+          <Key ctl={ctl} a={off} label="Room off" className="rc-nav-off" on={on === false}><Power size={14} strokeWidth={2.2} />Off</Key>
+        )}
+        footer={
+          <div className="rc-nav-vol">
+            <div className="rc-nav-now">
+              <b>{playing ?? (on === false ? "Room is off" : "Nothing playing")}</b>
+              <small>{volume != null && volume >= 0 ? `Volume ${volume}` : discreteVolume ? "Volume" : "Volume steps"}</small>
+            </div>
+            <Key ctl={ctl} a={f("PULSE_VOL_DOWN")} label="Volume down" className="rc-nav-btn" repeat><Minus size={17} strokeWidth={2} /></Key>
+            {discreteVolume && f("SET_VOLUME_LEVEL")
+              ? <LevelSlider ctl={ctl} a={f("SET_VOLUME_LEVEL")!} value={volume != null && volume >= 0 ? volume : null} label="Room volume" />
+              : <span className="grow" />}
+            <Key ctl={ctl} a={f("PULSE_VOL_UP")} label="Volume up" className="rc-nav-btn" repeat><Plus size={17} strokeWidth={2} /></Key>
+            <Key ctl={ctl} a={mute} label={muted ? "Unmute" : "Mute"} className="rc-nav-btn" on={muted}>{muted ? <VolumeX size={17} strokeWidth={2} /> : <Volume2 size={17} strokeWidth={2} />}</Key>
+          </div>
+        } />
       {error && <p className="err small flush-p">Couldn't read the room's connections: {error}</p>}
-      {grid("watch", sources?.watch ?? [], watching)}
-      {grid("listen", sources?.listen ?? [], listening)}
-      <div className="rc-block">
-        <div className="rc-cap"><Volume2 size={12} strokeWidth={2} />Volume{volume != null && volume >= 0 && <span className="dim"> · {volume}</span>}</div>
-        <div className="rc-room-vol">
-          <Key ctl={ctl} a={f("PULSE_VOL_DOWN")} label="Volume down" className="rc-round" repeat><Minus size={17} strokeWidth={2} /></Key>
-          {discreteVolume && f("SET_VOLUME_LEVEL")
-            ? <LevelSlider ctl={ctl} a={f("SET_VOLUME_LEVEL")!} value={volume != null && volume >= 0 ? volume : null} label="Room volume" />
-            : <span className="dim small rc-room-steps">{on ? "The playing device has volume steps only" : "Volume follows what's playing"}</span>}
-          <Key ctl={ctl} a={f("PULSE_VOL_UP")} label="Volume up" className="rc-round" repeat><Plus size={17} strokeWidth={2} /></Key>
-          <Key ctl={ctl} a={mute} label={muted ? "Unmute" : "Mute"} className="rc-round" on={muted}>{muted ? <VolumeX size={17} strokeWidth={2} /> : <Volume2 size={17} strokeWidth={2} />}</Key>
-        </div>
-      </div>
+      {hints.map((h) => <p key={h} className="dim small flush-p">{h}</p>)}
     </div>
   );
 }
