@@ -421,7 +421,9 @@ impl Director {
                 match rx.recv().await {
                     Ok(e) if e.name == "OnDataToUI" => {
                         if let Some((device, time, text)) = crate::lua_output::parse_lua_output(&e.raw) {
-                            sink.push(device, time, text);
+                            // A driver that prints the system events it gets quotes the Zigbee mesh
+                            // event whole, network key included; keep the keys out of the log.
+                            sink.push(device, time, crate::zigbee_status::redact_text(&text).into_owned());
                         } else if let Some((device, command, params)) = crate::ui_events::parse_ui_message(&e.raw) {
                             // A DYNAMIC_LIST's choices arrive this way (GetItems never carries them).
                             if command == "UPDATE_PROPERTY_LIST" {
@@ -570,16 +572,92 @@ impl Director {
             .collect())
     }
 
-    /// Zigbee data arrives as an event after an async request, as Composer does it.
-    pub async fn zigbee(&self, q: ZigbeeQuery) -> Result<serde_json::Value> {
+    /// The controllers that run a Zigbee server, each owning a mesh (`GetZservers`, what
+    /// Composer's Zigbee Health page asks first). Falls back to this Director's own controller
+    /// when the call isn't known.
+    pub async fn zigbee_servers(&self) -> Vec<u32> {
+        match self.conn.call(Call::new("GetZservers")).await {
+            Ok(r) => {
+                let ids = crate::zigbee_status::parse_servers(&r.raw);
+                if ids.is_empty() { vec![self.info.device_id] } else { ids }
+            }
+            Err(_) => vec![self.info.device_id],
+        }
+    }
+
+    /// One Zigbee answer from `server` (a controller id; this Director's own when `None`), as
+    /// the XML the zserver sent. It arrives as an event after an async request, as Composer
+    /// does it. Every server answers with the same event name, and other clients' requests
+    /// make Director broadcast them too, so only the event naming `server` counts.
+    async fn zigbee_xml(&self, server: u32, q: ZigbeeQuery) -> Result<String> {
         let (method, event, param) = q.call_and_event();
-        let call = Call::new(method).num("iddevice", self.info.device_id);
-        let ev = self.conn.request_event(&call, event, Duration::from_secs(10)).await?;
-        let inner = ev.param(param).unwrap_or_default();
-        Ok(match roxmltree::Document::parse(&inner) {
-            Ok(d) => to_json(d.root_element()),
-            Err(_) => serde_json::Value::String(inner),
+        let call = Call::new(method).num("iddevice", server);
+        let mut rx = self.conn.events();
+        self.conn.send_async(&call).await?;
+        let wanted = server.to_string();
+        let ev = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match rx.recv().await {
+                    Ok(e) if e.name == event && e.param("id").as_deref() == Some(wanted.as_str()) => return Ok(e),
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return Err(SoapError::Closed),
+                }
+            }
         })
+        .await
+        .map_err(|_| SoapError::Timeout { method: method.into(), secs: 10 })??;
+        Ok(ev.param(param).unwrap_or_default())
+    }
+
+    /// One Zigbee answer as JSON, with the mesh's keys blanked (see [`crate::zigbee_status`]).
+    pub async fn zigbee(&self, server: Option<u32>, q: ZigbeeQuery) -> Result<serde_json::Value> {
+        let inner = self.zigbee_xml(server.unwrap_or(self.info.device_id), q).await?;
+        let mut v = match roxmltree::Document::parse(&inner) {
+            Ok(d) => to_json(d.root_element()),
+            Err(_) => serde_json::Value::String(crate::zigbee_status::redact_text(&inner).into_owned()),
+        };
+        crate::zigbee_status::redact_json(&mut v);
+        Ok(v)
+    }
+
+    /// One controller's mesh, typed, as Composer's Zigbee Network view and Zigbee Health page
+    /// show it: the server's state, the mesh, its access points and nodes. `now` (seconds since
+    /// 1970) dates the nodes' rates. A read that fails is noted in `errors` and the rest still
+    /// come back (an offline secondary answers nothing). Name the devices with
+    /// [`crate::zigbee_status::attach_devices`].
+    pub async fn zigbee_mesh(&self, server: u32, now: i64) -> crate::zigbee_status::Mesh {
+        use crate::zigbee_status as z;
+        let mut m = z::Mesh { server, ..Default::default() };
+        let err = |what: &str, e: &dyn std::fmt::Display, m: &mut z::Mesh| m.errors.push(format!("{what}: {e}"));
+        // The controller's own view of its server and access point (Composer's Zigbee
+        // Configuration tab). Plain GET_ device commands, answered at once.
+        match self.agent_read(server, "GET_ZSERVER_ENABLED_EX", &[]).await {
+            Ok(r) => m.server_state = z::reply_text(&r),
+            Err(e) => err("server state", &e, &mut m),
+        }
+        if let Ok(r) = self.agent_read(server, "GET_ZAP_STATUS_EX", &[]).await {
+            m.zap_state = z::reply_text(&r);
+        }
+        if let Ok(r) = self.agent_read(server, "GET_ZAP_INFO", &[]).await {
+            (m.zap_enabled, m.zap_coordinator) = z::parse_zap_info(&r);
+        }
+        match self.zigbee_xml(server, ZigbeeQuery::Server).await {
+            Ok(x) => (m.version, m.started) = z::parse_server(&x),
+            Err(e) => err("server", &e, &mut m),
+        }
+        match self.zigbee_xml(server, ZigbeeQuery::Mesh).await {
+            Ok(x) => z::apply_mesh(&mut m, &x),
+            Err(e) => err("mesh", &e, &mut m),
+        }
+        match self.zigbee_xml(server, ZigbeeQuery::Zaps).await {
+            Ok(x) => m.zaps = z::parse_zaps(&x),
+            Err(e) => err("access points", &e, &mut m),
+        }
+        match self.zigbee_xml(server, ZigbeeQuery::Nodes).await {
+            Ok(x) => m.nodes = z::parse_nodes(&x, now),
+            Err(e) => err("nodes", &e, &mut m),
+        }
+        m
     }
 
     /// Any read-only call, returned as JSON. The escape hatch for tools.

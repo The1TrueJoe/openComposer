@@ -99,6 +99,19 @@ pub struct ZigbeeArgs {
     pub director: Option<String>,
     /// server, mesh, nodes or zaps
     pub query: ZigbeeQuery,
+    /// The controller (device id) whose mesh to ask; omit for the Director's own. Each
+    /// controller running a Zigbee server has its own mesh; zigbee_overview lists them.
+    #[serde(default)]
+    pub server: Option<u32>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ZigbeeOverviewArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Only this controller's mesh (device id); omit for every mesh in the project.
+    #[serde(default)]
+    pub server: Option<u32>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -430,7 +443,28 @@ pub async fn detect_sidecar() -> AppResult<Value> {
 
 pub async fn zigbee(app: &Arc<App>, a: ZigbeeArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
-    Ok(s.director.zigbee(a.query).await?)
+    Ok(s.director.zigbee(a.server, a.query).await?)
+}
+
+/// Every Zigbee mesh in the project, as Composer's Zigbee Network view and Zigbee Health page
+/// show them: each controller's server, its access points, and its nodes with the project
+/// device bound to each, signal, counters and a health verdict. Reads only; the mesh keys are
+/// never included.
+pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let servers = match a.server {
+        Some(id) => vec![id],
+        None => s.director.zigbee_servers().await,
+    };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    // One server at a time: each answer is a broadcast event, and a controller's zserver
+    // answers its four reads in turn anyway.
+    let mut meshes = Vec::with_capacity(servers.len());
+    for id in servers {
+        meshes.push(s.director.zigbee_mesh(id, now).await);
+    }
+    Ok(serde_json::to_value(c4::zigbee_status::overview(meshes, &snap.project)).map_err(|e| AppError::Other(e.to_string()))?)
 }
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {

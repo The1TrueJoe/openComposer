@@ -36,6 +36,7 @@ pub mod undo;
 pub mod updates;
 pub mod variable_events;
 pub mod zigbee;
+pub mod zigbee_status;
 
 pub use director::{Catalog, Director, DirectorError, DirectorInfo, Snapshot};
 pub use model::{Names, Project};
