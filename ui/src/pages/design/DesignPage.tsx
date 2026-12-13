@@ -63,7 +63,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
       const ok = await confirm({
         title: `Remove ${kind} “${name}”?`,
         description: `${inside ? `${plural(inside, "item")} inside go with it, and so do its connections. ` : "Its connections go with it. "}You'll see the full diff before anything changes.`,
-        confirmLabel: "Propose removal", danger: true,
+        confirmLabel: "Remove", danger: true,
       });
       if (ok) await shell.propose([{ op: "remove_item", id }]);
     },
