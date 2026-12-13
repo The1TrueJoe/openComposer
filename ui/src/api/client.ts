@@ -2,7 +2,7 @@ import type {
   Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
-  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView,
+  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus,
 } from "./types";
 
@@ -148,6 +148,16 @@ export const api = {
   driverTabs: (device: number) => action<{ tabs: DriverTab[] }>("driver_tabs", { device }),
   /** What Composer's own editor for a built-in agent shows (Scheduler, Advanced Lighting…). */
   agentView: (id: number) => action<AgentView>("agent_view", { id }),
+  /** What a room's navigators show and hide, menu by menu (from the project). */
+  roomNavigator: (id: number) => action<RoomNavigator>("room_navigator", { id }),
+  /** The room's navigator wallpaper as a data URL, or null when the controller has none for it. */
+  roomLiveMenus: (id: number) => action<LiveMenus>("room_live_menus", { id }),
+  roomWallpaper: (id: number) => action<RoomWallpaper>("room_wallpaper", { id }),
+  wallpapers: () => action<Wallpapers>("wallpapers", {}),
+  wallpaperImage: (path: string) => action<{ path: string; image: string }>("wallpaper_image", { path }),
+  setRoomWallpaper: (room: number, wallpaper: string | null) => action<Outcome>("set_room_wallpaper", { room, wallpaper }),
+  addWallpaper: (name: string, data: string, room?: number) => action<Outcome>("add_wallpaper", { name, data, room }),
+  removeWallpaper: (name: string) => action<Outcome>("remove_wallpaper", { name }),
   /** A device's variables right now (power, level, input…). */
   deviceState: (device: number) => action<DeviceState>("device_state", { device }),
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */

@@ -4,7 +4,7 @@ import type { AddDriverArgs, AppStatus, Approval, DirectorInfo, KindLabel, Op, O
 
 export type View = "design" | "network" | "programming" | "agent" | "backups" | "activity" | "settings";
 
-export const INSPECTOR_TABS = ["properties", "connections", "network", "variables", "events"] as const;
+export const INSPECTOR_TABS = ["properties", "navigator", "connections", "network", "variables", "events"] as const;
 export type InspectorTab = (typeof INSPECTOR_TABS)[number];
 
 /** The Design selection, resolved against the tree: what "this" means to an assistant. */
@@ -33,6 +33,8 @@ export interface Shell {
   /** Add a device from a driver file (installed first if the controller lacks it, identified
    *  if asked): one approval, resolved once it's decided. */
   addDriver: (a: AddDriverArgs) => Promise<Outcome | null>;
+  /** Wait for a change another action proposed (a wallpaper, say) and say how it ended. */
+  settle: (pending: Promise<Outcome>) => Promise<Outcome | null>;
   openApprovals: () => void;
   refreshStatus: () => void;
   go: (view: View) => void;
@@ -42,6 +44,9 @@ export interface Shell {
   selected: number | null;
   select: (id: number | null) => void;
   inspectorTab: InspectorTab;
+  /** The tab actually on screen: the chosen one, or the first this item has when it lacks it. */
+  shownTab: InspectorTab;
+  reportShownTab: (tab: InspectorTab | null) => void;
   setInspectorTab: (tab: InspectorTab) => void;
   /** Design says what the selection resolved to, for the context the app reports. */
   reportFocus: (item: FocusItem | null) => void;

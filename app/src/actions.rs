@@ -237,7 +237,7 @@ pub struct UiShowArgs {
     /// Select this item in the project tree (opens Design).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<u32>,
-    /// Inspector tab: properties, connections, network, variables or events.
+    /// Inspector tab: properties, navigator (rooms), connections, network, variables or events.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<String>,
     /// Open the approvals drawer.
@@ -1207,6 +1207,9 @@ pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<
     if a.ops.iter().any(|o| matches!(o, Op::InstallDriver { .. })) {
         return Err(AppError::Other("use install_driver to put a driver file on a controller".into()));
     }
+    if a.ops.iter().any(|o| matches!(o, Op::AddWallpaper { .. })) {
+        return Err(AppError::Other("use add_wallpaper to put a wallpaper image on a controller".into()));
+    }
     if a.ops.iter().any(|o| matches!(o, Op::StartOsUpdate { .. })) {
         return Err(AppError::Other("use start_os_update to update controllers and touch screens".into()));
     }
@@ -1966,6 +1969,210 @@ pub async fn media_sources(app: &Arc<App>, a: MediaArgs) -> AppResult<Value> {
     let b = app.broker(&s).await?;
     let media = b.room_media(a.room).await.map_err(|e| AppError::Other(e.to_string()))?;
     Ok(json!({ "room": a.room, "media": media }))
+}
+
+/// What a room's navigators show and hide, menu by menu (Watch, Listen, Lights, Comfort,
+/// Security, Cameras…), from the project. Change one with the `set_room_visibility` op.
+pub async fn room_navigator(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    views::navigator(&snap.project, a.id).ok_or_else(|| AppError::Other(format!("#{} isn't a room in this project", a.id)))
+}
+
+/// The project's Identity agent: it keeps each user's settings per room, the wallpaper among them.
+fn identity_agent(p: &c4::Project) -> Option<u32> {
+    p.items.values().find(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("control4_agent_identity.c4i"))).map(|i| i.id)
+}
+
+/// A room's wallpaper setting as navigators ask for it (`GET_LOCATION_PREFERENCES`, main user):
+/// the controller path (`/media/wallpaper/…`), None when it has none.
+async fn room_wallpaper_setting(s: &crate::state::Session, agent: u32, room: u32) -> AppResult<Option<String>> {
+    let room = room.to_string();
+    let params = [("IDS", "STRING", c4::broker::WALLPAPER_PREFS), ("LOCATION_ID", "STRING", room.as_str()), ("USERNAME", "STRING", c4::ops::WALLPAPER_USER)];
+    let prefs = s.director.device_read(agent, "GET_LOCATION_PREFERENCES", &params).await?;
+    Ok(c4::broker::wallpaper_path(&prefs).map(|served| format!("/media{served}")))
+}
+
+/// A wallpaper the controller serves, as a data URL.
+async fn wallpaper_data_url(app: &Arc<App>, s: &crate::state::Session, served: &str) -> AppResult<String> {
+    let b = app.broker(s).await?;
+    let (kind, bytes) = b.get_file(served, "the wallpaper").await.map_err(|e| AppError::Other(e.to_string()))?;
+    let kind = kind.filter(|k| k.starts_with("image/")).unwrap_or_else(|| "image/jpeg".into());
+    use base64::Engine as _;
+    Ok(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// The wallpaper a room's navigators show, as a data URL: the Identity agent names the file
+/// (`GET_LOCATION_PREFERENCES`, a user's settings for a room) and the controller serves it.
+/// `wallpaper` is null when the room has none (a hidden room) or there is no Identity agent;
+/// `current` is the setting itself, as `wallpapers` and `set_room_wallpaper` name it.
+pub async fn room_wallpaper(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
+    let none = json!({ "room": a.id, "wallpaper": null, "path": null, "current": null });
+    let s = app.session(a.director.as_deref()).await?;
+    let Some(agent) = identity_agent(&s.snapshot(false).await?.project) else { return Ok(none) };
+    let Some(current) = room_wallpaper_setting(&s, agent, a.id).await? else { return Ok(none) };
+    let served = current.trim_start_matches("/media").to_string();
+    let url = wallpaper_data_url(app, &s, &served).await?;
+    Ok(json!({ "room": a.id, "wallpaper": url, "path": served, "current": current }))
+}
+
+/// The wallpapers rooms can use: Control4's own (`stock`) and those added to this controller
+/// (`custom`, a dealer's or yours). Each `path` is what `set_room_wallpaper` takes.
+pub async fn wallpapers(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let b = app.broker(&s).await?;
+    let list = |folder: &'static str, names: Vec<String>| {
+        names
+            .into_iter()
+            .map(|n| {
+                let path = format!("/media/wallpaper/onscreen/{folder}/{n}");
+                json!({ "label": c4::ops::wallpaper_label(&path), "name": n, "path": path })
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut stock = b.wallpapers("default").await.map_err(|e| AppError::Other(e.to_string()))?;
+    stock.sort();
+    let custom = b.wallpapers("custom").await.map_err(|e| AppError::Other(e.to_string()))?;
+    Ok(json!({ "stock": list("default", stock), "custom": list("custom", custom) }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct WallpaperArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// A wallpaper's `path` from `wallpapers`.
+    pub path: String,
+}
+
+/// One wallpaper image, as a data URL (for showing it). Read-only.
+pub async fn wallpaper_image(app: &Arc<App>, a: WallpaperArgs) -> AppResult<Value> {
+    if !c4::ops::is_wallpaper_path(&a.path) {
+        return Err(AppError::Other(format!("“{}” isn't a wallpaper path from wallpapers", a.path)));
+    }
+    let s = app.session(a.director.as_deref()).await?;
+    let url = wallpaper_data_url(app, &s, a.path.trim_start_matches("/media")).await?;
+    Ok(json!({ "path": a.path, "image": url }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetRoomWallpaperArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    pub room: u32,
+    /// A `path` from `wallpapers`; omit (or null) to clear the room's wallpaper.
+    #[serde(default)]
+    pub wallpaper: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Set the wallpaper a room's navigators show, as Composer's UI Configuration agent does.
+/// Needs approval; undo puts back the one it had.
+pub async fn set_room_wallpaper(app: &Arc<App>, a: SetRoomWallpaperArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let agent = identity_agent(&s.snapshot(false).await?.project).ok_or_else(|| AppError::Other("this project has no Identity agent, which keeps room wallpapers".into()))?;
+    let before = room_wallpaper_setting(&s, agent, a.room).await?;
+    let op = Op::SetRoomWallpaper { room: a.room, agent, wallpaper: a.wallpaper, before };
+    let r = approvals::propose(app, a.director.as_deref(), vec![op], a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AddWallpaperArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// File name on the controller, e.g. `beach.jpg` (.jpg or .png; letters, digits, - _ . and spaces).
+    pub name: String,
+    /// The image: an absolute path on this computer to a .jpg or .png, best 1920×1080 (16:9).
+    #[serde(default)]
+    pub file: Option<String>,
+    /// Or the image itself, base64 (what the openComposer window sends).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub data: Option<String>,
+    /// Also show it in this room.
+    #[serde(default)]
+    pub room: Option<u32>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Add a wallpaper image to the controller, as Composer's "Add Dealer Image" does, so any room
+/// can use it; with `room`, that room shows it straight away. Needs approval.
+pub async fn add_wallpaper(app: &Arc<App>, a: AddWallpaperArgs, source: &str) -> AppResult<Value> {
+    const MAX: usize = 8 << 20;
+    let bytes = match (&a.file, &a.data) {
+        (Some(path), _) => {
+            let p = std::path::Path::new(path);
+            if !p.is_absolute() {
+                return Err(AppError::Other("file needs an absolute path".into()));
+            }
+            std::fs::read(p).map_err(|e| AppError::Other(format!("can't read {path}: {e}")))?
+        }
+        (None, Some(d)) => {
+            use base64::Engine as _;
+            let d = d.split_once(',').map_or(d.as_str(), |(_, b)| b);
+            base64::engine::general_purpose::STANDARD.decode(d.trim()).map_err(|e| AppError::Other(format!("the image isn't base64: {e}")))?
+        }
+        (None, None) => return Err(AppError::Other("give the image as file (a path on this computer)".into())),
+    };
+    let is_jpeg = bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+    let is_png = bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+    if !(is_jpeg || is_png) {
+        return Err(AppError::Other("the image must be a JPEG or PNG".into()));
+    }
+    if bytes.len() > MAX {
+        return Err(AppError::Other(format!("the image is {} MB; keep wallpapers under 8 MB (1920×1080 JPEGs are well under 1 MB)", bytes.len() >> 20)));
+    }
+    let mut ops = vec![Op::AddWallpaper { name: a.name.clone(), bytes }];
+    if let Some(room) = a.room {
+        let s = app.session(a.director.as_deref()).await?;
+        let agent = identity_agent(&s.snapshot(false).await?.project).ok_or_else(|| AppError::Other("this project has no Identity agent, which keeps room wallpapers".into()))?;
+        let before = room_wallpaper_setting(&s, agent, room).await?;
+        ops.push(Op::SetRoomWallpaper { room, agent, wallpaper: Some(format!("/media/wallpaper/onscreen/custom/{}", a.name)), before });
+    }
+    let r = approvals::propose(app, a.director.as_deref(), ops, a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoveWallpaperArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// A custom wallpaper's file `name` from `wallpapers`.
+    pub name: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Delete a wallpaper added to the controller; rooms showing it go back to none, as
+/// Composer's "Delete Dealer Image" does. Needs approval.
+pub async fn remove_wallpaper(app: &Arc<App>, a: RemoveWallpaperArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let path = format!("/media/wallpaper/onscreen/custom/{}", a.name);
+    let mut ops = vec![];
+    if let Some(agent) = identity_agent(&snap.project) {
+        let rooms: Vec<u32> = snap.project.items.values().filter(|i| i.kind == c4::model::ItemKind::Room).map(|i| i.id).collect();
+        for room in rooms {
+            if room_wallpaper_setting(&s, agent, room).await?.as_deref() == Some(path.as_str()) {
+                ops.push(Op::SetRoomWallpaper { room, agent, wallpaper: None, before: Some(path.clone()) });
+            }
+        }
+    }
+    ops.push(Op::RemoveWallpaper { name: a.name });
+    let r = approvals::propose(app, a.director.as_deref(), ops, a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
+/// The menus a room's navigators show right now, as the controller hands them out (the UI
+/// Configuration agent's `experiences`): each menu's kind, its room list and its sources in
+/// order. Hidden devices and sources with no AV path to the room are already left out.
+pub async fn room_live_menus(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let b = app.broker(&s).await?;
+    let ui = b.ui_configuration().await.map_err(|e| AppError::Other(e.to_string()))?;
+    Ok(json!({ "room": a.id, "menus": c4::broker::room_menus(&ui, a.id) }))
 }
 
 /// Saved favorites from the controller (a user's pinned stations/menus — e.g. TuneIn favorites).

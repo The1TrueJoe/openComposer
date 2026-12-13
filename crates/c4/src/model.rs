@@ -200,9 +200,83 @@ pub struct Project {
     pub programming: BTreeMap<String, Vec<CodeItem>>,
     /// Director's next-id counter (`iditemcurrent`).
     pub next_item_id: u32,
+    /// Room id → what that room's navigators list and hide (from the room's own state).
+    #[serde(default)]
+    pub rooms: BTreeMap<u32, RoomLists>,
     // Built-in agents' stored state (Scheduler entries, lighting scenes, announcements…) is NOT
     // here: it is app-domain and lives in `agents::AgentState`, parsed from the same document and
     // carried beside the project (see `director::Snapshot`), so the model names no agent types.
+}
+
+/// What a room's navigators show: one list per menu (Watch, Listen, Lights…), each naming the
+/// devices that menu can offer and whether the room hides them. Director keeps it in the room's
+/// `<state>` as `RoomDeviceData`; the room's `SET_DEVICE_HIDDEN_STATE` command changes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomLists {
+    /// The whole room is hidden from navigators (`RoomHidden`).
+    pub hidden: bool,
+    /// List name as stored (`OrderedWatchList`…) → its entries, in stored order.
+    pub lists: BTreeMap<String, Vec<RoomListEntry>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomListEntry {
+    pub device: u32,
+    /// Position in the menu; `u32::MAX` = never ordered by hand.
+    pub order: u32,
+    pub hidden: bool,
+}
+
+/// The navigator menus a room keeps a list for, in the order navigators show them, with the
+/// names people know them by. Lists not named here are still read and shown under their own name.
+pub const ROOM_MENUS: [(&str, &str); 14] = [
+    ("OrderedWatchList", "Watch"),
+    ("OrderedListenList", "Listen"),
+    ("OrderedLightList", "Lights"),
+    ("OrderedLightSceneList", "Lighting scenes"),
+    ("OrderedComfortList", "Comfort"),
+    ("OrderedSecurityList", "Security"),
+    ("OrderedCameraList", "Cameras"),
+    ("OrderedBlindList", "Shades"),
+    ("OrderedContactRelayList", "Contacts & relays"),
+    ("OrderedPoolList", "Pool & spa"),
+    ("OrderedMovieList", "Movies"),
+    ("OrderedMusicList", "Music"),
+    ("OrderedTVList", "TV"),
+    ("OrderedRadioList", "Radio"),
+];
+
+/// "Watch" for `OrderedWatchList`; an unknown list keeps its stored name.
+pub fn room_menu_label(list: &str) -> &str {
+    ROOM_MENUS.iter().find(|(k, _)| *k == list).map(|(_, l)| *l).unwrap_or(list)
+}
+
+impl RoomLists {
+    /// `<RoomDeviceData>…<OrderedWatchList><device><deviceid>…</deviceid><order>…</order>
+    /// <hidden>1</hidden></device>…`; None when it isn't one.
+    pub fn parse(state: &str) -> Option<Self> {
+        let doc = roxmltree::Document::parse(state).ok()?;
+        let root = doc.descendants().find(|n| n.has_tag_name("RoomDeviceData"))?;
+        let yes = |t: Option<&str>| t.is_some_and(|t| t == "1" || t.eq_ignore_ascii_case("true"));
+        let mut out = RoomLists { hidden: yes(child_text(root, "RoomHidden")), lists: BTreeMap::new() };
+        // The media wall list holds wall layouts, not menu entries.
+        let menus = |n: &roxmltree::Node| n.is_element() && n.tag_name().name().starts_with("Ordered") && n.tag_name().name() != "OrderedMediaWallDeviceList";
+        for list in root.children().filter(menus) {
+            let entries = list
+                .children()
+                .filter(|d| d.has_tag_name("device"))
+                .filter_map(|d| {
+                    Some(RoomListEntry {
+                        device: child_u32(d, "deviceid")?,
+                        order: child_u32(d, "order").unwrap_or(u32::MAX),
+                        hidden: yes(child_text(d, "hidden")),
+                    })
+                })
+                .collect();
+            out.lists.insert(list.tag_name().name().to_string(), entries);
+        }
+        Some(out)
+    }
 }
 
 /// Programming is keyed `"device:event"` so the map serialises as a JSON object.
@@ -299,10 +373,21 @@ impl Project {
             .or_else(|| child_text(node, "c4i"))
             .filter(|s| !s.is_empty())
             .map(String::from);
+        let kind = ItemKind::from_code(child_u32(node, "type").unwrap_or(0));
+        if kind == ItemKind::Room {
+            // Stored as escaped text in a backup, as markup in some replies.
+            let state = child(node, "state").map(|s| match s.text().map(str::trim) {
+                Some(t) if !t.is_empty() => t.to_string(),
+                _ => inner_xml(s, node.document().input_text()).to_string(),
+            });
+            if let Some(lists) = state.as_deref().and_then(RoomLists::parse) {
+                self.rooms.insert(id, lists);
+            }
+        }
         let item = Item {
             id,
             name: child_text(node, "name").unwrap_or_default().to_string(),
-            kind: ItemKind::from_code(child_u32(node, "type").unwrap_or(0)),
+            kind,
             parent,
             children: Vec::new(),
             driver,
@@ -487,6 +572,18 @@ mod tests {
     use super::*;
 
     pub(crate) const SAMPLE: &str = include_str!("../tests/fixtures/sample-project.xml");
+
+    #[test]
+    fn a_rooms_navigator_lists_come_from_its_state() {
+        let p = Project::parse(SAMPLE).unwrap();
+        let living = &p.rooms[&10];
+        assert!(!living.hidden);
+        let watch = &living.lists["OrderedWatchList"];
+        assert_eq!(watch.iter().map(|e| (e.device, e.hidden, e.order)).collect::<Vec<_>>(), [(22, false, u32::MAX), (21, true, u32::MAX)]);
+        assert!(living.lists["OrderedLightList"].is_empty());
+        assert!(!living.lists.contains_key("OrderedMediaWallDeviceList"), "not a device list");
+        assert!(!p.rooms.contains_key(&11), "an empty state is no lists");
+    }
 
     #[test]
     fn a_drivers_runtime_variables_join_the_project() {

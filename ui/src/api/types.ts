@@ -708,6 +708,11 @@ export type Op =
   | { op: "remove_network_binding"; device: number; binding: number }
   /** Checked against the driver's property schema before anyone is asked. */
   | { op: "set_property"; device: number; name: string; value: string }
+  /** Show or hide a device in one of a room's navigator menus (`list` as stored, or "ALL"). */
+  | { op: "set_room_visibility"; room: number; list: string; device: number; hidden: boolean }
+  | { op: "add_wallpaper"; name: string }
+  | { op: "remove_wallpaper"; name: string }
+  | { op: "set_room_wallpaper"; room: number; agent: number; wallpaper: string | null; before?: string | null }
   | { op: "run_action"; device: number; command: string }
   /** Sent at once from the app's own controls; approved like a change when an assistant asks. */
   | { op: "send_command"; device: number; command: string; params?: CommandParam[] }
@@ -1148,4 +1153,47 @@ export interface TakeoverProgress {
   stage: TakeoverStage;
   status: TakeoverStepStatus;
   detail: string;
+}
+
+// ---- a room's navigator menus (app/src/views.rs `navigator`) ----------------------------------
+
+export interface NavigatorEntry {
+  id: number;
+  name: string;
+  kind: KindLabel;
+  driver: string | null;
+  /** The room the device lives in. */
+  room: string | null;
+  room_id: number | null;
+  hidden: boolean;
+}
+
+export interface NavigatorMenu {
+  /** As the room stores it: `OrderedWatchList`… */
+  list: string;
+  /** Watch, Listen, Lights… */
+  label: string;
+  entries: NavigatorEntry[];
+}
+
+/** A wallpaper rooms can use; `path` is what `set_room_wallpaper` takes. */
+export interface WallpaperItem { label: string; name: string; path: string }
+export interface Wallpapers { stock: WallpaperItem[]; custom: WallpaperItem[] }
+/** What a room shows now: the image (a data URL) and its `current` setting. */
+export interface RoomWallpaper { room: number; wallpaper: string | null; path: string | null; current: string | null }
+
+/** A room's menus as the controller hands them to navigators (`room_live_menus`). */
+export interface LiveMenus {
+  room: number;
+  menus: { kind: string; list: string | null; sources: { id: number; name: string | null; kind: string | null }[] }[];
+}
+
+export interface RoomNavigator {
+  room: number;
+  name: string;
+  /** The whole room is hidden from navigators. */
+  hidden: boolean;
+  /** False when Director has never stored lists for this room (a new room). */
+  stored: boolean;
+  menus: NavigatorMenu[];
 }

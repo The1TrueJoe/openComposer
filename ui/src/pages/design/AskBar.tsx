@@ -16,7 +16,7 @@ import type { FocusItem, InspectorTab, Shell } from "../../lib/shell";
 import { cx, useBackendEvent } from "../../lib/ui";
 
 const TAB_LABEL: Record<InspectorTab, string> = {
-  properties: "Properties", connections: "Connections", network: "Network", variables: "Variables", events: "Events",
+  properties: "Properties", navigator: "Navigator", connections: "Connections", network: "Network", variables: "Variables", events: "Events",
 };
 
 // The Design conversation, for as long as the app runs: every question asked from this bar
@@ -50,7 +50,7 @@ export function AskBar({ shell, focus, project }: { shell: Shell; focus: FocusIt
   }, []);
   useBackendEvent("agent", (c) => { if (c.id === designChat) setConv(c); });
 
-  const tab = shell.inspectorTab;
+  const tab = shell.shownTab;
   const context = focus ? `Design › ${focus.path} (#${focus.id}) · ${TAB_LABEL[tab]}` : "Design";
   const chip = focus ? `${focus.name} · ${TAB_LABEL[tab]}` : project;
   const busy = !!conv?.busy || sending;

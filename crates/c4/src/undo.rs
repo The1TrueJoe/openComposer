@@ -75,6 +75,25 @@ fn inverse(
     match op {
         Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } => {} // in `removed`
         Op::RemoveItem { id } => skip(format!("“{}” was removed; Director can't put it back as it was", name(*id))),
+        Op::SetRoomVisibility { room, list, device, .. } => {
+            if gone(*room) || gone(*device) {
+                return;
+            }
+            // Put back each menu's own setting: an `ALL` change may have flipped menus that differed.
+            let lists = bp.rooms.get(room).map(|r| &r.lists);
+            let before: Vec<(&String, bool)> = lists
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| list == crate::ops::ROOM_LISTS_ALL || *k == list)
+                .filter_map(|(k, es)| es.iter().find(|e| e.device == *device).map(|e| (k, e.hidden)))
+                .collect();
+            if before.is_empty() {
+                skip(format!("“{}” in “{}”'s menus had no setting before", name(*device), name(*room)));
+            }
+            for (k, hidden) in before {
+                u.ops.push(Op::SetRoomVisibility { room: *room, list: k.clone(), device: *device, hidden });
+            }
+        }
         Op::RenameItem { id, .. } => {
             if let Some(it) = bp.item(*id) {
                 u.ops.push(Op::RenameItem { id: *id, name: it.name.clone() });
@@ -308,6 +327,11 @@ fn inverse(
         }
         Op::InstallDriver { filename, .. } => skip(format!("the driver file {filename} stays on the controller")),
         Op::RemoveDriverFile { filename } => skip(format!("deleting {filename} (install the file again to put it back)")),
+        Op::AddWallpaper { name, .. } => skip(format!("the wallpaper {name} stays on the controller")),
+        Op::RemoveWallpaper { name } => skip(format!("deleting wallpaper {name} (add the image again to put it back)")),
+        Op::SetRoomWallpaper { room, agent, wallpaper, before } => {
+            u.ops.push(Op::SetRoomWallpaper { room: *room, agent: *agent, wallpaper: before.clone(), before: wallpaper.clone() })
+        }
         Op::UpdateDriver { filename, .. } => skip(format!("the update of {filename} (install the old file again to go back)")),
         Op::ZigbeeControl { .. } => skip("a Zigbee mesh action".into()),
         Op::KeypadButton { keypad, change: crate::keypad::KeypadChange::Add { button, .. } } => {
@@ -500,6 +524,31 @@ mod tests {
             Op::RemoveNetworkBinding { device: 20, binding: 6001 },
         ]);
         assert!(u.not_undone.is_empty(), "{:?}", u.not_undone);
+    }
+
+    #[test]
+    fn a_rooms_wallpaper_goes_back_to_what_it_was() {
+        let (p0, a0) = (project(), agents());
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        let set = |w: &str, b: &str| Op::SetRoomWallpaper { room: 10, agent: 1, wallpaper: Some(w.into()), before: Some(b.into()) };
+        let ops = [set("/media/wallpaper/onscreen/custom/beach.jpg", "/media/wallpaper/onscreen/default/3.0-l-ginkgo.jpg")];
+        run(&mut p, &mut a, &ops);
+        let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+        assert_eq!(u.ops, [set("/media/wallpaper/onscreen/default/3.0-l-ginkgo.jpg", "/media/wallpaper/onscreen/custom/beach.jpg")]);
+    }
+
+    #[test]
+    fn a_rooms_menu_settings_go_back_one_menu_at_a_time() {
+        let (p0, a0) = (project(), agents());
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        // The Receiver is hidden in Watch; showing it everywhere and undoing hides it again.
+        let ops = [Op::SetRoomVisibility { room: 10, list: crate::ops::ROOM_LISTS_ALL.into(), device: 21, hidden: false }];
+        run(&mut p, &mut a, &ops);
+        assert!(!p.rooms[&10].lists["OrderedWatchList"][1].hidden);
+        let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+        assert_eq!(u.ops, [Op::SetRoomVisibility { room: 10, list: "OrderedWatchList".into(), device: 21, hidden: true }]);
+        run(&mut p, &mut a, &u.ops);
+        assert_eq!(p.rooms, p0.rooms);
     }
 
     #[test]
