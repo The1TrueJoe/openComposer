@@ -25,7 +25,7 @@ export interface Config {
   active_director: string | null;
   mcp: { port: number; lan: boolean; token: string };
   agent: { provider: Provider; claude_path: string | null; codex_path: string | null; model: string | null };
-  updates: { auto_check: boolean };
+  updates: { auto_check: boolean; skipped?: string | null };
 }
 
 // ---- self-update (app/src/updates.rs) -------------------------------------------------------
@@ -43,6 +43,21 @@ export interface UpdateStatus {
   available: { version: string; notes: string | null; date: string | null } | null;
   checked_at: string | null;
   error: string | null;
+}
+
+/** One release's section of CHANGELOG.md; `version` is "Unreleased" for main since the last one. */
+export interface ReleaseNotes {
+  version: string;
+  date: string | null;
+  /** Markdown. */
+  notes: string;
+}
+
+/** Shown once after an update: the versions moved between and the notes in between, newest first. */
+export interface WhatsNew {
+  from: string;
+  to: string;
+  releases: ReleaseNotes[];
 }
 
 /** A client certificate found where Composer Pro keeps one (app/src/certs.rs `FoundCert`). */
@@ -959,7 +974,6 @@ export interface Events {
   identity: { unlocked: boolean };
   update: UpdateStatus;
   "update-progress": { downloaded: number; total: number | null };
-  "update-installed": { from: string; to: string };
   "takeover-progress": TakeoverProgress;
 }
 

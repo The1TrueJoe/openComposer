@@ -8,6 +8,7 @@ export default defineConfig({
   base: "./",
   plugins: [react()],
   clearScreen: false,
-  server: { port: 5173, strictPort: true },
+  // `..` for the browser fixture's release notes (CHANGELOG.md at the repo root).
+  server: { port: 5173, strictPort: true, fs: { allow: [".."] } },
   build: { outDir: "dist", emptyOutDir: true, target: "es2022" },
 });

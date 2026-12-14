@@ -31,7 +31,14 @@ while read -r f; do
 done < <(gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name')
 
 [ "$platforms" != '{}' ] || { echo "no signed assets on $tag" >&2; exit 1; }
-jq -n --arg v "$version" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg n "Built from $GITHUB_SHA." \
+# The app shows these before updating: the release's own notes, without the install footer.
+if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+  notes=$(bash .github/scripts/release-notes.sh "$tag")
+else
+  notes=$(bash .github/scripts/release-notes.sh Unreleased)
+  [ -n "$notes" ] || notes="A development build of main (${GITHUB_SHA:0:7})."
+fi
+jq -n --arg v "$version" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg n "$notes" \
   --argjson p "$platforms" '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > "$work/latest.json"
 cat "$work/latest.json"
 gh release upload "$tag" -R "$repo" --clobber "$work/latest.json"

@@ -5,7 +5,7 @@ import { api, errText, type AccessMode, type Provider, type SavedDirector } from
 import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
-import { UpdatesCard } from "../../components/updates";
+import { UpdatesCard } from "../../components/UpdateWindows";
 import type { Shell } from "../../lib/shell";
 import { ago, cx, dateTime, useLoad } from "../../lib/ui";
 

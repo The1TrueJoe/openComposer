@@ -137,6 +137,10 @@ pub fn run() {
             commands::check_for_update,
             commands::install_update,
             commands::set_auto_update,
+            commands::skip_update,
+            commands::whats_new,
+            commands::dismiss_whats_new,
+            commands::open_url,
             commands::get_logs,
             commands::open_logs_dir,
         ])

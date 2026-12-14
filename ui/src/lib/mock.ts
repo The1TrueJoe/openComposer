@@ -8,8 +8,9 @@
 import type { ConnectionRow,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
+  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
+import changelogText from "../../../CHANGELOG.md?raw";
 import { splitContext } from "./agent.ts";
 import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
@@ -50,9 +51,21 @@ const config: Config = {
   updates: { auto_check: true },
 };
 const update: UpdateStatus = {
-  current: "0.1.0+57", channel: "dev", supported: true, checking: false, installing: false,
+  current: "0.3.11", channel: "stable", supported: true, checking: false, installing: false,
   available: null, checked_at: null, error: null,
 };
+/** `?update`: the launch check finds a new version (later checks always do). `?whatsnew`: this
+ *  launch follows an update from 0.3.10, so "What's new" opens. Notes are the real changelog's. */
+const flags = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+let updateChecks = 0;
+let whatsNewShown = !flags.has("whatsnew");
+function changelogSections(): ReleaseNotes[] {
+  return changelogText.split(/^## /m).slice(1).map((sec) => {
+    const [head, ...rest] = sec.split("\n");
+    const [version, date] = head.split(/ — | - /);
+    return { version: version.trim(), date: date?.trim() ?? null, notes: rest.join("\n").trim() };
+  }).filter((r) => r.notes);
+}
 let identity = fresh
   ? { loaded: false, unlocked: true, label: null as string | null, fingerprint: null as string | null, error: null as string | null }
   : { loaded: true, unlocked: true, label: "client.pem (Example Integration)", fingerprint: "a4:9e:20:7c:1b:f3:58:d2:6a:0e", error: null };
@@ -1943,16 +1956,34 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     }
     case "update_status":
       return update;
-    case "check_for_update":
+    case "check_for_update": {
       Object.assign(update, { checking: true, error: null });
       emit("update", update);
       await sleep(900);
+      const finds = updateChecks++ > 0 || flags.has("update");
+      const next = changelogSections().find((r) => r.version.toLowerCase() === "unreleased");
       Object.assign(update, {
         checking: false, checked_at: new Date().toISOString(),
-        available: { version: "0.1.0+58", notes: "Built from 4f2c9e1.", date: new Date().toISOString() },
+        available: finds ? { version: "0.3.12", notes: next?.notes ?? null, date: new Date().toISOString() } : null,
       });
       emit("update", update);
       return update;
+    }
+    case "skip_update":
+      config.updates.skipped = (a.version as string | null) ?? null;
+      emit("config", config);
+      return null;
+    case "whats_new":
+      return whatsNewShown ? null : {
+        from: "0.3.10", to: "0.3.11",
+        releases: changelogSections().filter((r) => r.version === "0.3.11" || r.version === "0.3.10"),
+      };
+    case "dismiss_whats_new":
+      whatsNewShown = true;
+      return null;
+    case "open_url":
+      window.open(String(a.url), "_blank", "noopener,noreferrer");
+      return null;
     case "install_update": {
       if (!update.available) throw "No update to install: check for updates first.";
       update.installing = true;

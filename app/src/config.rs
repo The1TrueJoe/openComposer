@@ -90,7 +90,7 @@ pub struct Config {
     /// Absent in configs written before self-update existed.
     #[serde(default)]
     pub updates: UpdatesConfig,
-    /// The app version last seen at launch, to show a one-time "updated to vX" notice.
+    /// The app version last seen at launch, to show a one-time "What's new" after an update.
     #[serde(default)]
     pub last_seen_version: Option<String>,
 }
@@ -99,11 +99,14 @@ pub struct Config {
 pub struct UpdatesConfig {
     /// Look for a new build at launch and every few hours; installing always waits for a click.
     pub auto_check: bool,
+    /// A version the person chose to skip: not offered at launch again.
+    #[serde(default)]
+    pub skipped: Option<String>,
 }
 
 impl Default for UpdatesConfig {
     fn default() -> Self {
-        Self { auto_check: true }
+        Self { auto_check: true, skipped: None }
     }
 }
 

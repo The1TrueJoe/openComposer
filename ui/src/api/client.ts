@@ -3,7 +3,7 @@ import type {
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
-  TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus,
+  TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew,
 } from "./types";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -170,6 +170,13 @@ export const api = {
    *  only ever resolves in the browser fixture. */
   installUpdate: () => call<void>("install_update"),
   setAutoUpdate: (enabled: boolean) => call<void>("set_auto_update", { enabled }),
+  /** Stop offering this version at launch; `null` offers every version again. */
+  skipUpdate: (version: string | null) => call<void>("skip_update", { version }),
+  /** The notes since the version that ran last, once after an update (until dismissed). */
+  whatsNew: () => call<WhatsNew | null>("whats_new"),
+  dismissWhatsNew: () => call<void>("dismiss_whats_new"),
+  /** Open an http(s) or mailto link in the default browser rather than in the app's window. */
+  openUrl: (url: string) => call<void>("open_url", { url }),
 
   /** The tail of the diagnostic log, to copy and hand back for support. */
   getLogs: () => call<string>("get_logs"),
