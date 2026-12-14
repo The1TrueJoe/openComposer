@@ -28,13 +28,14 @@ jobs:
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete dev --cleanup-tag --yes -R "$GITHUB_REPOSITORY" || true
+          { printf 'Built from %s.\n\n' "$GITHUB_SHA"; bash .github/scripts/release-notes.sh --body Unreleased; } > notes.md
           gh release create dev -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "openComposer dev (latest main)" \
-            --notes "Built from $GITHUB_SHA. Unsigned builds. macOS: after the first blocked launch, System Settings → Privacy & Security → Open Anyway (or run xattr -dr com.apple.quarantine /Applications/openComposer.app). Windows: SmartScreen → More info → Run anyway. Linux (x86_64 and ARM64): install the .deb or .rpm, or chmod +x the .AppImage and run it; stored certificates need a Secret Service keyring (GNOME Keyring or KWallet)."
+            --title "openComposer dev (latest main)" --notes-file notes.md
 
   build:
     needs: dev-release
@@ -60,6 +61,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # CHANGELOG.md's section for the tag (Unreleased for dev) plus the install instructions.
+      # First, so a tag without notes fails before the long build.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          v=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo Unreleased)
+          { echo 'body<<NOTES_EOF'; bash .github/scripts/release-notes.sh --body "$v"; echo NOTES_EOF; } >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_targets }}
@@ -97,7 +106,7 @@ jobs:
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
           releaseName: ${{ github.ref_type == 'tag' && format('openComposer {0}', github.ref_name) || 'openComposer dev (latest main)' }}
-          releaseBody: "Unsigned builds. macOS: after the first blocked launch, System Settings → Privacy & Security → Open Anyway (or run xattr -dr com.apple.quarantine /Applications/openComposer.app). Windows: SmartScreen → More info → Run anyway. Linux (x86_64 and ARM64): install the .deb or .rpm, or chmod +x the .AppImage and run it; stored certificates need a Secret Service keyring (GNOME Keyring or KWallet)."
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: ${{ github.ref_type == 'tag' }}
           prerelease: ${{ github.ref_type != 'tag' }}
           # updater-manifest writes it once all builds are up.

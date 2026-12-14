@@ -6,7 +6,7 @@ import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
 import { Dialogs } from "./components/Dialogs";
 import { ConnectScreen } from "./components/connect";
 import { McpAuthPrompt } from "./components/McpAuth";
-import { UpdateToasts } from "./components/updates";
+import { UpdateToasts, useLaunchUpdate, useWhatsNew } from "./components/updates";
 import { DirectorPicker, Failure, Loading, Logo, StatusBar } from "./components/shell";
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
@@ -20,6 +20,8 @@ const ProgrammingPage = lazy(() => import("./pages/programming/ProgrammingPage")
 const AgentPage = lazy(() => import("./pages/agent/AgentPage").then((m) => ({ default: m.AgentPage })));
 const BackupsPage = lazy(() => import("./pages/backups/BackupsPage").then((m) => ({ default: m.BackupsPage })));
 const ActivityPage = lazy(() => import("./pages/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+const UpdateDialog = lazy(() => import("./components/UpdateWindows").then((m) => ({ default: m.UpdateDialog })));
+const WhatsNewDialog = lazy(() => import("./components/UpdateWindows").then((m) => ({ default: m.WhatsNewDialog })));
 const SettingsPage = lazy(() => import("./pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 
 const VIEWS: { id: View; label: string }[] = [
@@ -181,8 +183,19 @@ export default function App() {
     return () => clearTimeout(t);
   }, [context]);
 
-  if (!shell) {
-    return <div className="boot">{error ? <Failure error={error} retry={refreshStatus} /> : <Loading what="Starting" />}</div>;
+  // Before anything else opens: a newer version is put to the person while nothing is
+  // connected yet, so updating loses nothing.
+  const launch = useLaunchUpdate(status?.config ?? null);
+  const whatsNew = useWhatsNew();
+
+  if (!shell || launch.phase !== "ready") {
+    return (
+      <div className="boot">
+        {error ? <Failure error={error} retry={refreshStatus} />
+          : launch.phase === "offer" && launch.found ? <Suspense fallback={null}><UpdateDialog status={launch.found} onDone={launch.done} /></Suspense>
+          : <Loading what={shell ? "Checking for updates" : "Starting"} />}
+      </div>
+    );
   }
 
   return (
@@ -221,7 +234,8 @@ export default function App() {
         <StatusBar status={shell.status} info={shell.info} />
         <ApprovalsDrawer approvals={approvals} open={drawer} onOpenChange={setDrawer} />
         <McpAuthPrompt />
-        <UpdateToasts />
+        <UpdateToasts skipped={shell.status.config.updates?.skipped ?? null} />
+        {whatsNew.news && <Suspense fallback={null}><WhatsNewDialog news={whatsNew.news} onClose={whatsNew.dismiss} /></Suspense>}
         <Toaster theme="system" richColors position="bottom-right" closeButton />
       </div>
     </Dialogs>

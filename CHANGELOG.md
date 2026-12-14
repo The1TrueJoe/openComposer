@@ -1,0 +1,35 @@
+# Changelog
+
+What changed in each openComposer release. Every release gets a section here before it is tagged: the section becomes the release's notes on GitHub, the update window shows it before you update, and the "What's new" window shows it after. Write for the person using the app, one change per line, and keep the lines unwrapped.
+
+`## Unreleased` collects changes on `main` since the last release; dev builds show it. When releasing, rename it to `## X.Y.Z — YYYY-MM-DD` and start a new empty `## Unreleased` above it.
+
+## Unreleased
+
+### Updates
+- openComposer checks for a new version when it opens, before you connect, and asks whether to update now, later, or skip that version.
+- After an update, a "What's new" window lists the changes in each version you skipped past.
+- Links in release notes and in the assistant's replies open in your browser instead of inside the app.
+
+## 0.3.11 — 2026-12-13
+
+### Rooms
+- New **Navigator** tab for rooms: each navigator menu (Watch, Listen, Lights, Comfort and the rest) with a switch per device to show or hide it there. Sources with no audio or video path to the room are folded away.
+- The room preview now draws the room the way a navigator does: its wallpaper, the menus the controller hands out, and each menu's devices. Click a tile to jump to that menu.
+- **Wallpapers:** pick one of Control4's wallpapers or your own images, add a new image (cropped to 1920×1080 for you), preview the room with it, and delete images you no longer need. Every change goes through approvals and can be undone.
+- Rooms without properties no longer show an empty Properties tab.
+
+### Zigbee
+- **Network → Zigbee** now covers every Zigbee mesh in the project, not just the primary controller's.
+- A mesh and node tree with a health summary, signal bars, and the reasons a node looks unhealthy.
+- Nodes are matched to their devices, and devices whose Zigbee address no mesh reports are listed separately.
+- Zigbee network keys are never shown or sent to the assistant.
+- Pairing, removing a node, identifying an access point and access point settings are available, but haven't been tested on a real mesh yet.
+
+## 0.3.10 — 2026-12-09
+
+### Connections
+- Connecting, disconnecting and moving a connection shows the result immediately, while the change is still being applied.
+- Drag a connection pill (instead of the whole row) onto an open binding to move just that connection.
+- Edits no longer wait for the restore point to be saved first.
+- A device whose subdrivers repeat the same physical port, such as one HDMI output, now shows it once.

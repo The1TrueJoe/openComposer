@@ -1,15 +1,32 @@
-/** Self-update in the window: a toast when a newer build turns up, and Settings' Updates card.
- *  Checking and installing live in app/src/updates.rs; nothing installs without a click. */
+/** Self-update in the window: the launch check, a toast for versions found later, and helpers.
+ *  The dialogs and Settings' card are in UpdateWindows.tsx (with the markdown renderer, so it
+ *  loads only when one opens). Checking and installing live in app/src/updates.rs; nothing
+ *  installs without a click. */
 
-import { CircleCheck, CircleX, Copy, Download, FolderOpen, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, on, type UpdateStatus } from "../api";
-import type { Shell } from "../lib/shell";
-import { ago, dateTime, useBackendEvent } from "../lib/ui";
-import { Spinner, Switch } from "./controls";
+import { api, errText, on, type Config, type UpdateStatus, type WhatsNew } from "../api";
+import { useBackendEvent } from "../lib/ui";
 
-const mb = (n: number) => `${(n / 1_000_000).toFixed(1)} MB`;
+export const REPO = "https://github.com/The1TrueJoe/openComposer";
+export const CHANGELOG_URL = `${REPO}/blob/main/CHANGELOG.md`;
+/** How long the launch waits on the update check before opening anyway (a slow or offline
+ *  network); a version found later is offered by toast instead. */
+const LAUNCH_WAIT_MS = 5000;
+
+export const mb = (n: number) => `${(n / 1_000_000).toFixed(1)} MB`;
+export const isDev = (v: string) => v.includes("+");
+
+/** The release page a version's notes live on: dev builds share the rolling `dev` release. */
+export const releaseUrl = (v: string) => `${REPO}/releases/tag/${isDev(v) ? "dev" : `v${v}`}`;
+
+/** "December 13, 2026". A bare `YYYY-MM-DD` (the changelog's) is that day here, not UTC midnight. */
+export function releaseDay(s: string | null | undefined): string | null {
+  if (!s) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+}
 
 /** Download and install with progress in one toast. On success the app restarts, so only a
  *  failure ever comes back. */
@@ -32,17 +49,71 @@ export async function installUpdate(version: string) {
   }
 }
 
-/** Mounted once in App: offers each newly found version once per run. */
-export function UpdateToasts() {
-  const offered = useRef<string | null>(null);
-  // A one-time "you're now on vX" after an update landed (app/src/updates.rs note_version).
-  useBackendEvent("update-installed", ({ to }) => {
-    toast.success(`Updated to openComposer ${to}`, { description: "You're on the latest version.", duration: 8000 });
-  });
+/** Versions already put in front of the person this run (dialog or toast), so they aren't
+ *  offered twice. */
+const offered = new Set<string>();
+
+type LaunchPhase = "checking" | "offer" | "ready";
+
+/** The launch's update check, before the connect screen: `checking` until it answers (at most
+ *  LAUNCH_WAIT_MS), `offer` when there's a version to put to the person, then `ready`. Skipped
+ *  when automatic checks are off, on development builds, and for a version the person skipped. */
+export function useLaunchUpdate(config: Config | null) {
+  const [phase, setPhase] = useState<LaunchPhase>("checking");
+  const [found, setFound] = useState<UpdateStatus | null>(null);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!config || started.current) return;
+    started.current = true;
+    if (!config.updates.auto_check) { setPhase("ready"); return; }
+    let settled = false;
+    const settle = (s: UpdateStatus | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const v = s?.available?.version;
+      if (s?.supported && v && !s.installing && v !== config.updates.skipped) {
+        offered.add(v);
+        setFound(s);
+        setPhase("offer");
+      } else {
+        setPhase("ready");
+      }
+    };
+    const timer = setTimeout(() => settle(null), LAUNCH_WAIT_MS);
+    api.updateStatus()
+      .then((s) => (s.supported ? api.checkForUpdate() : s))
+      .then(settle, () => settle(null));
+  }, [config]);
+  return { phase, found, done: () => setPhase("ready") };
+}
+
+/** What changed since the version that ran last, once after an update. A version with no notes
+ *  gets a toast instead of the dialog. */
+export function useWhatsNew() {
+  const [news, setNews] = useState<WhatsNew | null>(null);
+  useEffect(() => {
+    api.whatsNew().then((w) => {
+      if (!w) return;
+      if (w.releases.length) { setNews(w); return; }
+      void api.dismissWhatsNew().catch(() => {});
+      toast.success(`Updated to openComposer ${w.to}`, { id: "whats-new", description: "You're on the latest version.", duration: 8000 });
+    }, () => {});
+  }, []);
+  const dismiss = () => {
+    setNews(null);
+    void api.dismissWhatsNew().catch(() => {});
+  };
+  return { news, dismiss };
+}
+
+/** Mounted once in App: offers a version found after launch (the 6-hourly check, Settings)
+ *  once per run, unless it was skipped or already offered at launch. */
+export function UpdateToasts({ skipped }: { skipped: string | null }) {
   useBackendEvent("update", (s) => {
     const v = s.available?.version;
-    if (!v || s.installing || offered.current === v) return;
-    offered.current = v;
+    if (!v || s.installing || offered.has(v) || v === skipped) return;
+    offered.add(v);
     toast.message(`openComposer ${v} is available`, {
       id: "update-available", duration: Infinity,
       description: "Restarting drops changes waiting for approval and stops running agent replies.",
@@ -52,85 +123,3 @@ export function UpdateToasts() {
   return null;
 }
 
-export function UpdatesCard({ shell }: { shell: Shell }) {
-  const [s, setS] = useState<UpdateStatus | null>(null);
-  useEffect(() => { api.updateStatus().then(setS, () => {}); }, []);
-  useBackendEvent("update", setS);
-  const auto = shell.status.config.updates?.auto_check ?? true;
-
-  const check = () => api.checkForUpdate().then(setS, (e) => toast.error(errText(e)));
-
-  const copyLogs = async () => {
-    let text: string;
-    try {
-      text = await api.getLogs();
-    } catch (e) {
-      toast.error("Couldn't read the logs", { description: errText(e) });
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success("Logs copied — paste them to whoever's helping");
-    } catch {
-      await api.openLogsDir().catch(() => {});
-      toast.message("Opened the logs folder", { description: "Couldn't copy automatically — attach the newest file." });
-    }
-  };
-
-  return (
-    <section className="card" id="updates">
-      <h3>Updates &amp; diagnostics</h3>
-      <p className="hint flush">
-        openComposer looks for a newer build of the channel it came from. Updates are signed; nothing installs until you restart.
-      </p>
-      {s && (
-        <div className="kv">
-          <span className="k">Version</span>
-          <span className="row"><span className="mono">{s.current}</span>
-            <span className="dim small">{s.channel === "dev" ? "dev channel — every build of main" : "releases"}</span></span>
-          <span className="k">Status</span>
-          <span className="row">
-            {!s.supported ? <span className="dim">Development build: update by rebuilding.</span>
-              : s.checking ? <><Spinner /><span className="dim">Checking…</span></>
-              : s.error ? <><CircleX size={14} strokeWidth={1.8} className="err" /><span className="err">{s.error}</span></>
-              : s.available ? <><Download size={14} strokeWidth={1.8} className="ok" /><span><b className="mono">{s.available.version}</b> is available</span></>
-              : s.checked_at ? <><CircleCheck size={14} strokeWidth={1.8} className="ok" /><span>Up to date</span></>
-              : <span className="dim">Not checked yet</span>}
-            {s.checked_at && !s.checking && <span className="dim small" title={dateTime(s.checked_at)}>checked {ago(s.checked_at)}</span>}
-          </span>
-          {s.supported && (
-            <>
-              <span className="k" />
-              <span className="row">
-                {s.available && (
-                  <button className="act small primary" disabled={s.installing} onClick={() => void installUpdate(s.available!.version)}>
-                    <Download size={13} strokeWidth={1.8} />{s.installing ? "Installing…" : "Restart to update"}
-                  </button>
-                )}
-                <button className="act small" disabled={s.checking || s.installing} onClick={() => void check()}>
-                  <RefreshCw size={13} strokeWidth={1.8} />Check now
-                </button>
-              </span>
-              <span className="k">Automatic</span>
-              <label className="inline-switch">
-                <Switch checked={auto} onCheckedChange={(v) => api.setAutoUpdate(v).catch((e) => toast.error(errText(e)))} label="Check for updates automatically" />
-                {auto ? "Check at launch and every 6 hours" : "Only when you click Check now"}
-              </label>
-            </>
-          )}
-          {s.available?.notes && <><span className="k">Notes</span><span className="dim small">{s.available.notes}</span></>}
-        </div>
-      )}
-      <div className="kv" style={{ marginTop: "0.5rem" }}>
-        <span className="k">Logs</span>
-        <span className="row">
-          <button className="act small" onClick={() => void copyLogs()}><Copy size={13} strokeWidth={1.8} />Copy logs</button>
-          <button className="act small" onClick={() => void api.openLogsDir().catch((e) => toast.error(errText(e)))}>
-            <FolderOpen size={13} strokeWidth={1.8} />Open logs folder
-          </button>
-          <span className="dim small">to hand back for support</span>
-        </span>
-      </div>
-    </section>
-  );
-}

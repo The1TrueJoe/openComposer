@@ -148,7 +148,17 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `X.Y.Z+<run number>` (dev channel, rolling `dev` release) and tags `X.Y.Z` (latest published
   release); the channel is read from the version, and dev builds compare by that number. The
   `updater-manifest` job writes `latest.json` after all builds. Local builds make no updater
-  artifacts, so they need no key. Checks at launch and every 6 h; installing waits for a click.
+  artifacts, so they need no key. The window checks at launch, before the connect screen (at
+  most 5 s), and offers a newer version in a dialog: update now, not now, or skip it (Settings
+  can still install it). Then every 6 h by toast; installing always waits for a click.
+- Release notes (`CHANGELOG.md`): **every release gets a `## X.Y.Z — YYYY-MM-DD` section before
+  it's tagged**. Rename `## Unreleased` and start a new empty one. The tag's build refuses to run
+  without notes (`.github/scripts/release-notes.sh`), and a test checks that the crate's version has
+  a section. The section is the GitHub release body (plus the unsigned-build install footer), the
+  update dialog's notes (`latest.json` `notes`, no footer), and, built into the app, the "What's
+  new" dialog after an update, which lists every version skipped past. Dev builds show
+  `Unreleased`. Write for the person using the app: one change per line, lines unwrapped, links
+  allowed (they open in the browser).
 - OS updates (`crates/c4/src/updates.rs`, `os_updates`, `start_os_update`): the Update Manager
   agent (`control4_agent_updatemanager.c4i`) reports each device (`GET_DEVICES_STATUS` →
   `device_status` events) and installs a release (`START_UPDATE` with `VERSION` and the

@@ -548,6 +548,48 @@ pub async fn set_auto_update(app: S<'_>, enabled: bool) -> R<()> {
     app.update_config(|c| c.updates.auto_check = enabled).map(|_| ()).map_err(err)
 }
 
+/// Don't offer this version at launch again (`None` offers everything again). Settings still
+/// lists it, so it can be installed later.
+#[tauri::command]
+pub async fn skip_update(app: S<'_>, version: Option<String>) -> R<()> {
+    app.update_config(|c| c.updates.skipped = version).map(|_| ()).map_err(err)
+}
+
+/// What changed since the version that ran last, once after an update.
+#[tauri::command]
+pub async fn whats_new(updates: State<'_, crate::updates::Updates>) -> R<Option<crate::updates::WhatsNew>> {
+    Ok(updates.whats_new())
+}
+
+#[tauri::command]
+pub async fn dismiss_whats_new(updates: State<'_, crate::updates::Updates>) -> R<()> {
+    updates.dismiss_whats_new();
+    Ok(())
+}
+
+/// Open a web link in the default browser: links in release notes and the assistant's replies
+/// would otherwise load inside the app's window. Only http(s) and mailto.
+#[tauri::command]
+pub async fn open_url(url: String) -> R<()> {
+    let u = reqwest::Url::parse(&url).map_err(|_| format!("Not a link: {url}"))?;
+    if !matches!(u.scheme(), "http" | "https" | "mailto") {
+        return Err(format!("openComposer only opens web links, not {}:", u.scheme()));
+    }
+    let url = u.as_str();
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(url).spawn().map_err(err)?;
+    Ok(())
+}
+
 // ---- diagnostics / logs ---------------------------------------------------------------------
 
 /// The tail of the diagnostic log (the newest rolling files), for the UI's "copy logs" so a
