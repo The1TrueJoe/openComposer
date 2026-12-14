@@ -550,13 +550,13 @@ mod tests {
         let (p0, a0) = (project(), agents());
         let (mut p, mut a) = (p0.clone(), a0.clone());
         let port = |v: &str, b: &str| Op::SetCameraSetting { camera: 902, setting: CameraSetting::HttpPort, value: v.into(), before: Some(b.into()) };
-        let pw = Op::SetCameraSetting { camera: 902, setting: CameraSetting::Password, value: "new".into(), before: Some("old".into()) };
+        let pw = Op::SetCameraSetting { camera: 902, setting: CameraSetting::Password, value: "n3w-secret".into(), before: Some("0ld-secret".into()) };
         let ops = [port("8080", "80"), pw];
         run(&mut p, &mut a, &ops);
         let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
         assert_eq!(u.ops, [port("80", "8080")]);
         assert_eq!(u.not_undone.len(), 1);
-        assert!(u.not_undone[0].contains("password") && !u.not_undone[0].contains("old"), "{:?}", u.not_undone);
+        assert!(u.not_undone[0].contains("password") && !u.not_undone[0].contains("secret"), "{:?}", u.not_undone);
     }
 
     #[test]
