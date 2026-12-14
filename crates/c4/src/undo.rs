@@ -329,6 +329,12 @@ fn inverse(
         Op::RemoveDriverFile { filename } => skip(format!("deleting {filename} (install the file again to put it back)")),
         Op::AddWallpaper { name, .. } => skip(format!("the wallpaper {name} stays on the controller")),
         Op::RemoveWallpaper { name } => skip(format!("deleting wallpaper {name} (add the image again to put it back)")),
+        Op::SetCameraSetting { camera, setting, value, before } => match before {
+            Some(b) if !setting.is_secret() => {
+                u.ops.push(Op::SetCameraSetting { camera: *camera, setting: *setting, value: b.clone(), before: Some(value.clone()) })
+            }
+            _ => skip(format!("the camera {} of “{}” (the old one isn't kept)", setting.label(), name(*camera))),
+        },
         Op::SetRoomWallpaper { room, agent, wallpaper, before } => {
             u.ops.push(Op::SetRoomWallpaper { room: *room, agent: *agent, wallpaper: before.clone(), before: wallpaper.clone() })
         }
@@ -459,6 +465,7 @@ mod tests {
             (7u32, "Advanced Lighting", ItemKind::Agent, None, "control4_agent_adv_lighting.c4i"),
             (900, "Lamp", ItemKind::Proxy, Some(11u32), "light_v2.c4i"),
             (901, "Pendant", ItemKind::Proxy, Some(11), "light_v2.c4i"),
+            (902, "Driveway", ItemKind::Proxy, Some(11), "camera.c4i"),
         ] {
             p.items.insert(id, Item { id, name: name.into(), kind, parent, children: vec![], driver: Some(driver.into()), properties: Default::default() });
             if let Some(pp) = parent.and_then(|x| p.items.get_mut(&x)) {
@@ -535,6 +542,21 @@ mod tests {
         run(&mut p, &mut a, &ops);
         let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
         assert_eq!(u.ops, [set("/media/wallpaper/onscreen/default/3.0-l-ginkgo.jpg", "/media/wallpaper/onscreen/custom/beach.jpg")]);
+    }
+
+    #[test]
+    fn a_camera_setting_goes_back_but_never_a_password() {
+        use crate::camera::CameraSetting;
+        let (p0, a0) = (project(), agents());
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        let port = |v: &str, b: &str| Op::SetCameraSetting { camera: 902, setting: CameraSetting::HttpPort, value: v.into(), before: Some(b.into()) };
+        let pw = Op::SetCameraSetting { camera: 902, setting: CameraSetting::Password, value: "n3w-secret".into(), before: Some("0ld-secret".into()) };
+        let ops = [port("8080", "80"), pw];
+        run(&mut p, &mut a, &ops);
+        let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+        assert_eq!(u.ops, [port("80", "8080")]);
+        assert_eq!(u.not_undone.len(), 1);
+        assert!(u.not_undone[0].contains("password") && !u.not_undone[0].contains("secret"), "{:?}", u.not_undone);
     }
 
     #[test]

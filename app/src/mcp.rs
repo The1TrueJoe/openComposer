@@ -410,7 +410,42 @@ impl OpenComposerMcp {
         annotations(read_only_hint = true))]
     async fn device_read(&self, Parameters(a): Parameters<DeviceReadArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);
-        self.run("device_read", s, actions::device_read(&self.app, a)).await
+        // A camera proxy's GET_PROPERTIES carries its password; keep it from the assistant.
+        let f = async move { actions::device_read(&self.app, a).await.map(|mut v| { crate::cameras::hide_passwords(&mut v); v }) };
+        self.run("device_read", s, f).await
+    }
+
+    #[tool(description = "A camera's settings as Composer's Camera Properties shows them: address, HTTP/HTTPS/RTSP ports, \
+        snapshot refresh rate, publicly accessible, HTTPS, authentication (type, username, whether a password is set) and \
+        aspect ratio, plus what its driver says it has (streams in `modes`, pan/tilt/zoom). `id` is the camera device or \
+        its camera proxy. The password itself is never returned.",
+        annotations(read_only_hint = true))]
+    async fn camera(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("camera #{}", a.id);
+        let f = async move { crate::cameras::camera(&self.app, a).await.map(|mut v| { crate::cameras::hide_passwords(&mut v); v }) };
+        self.run("camera", s, f).await
+    }
+
+    #[tool(description = "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \
+        https_port, rtsp_port (only for a camera with H.264), snapshot_refresh_rate (seconds), publicly_accessible, \
+        use_https, authentication_required (True/False), authentication_type (BASIC or DIGEST), username, password, \
+        aspect_ratio (one of the camera's, e.g. 16x9). `id` is the camera device or its camera proxy; all the changes \
+        go in one approval. Settings already at the value are skipped. Undo puts old values back, except the password.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_camera(&self, Parameters(a): Parameters<crate::cameras::SetCameraArgs>) -> Result<CallToolResult, McpError> {
+        let names: Vec<&str> = a.changes.iter().map(|c| c.setting.label()).collect();
+        let s = format!("{} on camera #{}", names.join(", "), a.id);
+        self.run("set_camera", s, crate::cameras::set_camera(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "A camera stream's URL as Composer's Camera Test makes it: `snapshot` (a JPEG), `mjpeg` or \
+        `video` (H.264, when the camera's modes include it), at a size and frame rate. The camera's driver answers with \
+        the path; the address and port come from its settings. Logins in the URL are masked.",
+        annotations(read_only_hint = true))]
+    async fn camera_url(&self, Parameters(a): Parameters<crate::cameras::CameraStreamArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} for camera #{}", a.stream, a.id);
+        let f = async move { crate::cameras::camera_url(&self.app, a).await.map(crate::cameras::for_assistant) };
+        self.run("camera_url", s, f).await
     }
 
     #[tool(description = "The History agent's records, newest first — what Composer's History Agent › History Data and \

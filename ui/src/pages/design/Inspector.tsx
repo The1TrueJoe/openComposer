@@ -9,6 +9,7 @@ import { DriverIcon } from "../../components/icons";
 import { Failure, Loading } from "../../components/shell";
 import type { InspectorTab, Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+import { CameraPanel, isCamera } from "./CameraPanel";
 import { Connections } from "./Connections";
 import { RoomNavigatorTab } from "./RoomNavigator";
 import { AgentPanel, type NativeAgentView } from "./agents/AgentPanel";
@@ -36,7 +37,7 @@ const TABS: { id: InspectorTab; label: string }[] = [
  *  no connections (or that isn't on the network), has nothing to show there. */
 function tabsOf(d: ItemDetail): Record<InspectorTab, boolean> {
   return {
-    properties: d.properties.length > 0 || !!d.actions?.length,
+    properties: d.properties.length > 0 || !!d.actions?.length || isCamera(d),
     navigator: d.kind === "room",
     connections: d.connections.length > 0 || d.children.some((c) => c.connections.length > 0),
     network: d.network.length > 0 || d.network_connections.length > 0 || !!d.device?.search_type,
@@ -256,8 +257,12 @@ const isList = (type: string) => type === "LIST" || type === "DYNAMIC_LIST";
 
 function Properties({ d, shell }: { d: ItemDetail; shell: Shell }) {
   const [editing, setEditing] = useState<string | null>(null);
+  // A camera's own settings come first, as in Composer; the driver's follow as "advanced".
+  const camera = isCamera(d);
   return (
     <>
+      {camera && <CameraPanel d={d} shell={shell} />}
+      {camera && d.properties.length > 0 && <div className="section">Advanced properties</div>}
       {d.properties.length ? (
         <table className="pg">
           <tbody>
@@ -282,7 +287,7 @@ function Properties({ d, shell }: { d: ItemDetail; shell: Shell }) {
             })}
           </tbody>
         </table>
-      ) : <p className="empty pad">No properties.</p>}
+      ) : !camera && <p className="empty pad">No properties.</p>}
       {!!d.actions?.length && (
         <>
           <div className="section">Driver actions</div>

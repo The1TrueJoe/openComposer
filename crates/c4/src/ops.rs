@@ -289,6 +289,15 @@ pub enum Op {
         #[serde(default)]
         before: Option<String>,
     },
+    /// One of a camera's own settings (Composer's Camera Properties), on its camera proxy
+    /// (`camera.c4i`). `before` is what it was, for undo; never kept for the password.
+    SetCameraSetting {
+        camera: u32,
+        setting: crate::camera::CameraSetting,
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
     /// Replace a driver devices already use: put the file on the controller, then have its
     /// Driver Update agent swap it in (see [`crate::driver_update`]). `agent` is that agent's
     /// item id; `restart` is what its evaluation said about a Director restart.
@@ -411,6 +420,10 @@ pub enum OpError {
     BadDriverFile(String),
     #[error("“{0}” isn't a wallpaper: give a .jpg or .png name, or a path the wallpapers list gives")]
     BadWallpaper(String),
+    #[error("#{id} “{name}” isn't a camera: give the camera's camera proxy (driver camera.c4i)")]
+    NotACamera { id: u32, name: String },
+    #[error("{0}")]
+    BadCameraSetting(String),
 }
 
 /// A name a dealer wallpaper can have: a plain .jpg/.png file name (it becomes part of a path).
@@ -455,6 +468,8 @@ impl Op {
                 | Op::AddWallpaper { .. }
                 | Op::RemoveWallpaper { .. }
                 | Op::SetRoomWallpaper { .. }
+                // Kept in the proxy's state, which a snapshot doesn't model; undo uses `before`.
+                | Op::SetCameraSetting { .. }
         )
     }
 
@@ -554,6 +569,16 @@ impl Op {
                 Some(w) => format!("Show wallpaper {} in {}", wallpaper_label(w), n(*room)),
                 None => format!("Clear the wallpaper of {}", n(*room)),
             },
+            Op::SetCameraSetting { camera, setting, value, before } => {
+                let label = setting.label();
+                if setting.is_secret() {
+                    format!("Change the camera password of {}", n(*camera))
+                } else {
+                    let shown = |v: &str| setting.normalize(v).unwrap_or_else(|_| v.to_string());
+                    let was = before.as_deref().map(|b| format!(" (was {})", shown(b))).unwrap_or_default();
+                    format!("Set the camera {label} of {} to {}{was}", n(*camera), shown(value))
+                }
+            }
             Op::UpdateDriver { filename, source, bytes, restart, .. } => {
                 let using = p.devices_running(filename).count();
                 format!(
@@ -898,6 +923,13 @@ impl Op {
                     return Err(OpError::BadWallpaper(name.clone()));
                 }
             }
+            Op::SetCameraSetting { camera, setting, value, .. } => {
+                let c = p.item(*camera).ok_or(OpError::NoSuchItem(*camera))?;
+                if !c.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(crate::camera::CAMERA_PROXY)) {
+                    return Err(OpError::NotACamera { id: c.id, name: c.name.clone() });
+                }
+                setting.normalize(value).map_err(OpError::BadCameraSetting)?;
+            }
             Op::SetRoomWallpaper { room, agent, wallpaper, .. } => {
                 let r = p.item(*room).ok_or(OpError::NoSuchItem(*room))?;
                 if r.kind != ItemKind::Room {
@@ -1084,6 +1116,11 @@ impl Op {
             // Sent by the app: the file goes over the web API, then the agent call is async.
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::RemoveDriverFile { .. } => vec![],
             Op::AddWallpaper { .. } | Op::RemoveWallpaper { .. } => vec![],
+            // What Composer's Camera Properties sends: one command, the value as a STRING.
+            Op::SetCameraSetting { camera, setting, value, .. } => {
+                let v = setting.normalize(value).unwrap_or_else(|_| value.clone());
+                vec![Call::new("SendToDevice").num("iddevice", *camera).xml("data", setting.device_command(&v))]
+            }
             // What Composer's UI Configuration agent sends the Identity agent: the file, then
             // where to crop it (1920×1080; portrait shows the middle 608 columns).
             Op::SetRoomWallpaper { room, agent, wallpaper, .. } => {
@@ -1472,6 +1509,29 @@ mod tests {
         assert!(en.contains(r#"<param name="enable" type="bool">1</param>"#), "{en}");
         let mv = Op::MoveCode { device: 20, event: 2, id: 2, parent: 4, before: 0 }.calls(None)[0].encode(false);
         assert!(mv.contains(r#"name="idnewparentcodeitem""#), "{mv}");
+    }
+
+    #[test]
+    fn a_camera_setting_is_one_command_to_its_proxy() {
+        use crate::camera::CameraSetting;
+        let mut p = sample();
+        p.items.insert(902, Item { id: 902, name: "Driveway".into(), kind: ItemKind::Proxy, parent: Some(10), children: vec![], driver: Some("camera.c4i".into()), properties: Default::default() });
+        let none = AgentState::default();
+        let op = Op::SetCameraSetting { camera: 902, setting: CameraSetting::UseHttps, value: "true".into(), before: Some("False".into()) };
+        op.predict(&mut p.clone(), &mut AgentState::default()).unwrap();
+        assert_eq!(op.describe(&p, &none), "Set the camera use HTTPS of “Driveway” to True (was False)");
+        assert!(!op.changes_project());
+        let x = op.calls(None)[0].encode(false);
+        assert!(x.contains("SendToDevice") && x.contains("902"), "{x}");
+        assert!(x.contains("SET_USE_HTTPS") && x.contains("USE_HTTPS") && x.contains("True"), "{x}");
+
+        let pw = Op::SetCameraSetting { camera: 902, setting: CameraSetting::Password, value: "hunter2".into(), before: None };
+        assert_eq!(pw.describe(&p, &none), "Change the camera password of “Driveway”");
+
+        let bad = Op::SetCameraSetting { camera: 902, setting: CameraSetting::HttpPort, value: "http".into(), before: None };
+        assert!(matches!(bad.predict(&mut p.clone(), &mut AgentState::default()), Err(OpError::BadCameraSetting(_))));
+        let tv = Op::SetCameraSetting { camera: 20, setting: CameraSetting::HttpPort, value: "80".into(), before: None };
+        assert!(matches!(tv.predict(&mut p.clone(), &mut AgentState::default()), Err(OpError::NotACamera { id: 20, .. })));
     }
 
     #[test]
