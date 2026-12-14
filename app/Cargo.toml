@@ -19,6 +19,8 @@ futures-util = "0.3.34"
 if-addrs = "0.14.0"
 hex = "0.4.3"
 keyring = "4.2.0"
+# Digest login for camera snapshots (RFC 7616 MD5, what IP cameras use).
+md5 = "0.8.1"
 p12-keystore = "0.4.1"
 rand = "0.10.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }

@@ -85,11 +85,24 @@ export interface CameraInfo {
     zoom: boolean;
     home: boolean;
     presets: number;
-    defaults: { http_port: number | null; rtsp_port: number | null; authentication_required: boolean; authentication_type: string; username: string };
+    /** The driver's published defaults, for Load Defaults (`password` is its factory default). */
+    defaults: { http_port: number | null; rtsp_port: number | null; authentication_required: boolean; authentication_type: string; username: string; password: string };
   };
 }
 
 export type CameraStream = "snapshot" | "mjpeg" | "video";
+
+/** A setting on Composer's Camera Properties page (crates/c4/src/camera.rs). */
+export type CameraSetting =
+  | "address" | "http_port" | "https_port" | "rtsp_port" | "snapshot_refresh_rate"
+  | "publicly_accessible" | "use_https" | "authentication_required" | "authentication_type"
+  | "username" | "password" | "aspect_ratio";
+
+/** One change for `set_camera`: flags are "True"/"False", the type BASIC or DIGEST. */
+export interface CameraChange {
+  setting: CameraSetting;
+  value: string;
+}
 
 /** A stream's URL: `url` is the real one (copy, open); `shown` has the login masked. */
 export interface CameraUrl {
@@ -793,6 +806,8 @@ export type Op =
   | { op: "add_wallpaper"; name: string }
   | { op: "remove_wallpaper"; name: string }
   | { op: "set_room_wallpaper"; room: number; agent: number; wallpaper: string | null; before?: string | null }
+  /** One of a camera's own settings, on its camera proxy; `before` is kept for undo (never a password). */
+  | { op: "set_camera_setting"; camera: number; setting: CameraSetting; value: string; before?: string | null }
   | { op: "run_action"; device: number; command: string }
   /** Sent at once from the app's own controls; approved like a change when an assistant asks. */
   | { op: "send_command"; device: number; command: string; params?: CommandParam[] }

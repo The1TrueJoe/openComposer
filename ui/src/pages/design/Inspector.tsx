@@ -261,7 +261,7 @@ function Properties({ d, shell }: { d: ItemDetail; shell: Shell }) {
   const camera = isCamera(d);
   return (
     <>
-      {camera && <CameraPanel d={d} />}
+      {camera && <CameraPanel d={d} shell={shell} />}
       {camera && d.properties.length > 0 && <div className="section">Advanced properties</div>}
       {d.properties.length ? (
         <table className="pg">

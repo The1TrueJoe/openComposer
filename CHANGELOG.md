@@ -15,7 +15,8 @@ What changed in each openComposer release. Every release gets a section here bef
 - A camera's Properties now start with its camera settings, as in Composer: address, HTTP, HTTPS and RTSP ports, snapshot refresh, publicly accessible, HTTPS, authentication and aspect ratio. The driver's own properties follow under "Advanced properties".
 - A live snapshot from the camera, fetched from your computer, so you can see right away whether it's reachable.
 - **Stream URLs:** the snapshot, MJPEG and H.264 URLs the camera's driver gives, at the size and frame rate you pick, with copy and open-in-browser. Logins in the URLs are masked until you choose to show them.
-- Camera settings are shown but can't be changed in openComposer yet.
+- **Edit a camera's settings:** address, ports, snapshot refresh, publicly accessible, HTTPS, authentication (type, username, password) and aspect ratio, with **Load defaults** from the camera's driver. One approval for everything you change, and undo puts the old values back (except a password).
+- Snapshots work with cameras that use Digest login, not just Basic.
 
 ### macOS
 - macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.

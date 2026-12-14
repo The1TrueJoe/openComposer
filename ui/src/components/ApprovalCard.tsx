@@ -1,7 +1,7 @@
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleSlash, Clock, LifeBuoy, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type Approval, type ApprovalStatus, type DriverFile } from "../api";
+import { api, errText, type Approval, type ApprovalStatus, type DriverFile, type Op } from "../api";
 import { ago, cx, modKey, plural, typing } from "../lib/ui";
 import { CopyButton, Spinner } from "./controls";
 import { DiffView, SourceBadge } from "./DiffView";
@@ -82,6 +82,7 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
             }} empty={
               drivers.length ? null
                 : a.ops.some((o) => o.op === "run_action") ? "No change to the project — the action runs on the device itself."
+                : a.ops.every((o) => o.op === "set_camera_setting") ? "The camera's proxy keeps these settings, so they don't show as project changes."
                 : undefined} />
           </div>
           <Footer a={a} note={note} setNote={setNote} busy={busy} decide={decide} />
@@ -92,9 +93,11 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
   );
 }
 
-/** Mirrors `Op::changes_project`: commands, Actions and Zigbee controls get no restore point. */
+/** Mirrors `Op::changes_project`: commands, Actions, Zigbee controls, wallpapers and camera
+ *  settings get no restore point. */
+const NO_RESTORE_POINT: ReadonlySet<Op["op"]> = new Set(["send_command", "run_action", "zigbee_control", "remove_driver_file", "add_wallpaper", "remove_wallpaper", "set_room_wallpaper", "set_camera_setting"]);
 function changesProject(a: Approval): boolean {
-  return a.ops.some((o) => o.op !== "send_command" && o.op !== "run_action" && o.op !== "zigbee_control");
+  return a.ops.some((o) => !NO_RESTORE_POINT.has(o.op));
 }
 
 /** Driver files on the card. Older approvals (before the app read the files) fall back to the op. */

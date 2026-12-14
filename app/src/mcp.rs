@@ -422,7 +422,20 @@ impl OpenComposerMcp {
         annotations(read_only_hint = true))]
     async fn camera(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("camera #{}", a.id);
-        self.run("camera", s, crate::cameras::camera(&self.app, a)).await
+        let f = async move { crate::cameras::camera(&self.app, a).await.map(|mut v| { crate::cameras::hide_passwords(&mut v); v }) };
+        self.run("camera", s, f).await
+    }
+
+    #[tool(description = "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \
+        https_port, rtsp_port (only for a camera with H.264), snapshot_refresh_rate (seconds), publicly_accessible, \
+        use_https, authentication_required (True/False), authentication_type (BASIC or DIGEST), username, password, \
+        aspect_ratio (one of the camera's, e.g. 16x9). `id` is the camera device or its camera proxy; all the changes \
+        go in one approval. Settings already at the value are skipped. Undo puts old values back, except the password.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_camera(&self, Parameters(a): Parameters<crate::cameras::SetCameraArgs>) -> Result<CallToolResult, McpError> {
+        let names: Vec<&str> = a.changes.iter().map(|c| c.setting.label()).collect();
+        let s = format!("{} on camera #{}", names.join(", "), a.id);
+        self.run("set_camera", s, crate::cameras::set_camera(&self.app, a, self.source)).await
     }
 
     #[tool(description = "A camera stream's URL as Composer's Camera Test makes it: `snapshot` (a JPEG), `mjpeg` or \

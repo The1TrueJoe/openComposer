@@ -3,7 +3,7 @@ import type {
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
-  TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot,
+  TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -104,6 +104,8 @@ export const api = {
   /** The snapshot the camera serves, fetched from this computer. */
   cameraSnapshot: (id: number, width?: number, height?: number) =>
     action<CameraSnapshot>("camera_snapshot", { id, stream: "snapshot", width, height }),
+  /** Change camera settings in one approval (Composer's Camera Properties Set buttons). */
+  setCamera: (id: number, changes: CameraChange[], reason?: string) => action<Outcome>("set_camera", { id, changes, reason }),
   connections: (f: ConnectionsFilter = {}) => action<{ connections: ConnectionRow[] }>("list_connections", { ...f }),
   programming: (device?: number) => action<{ events: ProgrammingEvent[] }>("get_programming", { device }),
   variables: (device?: number, hidden = false) => action<{ variables: VariableRow[] }>("get_variables", { device, hidden }),

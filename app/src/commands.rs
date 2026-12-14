@@ -325,6 +325,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "camera" => crate::cameras::camera(app, req(a)?).await,
         "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
         "camera_snapshot" => crate::cameras::camera_snapshot(app, req(a)?).await,
+        "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         other => return Err(format!("unknown action {other}")),
     };
     if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "start_os_update" | "add_driver" | "import_driver" | "send_command") {

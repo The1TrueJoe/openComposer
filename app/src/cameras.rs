@@ -15,14 +15,17 @@ use std::time::Duration;
 
 use c4::Project;
 use c4::agents::mask_url_credentials;
+use c4::camera::CameraSetting;
+use c4::ops::Op;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::actions::ItemArgs;
+use crate::approvals;
 use crate::state::{App, AppError, AppResult, Session};
 
-const CAMERA_PROXY: &str = "camera.c4i";
+const CAMERA_PROXY: &str = c4::camera::CAMERA_PROXY;
 /// A snapshot bigger than this is not a snapshot.
 const MAX_SNAPSHOT: usize = 8 * 1024 * 1024;
 
@@ -121,9 +124,17 @@ fn view(proxy: u32, device: u32, p: &Props, caps: &BTreeMap<String, String>) -> 
                 "authentication_required": cap_flag("default_authentication_required"),
                 "authentication_type": cap("default_authentication_type"),
                 "username": cap("default_username"),
+                // The driver's published factory default, for Load Defaults.
+                "password": cap("default_password"),
             },
         },
     })
+}
+
+/// The capabilities the camera's driver declares (the device's, else the proxy's).
+async fn caps_of(s: &Session, proxy: u32, device: u32) -> AppResult<BTreeMap<String, String>> {
+    let cat = s.catalog(false).await?;
+    Ok(cat.devices.get(&device).or_else(|| cat.devices.get(&proxy)).map(|d| d.capabilities.clone()).unwrap_or_default())
 }
 
 /// A camera's settings (Composer's Camera Properties) and what its driver says it can do.
@@ -131,9 +142,76 @@ pub async fn camera(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (proxy, device) = proxy_of(&s, a.id).await?;
     let p = props(&s, proxy).await?;
-    let cat = s.catalog(false).await?;
-    let caps = cat.devices.get(&device).or_else(|| cat.devices.get(&proxy)).map(|d| d.capabilities.clone()).unwrap_or_default();
+    let caps = caps_of(&s, proxy, device).await?;
     Ok(view(proxy, device, &p, &caps))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CameraChange {
+    pub setting: CameraSetting,
+    /// The new value: a port number, seconds, True/False, BASIC/DIGEST, 16x9…
+    pub value: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetCameraArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The camera device, or its camera proxy.
+    pub id: u32,
+    /// The settings to change, sent in this order as one approval.
+    pub changes: Vec<CameraChange>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Why Composer wouldn't offer this setting for this camera, if it wouldn't.
+fn not_offered(setting: CameraSetting, caps: &BTreeMap<String, String>) -> Option<String> {
+    let cap = |k: &str| caps.get(k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    match setting {
+        CameraSetting::Address if cap("address_readonly") => Some("this camera's driver sets its address".into()),
+        CameraSetting::HttpPort if cap("http_port_readonly") => Some("this camera's driver sets its HTTP port".into()),
+        CameraSetting::RtspPort if !has_video(&modes(caps)) => Some("this camera has no H.264 stream, so it has no RTSP port to set".into()),
+        _ => None,
+    }
+}
+
+/// Change a camera's settings, as Composer's Camera Properties Set buttons, checkboxes and lists
+/// do. One approval for all of them; settings already at the value are left out. Undo puts the
+/// old values back, except the password, which isn't kept.
+pub async fn set_camera(app: &Arc<App>, a: SetCameraArgs, source: &str) -> AppResult<Value> {
+    if a.changes.is_empty() {
+        return Err(AppError::Other("no camera settings were given to change".into()));
+    }
+    let s = app.session(a.director.as_deref()).await?;
+    let (proxy, device) = proxy_of(&s, a.id).await?;
+    let now = props(&s, proxy).await?;
+    let caps = caps_of(&s, proxy, device).await?;
+    let ratios: Vec<String> = now.get("aspect_ratios_list").split(',').map(|r| r.trim().to_ascii_lowercase()).filter(|r| !r.is_empty()).collect();
+    let mut ops = Vec::new();
+    for c in a.changes {
+        let label = c.setting.label();
+        let value = c.setting.normalize(&c.value).map_err(AppError::Other)?;
+        if let Some(why) = not_offered(c.setting, &caps) {
+            return Err(AppError::Other(format!("The {label} can't be changed: {why}.")));
+        }
+        if c.setting == CameraSetting::AspectRatio && !ratios.is_empty() && !ratios.contains(&value.to_ascii_lowercase()) {
+            return Err(AppError::Other(format!("This camera's aspect ratios are {}, not {value}.", ratios.join(", "))));
+        }
+        let current = now.get(c.setting.key());
+        let same = if c.setting.is_secret() { current == value } else { c.setting.normalize(current).is_ok_and(|v| v.eq_ignore_ascii_case(&value)) };
+        if same {
+            continue;
+        }
+        let before = (!c.setting.is_secret() && !current.is_empty()).then(|| current.to_string());
+        ops.retain(|o| !matches!(o, Op::SetCameraSetting { setting, .. } if *setting == c.setting));
+        ops.push(Op::SetCameraSetting { camera: proxy, setting: c.setting, value, before });
+    }
+    if ops.is_empty() {
+        return Ok(json!({ "status": "unchanged", "message": "The camera already has those settings." }));
+    }
+    let r = approvals::propose(app, a.director.as_deref(), ops, a.reason, source).await?;
+    Ok(crate::actions::outcome(&r))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -274,18 +352,40 @@ pub async fn camera_snapshot(app: &Arc<App>, mut a: CameraStreamArgs) -> AppResu
         .tls_danger_accept_invalid_certs(true)
         .build()
         .map_err(|e| AppError::Other(e.to_string()))?;
-    let mut req = client.get(&f.url);
     let p = &f.props;
-    if p.flag("authentication_required") && p.get("authentication_type").eq_ignore_ascii_case("basic") && !p.get("username").is_empty() {
-        req = req.basic_auth(p.get("username"), Some(p.get("password")));
-    }
-    let r = req.send().await.map_err(|e| {
+    let login = (p.flag("authentication_required") && !p.get("username").is_empty()).then(|| (p.get("username"), p.get("password")));
+    let unreachable = |e: reqwest::Error| {
         let why = if e.is_timeout() { "it didn't answer in 8 s".to_string() } else { mask_url_credentials(&e.to_string()) };
         AppError::Other(format!("Couldn't reach the camera at {shown}: {why}"))
-    })?;
+    };
+    let mut req = client.get(&f.url);
+    if let Some((user, pass)) = login.filter(|_| !p.get("authentication_type").eq_ignore_ascii_case("digest")) {
+        req = req.basic_auth(user, Some(pass));
+    }
+    let mut r = req.send().await.map_err(unreachable)?;
+    // Digest: answer the camera's challenge (also when the setting says Basic but the camera
+    // asks for Digest, as many do).
+    if r.status().as_u16() == 401 {
+        let challenge = r.headers().get_all(reqwest::header::WWW_AUTHENTICATE).iter().filter_map(|v| v.to_str().ok()).find(|v| v.trim_start().to_ascii_lowercase().starts_with("digest "));
+        if let (Some(challenge), Some((user, pass))) = (challenge.map(str::to_string), login) {
+            let url = reqwest::Url::parse(&f.url).map_err(|e| AppError::Other(e.to_string()))?;
+            let uri = match url.query() {
+                Some(q) => format!("{}?{q}", url.path()),
+                None => url.path().to_string(),
+            };
+            let cnonce = uuid::Uuid::new_v4().simple().to_string();
+            if let Some(h) = digest_authorization(&challenge, "GET", &uri, user, pass, &cnonce[..16]) {
+                r = client.get(&f.url).header(reqwest::header::AUTHORIZATION, h).send().await.map_err(unreachable)?;
+            }
+        }
+    }
     let status = r.status();
     if !status.is_success() {
-        let hint = if status.as_u16() == 401 { " (it refused the login)" } else { "" };
+        let hint = match status.as_u16() {
+            401 if login.is_none() => " (it wants a login: turn on Authentication Required and set the username and password)",
+            401 => " (it refused the username or password)",
+            _ => "",
+        };
         return Err(AppError::Other(format!("The camera answered {status}{hint}.")));
     }
     let kind = r.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("image/jpeg").to_string();
@@ -302,13 +402,74 @@ pub async fn camera_snapshot(app: &Arc<App>, mut a: CameraStreamArgs) -> AppResu
     Ok(json!({ "image": image, "width": f.width, "height": f.height, "bytes": bytes.len(), "shown": shown }))
 }
 
+/// The `Authorization` header answering an HTTP Digest challenge (RFC 7616 with MD5 or
+/// MD5-sess, qop auth or none), or None for one it can't answer.
+fn digest_authorization(challenge: &str, method: &str, uri: &str, user: &str, pass: &str, cnonce: &str) -> Option<String> {
+    let rest = challenge.trim_start().get(7..)?;
+    let mut f = BTreeMap::new();
+    // name=value or name="value, with commas", separated by commas.
+    let mut it = rest.chars().peekable();
+    loop {
+        while it.peek().is_some_and(|c| *c == ',' || c.is_whitespace()) {
+            it.next();
+        }
+        let name: String = std::iter::from_fn(|| it.next_if(|c| *c != '=')).collect();
+        if name.is_empty() || it.next().is_none() {
+            break;
+        }
+        let value: String = if it.peek() == Some(&'"') {
+            it.next();
+            let mut v = String::new();
+            while let Some(c) = it.next() {
+                match c {
+                    '\\' => v.extend(it.next()),
+                    '"' => break,
+                    c => v.push(c),
+                }
+            }
+            v
+        } else {
+            std::iter::from_fn(|| it.next_if(|c| *c != ',')).collect::<String>().trim().to_string()
+        };
+        f.insert(name.trim().to_ascii_lowercase(), value);
+    }
+    let (realm, nonce) = (f.get("realm")?, f.get("nonce")?);
+    let algorithm = f.get("algorithm").map(|a| a.to_ascii_uppercase());
+    let md5 = |s: String| format!("{:x}", md5::compute(s));
+    let mut ha1 = md5(format!("{user}:{realm}:{pass}"));
+    match algorithm.as_deref() {
+        None | Some("MD5") => {}
+        Some("MD5-SESS") => ha1 = md5(format!("{ha1}:{nonce}:{cnonce}")),
+        _ => return None,
+    }
+    let ha2 = md5(format!("{method}:{uri}"));
+    let auth = f.get("qop").is_some_and(|q| q.split(',').any(|x| x.trim().eq_ignore_ascii_case("auth")));
+    if f.contains_key("qop") && !auth {
+        return None;
+    }
+    let nc = "00000001";
+    let response = if auth { md5(format!("{ha1}:{nonce}:{nc}:{cnonce}:auth:{ha2}")) } else { md5(format!("{ha1}:{nonce}:{ha2}")) };
+    let q = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut h = format!(r#"Digest username="{}", realm="{}", nonce="{}", uri="{}", response="{response}""#, q(user), q(realm), q(nonce), q(uri));
+    if let Some(a) = f.get("algorithm") {
+        h.push_str(&format!(", algorithm={a}"));
+    }
+    if let Some(o) = f.get("opaque") {
+        h.push_str(&format!(r#", opaque="{}""#, q(o)));
+    }
+    if auth {
+        h.push_str(&format!(r#", qop=auth, nc={nc}, cnonce="{cnonce}""#));
+    }
+    Some(h)
+}
+
 /// Blank every value under a key naming a password, and passwords inside URLs, in a reply
 /// going to the assistant.
 pub fn hide_passwords(v: &mut Value) {
     match v {
         Value::Object(m) => {
             for (k, x) in m.iter_mut() {
-                if k.to_ascii_lowercase().contains("password") && !x.is_null() {
+                if k.to_ascii_lowercase().contains("password") && x.as_str().is_some_and(|s| !s.is_empty()) {
                     *x = json!("(hidden)");
                 } else {
                     hide_passwords(x);
@@ -361,5 +522,35 @@ mod tests {
         let mut reply = json!({ "password": "secret", "list": [{ "q": "cgi?camera=2&password=secret" }] });
         hide_passwords(&mut reply);
         assert!(!reply.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn digest_answers_the_rfc_example() {
+        // RFC 2617 §3.5.
+        let ch = r#"Digest realm="testrealm@host.com", qop="auth,auth-int", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="5ccc069c403ebaf9f0171e9517f40e41""#;
+        let h = digest_authorization(ch, "GET", "/dir/index.html", "Mufasa", "Circle Of Life", "0a4f113b").unwrap();
+        assert!(h.contains(r#"response="6629fae49393a05397450978507c4ef1""#), "{h}");
+        assert!(h.contains("qop=auth, nc=00000001") && h.contains(r#"opaque="5ccc069c403ebaf9f0171e9517f40e41""#), "{h}");
+        // No qop: the RFC 2069 form.
+        let old = digest_authorization(r#"Digest realm="r", nonce="n""#, "GET", "/", "u", "p", "c").unwrap();
+        assert!(!old.contains("qop") && old.contains("response="), "{old}");
+        assert!(digest_authorization(r#"Digest realm="r", nonce="n", algorithm=SHA-512"#, "GET", "/", "u", "p", "c").is_none());
+        assert!(digest_authorization("Basic realm=\"r\"", "GET", "/", "u", "p", "c").is_none());
+    }
+
+    #[test]
+    fn composer_greys_out_what_the_driver_sets() {
+        let caps: BTreeMap<String, String> = [("modes", "SNAPSHOT, MJPEG"), ("http_port_readonly", "True")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert!(not_offered(CameraSetting::RtspPort, &caps).is_some());
+        assert!(not_offered(CameraSetting::HttpPort, &caps).is_some());
+        assert!(not_offered(CameraSetting::HttpsPort, &caps).is_none());
+        assert!(not_offered(CameraSetting::Address, &caps).is_none());
+    }
+
+    #[test]
+    fn only_password_text_is_hidden() {
+        let mut v = json!({ "has_password": true, "defaults": { "password": "admin" }, "password": "" });
+        hide_passwords(&mut v);
+        assert_eq!(v, json!({ "has_password": true, "defaults": { "password": "(hidden)" }, "password": "" }));
     }
 }

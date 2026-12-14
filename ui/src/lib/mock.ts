@@ -8,7 +8,7 @@
 import type { ConnectionRow,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
+  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { splitContext } from "./agent.ts";
@@ -295,6 +295,17 @@ const STOCK_WALLPAPERS: [string, string, string][] = [
 ];
 const customWallpapers = new Map<string, string>();
 const roomWallpapers = new Map<number, string | null>([[10, "/media/wallpaper/onscreen/default/3.0-a-dusk.jpg"]]);
+/** The mock camera proxy's GET_PROPERTIES, by setting name (`set_camera_setting` writes here). */
+const cameraProps: Record<string, string> = {
+  address: "192.168.1.107", http_port: "80", https_port: "443", rtsp_port: "554", use_https: "False", publicly_accessible: "False",
+  snapshot_refresh_rate: "60", authentication_required: "True", authentication_type: "BASIC", username: "viewer", password: "fixture-pass",
+  aspect_ratio: "16x9",
+};
+const CAMERA_LABELS: Record<string, string> = {
+  address: "address", http_port: "HTTP port", https_port: "HTTPS port", rtsp_port: "RTSP port", snapshot_refresh_rate: "snapshot refresh rate",
+  publicly_accessible: "publicly accessible", use_https: "use HTTPS", authentication_required: "authentication required",
+  authentication_type: "authentication type", username: "username", password: "password", aspect_ratio: "aspect ratio",
+};
 const wallpaperLabel = (path: string) => {
   const file = path.split("/").pop() ?? path, m = /^3\.0-[a-z]-(.+)\.\w+$/.exec(file);
   return m ? m[1] : file;
@@ -410,6 +421,8 @@ function describe(op: Op): string {
     case "add_wallpaper": return `Add wallpaper ${op.name} to the controller`;
     case "remove_wallpaper": return `Delete wallpaper ${op.name} from the controller`;
     case "set_room_wallpaper": return op.wallpaper ? `Show wallpaper ${wallpaperLabel(op.wallpaper)} in ${n(op.room)}` : `Clear the wallpaper of ${n(op.room)}`;
+    case "set_camera_setting": return op.setting === "password" ? `Change the camera password of ${n(op.camera)}`
+      : `Set the camera ${CAMERA_LABELS[op.setting]} of ${n(op.camera)} to ${op.value}${op.before != null ? ` (was ${op.before})` : ""}`;
     case "set_room_visibility": {
       const label = MENU_LABELS.find(([k]) => k === op.list)?.[1] ?? op.list;
       const [verb, prep] = op.hidden ? ["Hide", "from"] : ["Show", "in"];
@@ -520,6 +533,9 @@ function predict(ops: Op[]): Change[] {
         break;
       case "set_room_wallpaper":
         if (item(op.room).kind !== "room") throw `A wallpaper must go in a room, but #${op.room} “${item(op.room).name}” is ${item(op.room).kind}`;
+        break;
+      case "set_camera_setting":
+        if (item(op.camera).driver !== "camera.c4i") throw `#${op.camera} “${item(op.camera).name}” isn't a camera: give the camera's camera proxy (driver camera.c4i)`;
         break;
       case "set_room_visibility":
         if (item(op.room).kind !== "room") throw `A menu setting must go in a room, but #${op.room} “${item(op.room).name}” is ${item(op.room).kind}`;
@@ -651,6 +667,9 @@ function apply(op: Op): number[] {
       return [];
     case "set_room_wallpaper":
       roomWallpapers.set(op.room, op.wallpaper);
+      return [];
+    case "set_camera_setting":
+      cameraProps[op.setting] = op.value;
       return [];
     case "set_room_visibility": {
       const lists = op.list === "ALL" ? MENU_LABELS.map(([k]) => k) : [op.list];
@@ -1533,15 +1552,17 @@ async function act(name: string, a: Args): Promise<unknown> {
       if (!item(dev).children.some((c) => item(c).driver === "camera.c4i") && item(id).driver !== "camera.c4i") throw `item ${id} isn't a camera`;
       await sleep(150);
       const caps = CAPS.get(dev) ?? {};
+      const cp = cameraProps;
       const modes = (caps.modes ?? "").split(",").map((m) => m.trim().toUpperCase()).filter(Boolean);
       return {
         proxy: dev + 1, device: dev,
-        settings: { address: "192.168.1.107", http_port: 80, https_port: 443, rtsp_port: 554, use_https: false, publicly_accessible: false,
-          snapshot_refresh_rate: 60, authentication_required: true, authentication_type: "BASIC", username: "viewer", has_password: true,
-          aspect_ratio: "16x9", aspect_ratios: ["16x9", "4x3"], dynamic_snapshot_urls: false, dynamic_stream_urls: false },
+        settings: { address: cp.address, http_port: Number(cp.http_port), https_port: Number(cp.https_port), rtsp_port: Number(cp.rtsp_port),
+          use_https: cp.use_https === "True", publicly_accessible: cp.publicly_accessible === "True", snapshot_refresh_rate: Number(cp.snapshot_refresh_rate),
+          authentication_required: cp.authentication_required === "True", authentication_type: cp.authentication_type, username: cp.username,
+          has_password: !!cp.password, aspect_ratio: cp.aspect_ratio, aspect_ratios: ["16x9", "4x3"], dynamic_snapshot_urls: false, dynamic_stream_urls: false },
         capabilities: { video: modes.some((m) => m.includes("H264")), modes, address_readonly: false, http_port_readonly: false, show_test_url: true,
           pan: false, tilt: false, zoom: false, home: false, presets: 0,
-          defaults: { http_port: 80, rtsp_port: 554, authentication_required: true, authentication_type: "BASIC", username: "admin" } },
+          defaults: { http_port: 80, rtsp_port: 554, authentication_required: true, authentication_type: "BASIC", username: "admin", password: "admin" } },
       };
     }
     case "camera_url": {
@@ -1551,8 +1572,20 @@ async function act(name: string, a: Args): Promise<unknown> {
       const fps = stream === "snapshot" ? null : Number(a.fps ?? (stream === "mjpeg" ? 5 : 15));
       const path = stream === "snapshot" ? "wps-cgi/jpg/image.cgi" : stream === "mjpeg" ? "wps-cgi/mjpg/video.cgi" : "h264";
       const query = `${path}?camera=2&username=viewer&password=fixture-pass`;
-      const url = stream === "video" ? `rtsp://192.168.1.107:554/${query}` : `http://192.168.1.107:80/${query}`;
+      const cp = cameraProps;
+      const url = stream === "video" ? `rtsp://${cp.address}:${cp.rtsp_port}/${query}`
+        : cp.use_https === "True" ? `https://${cp.address}:${cp.https_port}/${query}` : `http://${cp.address}:${cp.http_port}/${query}`;
       return { stream, width: w, height: h, fps, url, shown: url.replace("fixture-pass", "••••") };
+    }
+    case "set_camera": {
+      const id = Number(a.id);
+      const proxy = item(id).driver === "camera.c4i" ? id : item(id).children.find((c) => item(c).driver === "camera.c4i");
+      if (proxy == null) throw `item ${id} isn't a camera`;
+      const ops: Op[] = (a.changes as { setting: CameraSetting; value: string }[])
+        .filter((c) => cameraProps[c.setting] !== c.value)
+        .map((c) => ({ op: "set_camera_setting" as const, camera: proxy, setting: c.setting, value: c.value, before: c.setting === "password" ? null : cameraProps[c.setting] }));
+      if (!ops.length) return { status: "unchanged", message: "The camera already has those settings." };
+      return propose(ops, (a.reason as string | undefined) ?? null, "You (openComposer)");
     }
     case "camera_snapshot": {
       await sleep(700);
