@@ -3,7 +3,7 @@ import type {
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
-  TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew,
+  TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot,
 } from "./types";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -97,6 +97,13 @@ export const api = {
   findItems: (query: string, kind?: string) =>
     action<{ matches: { id: number; name: string; kind: string; driver: string | null; path: string }[] }>("find_items", { query, kind }),
   item: (id: number) => action<ItemDetail>("get_item", { id }),
+  /** A camera device's (or camera proxy's) settings and what its driver offers. */
+  camera: (id: number) => action<CameraInfo>("camera", { id }),
+  cameraUrl: (id: number, stream: CameraStream, width?: number, height?: number, fps?: number) =>
+    action<CameraUrl>("camera_url", { id, stream, width, height, fps }),
+  /** The snapshot the camera serves, fetched from this computer. */
+  cameraSnapshot: (id: number, width?: number, height?: number) =>
+    action<CameraSnapshot>("camera_snapshot", { id, stream: "snapshot", width, height }),
   connections: (f: ConnectionsFilter = {}) => action<{ connections: ConnectionRow[] }>("list_connections", { ...f }),
   programming: (device?: number) => action<{ events: ProgrammingEvent[] }>("get_programming", { device }),
   variables: (device?: number, hidden = false) => action<{ variables: VariableRow[] }>("get_variables", { device, hidden }),

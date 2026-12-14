@@ -8,6 +8,7 @@ pub mod agent_views;
 pub mod approvals;
 pub mod backups;
 pub mod bridge;
+pub mod cameras;
 pub mod certs;
 pub mod commands;
 pub mod config;

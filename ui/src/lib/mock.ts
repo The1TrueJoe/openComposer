@@ -965,6 +965,20 @@ const CAPS = new Map<number, Record<string, string>>();
     vars(10, { CURRENT_SELECTED_DEVICE: "25", CURRENT_AUDIO_DEVICE: "0", CURRENT_VIDEO_DEVICE: "25", POWER_STATE: "1", CURRENT_VOLUME: "32",
       HAS_DISCRETE_VOLUME: "1", HAS_DISCRETE_MUTE: "1", IS_MUTED: "0", LAST_DEVICE_GROUP: "watch" });
   }
+
+  // A DVR camera, shaped after a Luma DVR Stream's: snapshot and MJPEG, no H.264.
+  if (project.items.has(10) && !project.items.has(70)) {
+    add(70, "Driveway Camera", "device", 10, "luma_dvr_stream.c4z", { manufacturer: "SnapAV", model: "Luma DVR Stream", driver_name: "Luma DVR Stream",
+      control_method: "IP", proxies: ["camera"], properties: [
+        { name: "Camera Number", prop_type: "RANGED_INTEGER", default: "1", minimum: "1", maximum: "16" },
+        { name: "Debug Level", prop_type: "LIST", default: "2 - Warning", items: ["0 - Alert", "1 - Error", "2 - Warning", "3 - Info", "4 - Debug"] },
+      ] });
+    project.items.get(70)!.properties = { "Camera Number": "2", "Debug Level": "2 - Warning" };
+    add(71, "Driveway Camera", "proxy", 70, "camera.c4i", { model: "Camera", driver_name: "Camera" });
+    const cam = { modes: "SNAPSHOT, MJPEG", has_pan: "False", has_tilt: "False", has_zoom: "False", number_presets: "0", address_readonly: "False",
+      default_http_port: "80", default_rtsp_port: "554", default_authentication_required: "True", default_authentication_type: "BASIC", default_username: "admin" };
+    CAPS.set(70, cam);
+  }
 }
 
 /** The showcase devices' commands; false when the command is someone else's. */
@@ -1512,6 +1526,42 @@ async function act(name: string, a: Args): Promise<unknown> {
       return { matches: [...project.items.values()]
         .filter((i) => (!a.kind || i.kind === a.kind) && (i.name.toLowerCase().includes(q) || !!i.driver?.toLowerCase().includes(q)))
         .map((i) => ({ id: i.id, name: i.name, kind: i.kind, driver: i.driver, path: path(i.id) })) };
+    }
+    case "camera": {
+      const id = Number(a.id);
+      const dev = item(id).kind === "proxy" ? item(id).parent ?? id : id;
+      if (!item(dev).children.some((c) => item(c).driver === "camera.c4i") && item(id).driver !== "camera.c4i") throw `item ${id} isn't a camera`;
+      await sleep(150);
+      const caps = CAPS.get(dev) ?? {};
+      const modes = (caps.modes ?? "").split(",").map((m) => m.trim().toUpperCase()).filter(Boolean);
+      return {
+        proxy: dev + 1, device: dev,
+        settings: { address: "192.168.1.107", http_port: 80, https_port: 443, rtsp_port: 554, use_https: false, publicly_accessible: false,
+          snapshot_refresh_rate: 60, authentication_required: true, authentication_type: "BASIC", username: "viewer", has_password: true,
+          aspect_ratio: "16x9", aspect_ratios: ["16x9", "4x3"], dynamic_snapshot_urls: false, dynamic_stream_urls: false },
+        capabilities: { video: modes.some((m) => m.includes("H264")), modes, address_readonly: false, http_port_readonly: false, show_test_url: true,
+          pan: false, tilt: false, zoom: false, home: false, presets: 0,
+          defaults: { http_port: 80, rtsp_port: 554, authentication_required: true, authentication_type: "BASIC", username: "admin" } },
+      };
+    }
+    case "camera_url": {
+      await sleep(200);
+      const stream = String(a.stream);
+      const [w, h] = [Number(a.width ?? (stream === "snapshot" ? 640 : 320)), Number(a.height ?? (stream === "snapshot" ? 480 : 240))];
+      const fps = stream === "snapshot" ? null : Number(a.fps ?? (stream === "mjpeg" ? 5 : 15));
+      const path = stream === "snapshot" ? "wps-cgi/jpg/image.cgi" : stream === "mjpeg" ? "wps-cgi/mjpg/video.cgi" : "h264";
+      const query = `${path}?camera=2&username=viewer&password=fixture-pass`;
+      const url = stream === "video" ? `rtsp://192.168.1.107:554/${query}` : `http://192.168.1.107:80/${query}`;
+      return { stream, width: w, height: h, fps, url, shown: url.replace("fixture-pass", "••••") };
+    }
+    case "camera_snapshot": {
+      await sleep(700);
+      const [w, h] = [Number(a.width ?? 640), Number(a.height ?? 360)];
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`
+        + `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b7f99"/><stop offset=".55" stop-color="#3d4a5c"/><stop offset="1" stop-color="#2a2f36"/></linearGradient></defs>`
+        + `<rect width="100%" height="100%" fill="url(#g)"/><path d="M0 ${h * .72} L${w * .45} ${h * .58} L${w} ${h * .7} L${w} ${h} L0 ${h}Z" fill="#23272d"/>`
+        + `<rect x="${w * .58}" y="${h * .38}" width="${w * .22}" height="${h * .22}" fill="#1b1e22"/><text x="12" y="22" fill="#fff" font-family="monospace" font-size="14">CAM 2  ${new Date().toLocaleString()}</text></svg>`;
+      return { image: `data:image/svg+xml;base64,${btoa(svg)}`, width: w, height: h, bytes: svg.length, shown: "http://192.168.1.107:80/wps-cgi/jpg/image.cgi?camera=2&username=viewer&password=••••" };
     }
     case "get_item":
       await sleep(120);

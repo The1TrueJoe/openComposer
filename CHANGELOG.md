@@ -11,6 +11,12 @@ What changed in each openComposer release. Every release gets a section here bef
 - After an update, a "What's new" window lists the changes in each version you skipped past.
 - Links in release notes and in the assistant's replies open in your browser instead of inside the app.
 
+### Cameras
+- A camera's Properties now start with its camera settings, as in Composer: address, HTTP, HTTPS and RTSP ports, snapshot refresh, publicly accessible, HTTPS, authentication and aspect ratio. The driver's own properties follow under "Advanced properties".
+- A live snapshot from the camera, fetched from your computer, so you can see right away whether it's reachable.
+- **Stream URLs:** the snapshot, MJPEG and H.264 URLs the camera's driver gives, at the size and frame rate you pick, with copy and open-in-browser. Logins in the URLs are masked until you choose to show them.
+- Camera settings are shown but can't be changed in openComposer yet.
+
 ### macOS
 - macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.
 

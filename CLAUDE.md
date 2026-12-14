@@ -151,6 +151,18 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   artifacts, so they need no key. The window checks at launch, before the connect screen (at
   most 5 s), and offers a newer version in a dialog: update now, not now, or skip it (Settings
   can still install it). Then every 6 h by toast; installing always waits for a click.
+- Cameras (`app/src/cameras.rs`, `camera`/`camera_url`, Properties → Camera / Stream URLs): a camera
+  device has a camera proxy (`camera.c4i`). Seen from Composer's Camera Properties and Camera Test:
+  `GET_PROPERTIES` to the proxy answers `<camera_properties>` (address, http/https/rtsp ports,
+  use_https, auth required/type, username, password in clear, publicly_accessible,
+  snapshot_refresh_rate, aspect ratio and list, dynamic-URL and PTZ flags).
+  `GET_SNAPSHOT_QUERY_STRING` (SIZE_X, SIZE_Y) and `GET_MJPEG_QUERY_STRING` (DELAY = ms between
+  frames, SIZE_X, SIZE_Y), all params STRING, go through the proxy to the driver, which answers with
+  a path and query. Composer shows `http(s)://<address>:<port>/<that>`. The driver's `modes`
+  capability (`SNAPSHOT, MJPEG`) decides whether Get Video URL and the RTSP port are offered.
+  Not seen: `GET_RTSP_H264_QUERY_STRING` from Composer (no H.264 camera here), and the Set buttons
+  (writes), so settings are read-only. The password stays in the backend. URLs to the assistant
+  are masked, and `device_read` hides password fields.
 - Release notes (`CHANGELOG.md`): **every release gets a `## X.Y.Z — YYYY-MM-DD` section before
   it's tagged**. Rename `## Unreleased` and start a new empty one. The tag's build refuses to run
   without notes (`.github/scripts/release-notes.sh`), and a test checks that the crate's version has

@@ -45,6 +45,71 @@ export interface UpdateStatus {
   error: string | null;
 }
 
+// ---- cameras (app/src/cameras.rs) ---------------------------------------------------------------
+
+/** A camera's settings as Composer's Camera Properties shows them, and what its driver offers. */
+export interface CameraInfo {
+  proxy: number;
+  device: number;
+  settings: {
+    address: string;
+    http_port: number | null;
+    https_port: number | null;
+    rtsp_port: number | null;
+    use_https: boolean;
+    publicly_accessible: boolean;
+    /** Seconds. */
+    snapshot_refresh_rate: number | null;
+    authentication_required: boolean;
+    /** e.g. BASIC. */
+    authentication_type: string;
+    username: string;
+    /** The password itself never leaves the backend. */
+    has_password: boolean;
+    /** e.g. 16x9. */
+    aspect_ratio: string;
+    aspect_ratios: string[];
+    dynamic_snapshot_urls: boolean;
+    dynamic_stream_urls: boolean;
+  };
+  capabilities: {
+    /** Has an H.264 stream. */
+    video: boolean;
+    /** The driver's `modes`, e.g. ["SNAPSHOT", "MJPEG"]. */
+    modes: string[];
+    address_readonly: boolean;
+    http_port_readonly: boolean;
+    show_test_url: boolean;
+    pan: boolean;
+    tilt: boolean;
+    zoom: boolean;
+    home: boolean;
+    presets: number;
+    defaults: { http_port: number | null; rtsp_port: number | null; authentication_required: boolean; authentication_type: string; username: string };
+  };
+}
+
+export type CameraStream = "snapshot" | "mjpeg" | "video";
+
+/** A stream's URL: `url` is the real one (copy, open); `shown` has the login masked. */
+export interface CameraUrl {
+  stream: CameraStream;
+  width: number;
+  height: number;
+  fps: number | null;
+  url: string;
+  shown: string;
+}
+
+export interface CameraSnapshot {
+  /** A data URL. */
+  image: string;
+  width: number;
+  height: number;
+  bytes: number;
+  shown: string;
+}
+
 /** One release's section of CHANGELOG.md; `version` is "Unreleased" for main since the last one. */
 export interface ReleaseNotes {
   version: string;
