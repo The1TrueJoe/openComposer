@@ -3,11 +3,16 @@
 # ("openComposer Local Signing" in the login keychain) so macOS remembers keychain and
 # local-network approvals across rebuilds instead of asking after every build.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 
-identity="${APPLE_SIGNING_IDENTITY:-openComposer Local Signing}"
-if ! security find-identity -v -p codesigning | grep -q "\"$identity\""; then
-  echo "No code-signing identity \"$identity\" in the keychain; see README (Building)." >&2
+# APPLE_SIGNING_IDENTITY, else "openComposer Local Signing", else the first Apple Development
+# certificate. Any stable identity works; ad-hoc ("-") would re-ask after every build.
+ids=$(security find-identity -v -p codesigning)
+identity="${APPLE_SIGNING_IDENTITY:-}"
+[ -n "$identity" ] || identity=$(grep -o '"openComposer Local Signing"' <<<"$ids" | head -1 | tr -d '"') || true
+[ -n "$identity" ] || identity=$(grep -o '"Apple Development[^"]*"' <<<"$ids" | head -1 | tr -d '"') || true
+if [ -z "$identity" ] || ! grep -qF "\"$identity\"" <<<"$ids"; then
+  echo "No code-signing identity${identity:+ \"$identity\"} in the keychain; see README (Building)." >&2
   exit 1
 fi
 

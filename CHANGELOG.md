@@ -11,6 +11,9 @@ What changed in each openComposer release. Every release gets a section here bef
 - After an update, a "What's new" window lists the changes in each version you skipped past.
 - Links in release notes and in the assistant's replies open in your browser instead of inside the app.
 
+### macOS
+- macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.
+
 ## 0.3.11 — 2026-12-13
 
 ### Rooms
