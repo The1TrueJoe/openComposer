@@ -1620,6 +1620,39 @@ pub async fn start_os_update(app: &Arc<App>, a: StartOsUpdateArgs, source: &str)
     Ok(out)
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct LogLevelArgs {
+    /// Director id, name or host. Omit for the active Director.
+    #[serde(default)]
+    pub director: Option<String>,
+    /// A logger, e.g. `director`, or `driver_debug_nl` for drivers' debug output. Omit to list
+    /// every logger.
+    #[serde(default)]
+    pub logger: Option<String>,
+    /// Set `logger` to this level: fatal, emerg, alert, crit, error, warning, notice, info,
+    /// debug, trace, or default (back to the global default). Omit to read.
+    #[serde(default)]
+    pub level: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// The controller's log levels, as Composer's controller Logging tab shows them, or one
+/// logger set to `level` (one approved change; no restore point, as no project data changes).
+pub async fn log_level(app: &Arc<App>, a: LogLevelArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let Some(level) = a.level else {
+        return Ok(json!({ "loggers": app.loggers(&s, a.logger.as_deref()).await? }));
+    };
+    let logger = a.logger.ok_or_else(|| AppError::Other("name the logger to set, e.g. director".into()))?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::SetLogLevel { logger, level }], a.reason, source).await?;
+    let mut out = outcome(&r);
+    // The readback the change was checked against.
+    out["notes"] = json!(r.applied.iter().flat_map(|x| x.notes.clone()).collect::<Vec<_>>());
+    Ok(out)
+}
+
 pub fn library_drivers(app: &App) -> Value {
     json!({ "drivers": crate::library::list(app) })
 }
