@@ -30,6 +30,7 @@ What changed in each openComposer release. Every release gets a section here bef
 - Rooms without properties no longer show an empty Properties tab.
 
 ### Programming
+- Opening an event from Design scrolls its entry into view in Programming, even in a short window.
 - Show missing button press, release and level change names on legacy lights and switches.
 - Edit single, double and triple taps on the top and bottom paddles of legacy lights and switches with multi-tap support.
 
