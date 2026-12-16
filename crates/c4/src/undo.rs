@@ -325,6 +325,30 @@ fn inverse(
                 (None, _) => skip(format!("email notification #{id}")),
             }
         }
+        Op::AddVariable { name: var, .. } => {
+            let agent = crate::program::VARIABLES_AGENT;
+            let had = |id: u32| bp.variables.iter().any(|v| v.device == agent && v.id == id);
+            match a.project.variables.iter().find(|v| v.device == agent && !had(v.id) && v.name.eq_ignore_ascii_case(var.trim())) {
+                Some(v) => u.ops.push(Op::RemoveVariable { id: v.id }),
+                None => skip(format!("the variable “{var}”")),
+            }
+        }
+        // It comes back with a new id; nothing used the old one (removing it was refused).
+        Op::RemoveVariable { id } => {
+            let was = bp.variables.iter().find(|v| v.device == crate::program::VARIABLES_AGENT && v.id == *id);
+            match was.and_then(|v| Some((v, crate::program::VariableKind::from_code(v.var_type)?))) {
+                Some((v, kind)) => {
+                    // Color and Device values aren't set when adding; they come back empty.
+                    use crate::program::VariableKind::{Color, Device};
+                    let value = if matches!(kind, Color | Device) { None } else { Some(v.value.clone()) };
+                    if value.is_none() && !v.value.is_empty() {
+                        skip(format!("the value of the variable “{}”", v.name));
+                    }
+                    u.ops.push(Op::AddVariable { name: v.name.clone(), r#type: kind, value });
+                }
+                None => skip(format!("variable #{id}")),
+            }
+        }
         Op::InstallDriver { filename, .. } => skip(format!("the driver file {filename} stays on the controller")),
         Op::RemoveDriverFile { filename } => skip(format!("deleting {filename} (install the file again to put it back)")),
         Op::AddWallpaper { name, .. } => skip(format!("the wallpaper {name} stays on the controller")),
@@ -621,6 +645,31 @@ mod tests {
             Op::SetCodeEnabled { device: 20, event: 1, id: 2, enabled: false },
             Op::MoveCode { device: 20, event: 1, id: 1, parent: 0, before: 0 },
         ]);
+    }
+
+    #[test]
+    fn project_variables_go_back() {
+        use crate::program::VariableKind;
+        let names = |p: &Project| p.variables.iter().filter(|v| v.device == 100001).map(|v| (v.name.clone(), v.var_type, v.value.clone())).collect::<Vec<_>>();
+        let (p0, a0) = (project(), agents());
+        let ops = [Op::AddVariable { name: "Count".into(), r#type: VariableKind::Number, value: Some("3".into()) }];
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        run(&mut p, &mut a, &ops);
+        let id = p.variables.iter().find(|v| v.name == "Count").unwrap().id;
+        let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+        assert_eq!(u.ops, [Op::RemoveVariable { id }]);
+        run(&mut p, &mut a, &u.ops);
+        assert_eq!(names(&p), names(&p0));
+
+        // Removed, it comes back with its type and value (and a new id).
+        let ops = [Op::RemoveVariable { id }];
+        let (p1, a1) = { let mut q = p0.clone(); let mut b = a0.clone(); run(&mut q, &mut b, &[Op::AddVariable { name: "Count".into(), r#type: VariableKind::Number, value: Some("3".into()) }]); (q, b) };
+        let (mut p, mut a) = (p1.clone(), a1.clone());
+        run(&mut p, &mut a, &ops);
+        let u = plan(&ops, State { project: &p1, agents: &a1 }, State { project: &p, agents: &a });
+        assert_eq!(u.ops, [Op::AddVariable { name: "Count".into(), r#type: VariableKind::Number, value: Some("3".into()) }]);
+        run(&mut p, &mut a, &u.ops);
+        assert_eq!(names(&p), names(&p1));
     }
 
     #[test]

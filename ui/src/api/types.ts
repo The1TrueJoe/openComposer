@@ -825,6 +825,9 @@ export type Op =
   | { op: "add_schedule_entry"; agent: number; entry: ScheduleSpec }
   | { op: "modify_schedule_entry"; agent: number; id: number; entry: ScheduleSpec; creator: number; category: string }
   | { op: "remove_schedule_entry"; agent: number; id: number }
+  /** Project variables (the Variables agent, device 100001). Director picks the new id. */
+  | { op: "add_variable"; name: string; type: "boolean" | "color" | "device" | "float" | "number" | "string"; value?: string }
+  | { op: "remove_variable"; id: number }
   /** Other built-in agents (crates/c4/src/agent_ops.rs); ids come from `agent_view`. */
   | { op: "add_lighting_scene"; agent: number; name: string }
   | { op: "rename_lighting_scene"; agent: number; scene: number; name: string }

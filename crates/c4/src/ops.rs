@@ -200,6 +200,18 @@ pub enum Op {
     },
     /// Remove a Scheduler event, and the programming under it.
     RemoveScheduleEntry { agent: u32, id: u32 },
+    /// Add a project variable (Composer's Variables "Add"). It belongs to the Variables agent
+    /// (device 100001); Director picks its id, which is also the id of its "changes" event for
+    /// programming. `value` defaults to 0 for Number, Float and Boolean (0/1), empty otherwise.
+    AddVariable {
+        name: String,
+        r#type: crate::program::VariableKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    /// Remove a project variable (get_variables device 100001). Refused while programming
+    /// uses it: under its change event, or a line that tests or sets it.
+    RemoveVariable { id: u32 },
     // ---- other built-in agents (crate::agent_ops); `agent_view` lists their ids ----
     /// Add an Advanced Lighting scene (Composer's "New Scene"). The agent picks its id.
     AddLightingScene { agent: u32, name: String },
@@ -424,6 +436,10 @@ pub enum OpError {
     NotACamera { id: u32, name: String },
     #[error("{0}")]
     BadCameraSetting(String),
+    #[error("the project has no variable #{0} (get_variables with device 100001 lists them)")]
+    NoSuchVariable(u32),
+    #[error("{0}")]
+    BadVariable(String),
 }
 
 /// A name a dealer wallpaper can have: a plain .jpg/.png file name (it becomes part of a path).
@@ -482,7 +498,7 @@ impl Op {
 
     /// One line for an approval card, in the project's own names.
     pub fn describe(&self, p: &Project, agents: &AgentState) -> String {
-        let n = |id: u32| format!("“{}”", p.name_of(id));
+        let n = |id: u32| format!("“{}”", owner_name(p, id));
         match self {
             Op::AddDevice { room, name, driver } => format!("Add “{name}” ({driver}) to {}", n(*room)),
             Op::AddRoom { floor, name } => format!("Add room “{name}” to {}", n(*floor)),
@@ -555,6 +571,17 @@ impl Op {
             Op::RemoveScheduleEntry { agent, id } => {
                 let old = agents.schedules.get(agent).and_then(|es| es.iter().find(|e| e.id == *id)).map(|e| e.spec.name.clone());
                 format!("Remove scheduled event “{}” from {}", old.unwrap_or_else(|| format!("#{id}")), n(*agent))
+            }
+            Op::AddVariable { name, r#type, value } => {
+                let t = crate::program::var_type::label(r#type.code());
+                match r#type.initial_value(value.as_deref()) {
+                    Ok(v) if !v.is_empty() => format!("Add {t} variable “{}” = “{v}”", name.trim()),
+                    _ => format!("Add {t} variable “{}”", name.trim()),
+                }
+            }
+            Op::RemoveVariable { id } => {
+                let name = p.variables.iter().find(|v| v.device == crate::program::VARIABLES_AGENT && v.id == *id).map(|v| v.name.clone());
+                format!("Remove variable “{}”", name.unwrap_or_else(|| format!("#{id}")))
             }
             agent_op!() => crate::agent_ops::describe(self, p, agents).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.describe(*iddevice),
@@ -778,7 +805,7 @@ impl Op {
                 p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
             }
             Op::AddCode { device, event, parent, before, target, display, .. } => {
-                p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
+                event_owner(p, *device, *event)?;
                 p.item(*target).ok_or(OpError::NoSuchItem(*target))?;
                 let code = p.programming.entry(crate::model::event_key(*device, *event)).or_default();
                 let id = max_code_id(code) + 1;
@@ -907,6 +934,45 @@ impl Op {
                 }
                 entries.remove(pos);
                 p.programming.remove(&crate::model::event_key(*agent, *id));
+            }
+            Op::AddVariable { name, r#type, value } => {
+                let agent = crate::program::VARIABLES_AGENT;
+                let name = name.trim();
+                non_empty(name)?;
+                let value = r#type.initial_value(value.as_deref()).map_err(OpError::BadVariable)?;
+                // Director takes a second variable of the same name; Composer's list and every
+                // line that names it couldn't tell them apart.
+                if p.variables.iter().any(|v| v.device == agent && v.name.eq_ignore_ascii_case(name)) {
+                    return Err(OpError::BadVariable(format!("the project already has a variable named “{name}”")));
+                }
+                // Director numbers them from a counter; any unused id does for a preview (the
+                // diff matches added variables by name).
+                let id = p.variables.iter().filter(|v| v.device == agent).map(|v| v.id).max().unwrap_or(0) + 1;
+                p.variables.push(crate::model::Variable {
+                    device: agent,
+                    id,
+                    name: name.to_string(),
+                    var_type: r#type.code(),
+                    readonly: false,
+                    hidden: false,
+                    description: String::new(),
+                    value,
+                });
+            }
+            Op::RemoveVariable { id } => {
+                let agent = crate::program::VARIABLES_AGENT;
+                let pos = p.variables.iter().position(|v| v.device == agent && v.id == *id).ok_or(OpError::NoSuchVariable(*id))?;
+                let uses = crate::program::variable_uses(p, crate::program::VarRef { device: agent, id: *id });
+                if !uses.is_empty() {
+                    let at: Vec<String> = uses.iter().map(|(d, e)| event_label(p, *d, *e)).collect();
+                    return Err(OpError::BadVariable(format!(
+                        "“{}” is used in programming ({}); remove those lines first",
+                        p.variables[pos].name,
+                        at.join("; ")
+                    )));
+                }
+                p.variables.remove(pos);
+                p.programming.remove(&crate::model::event_key(agent, *id));
             }
             agent_op!() => crate::agent_ops::predict(self, p, agents).unwrap_or(Ok(()))?,
             // Mesh management changes no project data (like SendCommand); just validate it.
@@ -1110,6 +1176,15 @@ impl Op {
                 let cmd = crate::agents::device_command("DELETE_ENTRY", &[("EVENT_ID", "INT", &id.to_string())]);
                 vec![Call::new("SendToDevice").num("iddevice", *agent).xml("data", cmd)]
             }
+            // Parameters as Director took them on a 3.4.3 controller; it answers AddVariable with
+            // the new id, bare.
+            Op::AddVariable { name, r#type, value } => vec![
+                Call::new("AddVariable")
+                    .str("name", name.trim())
+                    .num("type", r#type.code())
+                    .str("value", r#type.initial_value(value.as_deref()).unwrap_or_default()),
+            ],
+            Op::RemoveVariable { id } => vec![Call::new("RemoveVariable").num("idvariable", *id)],
             agent_op!() => crate::agent_ops::calls(self).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.calls(*iddevice),
             Op::KeypadButton { keypad, change } => change.calls(*keypad),
@@ -1226,9 +1301,21 @@ fn place(code: &mut Vec<crate::model::CodeItem>, parent: u32, before: u32, line:
     Ok(())
 }
 
+/// That programming can hang off `device`'s `event`: the device is in the project, or it is
+/// the Variables agent (no item) and the event is one of its variables' change events.
+fn event_owner(p: &Project, device: u32, event: u32) -> Result<(), OpError> {
+    if device == crate::program::VARIABLES_AGENT && p.item(device).is_none() {
+        if !p.variables.iter().any(|v| v.device == device && v.id == event) {
+            return Err(OpError::NoSuchVariable(event));
+        }
+        return Ok(());
+    }
+    p.item(device).ok_or(OpError::NoSuchItem(device)).map(|_| ())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn add_line(p: &mut Project, device: u32, event: u32, parent: u32, before: u32, kind: u32, target: u32, display: String, cmdcond: String) -> Result<(), OpError> {
-    p.item(device).ok_or(OpError::NoSuchItem(device))?;
+    event_owner(p, device, event)?;
     let code = p.programming.entry(crate::model::event_key(device, event)).or_default();
     let line = crate::model::CodeItem { id: max_code_id(code) + 1, kind, device: target, display, enabled: true, cmdcond, children: vec![] };
     place(code, parent, before, line)
@@ -1256,6 +1343,19 @@ fn code_text(p: &Project, device: u32, event: u32, id: u32) -> String {
         .and_then(|code| crate::program::find(code, id))
         .map(|c| crate::program::code_text(c, p))
         .unwrap_or_else(|| format!("line #{id}"))
+}
+
+/// An item's name, or "Variables" for the agent that owns the project's variables (no item).
+fn owner_name(p: &Project, id: u32) -> String {
+    if id == crate::program::VARIABLES_AGENT && p.item(id).is_none() { "Variables".into() } else { p.name_of(id) }
+}
+
+/// An event for an error message: its owner, and the variable for a variable's change event.
+fn event_label(p: &Project, device: u32, event: u32) -> String {
+    match crate::program::variable_event_name(p, device, event) {
+        Some(n) => n,
+        None => format!("{} event {event}", owner_name(p, device)),
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -1509,6 +1609,84 @@ mod tests {
         assert!(en.contains(r#"<param name="enable" type="bool">1</param>"#), "{en}");
         let mv = Op::MoveCode { device: 20, event: 2, id: 2, parent: 4, before: 0 }.calls(None)[0].encode(false);
         assert!(mv.contains(r#"name="idnewparentcodeitem""#), "{mv}");
+    }
+
+    fn project_variable(p: &mut Project, id: u32, name: &str, var_type: u32, value: &str) {
+        p.variables.push(crate::model::Variable {
+            device: 100001, id, name: name.into(), var_type, readonly: false, hidden: false,
+            description: String::new(), value: value.into(),
+        });
+    }
+
+    #[test]
+    fn a_project_variable_is_added_as_director_takes_it() {
+        use crate::program::VariableKind;
+        let mut p = sample();
+        project_variable(&mut p, 945, "LockTest.", 2, "0");
+        let op = Op::AddVariable { name: " OCTest ".into(), r#type: VariableKind::Number, value: None };
+        op.predict(&mut p, &mut AgentState::default()).unwrap();
+        let v = p.variables.iter().find(|v| v.name == "OCTest").unwrap();
+        // A Number never starts empty: Composer's Variables view fails on an empty one.
+        assert_eq!((v.device, v.id, v.var_type, v.value.as_str()), (100001, 1126, 2, "0"), "numbered after the sample's 1125");
+        // As sent to a 3.4.3 controller, which answered with the new id.
+        let call = op.calls(None)[0].encode(false);
+        assert!(call.contains(r#"name="AddVariable""#), "{call}");
+        assert!(call.contains(r#"<param name="name" type="string">OCTest</param><param name="type" type="number">2</param><param name="value" type="string">0</param>"#), "{call}");
+        assert_eq!(op.describe(&p, &AgentState::default()), "Add Number variable “OCTest” = “0”");
+
+        let refused = |name: &str, t: VariableKind, value: Option<&str>| {
+            Op::AddVariable { name: name.into(), r#type: t, value: value.map(String::from) }.predict(&mut p.clone(), &mut AgentState::default()).unwrap_err()
+        };
+        assert!(matches!(refused("octest", VariableKind::String, None), OpError::BadVariable(m) if m.contains("already")));
+        assert_eq!(refused("  ", VariableKind::String, None), OpError::EmptyName);
+        for bad in ["1.5", "x", "2147483648"] {
+            assert!(matches!(refused("N", VariableKind::Number, Some(bad)), OpError::BadVariable(_)), "{bad}");
+        }
+        assert!(matches!(refused("B", VariableKind::Boolean, Some("true")), OpError::BadVariable(_)));
+        assert!(matches!(refused("F", VariableKind::Float, Some("nan")), OpError::BadVariable(_)));
+        assert!(matches!(refused("C", VariableKind::Color, Some("255,0,0")), OpError::BadVariable(_)));
+        assert_eq!(VariableKind::Number.initial_value(Some(" -12 ")).unwrap(), "-12");
+        assert_eq!(VariableKind::Number.initial_value(Some("")).unwrap(), "0");
+        assert_eq!(VariableKind::Float.initial_value(None).unwrap(), "0");
+        assert_eq!(VariableKind::Boolean.initial_value(Some("1")).unwrap(), "1");
+        assert_eq!(VariableKind::String.initial_value(None).unwrap(), "");
+        assert_eq!(VariableKind::Device.initial_value(None).unwrap(), "");
+        let s = Op::AddVariable { name: "S".into(), r#type: VariableKind::String, value: Some("a & <b>".into()) }.calls(None)[0].encode(false);
+        assert!(s.contains(r#"<param name="type" type="number">1</param><param name="value" type="string">a &amp; &lt;b&gt;</param>"#), "{s}");
+    }
+
+    #[test]
+    fn a_project_variable_in_use_is_not_removed() {
+        use crate::program::{VarAction, VarRef};
+        let mut p = sample();
+        project_variable(&mut p, 945, "LockTest.", 2, "0");
+        project_variable(&mut p, 946, "Spare", 4, "0");
+        project_variable(&mut p, 9460, "Other", 4, "0");
+        // A line under its own change event (as Composer stored one on a controller).
+        Op::AddCode { device: 100001, event: 945, parent: 0, before: 0, target: 21, command: "OPEN".into(), params: vec![], display: "Lock the NAME".into() }
+            .predict(&mut p, &mut AgentState::default())
+            .unwrap();
+        assert!(matches!(
+            Op::AddCode { device: 100001, event: 7, parent: 0, before: 0, target: 21, command: "X".into(), params: vec![], display: "x".into() }
+                .predict(&mut p.clone(), &mut AgentState::default()),
+            Err(OpError::NoSuchVariable(7))
+        ));
+        let err = Op::RemoveVariable { id: 945 }.predict(&mut p.clone(), &mut AgentState::default()).unwrap_err().to_string();
+        assert!(err.contains("When the variable LockTest. changes"), "{err}");
+        // A line elsewhere that sets it.
+        let set = Op::AddVariableCommand {
+            device: 20, event: 1, parent: 0, before: 0, variable: VarRef { device: 100001, id: 9460 },
+            action: VarAction::Set { value: "1".into() }, display: String::new(), var_type: 4,
+        };
+        set.predict(&mut p, &mut AgentState::default()).unwrap();
+        let err = Op::RemoveVariable { id: 9460 }.predict(&mut p.clone(), &mut AgentState::default()).unwrap_err().to_string();
+        assert!(err.contains("event 1"), "{err}");
+        // 946 is a prefix of 9460, not a use of 946.
+        Op::RemoveVariable { id: 946 }.predict(&mut p, &mut AgentState::default()).unwrap();
+        assert!(!p.variables.iter().any(|v| v.id == 946));
+        assert_eq!(Op::RemoveVariable { id: 946 }.predict(&mut p, &mut AgentState::default()), Err(OpError::NoSuchVariable(946)));
+        let call = Op::RemoveVariable { id: 946 }.calls(None)[0].encode(false);
+        assert!(call.contains(r#"name="RemoveVariable""#) && call.contains(r#"<param name="idvariable" type="number">946</param>"#), "{call}");
     }
 
     #[test]

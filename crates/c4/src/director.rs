@@ -824,8 +824,8 @@ impl Director {
                     "Director didn't add the programming line (it gave no id back); check where it was meant to go".into(),
                 ));
             }
-            // AddItem answers with the bare new id.
-            if r.method == "AddItem" {
+            // AddItem and AddVariable answer with the bare new id.
+            if r.method == "AddItem" || r.method == "AddVariable" {
                 if let Ok(id) = r.body().trim().parse() {
                     applied.created.push(id);
                 }

@@ -76,6 +76,13 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
   evaluation. Proxy event names (e.g. a light's PUSH) come from Control4's built-in proxy
   definitions, which `GetItems` leaves unnamed. Z-Wave edits not captured.
+- Project variables (`add_variable`/`remove_variable`): Director's `AddVariable` {name, type,
+  value} answers with the new id; `RemoveVariable` {idvariable} (`DeleteVariable` is unknown).
+  Checked on a 3.4.3 controller by raw calls. Director stores any `type` and an empty value, but
+  Composer's Variables view crashes on a Number whose value isn't an integer, so the op checks
+  values and never sends an empty Number/Float/Boolean. Removal is refused while programming uses
+  the variable (what Director does to that programming is unknown). A variable's change event is
+  device 100001, event = its id. Not sent through the op path yet; Color/Device values unset.
 - Codex agent path is unverified (no Codex on the dev machine).
 - Identify (`add_network_binding`) after `add_device` is accepted by Director but didn't bind
   the WB-300 in a test; unverified until checked against a real discovered device.

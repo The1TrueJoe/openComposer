@@ -210,6 +210,95 @@ pub mod var_type {
     }
 }
 
+/// The types Composer offers for a new project variable. Director stores whatever `type` it
+/// is sent (99 included, checked on a 3.4.3 controller), so only these are let through.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VariableKind {
+    Boolean,
+    Color,
+    Device,
+    Float,
+    Number,
+    String,
+}
+
+impl VariableKind {
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Boolean => var_type::BOOLEAN,
+            Self::Color => 15,
+            Self::Device => 14,
+            Self::Float => var_type::FLOAT,
+            Self::Number => var_type::NUMBER,
+            Self::String => var_type::STRING,
+        }
+    }
+
+    pub fn from_code(t: u32) -> Option<Self> {
+        [Self::Boolean, Self::Color, Self::Device, Self::Float, Self::Number, Self::String].into_iter().find(|k| k.code() == t)
+    }
+
+    /// The value a new variable starts with, checked against its type. Without one, a
+    /// Number, Float or Boolean starts at 0 (what the project stores for one Composer made;
+    /// never empty: Director stores an empty Number, and Composer's Variables view then
+    /// fails to show the list) and the rest empty. Color and Device values have a format of their own we haven't
+    /// seen stored, so they start empty and take no value here.
+    pub fn initial_value(self, value: Option<&str>) -> Result<String, String> {
+        let v = value.map(str::trim);
+        match (self, v) {
+            (Self::String, _) => Ok(value.unwrap_or_default().to_string()),
+            (Self::Number | Self::Float | Self::Boolean, None | Some("")) => Ok("0".into()),
+            // Composer reads a Number's value as a 32-bit integer and its Variables view fails
+            // on anything else (an empty value included), so only that is let through.
+            (Self::Number, Some(v)) => v
+                .parse::<i32>()
+                .map(|n| n.to_string())
+                .map_err(|_| format!("a Number variable's value is a whole number from {} to {}, not “{v}”", i32::MIN, i32::MAX)),
+            (Self::Float, Some(v)) => {
+                v.parse::<f64>().ok().filter(|f| f.is_finite()).map(|_| v.to_string()).ok_or_else(|| format!("“{v}” isn't a number"))
+            }
+            (Self::Boolean, Some("0" | "1")) => Ok(v.unwrap_or_default().to_string()),
+            (Self::Boolean, Some(v)) => Err(format!("a Boolean variable's value is 0 or 1, not “{v}”")),
+            (Self::Color | Self::Device, None | Some("")) => Ok(String::new()),
+            (Self::Color | Self::Device, Some(_)) => {
+                Err(format!("a new {} variable starts empty; set its value afterwards", var_type::label(self.code())))
+            }
+        }
+    }
+}
+
+/// Where programming uses a variable: lines under its own change event, and lines elsewhere
+/// that test or set it. Each as `(device, event)`.
+pub fn variable_uses(p: &Project, v: VarRef) -> Vec<(u32, u32)> {
+    let named = [format!("VNAME:{},{}", v.device, v.id), format!("VAR:{},{}", v.device, v.id)];
+    let param = format!(r#"<param name="deviceid" type="int">{}</param><param name="variableid" type="int">{}</param>"#, v.device, v.id);
+    fn uses(lines: &[CodeItem], named: &[String; 2], param: &str) -> bool {
+        lines.iter().any(|l| {
+            let ends = |s: &str| l.display.match_indices(s).any(|(i, _)| !l.display[i + s.len()..].starts_with(|c: char| c.is_ascii_digit()));
+            named.iter().any(|n| ends(n)) || l.cmdcond.contains(param) || uses(&l.children, named, param)
+        })
+    }
+    let mut out = Vec::new();
+    for (k, code) in &p.programming {
+        let Some((d, e)) = k.split_once(':').and_then(|(d, e)| Some((d.parse().ok()?, e.parse().ok()?))) else { continue };
+        let own = d == v.device && e == v.id && !code.is_empty();
+        if own || uses(code, &named, &param) {
+            out.push((d, e));
+        }
+    }
+    out
+}
+
+/// What a project variable's change event is called (its event id is the variable's id).
+pub fn variable_event_name(p: &Project, device: u32, event: u32) -> Option<String> {
+    if device != VARIABLES_AGENT {
+        return None;
+    }
+    let v = p.variables.iter().find(|v| v.device == device && v.id == event)?;
+    Some(format!("When the variable {} changes", v.name))
+}
+
 // ---- driver conditionals -------------------------------------------------------------------
 
 /// What a conditional takes in programming: the comparisons on offer and its parameters.
