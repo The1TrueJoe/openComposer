@@ -320,6 +320,7 @@ pub fn item(p: &Project, cat: &Catalog, id: u32, runtime_lists: &std::collection
         "network": p.network_bindings.iter().filter(|n| n.device == id).collect::<Vec<_>>(),
         "network_connections": info.map(|d| d.connections.iter().filter(|c| c.conn_type == 4)
             .map(|c| json!({ "id": c.id, "name": c.name, "classes": c.classes })).collect::<Vec<_>>()).unwrap_or_default(),
+        "light_leds": crate::light_leds::settings(p, id),
         "variables": p.variables.iter().filter(|v| own.contains(&Some(v.device))).collect::<Vec<_>>(),
         "events": events,
         "children": children,

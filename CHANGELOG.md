@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Lighting
+- In Properties, change the four paddle LED colors independently on compatible legacy lights and switches. LED attachment is a separate choice.
+
 ### Updates
 - openComposer checks for a new version when it opens, before you connect, and asks whether to update now, later, or skip that version.
 - After an update, a "What's new" window lists the changes in each version you skipped past.

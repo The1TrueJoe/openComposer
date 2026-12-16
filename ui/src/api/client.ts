@@ -1,5 +1,5 @@
 import type {
-  Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
@@ -104,6 +104,8 @@ export const api = {
   /** The snapshot the camera serves, fetched from this computer. */
   cameraSnapshot: (id: number, width?: number, height?: number) =>
     action<CameraSnapshot>("camera_snapshot", { id, stream: "snapshot", width, height }),
+  setLightLeds: (id: number, changes: LightLedChanges) =>
+    action<Outcome>("set_light_leds", { id, ...changes }),
   /** Change camera settings in one approval (Composer's Camera Properties Set buttons). */
   setCamera: (id: number, changes: CameraChange[], reason?: string) => action<Outcome>("set_camera", { id, changes, reason }),
   connections: (f: ConnectionsFilter = {}) => action<{ connections: ConnectionRow[] }>("list_connections", { ...f }),
