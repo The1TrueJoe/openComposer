@@ -5,7 +5,7 @@
 //! sends.
 //!
 //! A command is one line. The answer is lines ending in `OK`, or an `ERROR: <why>` line and
-//! then `ERROR` (seen on controllers running OS 3.4 and 4.3). `log` answers with a table: a
+//! then `ERROR` (`OK` seen on OS 3.4 and 4.3, `ERROR` on 3.4). `log` answers with a table: a
 //! header, then one row per logger (name, type, level, status, appender, destination; a named
 //! logger with no destination of its own leaves the last two empty). One name can have more
 //! than one row: `director` is both a syslog and a program logger, and setting it changes only
@@ -124,13 +124,18 @@ pub async fn set_level(host: &str, identity: &Identity, pin: Option<&str>, name:
     let line = format!("log {name} {level}");
     command(host, identity, pin, &line).await?;
     let rows = loggers(host, identity, pin, Some(name)).await?;
-    // `default` shows the global default's level, whatever it is, so only the status says it took.
-    let took = |r: &Logger| if level == "default" { r.status == "defaulted" } else { r.level == level };
-    if !rows.iter().any(took) {
+    if !took(&rows, level) {
         let now: Vec<String> = rows.iter().map(|r| format!("{} {} ({})", r.kind, r.level, r.status)).collect();
         return Err(SysmanError::Refused { command: line, reason: format!("it answered OK, but {name} reads back as {}", now.join(", ")) });
     }
     Ok(rows)
+}
+
+/// Whether a readback shows `level` set. A set changes one row of a name that has several, so
+/// one row is enough. `default` shows the global default's level, whatever it is, so only the
+/// status says it took.
+fn took(rows: &[Logger], level: &str) -> bool {
+    rows.iter().any(|r| if level == "default" { r.status == "defaulted" } else { r.level == level })
 }
 
 /// Send one command on a connection of its own and return the answer's lines before `OK`.
@@ -196,6 +201,21 @@ mod tests {
         assert_eq!((rows[1].logger.as_str(), rows[1].kind.as_str(), rows[1].level.as_str()), ("director", "program", "trace"));
         assert_eq!(rows[1].destination, "localhost,director,uucp");
         assert_eq!((rows[2].status.as_str(), rows[2].appender.as_str(), rows[2].destination.as_str()), ("defaulted", "", ""));
+    }
+
+    #[test]
+    fn a_set_took_when_any_of_the_names_rows_shows_it() {
+        // `log director info` on OS 3.4: the program row moved, the syslog row stayed.
+        let rows = parse_loggers(&lines(
+            "director  syslog   debug  set  file          /var/log/debug/director.log\n\
+             director  program  info   set  rootAppender  localhost,director,uucp\n",
+        ));
+        assert!(took(&rows, "info"));
+        assert!(!took(&rows, "trace"));
+        assert!(!took(&rows, "default"));
+        assert!(!took(&[], "info"));
+        let defaulted = parse_loggers(&lines("example_nl  named  error  defaulted\n"));
+        assert!(took(&defaulted, "default"));
     }
 
     #[test]
