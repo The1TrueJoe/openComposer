@@ -841,6 +841,19 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
     let mut info = device_info_from_devicedata(id, dd);
     let driver = child(item, "itemdata").and_then(|d| child_text(d, "config_data_file"));
     if child_u32(item, "type") == Some(7) && driver.is_some_and(|f| f.eq_ignore_ascii_case("light.c4i")) {
+        // Some proxies supply descriptions but no event names.
+        for (id, label) in [
+            (1, "Top Button Pushed"),
+            (2, "Top Button Released"),
+            (3, "Bottom Button Pushed"),
+            (4, "Bottom Button Released"),
+            (5, "Level Changes"),
+        ] {
+            if let Some(name) = info.events.get_mut(&id).filter(|name| name.trim().is_empty()) {
+                *name = label.into();
+            }
+        }
+
         // There is no single-tap flag. A paddle with multi-tap support also
         // offers a single tap, distinct from its immediate push and release.
         let enabled = |key: &str| info.capabilities.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true"));
@@ -866,18 +879,42 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
 mod paddle_tests {
     use super::*;
 
+    fn events_for(xml: &str) -> BTreeMap<u32, String> {
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let item = doc.root_element();
+        item_info(10, item, child(item, "devicedata").unwrap()).events
+    }
+
+    #[test]
+    fn legacy_light_labels_only_fill_blank_declared_events() {
+        let xml = r#"<item><type>7</type><itemdata><config_data_file>light.c4i</config_data_file></itemdata>
+            <devicedata><events>
+                <event><id>1</id><description>Upper press</description></event>
+                <event><id>2</id><name/></event>
+                <event><id>3</id></event>
+                <event><id>4</id><name> </name></event>
+                <event><id>5</id></event>
+            </events></devicedata></item>"#;
+        let events = events_for(xml);
+        assert_eq!(events[&1], "Top Button Pushed");
+        assert_eq!(events[&2], "Top Button Released");
+        assert_eq!(events[&3], "Bottom Button Pushed");
+        assert_eq!(events[&4], "Bottom Button Released");
+        assert_eq!(events[&5], "Level Changes");
+        assert_eq!(events.len(), 5);
+    }
+
     #[test]
     fn only_enabled_light_proxy_taps_extend_declared_events() {
         let parse = |kind, file: &str, bottom: bool| {
             let xml = format!(r#"<item><type>{kind}</type><itemdata><config_data_file>{file}</config_data_file></itemdata>
                 <devicedata><capabilities><double_tap_top>True</double_tap_top><double_tap_bottom>False</double_tap_bottom>
                 <triple_tap_bottom>{bottom}</triple_tap_bottom></capabilities><events><event><id>1</id><name>Pushed</name></event></events></devicedata></item>"#);
-            let doc = roxmltree::Document::parse(&xml).unwrap();
-            let item = doc.root_element();
-            item_info(10, item, child(item, "devicedata").unwrap()).events
+            events_for(&xml)
         };
         let events = parse(7, "light.c4i", true);
         assert_eq!(events[&1], "Pushed");
+        assert!(!events.contains_key(&2));
         assert_eq!(events[&5001], "Top Single Tap");
         assert_eq!(events[&5101], "Bottom Single Tap");
         assert_eq!(events[&5002], "Top Double Tap");
