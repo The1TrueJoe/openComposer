@@ -942,7 +942,7 @@ impl Op {
                 let value = r#type.initial_value(value.as_deref()).map_err(OpError::BadVariable)?;
                 // Director takes a second variable of the same name; Composer's list and every
                 // line that names it couldn't tell them apart.
-                if p.variables.iter().any(|v| v.device == agent && v.name.eq_ignore_ascii_case(name)) {
+                if p.variables.iter().any(|v| v.device == agent && same_name(&v.name, name)) {
                     return Err(OpError::BadVariable(format!("the project already has a variable named “{name}”")));
                 }
                 // Director numbers them from a counter; any unused id does for a preview (the
@@ -1345,6 +1345,71 @@ fn code_text(p: &Project, device: u32, event: u32, id: u32) -> String {
         .unwrap_or_else(|| format!("line #{id}"))
 }
 
+/// Whether two variable names are the same to a person: case folded, Unicode included.
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// The project variables (Variables agent ids) an op refers to: the event its line hangs off,
+/// the variable it removes, sets, copies from or compares.
+fn project_variables_of(op: &Op) -> Vec<u32> {
+    use crate::program::{Condition, VarAction, VARIABLES_AGENT};
+    let own = |r: &crate::program::VarRef| (r.device == VARIABLES_AGENT).then_some(r.id);
+    let mut out = Vec::new();
+    match op {
+        Op::AddCode { device, event, .. }
+        | Op::AddElse { device, event, .. }
+        | Op::AddControl { device, event, .. }
+        | Op::RemoveCode { device, event, .. }
+        | Op::MoveCode { device, event, .. }
+        | Op::SetCodeEnabled { device, event, .. } => out.extend((*device == VARIABLES_AGENT).then_some(*event)),
+        Op::AddConditional { device, event, condition, .. } => {
+            out.extend((*device == VARIABLES_AGENT).then_some(*event));
+            if let Condition::Variable { variable, other, .. } = condition {
+                out.extend(own(variable));
+                out.extend(other.as_ref().and_then(own));
+            }
+        }
+        Op::AddVariableCommand { device, event, variable, action, .. } => {
+            out.extend((*device == VARIABLES_AGENT).then_some(*event));
+            out.extend(own(variable));
+            if let VarAction::Copy { from } = action {
+                out.extend(own(from));
+            }
+        }
+        Op::RemoveVariable { id } => out.push(*id),
+        _ => {}
+    }
+    out
+}
+
+/// Refuse a change that refers to a variable added earlier in the same change. Its id there
+/// is only predicted (Director picks the real one), so the reference could land on another
+/// variable or none: the caller adds the variable first and uses the id it gets back
+/// (`created_item_ids`) in a later change, as with the lines inside a new If.
+pub fn check_new_variable_refs(ops: &[Op], base: &Project) -> Result<(), String> {
+    let mut p = base.clone();
+    let mut added: Vec<(u32, String)> = Vec::new();
+    let had = |p: &Project| p.variables.iter().filter(|v| v.device == crate::program::VARIABLES_AGENT).map(|v| v.id).collect::<Vec<_>>();
+    for (i, op) in ops.iter().enumerate() {
+        if let Some((_, name)) = project_variables_of(op).iter().find_map(|id| added.iter().find(|(a, _)| a == id)) {
+            return Err(format!(
+                "change {} refers to the variable “{name}” added in this same change; add the variable first, then use the id \
+                 it gets (created_item_ids) in a later change",
+                i + 1
+            ));
+        }
+        if let Op::AddVariable { name, .. } = op {
+            let before = had(&p);
+            // A refused add is reported when the change is predicted; here it adds nothing.
+            if op.predict(&mut p, &mut AgentState::default()).is_ok() {
+                added.extend(had(&p).into_iter().filter(|id| !before.contains(id)).map(|id| (id, name.trim().to_string())));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// An item's name, or "Variables" for the agent that owns the project's variables (no item).
 fn owner_name(p: &Project, id: u32) -> String {
     if id == crate::program::VARIABLES_AGENT && p.item(id).is_none() { "Variables".into() } else { p.name_of(id) }
@@ -1642,8 +1707,28 @@ mod tests {
         for bad in ["1.5", "x", "2147483648"] {
             assert!(matches!(refused("N", VariableKind::Number, Some(bad)), OpError::BadVariable(_)), "{bad}");
         }
-        assert!(matches!(refused("B", VariableKind::Boolean, Some("true")), OpError::BadVariable(_)));
-        assert!(matches!(refused("F", VariableKind::Float, Some("nan")), OpError::BadVariable(_)));
+        assert!(matches!(refused("B", VariableKind::Boolean, Some("maybe")), OpError::BadVariable(_)));
+        for bad in ["nan", "inf", "-inf", "x"] {
+            assert!(matches!(refused("F", VariableKind::Float, Some(bad)), OpError::BadVariable(_)), "{bad}");
+        }
+        // One check for a new variable's value and a line's: the same answers either way.
+        for (t, given, stored) in [
+            (VariableKind::Boolean, "true", "1"),
+            (VariableKind::Boolean, "Off", "0"),
+            (VariableKind::Float, "+.5", "0.5"),
+            (VariableKind::Float, "1e3", "1000"),
+            (VariableKind::Number, "+7", "7"),
+        ] {
+            assert_eq!(t.initial_value(Some(given)).unwrap(), stored, "{given}");
+            assert_eq!(crate::program::variable_value(t.code(), given).unwrap(), stored, "{given}");
+        }
+        for (t, bad) in [(VariableKind::Number, "2147483648"), (VariableKind::Number, "1.0"), (VariableKind::Float, "nan")] {
+            assert!(crate::program::variable_value(t.code(), bad).is_err(), "{bad}");
+        }
+        // Names are the same in any case, beyond ASCII too.
+        let mut q = p.clone();
+        project_variable(&mut q, 2000, "Ärger", 1, "");
+        assert!(Op::AddVariable { name: "ärger".into(), r#type: VariableKind::String, value: None }.predict(&mut q, &mut AgentState::default()).is_err());
         assert!(matches!(refused("C", VariableKind::Color, Some("255,0,0")), OpError::BadVariable(_)));
         assert_eq!(VariableKind::Number.initial_value(Some(" -12 ")).unwrap(), "-12");
         assert_eq!(VariableKind::Number.initial_value(Some("")).unwrap(), "0");
@@ -1653,6 +1738,84 @@ mod tests {
         assert_eq!(VariableKind::Device.initial_value(None).unwrap(), "");
         let s = Op::AddVariable { name: "S".into(), r#type: VariableKind::String, value: Some("a & <b>".into()) }.calls(None)[0].encode(false);
         assert!(s.contains(r#"<param name="type" type="number">1</param><param name="value" type="string">a &amp; &lt;b&gt;</param>"#), "{s}");
+    }
+
+    #[test]
+    fn lines_go_under_a_variables_change_event() {
+        use crate::program::{Condition, Control, Logic, VarAction, VarRef, kind};
+        let mut p = sample();
+        project_variable(&mut p, 945, "LockTest.", 2, "0");
+        let at = |op: Op, p: &mut Project| op.predict(p, &mut AgentState::default()).unwrap();
+        let cond = Condition::Variable {
+            variable: VarRef { device: 100001, id: 945 }, logic: Logic::GreaterThan, value: Some("3".into()), other: None, var_type: 2,
+        };
+        at(Op::AddConditional { device: 100001, event: 945, parent: 0, before: 0, r#loop: false, condition: cond, display: String::new() }, &mut p);
+        at(Op::AddElse { device: 100001, event: 945, parent: 0, before: 0 }, &mut p);
+        at(Op::AddControl { device: 100001, event: 945, parent: 0, before: 0, control: Control::Comment { text: "note".into() } }, &mut p);
+        at(
+            Op::AddVariableCommand {
+                device: 100001, event: 945, parent: 0, before: 0, variable: VarRef { device: 100001, id: 945 },
+                action: VarAction::Set { value: "0".into() }, display: String::new(), var_type: 2,
+            },
+            &mut p,
+        );
+        let kinds: Vec<u32> = p.programming["100001:945"].iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, [kind::CONDITIONAL, kind::ELSE, kind::COMMENT, kind::COMMAND]);
+        let no_var = Op::AddControl { device: 100001, event: 1, parent: 0, before: 0, control: Control::Stop };
+        assert_eq!(no_var.predict(&mut p, &mut AgentState::default()), Err(OpError::NoSuchVariable(1)));
+    }
+
+    #[test]
+    fn a_use_is_found_by_its_xml_too() {
+        use crate::program::{Condition, Logic, VarAction, VarRef, variable_uses};
+        let mut p = sample();
+        project_variable(&mut p, 945, "A", 2, "0");
+        project_variable(&mut p, 946, "B", 2, "0");
+        project_variable(&mut p, 9450, "C", 2, "0");
+        let a = VarRef { device: 100001, id: 945 };
+        // A line whose text the caller gave: no template names the variable.
+        let mut q = p.clone();
+        Op::AddVariableCommand {
+            device: 20, event: 1, parent: 0, before: 0, variable: a, action: VarAction::Set { value: "1".into() },
+            display: "Set it".into(), var_type: 2,
+        }
+        .predict(&mut q, &mut AgentState::default())
+        .unwrap();
+        assert_eq!(variable_uses(&q, a), [(20, 1)]);
+        assert!(variable_uses(&q, VarRef { device: 100001, id: 9450 }).is_empty(), "945 isn't 9450");
+        // Only on the other side of a comparison, with a given text.
+        let mut q = p.clone();
+        let cond = Condition::Variable {
+            variable: VarRef { device: 100001, id: 946 }, logic: Logic::Equal, value: None, other: Some(a), var_type: 2,
+        };
+        Op::AddConditional { device: 20, event: 1, parent: 0, before: 0, r#loop: false, condition: cond, display: "If B is A".into() }
+            .predict(&mut q, &mut AgentState::default())
+            .unwrap();
+        assert_eq!(variable_uses(&q, a), [(20, 1)]);
+        assert_eq!(variable_uses(&q, VarRef { device: 100001, id: 946 }), [(20, 1)]);
+    }
+
+    #[test]
+    fn a_variable_added_in_a_change_is_used_in_a_later_one() {
+        use crate::program::{Control, VariableKind};
+        let mut p = sample();
+        project_variable(&mut p, 945, "A", 2, "0");
+        let add = Op::AddVariable { name: "New".into(), r#type: VariableKind::Number, value: None };
+        // Its predicted id is the next one.
+        let under = |event| Op::AddControl { device: 100001, event, parent: 0, before: 0, control: Control::Stop };
+        let err = check_new_variable_refs(&[add.clone(), under(1126)], &p).unwrap_err();
+        assert!(err.contains("change 2") && err.contains("“New”") && err.contains("created_item_ids"), "{err}");
+        assert!(check_new_variable_refs(&[add.clone(), Op::RemoveVariable { id: 1126 }], &p).is_err());
+        // Existing variables are fine in the same change.
+        assert!(check_new_variable_refs(&[add, under(945), Op::RemoveVariable { id: 1125 }], &p).is_ok());
+    }
+
+    #[test]
+    fn a_removed_variable_is_described_by_name() {
+        let mut p = sample();
+        project_variable(&mut p, 945, "LockTest.", 2, "0");
+        assert_eq!(Op::RemoveVariable { id: 945 }.describe(&p, &AgentState::default()), "Remove variable “LockTest.”");
+        assert_eq!(Op::RemoveVariable { id: 7 }.describe(&p, &AgentState::default()), "Remove variable “#7”");
     }
 
     #[test]

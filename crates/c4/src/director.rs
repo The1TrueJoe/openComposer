@@ -798,41 +798,48 @@ impl Director {
         let mut applied = Applied::default();
         for call in calls {
             let r = self.conn.call(call).await?;
-            // Agents answer a change they refuse with `<failure>why</failure>` rather than an error.
-            if r.method == "SendToDevice" {
-                if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
-                    return Err(DirectorError::Other(format!("the agent refused it: {why}")));
-                }
-                // What the driver answered (its ExecuteCommand return), for the caller to read.
-                let body = r.body().trim();
-                if !body.is_empty() {
-                    applied.notes.push(body.to_string());
-                }
-            }
-            let doc = r.doc()?;
-            for n in doc.descendants() {
-                if n.has_tag_name("protocol") || n.has_tag_name("proxy") {
-                    if let Some(id) = n.text().and_then(|t| t.trim().parse().ok()) {
-                        applied.created.push(id);
-                    }
-                }
-            }
-            // Director answers an AddCodeItem it won't take (an Else that follows no If, say)
-            // with success and no id, and stores nothing.
-            if r.method == "AddCodeItem" && r.body().trim().parse::<u32>().is_err() {
-                return Err(DirectorError::Other(
-                    "Director didn't add the programming line (it gave no id back); check where it was meant to go".into(),
-                ));
-            }
-            // AddItem and AddVariable answer with the bare new id.
-            if r.method == "AddItem" || r.method == "AddVariable" {
-                if let Ok(id) = r.body().trim().parse() {
-                    applied.created.push(id);
-                }
-            }
+            read_reply(&r, &mut applied)?;
         }
         Ok(applied)
     }
+}
+
+/// What a change's reply says: the ids Director gave what it created, a driver's answer, or a
+/// refusal that came back as success.
+fn read_reply(r: &crate::soap::Reply, applied: &mut Applied) -> Result<()> {
+    // Agents answer a change they refuse with `<failure>why</failure>` rather than an error.
+    if r.method == "SendToDevice" {
+        if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
+            return Err(DirectorError::Other(format!("the agent refused it: {why}")));
+        }
+        // What the driver answered (its ExecuteCommand return), for the caller to read.
+        let body = r.body().trim();
+        if !body.is_empty() {
+            applied.notes.push(body.to_string());
+        }
+    }
+    let doc = r.doc()?;
+    for n in doc.descendants() {
+        if n.has_tag_name("protocol") || n.has_tag_name("proxy") {
+            if let Some(id) = n.text().and_then(|t| t.trim().parse().ok()) {
+                applied.created.push(id);
+            }
+        }
+    }
+    // Director answers an AddCodeItem it won't take (an Else that follows no If, say)
+    // with success and no id, and stores nothing.
+    if r.method == "AddCodeItem" && r.body().trim().parse::<u32>().is_err() {
+        return Err(DirectorError::Other(
+            "Director didn't add the programming line (it gave no id back); check where it was meant to go".into(),
+        ));
+    }
+    // AddItem and AddVariable answer with the bare new id.
+    if r.method == "AddItem" || r.method == "AddVariable" {
+        if let Ok(id) = r.body().trim().parse() {
+            applied.created.push(id);
+        }
+    }
+    Ok(())
 }
 
 /// The `<binding>`s of a `GetBindingsByDevice` reply. `provider` 1 is an output.
@@ -887,7 +894,18 @@ pub fn reply_json(body: &str) -> serde_json::Value {
 
 #[cfg(test)]
 mod reply_tests {
-    use super::reply_json;
+    use super::{Applied, read_reply, reply_json};
+
+    #[test]
+    fn new_ids_come_from_the_reply() {
+        // As a 3.4.3 controller answered AddVariable: the new id, bare.
+        let mut a = Applied::default();
+        let r = |method: &str, raw: &str| crate::soap::Reply { method: method.into(), raw: raw.into() };
+        read_reply(&r("AddVariable", r#"<c4soap name="AddVariable" result="1">946</c4soap>"#), &mut a).unwrap();
+        read_reply(&r("RemoveVariable", r#"<c4soap name="RemoveVariable" result="1"/>"#), &mut a).unwrap();
+        assert_eq!(a.created, [946]);
+        assert!(read_reply(&r("AddCodeItem", r#"<c4soap name="AddCodeItem" result="1"></c4soap>"#), &mut a).is_err());
+    }
 
     #[test]
     fn reads_xml_answers_as_json_and_keeps_text() {
