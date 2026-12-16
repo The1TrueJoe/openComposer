@@ -18,6 +18,9 @@ What changed in each openComposer release. Every release gets a section here bef
 - **Edit a camera's settings:** address, ports, snapshot refresh, publicly accessible, HTTPS, authentication (type, username, password) and aspect ratio, with **Load defaults** from the camera's driver. One approval for everything you change, and undo puts the old values back (except a password).
 - Snapshots work with cameras that use Digest login, not just Basic.
 
+### Programming
+- A lock's events (Locked, Unlocked, Locked/Unlocked Manually, Locked/Unlocked Proxy, Fault, Battery Normal/Warning/Critical) are listed and named on the lock, as in Composer, and you can add programming under them.
+
 ### macOS
 - macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.
 

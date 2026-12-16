@@ -75,7 +75,9 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   refused. Typed DriverWorks conditionals use `LOGIC`/`VALUE` per the SDK docs, unverified
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
   evaluation. Proxy event names (e.g. a light's PUSH) come from Control4's built-in proxy
-  definitions, which `GetItems` leaves unnamed. Z-Wave edits not captured.
+  definitions, which `GetItems` leaves unnamed. Some proxies' events aren't in `GetItems` at all (a lock.c4i proxy's
+  1-10); `program::builtin_proxy_events` lists them by driver file, measured on a controller, and
+  `Director::catalog` adds them. Their names are the ones Composer shows (Director stores none). Z-Wave edits not captured.
 - Codex agent path is unverified (no Codex on the dev machine).
 - Identify (`add_network_binding`) after `add_device` is accepted by Director but didn't bind
   the WB-300 in a test; unverified until checked against a real discovered device.
