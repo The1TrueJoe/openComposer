@@ -8,7 +8,8 @@
 //! then `ERROR` (seen on controllers running OS 3.4 and 4.3). `log` answers with a table: a
 //! header, then one row per logger (name, type, level, status, appender, destination; a named
 //! logger with no destination of its own leaves the last two empty). One name can have more
-//! than one row: `director` is both a syslog and a program logger, and setting it sets both.
+//! than one row: `director` is both a syslog and a program logger, and setting it changes only
+//! the program row (seen on OS 3.4).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -115,7 +116,8 @@ pub async fn loggers(host: &str, identity: &Identity, pin: Option<&str>, name: O
 }
 
 /// Set `name` to `level` and read it back. Returns the rows as the controller now has them;
-/// an answer of `OK` whose readback doesn't show the level counts as a failure.
+/// an answer of `OK` whose readback shows the level on none of the name's rows counts as a
+/// failure (a set changes one row of a name that has several).
 pub async fn set_level(host: &str, identity: &Identity, pin: Option<&str>, name: &str, level: &str) -> Result<Vec<Logger>> {
     check_logger(name)?;
     check_level(level)?;
@@ -124,7 +126,7 @@ pub async fn set_level(host: &str, identity: &Identity, pin: Option<&str>, name:
     let rows = loggers(host, identity, pin, Some(name)).await?;
     // `default` shows the global default's level, whatever it is, so only the status says it took.
     let took = |r: &Logger| if level == "default" { r.status == "defaulted" } else { r.level == level };
-    if rows.is_empty() || !rows.iter().all(took) {
+    if !rows.iter().any(took) {
         let now: Vec<String> = rows.iter().map(|r| format!("{} {} ({})", r.kind, r.level, r.status)).collect();
         return Err(SysmanError::Refused { command: line, reason: format!("it answered OK, but {name} reads back as {}", now.join(", ")) });
     }
