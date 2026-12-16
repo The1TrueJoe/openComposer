@@ -82,7 +82,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Composer's Variables view crashes on a Number whose value isn't an integer, so the op checks
   values and never sends an empty Number/Float/Boolean. Removal is refused while programming uses
   the variable (what Director does to that programming is unknown). A variable's change event is
-  device 100001, event = its id. Not sent through the op path yet; Color/Device values unset.
+  device 100001, event = its id. Through the op path on that controller: a Number added with
+  "5" (stored and backed up as 5, id returned), a comment under its change event, removal
+  refused while that line existed, then removed. Not tried: Float/Boolean/String values sent as
+  string params, Color/Device values (left unset).
 - Codex agent path is unverified (no Codex on the dev machine).
 - Identify (`add_network_binding`) after `add_device` is accepted by Director but didn't bind
   the WB-300 in a test; unverified until checked against a real discovered device.
