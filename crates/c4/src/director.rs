@@ -543,7 +543,7 @@ impl Director {
                 }
             }
             let (Some(id), Some(dd)) = (child_u32(item, "id"), child(item, "devicedata")) else { continue };
-            let info = device_info_from_devicedata(id, dd);
+            let info = item_info(id, item, dd);
             if cat.room_template.is_none() && child_u32(item, "type") == Some(8) {
                 let itemdata = child(item, "itemdata").map(|n| inner_xml(n, &r.raw)).unwrap_or_default();
                 cat.room_template = Some(format!(
@@ -832,6 +832,47 @@ impl Director {
             }
         }
         Ok(applied)
+    }
+}
+
+// Legacy light proxies list paddle gestures as capabilities, outside their event list.
+// Keep them on the proxy. The physical driver can advertise the same capabilities.
+fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo {
+    let mut info = device_info_from_devicedata(id, dd);
+    let driver = child(item, "itemdata").and_then(|d| child_text(d, "config_data_file"));
+    if child_u32(item, "type") == Some(7) && driver.is_some_and(|f| f.eq_ignore_ascii_case("light.c4i")) {
+        for (key, event, label) in [
+            ("double_tap_top", 5002, "Top Double Tap"),
+            ("double_tap_bottom", 5102, "Bottom Double Tap"),
+        ] {
+            if info.capabilities.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true")) {
+                info.events.entry(event).or_insert_with(|| label.into());
+            }
+        }
+    }
+    info
+}
+
+#[cfg(test)]
+mod paddle_tests {
+    use super::*;
+
+    #[test]
+    fn only_enabled_light_proxy_taps_extend_declared_events() {
+        let parse = |kind, file: &str| {
+            let xml = format!(r#"<item><type>{kind}</type><itemdata><config_data_file>{file}</config_data_file></itemdata>
+                <devicedata><capabilities><double_tap_top>True</double_tap_top><double_tap_bottom>False</double_tap_bottom>
+                </capabilities><events><event><id>1</id><name>Pushed</name></event></events></devicedata></item>"#);
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            let item = doc.root_element();
+            item_info(10, item, child(item, "devicedata").unwrap()).events
+        };
+        let events = parse(7, "light.c4i");
+        assert_eq!(events[&1], "Pushed");
+        assert_eq!(events[&5002], "Top Double Tap");
+        assert!(!events.contains_key(&5102));
+        assert_eq!(parse(6, "switch.c4i").len(), 1);
+        assert_eq!(parse(7, "light_v2.c4i").len(), 1);
     }
 }
 
