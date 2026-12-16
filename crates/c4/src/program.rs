@@ -268,7 +268,7 @@ pub fn builtin_conditionals(d: &crate::director::DeviceInfo) -> Vec<ConditionalD
 /// notices; Director stores no names for them, so the names are the ones Composer shows.
 pub fn builtin_proxy_events(driver: &str) -> &'static [(u32, &'static str)] {
     match driver.to_ascii_lowercase().as_str() {
-        // lock.c4i (OS 3.4 and 4.3): 1/2 on every change to locked/unlocked; 3/4 when the
+        // lock.c4i (measured on OS 3.4): 1/2 on every change to locked/unlocked; 3/4 when the
         // driver says the change was manual (LOCK_STATUS_CHANGED MANUAL true), 5/6 when it
         // wasn't (false or left out); 7 on a change to fault; 8-10 on each BATTERY_STATUS_CHANGED.
         // A status that doesn't change fires nothing.
