@@ -76,7 +76,8 @@ pub async fn set_light_leds(app: &Arc<App>, a: LightLedArgs, source: &str) -> Ap
     let saved = app.resolve_director(a.director.as_deref())?;
     app.ensure_writable(&saved)?;
     let s = app.session(Some(&saved.id)).await?;
-    let snap = s.snapshot(true).await?;
+    // Approval refreshes the project before applying. Only the colors need a live read here.
+    let snap = s.snapshot(false).await?;
     let id = device(&snap.project, a.id).ok_or_else(|| AppError::Other("Choose a legacy light or switch with a light proxy.".into()))?;
     let vars = s.director.live_variables(id).await?;
     let current = colors(&vars, id).ok_or_else(|| AppError::Other("This device does not report all four paddle LED colors.".into()))?;
@@ -97,10 +98,16 @@ mod tests {
           <item><id>10</id><type>6</type><subitems>
           <item><id>11</id><type>7</type><c4i>light.c4i</c4i></item>
           </subitems></item></systemitems></currentstate>"#).unwrap();
-        for (index, (button, state)) in SLOTS.iter().enumerate() {
+        // Deliberately out of display order: Director identifies colors by name.
+        for (index, (name, value)) in [
+            ("BOTTOM_BUTTON_OFF_COLOR", "445566"),
+            ("TOP_BUTTON_ON_COLOR", "112233"),
+            ("BOTTOM_BUTTON_ON_COLOR", "334455"),
+            ("TOP_BUTTON_OFF_COLOR", "223344"),
+        ].into_iter().enumerate() {
             p.variables.push(Variable {
-                device: 10, id: index as u32, name: format!("{button}_BUTTON_{state}_COLOR"),
-                value: "112233".into(), var_type: 1, readonly: true, hidden: false, description: String::new(),
+                device: 10, id: index as u32, name: name.into(),
+                value: value.into(), var_type: 1, readonly: true, hidden: false, description: String::new(),
             });
         }
         p
@@ -110,7 +117,9 @@ mod tests {
     fn physical_device_owns_the_colors_even_for_a_proxy_selection() {
         let mut p = fixture();
         assert_eq!(device(&p, 11), Some(10));
-        assert_eq!(settings(&p, 10).unwrap()["bottom_off"], "112233");
+        assert_eq!(settings(&p, 10).unwrap(), json!({
+            "device":10, "top_on":"112233", "top_off":"223344", "bottom_on":"334455", "bottom_off":"445566"
+        }));
         p.variables.pop();
         assert!(settings(&p, 10).is_none());
         p.items.get_mut(&11).unwrap().driver = Some("light_v2.c4i".into());
