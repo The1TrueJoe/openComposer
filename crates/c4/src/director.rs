@@ -841,14 +841,21 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
     let mut info = device_info_from_devicedata(id, dd);
     let driver = child(item, "itemdata").and_then(|d| child_text(d, "config_data_file"));
     if child_u32(item, "type") == Some(7) && driver.is_some_and(|f| f.eq_ignore_ascii_case("light.c4i")) {
-        for (key, event, label) in [
-            ("double_tap_top", 5002, "Top Double Tap"),
-            ("triple_tap_top", 5003, "Top Triple Tap"),
-            ("double_tap_bottom", 5102, "Bottom Double Tap"),
-            ("triple_tap_bottom", 5103, "Bottom Triple Tap"),
+        // There is no single-tap flag. A paddle with multi-tap support also
+        // offers a single tap, distinct from its immediate push and release.
+        let enabled = |key: &str| info.capabilities.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        for (side, single, double, triple) in [
+            ("Top", 5001, enabled("double_tap_top"), enabled("triple_tap_top")),
+            ("Bottom", 5101, enabled("double_tap_bottom"), enabled("triple_tap_bottom")),
         ] {
-            if info.capabilities.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true")) {
-                info.events.entry(event).or_insert_with(|| label.into());
+            for (id, gesture, supported) in [
+                (single, "Single", double || triple),
+                (single + 1, "Double", double),
+                (single + 2, "Triple", triple),
+            ] {
+                if supported {
+                    info.events.entry(id).or_insert_with(|| format!("{side} {gesture} Tap"));
+                }
             }
         }
     }
@@ -861,22 +868,25 @@ mod paddle_tests {
 
     #[test]
     fn only_enabled_light_proxy_taps_extend_declared_events() {
-        let parse = |kind, file: &str| {
+        let parse = |kind, file: &str, bottom: bool| {
             let xml = format!(r#"<item><type>{kind}</type><itemdata><config_data_file>{file}</config_data_file></itemdata>
                 <devicedata><capabilities><double_tap_top>True</double_tap_top><double_tap_bottom>False</double_tap_bottom>
-                <triple_tap_bottom>True</triple_tap_bottom></capabilities><events><event><id>1</id><name>Pushed</name></event></events></devicedata></item>"#);
+                <triple_tap_bottom>{bottom}</triple_tap_bottom></capabilities><events><event><id>1</id><name>Pushed</name></event></events></devicedata></item>"#);
             let doc = roxmltree::Document::parse(&xml).unwrap();
             let item = doc.root_element();
             item_info(10, item, child(item, "devicedata").unwrap()).events
         };
-        let events = parse(7, "light.c4i");
+        let events = parse(7, "light.c4i", true);
         assert_eq!(events[&1], "Pushed");
+        assert_eq!(events[&5001], "Top Single Tap");
+        assert_eq!(events[&5101], "Bottom Single Tap");
         assert_eq!(events[&5002], "Top Double Tap");
         assert!(!events.contains_key(&5102));
         assert!(!events.contains_key(&5003));
         assert_eq!(events[&5103], "Bottom Triple Tap");
-        assert_eq!(parse(6, "switch.c4i").len(), 1);
-        assert_eq!(parse(7, "light_v2.c4i").len(), 1);
+        assert!(!parse(7, "light.c4i", false).contains_key(&5101));
+        assert_eq!(parse(6, "switch.c4i", true).len(), 1);
+        assert_eq!(parse(7, "light_v2.c4i", true).len(), 1);
     }
 }
 
