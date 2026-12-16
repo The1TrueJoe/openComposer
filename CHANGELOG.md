@@ -30,7 +30,7 @@ What changed in each openComposer release. Every release gets a section here bef
 - Rooms without properties no longer show an empty Properties tab.
 
 ### Programming
-- Edit top and bottom double-tap actions on legacy lights and switches that advertise those gestures.
+- Edit top and bottom double- and triple-tap actions on legacy lights and switches that advertise those gestures.
 
 ### Zigbee
 - **Network → Zigbee** now covers every Zigbee mesh in the project, not just the primary controller's.

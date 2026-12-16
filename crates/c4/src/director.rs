@@ -843,7 +843,9 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
     if child_u32(item, "type") == Some(7) && driver.is_some_and(|f| f.eq_ignore_ascii_case("light.c4i")) {
         for (key, event, label) in [
             ("double_tap_top", 5002, "Top Double Tap"),
+            ("triple_tap_top", 5003, "Top Triple Tap"),
             ("double_tap_bottom", 5102, "Bottom Double Tap"),
+            ("triple_tap_bottom", 5103, "Bottom Triple Tap"),
         ] {
             if info.capabilities.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true")) {
                 info.events.entry(event).or_insert_with(|| label.into());
@@ -862,7 +864,7 @@ mod paddle_tests {
         let parse = |kind, file: &str| {
             let xml = format!(r#"<item><type>{kind}</type><itemdata><config_data_file>{file}</config_data_file></itemdata>
                 <devicedata><capabilities><double_tap_top>True</double_tap_top><double_tap_bottom>False</double_tap_bottom>
-                </capabilities><events><event><id>1</id><name>Pushed</name></event></events></devicedata></item>"#);
+                <triple_tap_bottom>True</triple_tap_bottom></capabilities><events><event><id>1</id><name>Pushed</name></event></events></devicedata></item>"#);
             let doc = roxmltree::Document::parse(&xml).unwrap();
             let item = doc.root_element();
             item_info(10, item, child(item, "devicedata").unwrap()).events
@@ -871,6 +873,8 @@ mod paddle_tests {
         assert_eq!(events[&1], "Pushed");
         assert_eq!(events[&5002], "Top Double Tap");
         assert!(!events.contains_key(&5102));
+        assert!(!events.contains_key(&5003));
+        assert_eq!(events[&5103], "Bottom Triple Tap");
         assert_eq!(parse(6, "switch.c4i").len(), 1);
         assert_eq!(parse(7, "light_v2.c4i").len(), 1);
     }
