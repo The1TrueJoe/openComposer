@@ -322,6 +322,16 @@ impl OpenComposerMcp {
         self.run("start_os_update", s, actions::start_os_update(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "The controller's log levels, as Composer's controller Logging tab shows them: every logger \
+        (name, type, level, set or defaulted, destination), or one `logger`'s rows. With `level`, sets that logger \
+        (needs approval; takes effect at once, changes no project data). `director` is Director's log; \
+        `driver_debug_nl` is drivers' debug output. Trace makes Director's log roll over within minutes.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn log_level(&self, Parameters(a): Parameters<LogLevelArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} {}", a.logger.clone().unwrap_or_default(), a.level.clone().unwrap_or_default()).trim().to_string();
+        self.run("log_level", s, actions::log_level(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
         annotations(read_only_hint = true))]
     async fn library_drivers(&self) -> Result<CallToolResult, McpError> {
