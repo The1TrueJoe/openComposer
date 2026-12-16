@@ -109,6 +109,11 @@ pub struct DeviceInfo {
     pub proxies: Vec<String>,
     pub connections: Vec<ConnectionDef>,
     pub events: BTreeMap<u32, String>,
+    /// `events` holds ids from a measured table rather than the driver's own list
+    /// ([`crate::program::builtin_proxy_events`]): it may not be every event the proxy has on
+    /// every OS, so an id outside it isn't refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub events_partial: bool,
     pub properties: Vec<PropertyDef>,
     pub actions: Vec<(String, String)>,
     pub commands: Vec<CommandDef>,
@@ -332,9 +337,16 @@ pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> Devi
 /// ([`crate::program::builtin_proxy_events`]), so programming can list, name and check them.
 /// An event the definition does declare keeps its own name.
 pub fn add_builtin_proxy_events(info: &mut DeviceInfo, driver: &str) {
-    for (id, name) in crate::program::builtin_proxy_events(driver) {
+    let table = crate::program::builtin_proxy_events(driver);
+    for (id, name) in table {
         info.events.entry(*id).or_insert_with(|| (*name).to_string());
     }
+    info.events_partial |= !table.is_empty();
+}
+
+/// The driver file a `GetItems` item runs, read as `Project::add_item_tree` reads it.
+fn item_driver_file<'a>(item: roxmltree::Node<'a, '_>) -> &'a str {
+    child(item, "itemdata").and_then(|d| child_text(d, "config_data_file")).or_else(|| child_text(item, "c4i")).unwrap_or_default()
 }
 
 /// Built-in agents' events as the project has them now: (agent, [(event id, name)]).
@@ -553,8 +565,7 @@ impl Director {
             }
             let (Some(id), Some(dd)) = (child_u32(item, "id"), child(item, "devicedata")) else { continue };
             let mut info = device_info_from_devicedata(id, dd);
-            let driver = child(item, "itemdata").and_then(|d| child_text(d, "config_data_file")).or_else(|| child_text(item, "c4i"));
-            add_builtin_proxy_events(&mut info, driver.unwrap_or_default());
+            add_builtin_proxy_events(&mut info, item_driver_file(item));
             if cat.room_template.is_none() && child_u32(item, "type") == Some(8) {
                 let itemdata = child(item, "itemdata").map(|n| inner_xml(n, &r.raw)).unwrap_or_default();
                 cat.room_template = Some(format!(
@@ -872,25 +883,6 @@ pub fn parse_live_connections(root: roxmltree::Node) -> Vec<ConnectionDef> {
 mod live_connection_tests {
     use super::*;
 
-    #[test]
-    fn a_lock_proxy_gets_its_events() {
-        // A lock proxy as GetItems has it: no events of its own.
-        let mut info = DeviceInfo { id: 937, ..Default::default() };
-        add_builtin_proxy_events(&mut info, "Lock.c4i");
-        assert_eq!(info.events.len(), 10);
-        assert_eq!(info.events[&1], "Locked");
-        assert_eq!(info.events[&6], "Unlocked Proxy");
-        assert_eq!(info.events[&10], "Battery Critical");
-        // A declared event keeps its name; another driver gets nothing.
-        let mut declared = DeviceInfo { events: [(1, "Bolted".to_string())].into(), ..Default::default() };
-        add_builtin_proxy_events(&mut declared, "lock.c4i");
-        assert_eq!(declared.events[&1], "Bolted");
-        let mut other = DeviceInfo::default();
-        add_builtin_proxy_events(&mut other, "light_v2.c4i");
-        assert!(other.events.is_empty());
-        let names = Catalog { devices: [(937, info)].into(), ..Default::default() }.names();
-        assert_eq!(names.event(937, 3), Some("Locked Manually"));
-    }
 
     #[test]
     fn reads_a_runtime_relay_input() {
@@ -924,5 +916,47 @@ mod reply_tests {
     fn reads_xml_answers_as_json_and_keeps_text() {
         assert_eq!(reply_json("<result><ok>1</ok></result>")["ok"], serde_json::json!("1"));
         assert_eq!(reply_json("plain text"), serde_json::json!("plain text"));
+    }
+}
+
+#[cfg(test)]
+mod builtin_event_tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_proxy_gets_its_events() {
+        // A lock proxy as GetItems has it: no events of its own.
+        let mut info = DeviceInfo { id: 937, ..Default::default() };
+        add_builtin_proxy_events(&mut info, "Lock.c4i");
+        assert_eq!(info.events.len(), 10);
+        assert_eq!(info.events[&1], "Locked");
+        assert_eq!(info.events[&6], "Unlocked Proxy");
+        assert_eq!(info.events[&10], "Battery Critical");
+        assert!(info.events_partial);
+        // A declared event keeps its name; another driver gets nothing.
+        let mut declared = DeviceInfo { events: [(1, "Bolted".to_string())].into(), ..Default::default() };
+        add_builtin_proxy_events(&mut declared, "lock.c4i");
+        assert_eq!(declared.events[&1], "Bolted");
+        let mut other = DeviceInfo::default();
+        add_builtin_proxy_events(&mut other, "light_v2.c4i");
+        assert!(other.events.is_empty());
+        let names = Catalog { devices: [(937, info)].into(), ..Default::default() }.names();
+        assert_eq!(names.event(937, 3), Some("Locked Manually"));
+    }
+
+    #[test]
+    fn an_item_is_keyed_by_its_driver_file() {
+        // As GetItems has them: the proxy names lock.c4i in itemdata, the protocol device its own c4z.
+        let xml = "<items>\
+            <item><id>937</id><itemdata><config_data_file>lock.c4i</config_data_file></itemdata></item>\
+            <item><id>936</id><c4i>openable_lock.c4z</c4i><itemdata/></item>\
+            <item><id>5</id><c4i>Lock.c4i</c4i></item>\
+            </items>";
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let files: Vec<&str> = doc.descendants().filter(|n| n.has_tag_name("item")).map(item_driver_file).collect();
+        assert_eq!(files, ["lock.c4i", "openable_lock.c4z", "Lock.c4i"]);
+        let mut protocol = DeviceInfo::default();
+        add_builtin_proxy_events(&mut protocol, files[1]);
+        assert!(protocol.events.is_empty() && !protocol.events_partial);
     }
 }
