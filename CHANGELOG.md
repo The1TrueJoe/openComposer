@@ -18,6 +18,10 @@ What changed in each openComposer release. Every release gets a section here bef
 - **Edit a camera's settings:** address, ports, snapshot refresh, publicly accessible, HTTPS, authentication (type, username, password) and aspect ratio, with **Load defaults** from the camera's driver. One approval for everything you change, and undo puts the old values back (except a password).
 - Snapshots work with cameras that use Digest login, not just Basic.
 
+### Variables
+- **Add and remove project variables** (Boolean, Color, Device, Float, Number, String), as in Composer's Variables view. A new variable's value is checked against its type, and a Number, Float or Boolean starts at 0. A variable that programming still uses can't be removed. Undo works both ways.
+- Programming lists "When the variable … changes" events under Variables with the variable's name, and you can add lines to them.
+
 ### macOS
 - macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.
 

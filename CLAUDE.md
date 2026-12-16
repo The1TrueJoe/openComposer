@@ -76,6 +76,23 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
   evaluation. Proxy event names (e.g. a light's PUSH) come from Control4's built-in proxy
   definitions, which `GetItems` leaves unnamed. Z-Wave edits not captured.
+- Project variables (`add_variable`/`remove_variable`): Director's `AddVariable` {name, type,
+  value} answers with the new id; `RemoveVariable` {idvariable} (`DeleteVariable` is unknown).
+  Checked on a 3.4.3 controller by raw calls. Director stores any `type` and an empty value, but
+  Composer's Variables view crashes on a Number whose value isn't an integer, so the op checks
+  values and never sends an empty Number/Float/Boolean. Removal is refused while programming uses
+  the variable (what Director does to that programming is unknown). A variable's change event is
+  device 100001, event = its id. Through the op path on that controller: a Number added with
+  "5" (stored and backed up as 5, id returned), a comment under its change event, removal
+  refused while that line existed, then removed. Not tried: Float/Boolean/String values sent as
+  string params, Color/Device values (left unset).
+  One check (`program::variable_value`) covers a new variable's value and the values lines set
+  or test: Number a 32-bit integer, Float finite and stored in plain decimal (`1e3` → `1000`),
+  Boolean 1/0 (true/on/yes taken). Open: whether Composer reads a Float as 32-bit (a value past
+  ~3.4e38 would then fail in its view; not refused). Run-time arithmetic (`+`, `*`, Random) can
+  still take a Number past 32 bits on the controller; that can't be checked up front.
+  A variable added in a change can't be referred to in the same change (its id is predicted):
+  `ops::check_new_variable_refs` refuses it.
 - Codex agent path is unverified (no Codex on the dev machine).
 - Identify (`add_network_binding`) after `add_device` is accepted by Director but didn't bind
   the WB-300 in a test; unverified until checked against a real discovered device.
