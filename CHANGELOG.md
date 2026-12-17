@@ -5,6 +5,8 @@ What changed in each openComposer release. Every release gets a section here bef
 `## Unreleased` collects changes on `main` since the last release; dev builds show it. When releasing, rename it to `## X.Y.Z — YYYY-MM-DD` and start a new empty `## Unreleased` above it.
 
 ## Unreleased
+### Keypads
+- Program presses, releases and single, double and triple taps on both buttons of the Control4 LSZ-3W1 keypad.
 
 ## 0.3.12 — 2026-12-22
 

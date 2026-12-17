@@ -847,7 +847,7 @@ impl Director {
     }
 }
 
-// Light proxies can advertise paddle gestures outside their event list.
+// Light and keypad proxies can offer gestures outside their event list.
 // Keep them on the proxy. The physical driver can advertise the same capabilities.
 fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo {
     let mut info = device_info_from_devicedata(id, dd);
@@ -903,6 +903,20 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
                 }
             }
         }
+    } else if info.manufacturer == "Control4" && info.model == "LSZ-3W1" {
+        // The two-button keypad uses the outer positions. Saved Programming
+        // identifies the second tap group at 5201, not the light proxy's 5101.
+        for (button, press, single) in [(1, 1, 5001), (2, 5, 5201)] {
+            for (id, action) in [
+                (press, "Press"), (press + 1, "Release"),
+                (single, "Single Tap"), (single + 1, "Double Tap"), (single + 2, "Triple Tap"),
+            ] {
+                let name = info.events.entry(id).or_default();
+                if name.trim().is_empty() {
+                    *name = format!("Button {button} {action}");
+                }
+            }
+        }
     }
     info
 }
@@ -915,6 +929,24 @@ mod paddle_tests {
         let doc = roxmltree::Document::parse(xml).unwrap();
         let item = doc.root_element();
         item_info(10, item, child(item, "devicedata").unwrap()).events
+    }
+
+    #[test]
+    fn two_button_keypad_uses_outer_tap_banks() {
+        let xml = r#"<item><type>7</type><devicedata>
+            <manufacturer>Control4</manufacturer><model>LSZ-3W1</model>
+            <events><event><id>1</id></event><event><id>2</id></event>
+            <event><id>5</id></event><event><id>6</id></event></events>
+            </devicedata></item>"#;
+        let events = events_for(xml);
+        assert_eq!(events.keys().copied().collect::<Vec<_>>(), [1, 2, 5, 6, 5001, 5002, 5003, 5201, 5202, 5203]);
+        assert_eq!(events[&1], "Button 1 Press");
+        assert_eq!(events[&6], "Button 2 Release");
+        assert_eq!(events[&5002], "Button 1 Double Tap");
+        assert_eq!(events[&5203], "Button 2 Triple Tap");
+        assert_eq!(events_for(&xml.replace("LSZ-3W1", "Other")).len(), 4);
+        let named = xml.replace("<id>1</id>", "<id>1</id><name>Custom</name>");
+        assert_eq!(events_for(&named)[&1], "Custom");
     }
 
     #[test]
