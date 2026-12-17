@@ -21,6 +21,9 @@ What changed in each openComposer release. Every release gets a section here bef
 ### macOS
 - macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.
 
+### Connections
+- Devices in the same room now each show their own matching ports, including relay outputs, contact inputs and keypad links.
+
 ## 0.3.11 — 2026-12-13
 
 ### Rooms
