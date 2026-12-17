@@ -835,12 +835,33 @@ impl Director {
     }
 }
 
-// Legacy light proxies list paddle gestures as capabilities, outside their event list.
+// Light proxies can advertise paddle gestures outside their event list.
 // Keep them on the proxy. The physical driver can advertise the same capabilities.
 fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo {
     let mut info = device_info_from_devicedata(id, dd);
     let driver = child(item, "itemdata").and_then(|d| child_text(d, "config_data_file"));
-    if child_u32(item, "type") == Some(7) && driver.is_some_and(|f| f.eq_ignore_ascii_case("light.c4i")) {
+    if child_u32(item, "type") != Some(7) {
+        return info;
+    }
+    let enabled = |key: &str| info.capabilities.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    if driver.is_some_and(|f| f.eq_ignore_ascii_case("light_v2.c4i")) &&
+        enabled("has_button_events") && !enabled("hide_proxy_events")
+    {
+        // Director uses different IDs here than on legacy lights. A completed
+        // single click also fired Released in testing, so don't infer separate IDs.
+        for (id, label) in [
+            (5001, "Top Button Released"),
+            (5002, "Top Button Pushed"),
+            (5004, "Top Double Tap"),
+            (5005, "Top Triple Tap"),
+            (5006, "Bottom Button Released"),
+            (5007, "Bottom Button Pushed"),
+            (5009, "Bottom Double Tap"),
+            (5010, "Bottom Triple Tap"),
+        ] {
+            info.events.entry(id).or_insert_with(|| label.into());
+        }
+    } else if driver.is_some_and(|f| f.eq_ignore_ascii_case("light.c4i")) {
         // Some proxies supply descriptions but no event names.
         for (id, label) in [
             (1, "Top Button Pushed"),
@@ -856,7 +877,6 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
 
         // There is no single-tap flag. A paddle with multi-tap support also
         // offers a single tap, distinct from its immediate push and release.
-        let enabled = |key: &str| info.capabilities.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true"));
         for (side, single, double, triple) in [
             ("Top", 5001, enabled("double_tap_top"), enabled("triple_tap_top")),
             ("Bottom", 5101, enabled("double_tap_bottom"), enabled("triple_tap_bottom")),
@@ -883,6 +903,25 @@ mod paddle_tests {
         let doc = roxmltree::Document::parse(xml).unwrap();
         let item = doc.root_element();
         item_info(10, item, child(item, "devicedata").unwrap()).events
+    }
+
+    #[test]
+    fn light_v2_paddles_use_their_own_runtime_events() {
+        let parse = |kind, buttons, hidden| {
+            let xml = format!(r#"<item><type>{kind}</type><itemdata><config_data_file>light_v2.c4i</config_data_file></itemdata>
+                <devicedata><capabilities><has_button_events>{buttons}</has_button_events><hide_proxy_events>{hidden}</hide_proxy_events>
+                </capabilities><events><event><id>5002</id><name>Custom push</name></event></events></devicedata></item>"#);
+            events_for(&xml)
+        };
+        let events = parse(7, true, false);
+        assert_eq!(events.keys().copied().collect::<Vec<_>>(), [5001, 5002, 5004, 5005, 5006, 5007, 5009, 5010]);
+        assert_eq!(events[&5001], "Top Button Released");
+        assert_eq!(events[&5002], "Custom push");
+        assert_eq!(events[&5009], "Bottom Double Tap");
+        assert_eq!(events[&5010], "Bottom Triple Tap");
+        assert_eq!(parse(7, false, false).len(), 1);
+        assert_eq!(parse(7, true, true).len(), 1);
+        assert_eq!(parse(6, true, false).len(), 1);
     }
 
     #[test]
