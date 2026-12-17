@@ -29,6 +29,11 @@ What changed in each openComposer release. Every release gets a section here bef
 - **Wallpapers:** pick one of Control4's wallpapers or your own images, add a new image (cropped to 1920×1080 for you), preview the room with it, and delete images you no longer need. Every change goes through approvals and can be undone.
 - Rooms without properties no longer show an empty Properties tab.
 
+### Programming
+- Opening an event from Design scrolls its entry into view in Programming, even in a short window.
+- Show missing button press, release and level change names on legacy lights and switches.
+- Edit single, double and triple taps on the top and bottom paddles of legacy lights and switches with multi-tap support.
+
 ### Zigbee
 - **Network → Zigbee** now covers every Zigbee mesh in the project, not just the primary controller's.
 - A mesh and node tree with a health summary, signal bars, and the reasons a node looks unhealthy.

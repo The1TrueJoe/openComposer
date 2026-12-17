@@ -280,6 +280,10 @@ function EventList({ node, name, loading, error, events, open, onOpen }: {
   open: Ev | null;
   onOpen: (e: Ev) => void;
 }) {
+  // Design can open an event below the fold before the device's events have loaded.
+  const reveal = useCallback((row: HTMLDivElement | null) => {
+    row?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <div className="prog-stack">
       <div className="prog-sub">
@@ -293,14 +297,18 @@ function EventList({ node, name, loading, error, events, open, onOpen }: {
         {loading && <Loading what="Reading events" />}
         {error && <p className="err small pad">{error}</p>}
         {(node || name) && !loading && !error && !events.length && <p className="hint prog-hint">{node?.name ?? name} fires no events.</p>}
-        {events.map((e) => (
-          <div key={`${e.owner}:${e.event}`} className={cx("pev", sameEv(open, e) && "sel", e.lines.length > 0 && "has")} role="option"
-               aria-selected={sameEv(open, e)} tabIndex={0} onClick={() => onOpen(e)} onKeyDown={(k) => { if (k.key === "Enter") onOpen(e); }}>
-            <Zap size={12} strokeWidth={2} className="pev-ic" />
-            <span className="pev-name">{e.name}</span>
-            {e.lines.length > 0 ? <span className="pev-n" title={plural(e.lines.length, "line")}>{e.lines.length}</span> : null}
-          </div>
-        ))}
+        {events.map((e) => {
+          const selected = sameEv(open, e);
+          return (
+            <div key={`${e.owner}:${e.event}`} className={cx("pev", selected && "sel", e.lines.length > 0 && "has")} role="option"
+                 ref={selected ? reveal : undefined} aria-selected={selected} tabIndex={0}
+                 onClick={() => onOpen(e)} onKeyDown={(k) => { if (k.key === "Enter") onOpen(e); }}>
+              <Zap size={12} strokeWidth={2} className="pev-ic" />
+              <span className="pev-name">{e.name}</span>
+              {e.lines.length > 0 ? <span className="pev-n" title={plural(e.lines.length, "line")}>{e.lines.length}</span> : null}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
