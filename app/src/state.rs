@@ -421,6 +421,22 @@ impl Session {
         Ok(c)
     }
 
+    /// A proxy can echo its parent's GET_EVENTS. Read only devices and agents.
+    /// Overlay them for this request so a deleted event never sticks in the cached catalog.
+    pub async fn with_live_events(&self, mut cat: Arc<Catalog>, p: &c4::Project, devices: impl IntoIterator<Item = u32>) -> Arc<Catalog> {
+        use c4::model::ItemKind;
+        for id in devices.into_iter().collect::<std::collections::BTreeSet<_>>() {
+            if !p.items.get(&id).is_some_and(|i| matches!(i.kind, ItemKind::Device | ItemKind::Agent)) {
+                continue;
+            }
+            let Ok(events) = self.director.live_events(id).await else { continue };
+            if !events.is_empty() {
+                Arc::make_mut(&mut cat).add_runtime_events(id, events);
+            }
+        }
+        cat
+    }
+
     pub async fn names(&self) -> AppResult<Names> {
         Ok(self.catalog(false).await?.names())
     }
