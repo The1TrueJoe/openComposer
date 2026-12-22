@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Design
+- A device you add from a driver that is only on the controller gets the driver's name instead of its file name.
+
 ## 0.3.12 — 2026-12-22
 
 ### Connecting
