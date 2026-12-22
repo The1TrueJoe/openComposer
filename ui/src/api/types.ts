@@ -408,7 +408,11 @@ export type VarAction =
   | { type: "set"; value: string } | { type: "copy"; from: VarRef } | { type: "toggle" }
   | { type: "add" | "subtract" | "multiply" | "divide"; value: string } | { type: "random"; min: string; max: string };
 
+export type LightLedColors = Record<"top_on" | "top_off" | "bottom_on" | "bottom_off", string>;
+export type LightLedChanges = Partial<LightLedColors> & { attached?: boolean };
+
 export interface ItemDetail {
+  light_leds?: (LightLedColors & { device: number }) | null;
   id: number;
   name: string;
   kind: KindLabel;
@@ -825,6 +829,9 @@ export type Op =
   | { op: "add_schedule_entry"; agent: number; entry: ScheduleSpec }
   | { op: "modify_schedule_entry"; agent: number; id: number; entry: ScheduleSpec; creator: number; category: string }
   | { op: "remove_schedule_entry"; agent: number; id: number }
+  /** Project variables (the Variables agent, device 100001). Director picks the new id. */
+  | { op: "add_variable"; name: string; type: "boolean" | "color" | "device" | "float" | "number" | "string"; value?: string }
+  | { op: "remove_variable"; id: number }
   /** Other built-in agents (crates/c4/src/agent_ops.rs); ids come from `agent_view`. */
   | { op: "add_lighting_scene"; agent: number; name: string }
   | { op: "rename_lighting_scene"; agent: number; scene: number; name: string }
@@ -959,7 +966,7 @@ export interface SwapPlan {
 export interface SwapOverride { from_owner: number; from_id: number; to_owner?: number; to_id?: number }
 
 export interface Outcome {
-  status: ApprovalStatus;
+  status: ApprovalStatus | "unchanged";
   message: string;
   approval_id: string;
   changes: string[];

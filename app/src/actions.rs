@@ -291,6 +291,7 @@ pub async fn find_items(app: &Arc<App>, a: FindArgs) -> AppResult<Value> {
 pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, mut cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    cat = s.with_live_events(cat, &snap.project, [a.id]).await;
     // Connections its driver adds at runtime aren't in the catalog; Director lists them.
     if let Ok(live) = s.director.live_connections(a.id).await {
         if live.iter().any(|c| !cat.devices.get(&a.id).is_some_and(|d| d.connections.iter().any(|k| k.id == c.id))) {
@@ -327,15 +328,22 @@ pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value>
 pub async fn programming(app: &Arc<App>, a: ProgrammingArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
-    // Lines can test or set a driver's own variables, which the project file doesn't list;
-    // read the live variables of the devices the shown lines name, so the lines name them.
-    let shown: Vec<c4::model::CodeItem> = snap
-        .project
-        .programming
-        .iter()
-        .filter(|(k, _)| a.device.is_none_or(|d| k.split(':').next() == Some(d.to_string().as_str())))
-        .flat_map(|(_, lines)| lines.iter().cloned())
-        .collect();
+    // Ask only devices with scripts on unlisted events. The same lines can refer to
+    // variables created at runtime, whose names are also missing from the project.
+    let mut owners = Vec::new();
+    let mut shown = Vec::new();
+    for (key, lines) in &snap.project.programming {
+        let Some((d, e)) = key.split_once(':') else { continue };
+        let (Ok(d), Ok(e)) = (d.parse::<u32>(), e.parse::<u32>()) else { continue };
+        if a.device.is_some_and(|id| id != d) {
+            continue;
+        }
+        if cat.devices.get(&d).is_none_or(|info| !info.events.contains_key(&e)) {
+            owners.push(d);
+        }
+        shown.extend_from_slice(lines);
+    }
+    let cat = s.with_live_events(cat, &snap.project, owners).await;
     let mut p = snap.project.clone();
     for d in c4::program::variable_devices_in(&shown) {
         if let Ok(live) = s.director.live_variables(d).await {
@@ -1617,6 +1625,39 @@ pub async fn start_os_update(app: &Arc<App>, a: StartOsUpdateArgs, source: &str)
         (None, true) => "Updating. Devices restart when done; call os_updates to see their state.".to_string(),
         (None, false) => "The agent hasn't answered yet; call os_updates to see whether devices are updating.".to_string(),
     });
+    Ok(out)
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct LogLevelArgs {
+    /// Director id, name or host. Omit for the active Director.
+    #[serde(default)]
+    pub director: Option<String>,
+    /// A logger, e.g. `director`, or `driver_debug_nl` for drivers' debug output. Omit to list
+    /// every logger.
+    #[serde(default)]
+    pub logger: Option<String>,
+    /// Set `logger` to this level: fatal, emerg, alert, crit, error, warning, notice, info,
+    /// debug, trace, or default (back to the global default). Omit to read.
+    #[serde(default)]
+    pub level: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// The controller's log levels, as Composer's controller Logging tab shows them, or one
+/// logger set to `level` (one approved change; no restore point, as no project data changes).
+pub async fn log_level(app: &Arc<App>, a: LogLevelArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let Some(level) = a.level else {
+        return Ok(json!({ "loggers": app.loggers(&s, a.logger.as_deref()).await? }));
+    };
+    let logger = a.logger.ok_or_else(|| AppError::Other("name the logger to set, e.g. director".into()))?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::SetLogLevel { logger, level }], a.reason, source).await?;
+    let mut out = outcome(&r);
+    // The readback the change was checked against.
+    out["notes"] = json!(r.applied.iter().flat_map(|x| x.notes.clone()).collect::<Vec<_>>());
     Ok(out)
 }
 

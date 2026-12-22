@@ -459,6 +459,9 @@ function describe(op: Op): string {
     case "add_schedule_entry":
     case "modify_schedule_entry":
     case "remove_schedule_entry": return describeSchedule(op, item(op.agent).name);
+    // The browser preview keeps no project variables; these are only described.
+    case "add_variable": return `Add ${op.type} variable “${op.name.trim()}”`;
+    case "remove_variable": return `Remove variable #${op.id}`;
     default: return describeAgentOp(op, agentCtx);
   }
 }

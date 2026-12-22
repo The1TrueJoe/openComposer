@@ -259,6 +259,14 @@ async fn propose_with(
 
     let before = session.snapshot(true).await?;
     let catalog = with_runtime_connections(&session, &ops, session.catalog(false).await?).await;
+    // Ask only owners whose event the catalog doesn't already name.
+    let owners: Vec<u32> = ops
+        .iter()
+        .filter_map(code_event)
+        .filter(|(device, event)| !catalog.devices.get(*device).is_some_and(|d| d.events.contains_key(*event)))
+        .map(|(device, _)| *device)
+        .collect();
+    let catalog = session.with_live_events(catalog, &before.project, owners).await;
     // What the changes are checked and predicted against: the snapshot plus the variables the
     // devices they program on created while running, which the project file leaves out. The
     // before and predicted projects both have them, so they don't show in the diff.
@@ -273,6 +281,7 @@ async fn propose_with(
     check_properties(&ops, &catalog, &base)?;
     check_actions(&ops, &catalog, &base)?;
     check_code(&ops, &catalog, &base)?;
+    c4::ops::check_new_variable_refs(&ops, &base).map_err(AppError::Other)?;
     check_drivers(app, &session, &ops).await?;
     check_keypads(&session, &ops, &base).await?;
     let names = catalog.names();
@@ -602,20 +611,25 @@ fn check_properties(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult
     Ok(())
 }
 
+fn code_event(op: &Op) -> Option<(&u32, &u32)> {
+    match op {
+        Op::AddCode { device, event, .. }
+        | Op::AddConditional { device, event, .. }
+        | Op::AddElse { device, event, .. }
+        | Op::AddControl { device, event, .. }
+        | Op::AddVariableCommand { device, event, .. } => Some((device, event)),
+        _ => None,
+    }
+}
+
 /// Programming lines must hang off an event the device declares and send a command the
 /// target declares (when it declares any — proxies' built-in commands aren't listed).
 fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
     for op in ops {
-        let (device, event) = match op {
-            Op::AddCode { device, event, .. }
-            | Op::AddConditional { device, event, .. }
-            | Op::AddElse { device, event, .. }
-            | Op::AddControl { device, event, .. }
-            | Op::AddVariableCommand { device, event, .. } => (device, event),
-            _ => continue,
-        };
+        let Some((device, event)) = code_event(op) else { continue };
         if let Some(d) = cat.devices.get(device) {
-            if !d.events.is_empty() && !d.events.contains_key(event) {
+            // A table-filled list (a lock proxy's) was measured on one OS only: don't refuse past it.
+            if !d.events.is_empty() && !d.events_partial && !d.events.contains_key(event) {
                 let have: Vec<String> = d.events.iter().map(|(id, n)| format!("{id} {n}")).collect();
                 return Err(AppError::Other(format!(
                     "“{}” has no event {event}; its events are: {}",
@@ -846,6 +860,14 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 .await
                 .map(|_| Applied { created: vec![], notes: vec![format!("asked the Update Manager agent to install {release}")] })
                 .map_err(|e| e.to_string()),
+            Op::SetLogLevel { logger, level } => app
+                .set_log_level(session, logger, level)
+                .await
+                .map(|rows| {
+                    let now: Vec<String> = rows.iter().map(|r| format!("{} {}", r.kind, r.level)).collect();
+                    Applied { created: vec![], notes: vec![format!("{logger} now logs at {}", now.join(", "))] }
+                })
+                .map_err(|e| e.to_string()),
             _ => op.apply(&session.director, catalog.as_ref().and_then(|c| c4::ops::template_for(c, op))).await.map_err(|e| e.to_string()),
         };
         match result {
@@ -1004,6 +1026,46 @@ mod tests {
     use c4::director::{Catalog, ConnectionDef, DeviceInfo};
     use c4::model::{Item, ItemKind, Project};
     use serde_json::json;
+
+    #[test]
+    fn programming_checks_the_runtime_event_on_its_owner() {
+        let mut catalog = Catalog::default();
+        let mut info = DeviceInfo { id: 10, ..Default::default() };
+        info.events.insert(1, "Unavailable".into());
+        catalog.devices.insert(10, info);
+        let project = Project::default();
+        let ops = [Op::AddCode {
+            device: 10, event: 12, parent: 0, before: 0, target: 20,
+            command: "ON".into(), params: vec![], display: "Turn on NAME".into(),
+        }];
+        assert!(check_code(&ops, &catalog, &project).is_err());
+        catalog.add_runtime_events(10, [(1, "Echo".into()), (12, "Lower tap".into())].into());
+        assert_eq!(catalog.names().event(10, 1), Some("Unavailable"));
+        assert!(check_code(&ops, &catalog, &project).is_ok());
+        assert_eq!(catalog.names().event(10, 12), Some("Lower tap"));
+    }
+
+    #[test]
+    fn a_table_filled_event_list_refuses_no_id() {
+        // A lock proxy's events come from a table measured on one OS: an id past it is let through,
+        // while a driver's own list still refuses an id it doesn't declare.
+        let comment = |device, event| Op::AddControl {
+            device,
+            event,
+            parent: 0,
+            before: 0,
+            control: c4::program::Control::Comment { text: "x".into() },
+        };
+        let mut lock = DeviceInfo { id: 937, ..Default::default() };
+        c4::director::add_builtin_proxy_events(&mut lock, "lock.c4i");
+        let own = DeviceInfo { id: 936, events: [(10, "Online".to_string())].into(), ..Default::default() };
+        let catalog = Catalog { devices: [(937, lock), (936, own)].into(), ..Default::default() };
+        let project = Project::default();
+        assert!(check_code(&[comment(937, 5)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(937, 11)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(936, 10)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(936, 11)], &catalog, &project).is_err());
+    }
 
     #[test]
     fn parent_connection_is_hidden_only_for_classes_owned_by_its_proxy() {

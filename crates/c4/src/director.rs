@@ -109,6 +109,11 @@ pub struct DeviceInfo {
     pub proxies: Vec<String>,
     pub connections: Vec<ConnectionDef>,
     pub events: BTreeMap<u32, String>,
+    /// `events` holds ids from a measured table rather than the driver's own list
+    /// ([`crate::program::builtin_proxy_events`]): it may not be every event the proxy has on
+    /// every OS, so an id outside it isn't refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub events_partial: bool,
     pub properties: Vec<PropertyDef>,
     pub actions: Vec<(String, String)>,
     pub commands: Vec<CommandDef>,
@@ -163,6 +168,14 @@ impl Catalog {
         })
     }
 
+    /// Supplement declared events with those currently reported by this owner.
+    pub fn add_runtime_events(&mut self, device: u32, live: BTreeMap<u32, String>) {
+        let info = self.devices.entry(device).or_insert_with(|| DeviceInfo { id: device, ..Default::default() });
+        for (id, name) in live {
+            info.events.entry(id).or_insert(name);
+        }
+    }
+
     /// Add connections Director reports for a device that its driver file doesn't declare
     /// (made at runtime with `C4:AddDynamicBinding`, such as a relay controller's relay
     /// input). Declared connections keep their definitions.
@@ -213,6 +226,13 @@ fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
     }
 }
 
+// The driver definition and GET_EVENTS both list event children.
+fn event_names(events: roxmltree::Node) -> BTreeMap<u32, String> {
+    events.children().filter(|e| e.has_tag_name("event")).filter_map(|e| {
+        Some((child_u32(e, "id")?, child_text(e, "name").unwrap_or_default().into()))
+    }).collect()
+}
+
 /// Build a [`DeviceInfo`] from a `<devicedata>` node: a device's or proxy's declarative
 /// interface — proxies, connections, events, properties, actions, icon, capabilities, web tabs,
 /// commands and conditionals. Shared by [`Director::catalog`], which reads this document from
@@ -251,11 +271,7 @@ pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> Devi
         }
     }
     if let Some(evs) = child(dd, "events") {
-        for e in evs.children().filter(|c| c.has_tag_name("event")) {
-            if let Some(eid) = child_u32(e, "id") {
-                info.events.insert(eid, child_text(e, "name").unwrap_or_default().into());
-            }
-        }
+        info.events = event_names(evs);
     }
     if let Some(props) = child(dd, "config").and_then(|c| child(c, "properties")) {
         for pr in props.children().filter(|c| c.has_tag_name("property")) {
@@ -326,6 +342,22 @@ pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> Devi
         info.conditionals = cs.children().filter(|c| c.has_tag_name("conditional")).map(conditional_def).collect();
     }
     info
+}
+
+/// The events Composer offers on a built-in proxy that its definition leaves out
+/// ([`crate::program::builtin_proxy_events`]), so programming can list, name and check them.
+/// An event the definition does declare keeps its own name.
+pub fn add_builtin_proxy_events(info: &mut DeviceInfo, driver: &str) {
+    let table = crate::program::builtin_proxy_events(driver);
+    for (id, name) in table {
+        info.events.entry(*id).or_insert_with(|| (*name).to_string());
+    }
+    info.events_partial |= !table.is_empty();
+}
+
+/// The driver file a `GetItems` item runs, read as `Project::add_item_tree` reads it.
+fn item_driver_file<'a>(item: roxmltree::Node<'a, '_>) -> &'a str {
+    child(item, "itemdata").and_then(|d| child_text(d, "config_data_file")).or_else(|| child_text(item, "c4i")).unwrap_or_default()
 }
 
 /// Built-in agents' events as the project has them now: (agent, [(event id, name)]).
@@ -447,6 +479,16 @@ impl Director {
         Ok(Self { conn, dialect, info, lua, ui, variables, prop_lists })
     }
 
+    /// Events the driver added with C4:AddEvent. GetItems gives only its static list.
+    pub async fn live_events(&self, device: u32) -> Result<BTreeMap<u32, String>> {
+        let body = self.agent_read(device, "GET_EVENTS", &[]).await?;
+        if body.trim().is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let doc = roxmltree::Document::parse(&body).map_err(ModelError::from)?;
+        Ok(event_names(doc.root_element()))
+    }
+
     /// A device's connections as Director has them now, including the ones its driver adds at
     /// runtime, which `GetItems` (and so [`Self::catalog`]) doesn't list.
     pub async fn live_connections(&self, device: u32) -> Result<Vec<ConnectionDef>> {
@@ -543,7 +585,8 @@ impl Director {
                 }
             }
             let (Some(id), Some(dd)) = (child_u32(item, "id"), child(item, "devicedata")) else { continue };
-            let info = item_info(id, item, dd);
+            let mut info = item_info(id, item, dd);
+            add_builtin_proxy_events(&mut info, item_driver_file(item));
             if cat.room_template.is_none() && child_u32(item, "type") == Some(8) {
                 let itemdata = child(item, "itemdata").map(|n| inner_xml(n, &r.raw)).unwrap_or_default();
                 cat.room_template = Some(format!(
@@ -798,38 +841,7 @@ impl Director {
         let mut applied = Applied::default();
         for call in calls {
             let r = self.conn.call(call).await?;
-            // Agents answer a change they refuse with `<failure>why</failure>` rather than an error.
-            if r.method == "SendToDevice" {
-                if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
-                    return Err(DirectorError::Other(format!("the agent refused it: {why}")));
-                }
-                // What the driver answered (its ExecuteCommand return), for the caller to read.
-                let body = r.body().trim();
-                if !body.is_empty() {
-                    applied.notes.push(body.to_string());
-                }
-            }
-            let doc = r.doc()?;
-            for n in doc.descendants() {
-                if n.has_tag_name("protocol") || n.has_tag_name("proxy") {
-                    if let Some(id) = n.text().and_then(|t| t.trim().parse().ok()) {
-                        applied.created.push(id);
-                    }
-                }
-            }
-            // Director answers an AddCodeItem it won't take (an Else that follows no If, say)
-            // with success and no id, and stores nothing.
-            if r.method == "AddCodeItem" && r.body().trim().parse::<u32>().is_err() {
-                return Err(DirectorError::Other(
-                    "Director didn't add the programming line (it gave no id back); check where it was meant to go".into(),
-                ));
-            }
-            // AddItem answers with the bare new id.
-            if r.method == "AddItem" {
-                if let Ok(id) = r.body().trim().parse() {
-                    applied.created.push(id);
-                }
-            }
+            read_reply(&r, &mut applied)?;
         }
         Ok(applied)
     }
@@ -839,7 +851,7 @@ impl Director {
 // Keep them on the proxy. The physical driver can advertise the same capabilities.
 fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo {
     let mut info = device_info_from_devicedata(id, dd);
-    let driver = child(item, "itemdata").and_then(|d| child_text(d, "config_data_file"));
+    let driver = Some(item_driver_file(item));
     if child_u32(item, "type") != Some(7) {
         return info;
     }
@@ -966,6 +978,44 @@ mod paddle_tests {
     }
 }
 
+/// What a change's reply says: the ids Director gave what it created, a driver's answer, or a
+/// refusal that came back as success.
+fn read_reply(r: &crate::soap::Reply, applied: &mut Applied) -> Result<()> {
+    // Agents answer a change they refuse with `<failure>why</failure>` rather than an error.
+    if r.method == "SendToDevice" {
+        if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
+            return Err(DirectorError::Other(format!("the agent refused it: {why}")));
+        }
+        // What the driver answered (its ExecuteCommand return), for the caller to read.
+        let body = r.body().trim();
+        if !body.is_empty() {
+            applied.notes.push(body.to_string());
+        }
+    }
+    let doc = r.doc()?;
+    for n in doc.descendants() {
+        if n.has_tag_name("protocol") || n.has_tag_name("proxy") {
+            if let Some(id) = n.text().and_then(|t| t.trim().parse().ok()) {
+                applied.created.push(id);
+            }
+        }
+    }
+    // Director answers an AddCodeItem it won't take (an Else that follows no If, say)
+    // with success and no id, and stores nothing.
+    if r.method == "AddCodeItem" && r.body().trim().parse::<u32>().is_err() {
+        return Err(DirectorError::Other(
+            "Director didn't add the programming line (it gave no id back); check where it was meant to go".into(),
+        ));
+    }
+    // AddItem and AddVariable answer with the bare new id.
+    if r.method == "AddItem" || r.method == "AddVariable" {
+        if let Ok(id) = r.body().trim().parse() {
+            applied.created.push(id);
+        }
+    }
+    Ok(())
+}
+
 /// The `<binding>`s of a `GetBindingsByDevice` reply. `provider` 1 is an output.
 pub fn parse_live_connections(root: roxmltree::Node) -> Vec<ConnectionDef> {
     root.descendants()
@@ -991,6 +1041,7 @@ pub fn parse_live_connections(root: roxmltree::Node) -> Vec<ConnectionDef> {
 #[cfg(test)]
 mod live_connection_tests {
     use super::*;
+
 
     #[test]
     fn reads_a_runtime_relay_input() {
@@ -1018,11 +1069,74 @@ pub fn reply_json(body: &str) -> serde_json::Value {
 
 #[cfg(test)]
 mod reply_tests {
-    use super::reply_json;
+    use super::{Applied, read_reply, reply_json};
+
+    #[test]
+    fn new_ids_come_from_the_reply() {
+        // As a 3.4.3 controller answered AddVariable: the new id, bare.
+        let mut a = Applied::default();
+        let r = |method: &str, raw: &str| crate::soap::Reply { method: method.into(), raw: raw.into() };
+        read_reply(&r("AddVariable", r#"<c4soap name="AddVariable" result="1">946</c4soap>"#), &mut a).unwrap();
+        read_reply(&r("RemoveVariable", r#"<c4soap name="RemoveVariable" result="1"/>"#), &mut a).unwrap();
+        assert_eq!(a.created, [946]);
+        assert!(read_reply(&r("AddCodeItem", r#"<c4soap name="AddCodeItem" result="1"></c4soap>"#), &mut a).is_err());
+    }
+
+    #[test]
+    fn reads_one_or_many_runtime_events_by_id() {
+        let parse = |xml: &str| super::event_names(roxmltree::Document::parse(xml).unwrap().root_element());
+        assert_eq!(parse("<events><event><id>10</id><name>Pressed</name></event></events>")[&10], "Pressed");
+        let names = parse("<events><event><id>11</id><name>Upper tap</name><sort_order>-1</sort_order></event>
+            <event><id>12</id><name>Lower tap</name></event></events>");
+        assert_eq!(names[&11], "Upper tap");
+        assert_eq!(names[&12], "Lower tap");
+    }
 
     #[test]
     fn reads_xml_answers_as_json_and_keeps_text() {
         assert_eq!(reply_json("<result><ok>1</ok></result>")["ok"], serde_json::json!("1"));
         assert_eq!(reply_json("plain text"), serde_json::json!("plain text"));
+    }
+}
+
+#[cfg(test)]
+mod builtin_event_tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_proxy_gets_its_events() {
+        // A lock proxy as GetItems has it: no events of its own.
+        let mut info = DeviceInfo { id: 937, ..Default::default() };
+        add_builtin_proxy_events(&mut info, "Lock.c4i");
+        assert_eq!(info.events.len(), 10);
+        assert_eq!(info.events[&1], "Locked");
+        assert_eq!(info.events[&6], "Unlocked Proxy");
+        assert_eq!(info.events[&10], "Battery Critical");
+        assert!(info.events_partial);
+        // A declared event keeps its name; another driver gets nothing.
+        let mut declared = DeviceInfo { events: [(1, "Bolted".to_string())].into(), ..Default::default() };
+        add_builtin_proxy_events(&mut declared, "lock.c4i");
+        assert_eq!(declared.events[&1], "Bolted");
+        let mut other = DeviceInfo::default();
+        add_builtin_proxy_events(&mut other, "light_v2.c4i");
+        assert!(other.events.is_empty());
+        let names = Catalog { devices: [(937, info)].into(), ..Default::default() }.names();
+        assert_eq!(names.event(937, 3), Some("Locked Manually"));
+    }
+
+    #[test]
+    fn an_item_is_keyed_by_its_driver_file() {
+        // As GetItems has them: the proxy names lock.c4i in itemdata, the protocol device its own c4z.
+        let xml = "<items>\
+            <item><id>937</id><itemdata><config_data_file>lock.c4i</config_data_file></itemdata></item>\
+            <item><id>936</id><c4i>openable_lock.c4z</c4i><itemdata/></item>\
+            <item><id>5</id><c4i>Lock.c4i</c4i></item>\
+            </items>";
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let files: Vec<&str> = doc.descendants().filter(|n| n.has_tag_name("item")).map(item_driver_file).collect();
+        assert_eq!(files, ["lock.c4i", "openable_lock.c4z", "Lock.c4i"]);
+        let mut protocol = DeviceInfo::default();
+        add_builtin_proxy_events(&mut protocol, files[1]);
+        assert!(protocol.events.is_empty() && !protocol.events_partial);
     }
 }

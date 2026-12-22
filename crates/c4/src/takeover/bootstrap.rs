@@ -8,10 +8,12 @@
 //! process — which is root. So the bootstrap is:
 //!
 //!   1. the owner signs in with their Control4 account → a short-lived REST token;
-//!   2. find a project item whose driver will run arbitrary Lua (`Data Analytics Agent`
-//!      or `Stations`);
-//!   3. post a `LUA_COMMANDS` call that turns password SSH on — editing `sshd_config` on
-//!      OS 4.2+ (openssh), a no-op on OS 3.x (dropbear already allows it);
+//!   2. list the project's items, preferring those whose `control` is `lua_gen` and
+//!      falling back to every item when the project has no Lua driver;
+//!   3. post a `LUA_COMMANDS` call to every candidate to turn password SSH on - editing
+//!      `sshd_config` on OS 4.2+ (openssh), a no-op on OS 3.x (dropbear already allows it).
+//!      The command goes to every candidate because OS 4.3 sandboxes built-in agents: one
+//!      item accepting the call does not mean its Lua ran;
 //!   4. nudge the daemon (reload openssh, or make sure dropbear is running) so it takes
 //!      effect.
 //!
@@ -34,9 +36,9 @@ use crate::soap::web_tls_config_seen;
 /// owner's — it identifies the client to the controller's auth endpoint.
 pub const APPLICATION_KEY: &str = "78f6791373d61bea49fdb9fb8897f1f3af193f11";
 
-/// Driver/item names whose Lua runtime we can reach to run the bootstrap. These agents are
-/// present on essentially every project and accept `LUA_COMMANDS`.
-pub const WRITABLE_DRIVER_NAMES: &[&str] = &["Data Analytics Agent", "Stations"];
+/// The `control` value of a DriverWorks Lua driver. Its Lua runtime is the preferred way
+/// to run the bootstrap because the built-in agents' Lua can be sandboxed (OS 4.3).
+pub const LUA_DRIVER_CONTROL: &str = "lua_gen";
 
 #[derive(Debug, thiserror::Error)]
 pub enum BootstrapError {
@@ -46,8 +48,10 @@ pub enum BootstrapError {
     SignInRejected { status: u16 },
     #[error("the controller's sign-in reply had no token: {0}")]
     NoToken(String),
-    #[error("no driver on this project can run the bootstrap (looked for {names})")]
-    NoWritableDriver { names: String },
+    #[error("no project items found to run the Lua bootstrap through")]
+    NoWritableDriver,
+    #[error("no driver accepted the Lua SSH bootstrap command ({tried} tried): {last}")]
+    NoDriverAccepted { tried: usize, last: String },
     #[error("controller refused {what}: HTTP {status} {body}")]
     Status { what: String, status: u16, body: String },
     #[error("could not build the TLS client: {0}")]
@@ -135,29 +139,37 @@ pub fn parse_token(body: &str) -> Result<String> {
 #[derive(Deserialize)]
 struct Item {
     id: Option<serde_json::Value>,
-    name: Option<String>,
+    control: Option<String>,
 }
 
-/// The id of the first item whose name is one we can run Lua through.
-pub fn find_writable_driver(items_json: &str) -> Result<String> {
+/// Normalise an item id from the REST reply (a number or a string) to text; empty and null
+/// ids cannot address a command.
+fn item_id(id: serde_json::Value) -> Option<String> {
+    let id = match id {
+        serde_json::Value::String(s) => s,
+        other => other.to_string(),
+    };
+    (!id.is_empty() && id != "null").then_some(id)
+}
+
+/// The project item ids to try running the Lua bootstrap through, in project order: every
+/// item whose `control` is `lua_gen`, or every item when the project has no Lua driver.
+pub fn find_writable_drivers(items_json: &str) -> Result<Vec<String>> {
     let items: Vec<Item> = serde_json::from_str(items_json).unwrap_or_default();
+    let mut lua = Vec::new();
+    let mut all = Vec::new();
     for item in items {
-        if let Some(name) = &item.name {
-            if WRITABLE_DRIVER_NAMES.contains(&name.as_str()) {
-                if let Some(id) = item.id {
-                    // Ids come back as a number or a string; normalise to text.
-                    let id = match id {
-                        serde_json::Value::String(s) => s,
-                        other => other.to_string(),
-                    };
-                    if !id.is_empty() && id != "null" {
-                        return Ok(id);
-                    }
-                }
-            }
+        let Some(id) = item.id.and_then(item_id) else { continue };
+        if item.control.as_deref() == Some(LUA_DRIVER_CONTROL) {
+            lua.push(id.clone());
         }
+        all.push(id);
     }
-    Err(BootstrapError::NoWritableDriver { names: WRITABLE_DRIVER_NAMES.join(", ") })
+    let candidates = if lua.is_empty() { all } else { lua };
+    if candidates.is_empty() {
+        return Err(BootstrapError::NoWritableDriver);
+    }
+    Ok(candidates)
 }
 
 /// A controller reached with the owner's account token, ready to run the bootstrap.
@@ -223,10 +235,10 @@ impl Bootstrap {
         Ok(body)
     }
 
-    /// The id of a project item we can run Lua through.
-    pub async fn writable_driver_id(&self) -> Result<String> {
+    /// The ids of the project items to try running Lua through, preferred first.
+    pub async fn writable_driver_ids(&self) -> Result<Vec<String>> {
         let items = self.get("/api/v1/items", "the item list").await?;
-        find_writable_driver(&items)
+        find_writable_drivers(&items)
     }
 
     /// Run Lua in the Director via driver `id`. The Lua runs as root — the caller is
@@ -261,13 +273,25 @@ impl Bootstrap {
         }
     }
 
-    /// The whole enable: find a Lua-capable driver, turn password SSH on (an `sshd_config`
-    /// edit on openssh, a no-op on dropbear boxes that already allow it), then nudge the
-    /// daemon. Self-detecting, so it works across eras; the caller signs in first, then
-    /// logs in over SSH with a password afterward.
+    /// The whole enable: post the password-SSH edit to every candidate item (an agent can
+    /// accept the call while its sandbox drops the file write), then nudge the daemon.
+    /// Self-detecting, so it works across eras; the caller signs in first, then logs in over
+    /// SSH with a password afterward.
     pub async fn enable_password_ssh(&self) -> Result<()> {
-        let id = self.writable_driver_id().await?;
-        self.run_lua(&id, enable_ssh_lua()).await?;
+        let ids = self.writable_driver_ids().await?;
+        let lua = enable_ssh_lua();
+        let mut accepted = 0usize;
+        let mut last_error = None;
+        for id in &ids {
+            match self.run_lua(id, lua).await {
+                Ok(()) => accepted += 1,
+                Err(e) => last_error = Some(e),
+            }
+        }
+        if accepted == 0 {
+            let last = last_error.map(|e| e.to_string()).unwrap_or_default();
+            return Err(BootstrapError::NoDriverAccepted { tried: ids.len(), last });
+        }
         self.kick_ssh().await;
         Ok(())
     }
@@ -314,25 +338,111 @@ mod tests {
     }
 
     #[test]
-    fn finds_a_writable_driver_by_name() {
+    fn prefers_lua_drivers_over_other_items() {
         let json = r#"[
-            {"id": 42, "name": "Living Room"},
-            {"id": 1327, "name": "Data Analytics Agent"},
-            {"id": 9, "name": "Stations"}
+            {"id": 42, "name": "Living Room", "control": "light_v2"},
+            {"id": 1327, "name": "Data Analytics Agent", "control": "lua_gen"},
+            {"id": 9, "name": "Stations", "control": "lua_gen"}
         ]"#;
-        assert_eq!(find_writable_driver(json).unwrap(), "1327");
+        assert_eq!(find_writable_drivers(json).unwrap(), vec!["1327", "9"]);
+    }
+
+    #[test]
+    fn falls_back_to_every_item_when_no_lua_driver() {
+        let json = r#"[
+            {"id": 42, "name": "Living Room", "control": "light_v2"},
+            {"id": 7, "name": "Thermostat"}
+        ]"#;
+        assert_eq!(find_writable_drivers(json).unwrap(), vec!["42", "7"]);
     }
 
     #[test]
     fn writable_driver_id_may_be_a_string() {
-        let json = r#"[{"id": "uuid-1", "name": "Stations"}]"#;
-        assert_eq!(find_writable_driver(json).unwrap(), "uuid-1");
+        let json = r#"[{"id": "uuid-1", "name": "Stations", "control": "lua_gen"}]"#;
+        assert_eq!(find_writable_drivers(json).unwrap(), vec!["uuid-1"]);
     }
 
     #[test]
-    fn no_writable_driver_is_an_error() {
-        let json = r#"[{"id": 1, "name": "Thermostat"}]"#;
-        assert!(matches!(find_writable_driver(json), Err(BootstrapError::NoWritableDriver { .. })));
+    fn no_items_is_an_error() {
+        assert!(matches!(find_writable_drivers("[]"), Err(BootstrapError::NoWritableDriver)));
+        let json = r#"[{"name": "No id", "control": "lua_gen"}]"#;
+        assert!(matches!(find_writable_drivers(json), Err(BootstrapError::NoWritableDriver)));
+    }
+
+    #[tokio::test]
+    async fn posts_to_every_candidate_even_after_success() {
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let posted = Arc::new(Mutex::new(Vec::new()));
+        let log = posted.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    let end = loop {
+                        let n = match sock.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => n,
+                        };
+                        buf.extend_from_slice(&chunk[..n]);
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break pos + 4;
+                        }
+                    };
+                    let head = String::from_utf8_lossy(&buf[..end]).to_string();
+                    let path = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or_default().to_string();
+                    let body_len = head.lines().find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        if k.eq_ignore_ascii_case("content-length") { v.trim().parse::<usize>().ok() } else { None }
+                    }).unwrap_or(0);
+                    while buf.len() < end + body_len {
+                        let n = match sock.read(&mut chunk).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => n,
+                        };
+                        buf.extend_from_slice(&chunk[..n]);
+                    }
+                    if path.starts_with("/api/v1/items/") && path.ends_with("/commands") {
+                        log.lock().unwrap().push(path.clone());
+                    }
+                    let (status, body) = if path == "/api/v1/items" {
+                        ("200 OK", r#"[{"id": 2, "control": "lua_gen"}, {"id": 3, "control": "lua_gen"}, {"id": 4, "control": "lua_gen"}]"#)
+                    } else if path == "/api/v1/items/2/commands" {
+                        ("500 Internal Server Error", "{}")
+                    } else {
+                        ("200 OK", "{}")
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+
+        let boot = Bootstrap {
+            base: format!("http://{addr}"),
+            http: reqwest::Client::builder().no_proxy().build().unwrap(),
+            token: "test".into(),
+            fingerprint: String::new(),
+        };
+        boot.enable_password_ssh().await.unwrap();
+
+        assert_eq!(
+            *posted.lock().unwrap(),
+            [
+                "/api/v1/items/2/commands",
+                "/api/v1/items/3/commands",
+                "/api/v1/items/4/commands"
+            ]
+        );
     }
 
     #[test]

@@ -6,10 +6,21 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Lighting
+- In Properties, change the four paddle LED colors independently on compatible legacy lights and switches. LED attachment is a separate choice.
+
 ### Updates
 - openComposer checks for a new version when it opens, before you connect, and asks whether to update now, later, or skip that version.
 - After an update, a "What's new" window lists the changes in each version you skipped past.
 - Links in release notes and in the assistant's replies open in your browser instead of inside the app.
+
+### Programming
+- Events a driver adds while running now appear in Design and Programming. You can see their saved actions and add new ones.
+- A lock's events (Locked, Unlocked, Locked/Unlocked Manually, Locked/Unlocked Proxy, Fault, Battery Normal/Warning/Critical) are listed and named on the lock, as in Composer, and you can add programming under them.
+- Show missing button press, release and level change names on legacy lights and switches.
+- Edit single, double and triple taps on the top and bottom paddles of legacy lights and switches with multi-tap support.
+- Light V2 paddles list their push, release, double and triple tap events, so you can program them.
+- Opening an event from Design scrolls its entry into view in Programming, even in a short window.
 
 ### Cameras
 - A camera's Properties now start with its camera settings, as in Composer: address, HTTP, HTTPS and RTSP ports, snapshot refresh, publicly accessible, HTTPS, authentication and aspect ratio. The driver's own properties follow under "Advanced properties".
@@ -18,8 +29,21 @@ What changed in each openComposer release. Every release gets a section here bef
 - **Edit a camera's settings:** address, ports, snapshot refresh, publicly accessible, HTTPS, authentication (type, username, password) and aspect ratio, with **Load defaults** from the camera's driver. One approval for everything you change, and undo puts the old values back (except a password).
 - Snapshots work with cameras that use Digest login, not just Basic.
 
+### Variables
+- **Add and remove project variables** (Boolean, Color, Device, Float, Number, String), as in Composer's Variables view. A new variable's value is checked against its type, and a Number, Float or Boolean starts at 0. A variable that programming still uses can't be removed. Undo works both ways.
+- Programming lists "When the variable … changes" events under Variables with the variable's name, and you can add lines to them.
+
+### Logging
+- The assistant can read a controller's log levels, as Composer's controller Logging tab shows them, and set one, such as Director's log from trace back to debug. Setting one needs your approval and is read back from the controller.
+
 ### macOS
 - macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.
+
+### Connections
+- Devices in the same room now each show their own matching ports, including relay outputs, contact inputs and keypad links.
+
+### Takeover
+- Takeover tries the project's Lua drivers to turn SSH on for Control4 OS 4.3 controllers, where the built-in agents no longer apply the SSH edit.
 
 ## 0.3.11 — 2026-12-13
 
@@ -28,11 +52,6 @@ What changed in each openComposer release. Every release gets a section here bef
 - The room preview now draws the room the way a navigator does: its wallpaper, the menus the controller hands out, and each menu's devices. Click a tile to jump to that menu.
 - **Wallpapers:** pick one of Control4's wallpapers or your own images, add a new image (cropped to 1920×1080 for you), preview the room with it, and delete images you no longer need. Every change goes through approvals and can be undone.
 - Rooms without properties no longer show an empty Properties tab.
-
-### Programming
-- Opening an event from Design scrolls its entry into view in Programming, even in a short window.
-- Show missing button press, release and level change names on legacy lights and switches.
-- Edit single, double and triple taps on the top and bottom paddles of legacy lights and switches with multi-tap support.
 
 ### Zigbee
 - **Network → Zigbee** now covers every Zigbee mesh in the project, not just the primary controller's.

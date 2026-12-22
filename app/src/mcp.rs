@@ -106,7 +106,8 @@ impl OpenComposerMcp {
         self.run("list_connections", s, actions::connections(&self.app, a)).await
     }
 
-    #[tool(description = "Programming: each event and the lines of code under it, optionally for one device or agent.",
+    #[tool(description = "Programming: each event and the lines of code under it, optionally for one device or agent. \
+        A project variable's \"When the variable … changes\" event is listed under device 100001 (Variables) with event = the variable's id.",
         annotations(read_only_hint = true))]
     async fn get_programming(&self, Parameters(a): Parameters<ProgrammingArgs>) -> Result<CallToolResult, McpError> {
         self.run("get_programming", format!("{:?}", a.device), actions::programming(&self.app, a)).await
@@ -209,14 +210,16 @@ impl OpenComposerMcp {
 
     #[tool(description = "Change the project. Give an ordered list of ops (add_device, add_room, add_location (site/building/floor), remove_item, rename_item, \
         move_item, add_connection, remove_connection, add_network_binding, remove_network_binding, set_property, run_action, add_code, remove_code, add_conditional, add_else, add_control, add_variable_command, move_code, set_code_enabled, \
-        add_schedule_entry, modify_schedule_entry, remove_schedule_entry, and for other built-in agents (ids and current settings from agent_view): \
+        add_schedule_entry, modify_schedule_entry, remove_schedule_entry, add_variable {name, type: boolean|color|device|float|number|string, value?} \
+        (a project variable; its new id comes back in created_item_ids), remove_variable {id} (refused while programming uses it), and for other built-in agents (ids and current settings from agent_view): \
         add_lighting_scene, rename_lighting_scene, remove_lighting_scene, set_scene_light, remove_scene_light, add_announcement, modify_announcement, \
         remove_announcement, add_wake_sleep_room, modify_wake_sleep_room, remove_wake_sleep_room, add/modify/remove_push_notification, \
         add/modify/remove_email_template, keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
         in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), and zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}). \
-        For add_code take the event id from the device's events and the command from the target's commands (both in get_item). \
+        For add_code take the event id from the device's events and the command from the target's commands (both in get_item); \
+        for \"When the variable … changes\", device is 100001 and event is the variable's id (get_variables). \
         Programming: lines go at `before` (a line id, 0 = the end) under `parent` (an If/While/Else id, 0 = top level). add_conditional adds an If (`loop`: true for a While) \
         testing a device conditional (`{type: device, target, name, logic, params}` from the target's `conditionals` in get_item) or a variable \
         (`{type: variable, variable: {device, id}, logic, value | other}` from get_variables); add_else puts an Else right after an If (parent = the If's parent, before = the line after it); \
@@ -322,6 +325,16 @@ impl OpenComposerMcp {
         self.run("start_os_update", s, actions::start_os_update(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "The controller's log levels, as Composer's controller Logging tab shows them: every logger \
+        (name, type, level, set or defaulted, destination), or one `logger`'s rows. With `level`, sets that logger \
+        (needs approval; takes effect at once, changes no project data). `director` is Director's log; \
+        `driver_debug_nl` is drivers' debug output. Trace makes Director's log roll over within minutes.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn log_level(&self, Parameters(a): Parameters<LogLevelArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} {}", a.logger.clone().unwrap_or_default(), a.level.clone().unwrap_or_default()).trim().to_string();
+        self.run("log_level", s, actions::log_level(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
         annotations(read_only_hint = true))]
     async fn library_drivers(&self) -> Result<CallToolResult, McpError> {
@@ -424,6 +437,14 @@ impl OpenComposerMcp {
         let s = format!("camera #{}", a.id);
         let f = async move { crate::cameras::camera(&self.app, a).await.map(|mut v| { crate::cameras::hide_passwords(&mut v); v }) };
         self.run("camera", s, f).await
+    }
+
+    #[tool(description = "Set legacy switch or dimmer paddle LEDs in one approval. Read light_leds on the physical device with get_item first. \
+        Give the device or light proxy id and only the colors to change (six RGB hex digits). Set attached only when explicitly requested. \
+        This does not operate the load. Recheck the device colors with get_item after applying. Attachment has no color-variable readback.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_light_leds(&self, Parameters(a): Parameters<crate::light_leds::LightLedArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_light_leds", format!("#{}", a.id), crate::light_leds::set_light_leds(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \

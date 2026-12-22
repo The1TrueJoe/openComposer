@@ -21,6 +21,7 @@ type SharedEmitter = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
 /// How often a session in use re-reads its project in the background, to notice changes made
 /// elsewhere (Composer, a touchscreen, another openComposer).
+const LIVE_EVENTS_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// A session nobody has read from for this long isn't watched: no Uploads while idle.
 const WATCH_IDLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -48,8 +49,9 @@ pub struct App {
 pub struct Session {
     pub id: String,
     pub director: Director,
-    /// The project as last read, kept in memory: reads are served from it at once, and the
-    /// watcher (`Session::watch`) replaces it when the Director's copy changes.
+    /// Only the desktop has a listener for project changes.
+    watched: bool,
+    /// Headless readers refresh this copy on demand.
     snapshot: tokio::sync::RwLock<Option<(Instant, Arc<Snapshot>)>>,
     catalog: tokio::sync::RwLock<Option<Arc<Catalog>>>,
     /// When something last read the project; the watcher sleeps while this is old.
@@ -235,7 +237,9 @@ impl App {
                 }
             })?;
         }
+        let emit = self.emitter.get();
         let s = Arc::new(Session {
+            watched: emit.is_some(),
             id: saved.id.clone(),
             director,
             snapshot: Default::default(),
@@ -246,7 +250,9 @@ impl App {
             broker: Default::default(),
             icons: Default::default(),
         });
-        tokio::spawn(Session::watch(Arc::downgrade(&s), self.emitter.get().cloned()));
+        if let Some(emit) = emit {
+            tokio::spawn(Session::watch(Arc::downgrade(&s), emit.clone()));
+        }
         sessions.insert(saved.id.clone(), s.clone());
         drop(sessions);
         self.emit("director", serde_json::json!({ "id": saved.id, "connected": true, "info": s.director.info }));
@@ -306,6 +312,34 @@ impl App {
         Ok(b)
     }
 
+    /// The controller's loggers (all, or one name's rows), from its system manager.
+    pub async fn loggers(&self, s: &Session, name: Option<&str>) -> AppResult<Vec<c4::sysman::Logger>> {
+        let (host, identity, pin) = self.sysman_target(s).await?;
+        c4::sysman::loggers(&host, &identity, pin.as_deref(), name).await.map_err(|e| AppError::Other(e.to_string()))
+    }
+
+    /// Set a logger's level and return its rows as read back. Only approvals call this.
+    pub async fn set_log_level(&self, s: &Session, name: &str, level: &str) -> AppResult<Vec<c4::sysman::Logger>> {
+        let (host, identity, pin) = self.sysman_target(s).await?;
+        c4::sysman::set_level(&host, &identity, pin.as_deref(), name, level).await.map_err(|e| AppError::Other(e.to_string()))
+    }
+
+    /// Where the controller's system manager is and how to reach it: the Director's own host,
+    /// with the Director's identity, pinned to the certificate the live Director connection
+    /// presented (the system manager presents the same one).
+    async fn sysman_target(&self, s: &Session) -> AppResult<(String, c4::Identity, Option<String>)> {
+        let saved = self.resolve_director(Some(&s.id))?;
+        let (host, port) = c4::soap::split_addr(&saved.host, 0);
+        // A forwarded Director's port leads only to Director; the system manager isn't there.
+        if port != 0 {
+            return Err(AppError::Other(format!(
+                "{} is reached through a forwarded port ({}), so its system manager (port {}) can't be; log levels need the controller's own address",
+                saved.name, saved.host, c4::sysman::PORT
+            )));
+        }
+        Ok((host, self.identity_for_use().await?, Some(s.director.info.server_fingerprint.clone())))
+    }
+
     pub fn ensure_writable(&self, saved: &SavedDirector) -> AppResult<()> {
         match saved.mode {
             AccessMode::ReadOnly => Err(AppError::ReadOnly(saved.name.clone())),
@@ -338,13 +372,18 @@ impl App {
 }
 
 impl Session {
-    /// The project. Served from memory when there is a copy (the watcher keeps it current);
-    /// `refresh` reads it from the Director now — before and after a write, where only the
-    /// Director's own copy will do.
+    fn reuse_snapshot(watched: bool, refresh: bool, age: std::time::Duration) -> bool {
+        !refresh && (watched || age < WATCH_EVERY)
+    }
+
+    /// Desktop reads rely on the watcher. Headless reads fetch an expired copy only
+    /// when requested. Writes always request a fresh snapshot.
     pub async fn snapshot(&self, refresh: bool) -> AppResult<Arc<Snapshot>> {
-        *self.last_read.lock().unwrap() = Instant::now();
-        if !refresh {
-            if let Some((_, s)) = self.snapshot.read().await.as_ref() {
+        if self.watched {
+            *self.last_read.lock().unwrap() = Instant::now();
+        }
+        if let Some((at, s)) = self.snapshot.read().await.as_ref() {
+            if Self::reuse_snapshot(self.watched, refresh, at.elapsed()) {
                 return Ok(s.clone());
             }
         }
@@ -357,14 +396,23 @@ impl Session {
             }
         }
         let s = Arc::new(self.director.snapshot().await?);
-        *self.snapshot.write().await = Some((Instant::now(), s.clone()));
+        self.store_snapshot(s.clone()).await;
         Ok(s)
+    }
+
+    async fn store_snapshot(&self, new: Arc<Snapshot>) {
+        let mut cached = self.snapshot.write().await;
+        if cached.as_ref().is_some_and(|(_, old)| new.project.items.keys().ne(old.project.items.keys())) {
+            // New or removed items need their driver definitions on the next read.
+            *self.catalog.write().await = None;
+        }
+        *cached = Some((Instant::now(), new));
     }
 
     /// Re-reads the project every `WATCH_EVERY` while the session is in use and, when the
     /// Director's copy differs from ours, swaps it in and tells the UI (`project-changed`), so
     /// changes made elsewhere show up without every click waiting on an Upload.
-    async fn watch(me: std::sync::Weak<Session>, emit: Option<SharedEmitter>) {
+    async fn watch(me: std::sync::Weak<Session>, emit: SharedEmitter) {
         loop {
             tokio::time::sleep(WATCH_EVERY).await;
             let Some(s) = me.upgrade() else { return };
@@ -383,18 +431,11 @@ impl Session {
             }
             let Ok(new) = s.director.snapshot().await else { continue };
             let changed = without_ciphertext(&new.xml) != without_ciphertext(&old.xml);
-            let items_changed = changed && new.project.items.keys().ne(old.project.items.keys());
-            *s.snapshot.write().await = Some((Instant::now(), Arc::new(new)));
+            s.store_snapshot(Arc::new(new)).await;
             drop(_one);
-            if items_changed {
-                // New or removed items need their driver definitions: re-read on next use.
-                *s.catalog.write().await = None;
-            }
             if changed {
                 tracing::info!("project on {} changed outside openComposer; reloaded", s.id);
-                if let Some(f) = &emit {
-                    f("project-changed", serde_json::json!({ "director": s.id, "source": "watch" }));
-                }
+                emit("project-changed", serde_json::json!({ "director": s.id, "source": "watch" }));
             }
         }
     }
@@ -419,6 +460,23 @@ impl Session {
         };
         *self.catalog.write().await = Some(c.clone());
         Ok(c)
+    }
+
+    /// A proxy can echo its parent's GET_EVENTS. Read only devices and agents.
+    /// Overlay them for this request so a deleted event never sticks in the cached catalog.
+    pub async fn with_live_events(&self, mut cat: Arc<Catalog>, p: &c4::Project, devices: impl IntoIterator<Item = u32>) -> Arc<Catalog> {
+        use c4::model::ItemKind;
+        for id in devices.into_iter().collect::<std::collections::BTreeSet<_>>() {
+            if !p.items.get(&id).is_some_and(|i| matches!(i.kind, ItemKind::Device | ItemKind::Agent)) {
+                continue;
+            }
+            // A driver that doesn't answer mustn't hold up the read.
+            let Ok(Ok(events)) = tokio::time::timeout(LIVE_EVENTS_WAIT, self.director.live_events(id)).await else { continue };
+            if !events.is_empty() {
+                Arc::make_mut(&mut cat).add_runtime_events(id, events);
+            }
+        }
+        cat
     }
 
     pub async fn names(&self) -> AppResult<Names> {
@@ -456,7 +514,17 @@ fn without_ciphertext(xml: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::without_ciphertext;
+    use super::{without_ciphertext, Session, WATCH_EVERY};
+
+    #[test]
+    fn headless_reads_expire_without_background_uploads() {
+        assert!(Session::reuse_snapshot(false, false, std::time::Duration::ZERO));
+        assert!(!Session::reuse_snapshot(false, false, WATCH_EVERY));
+        assert!(Session::reuse_snapshot(true, false, WATCH_EVERY));
+        for watched in [false, true] {
+            assert!(!Session::reuse_snapshot(watched, true, std::time::Duration::ZERO));
+        }
+    }
 
     #[test]
     fn ignores_reencrypted_values() {
