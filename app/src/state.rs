@@ -311,6 +311,34 @@ impl App {
         Ok(b)
     }
 
+    /// The controller's loggers (all, or one name's rows), from its system manager.
+    pub async fn loggers(&self, s: &Session, name: Option<&str>) -> AppResult<Vec<c4::sysman::Logger>> {
+        let (host, identity, pin) = self.sysman_target(s).await?;
+        c4::sysman::loggers(&host, &identity, pin.as_deref(), name).await.map_err(|e| AppError::Other(e.to_string()))
+    }
+
+    /// Set a logger's level and return its rows as read back. Only approvals call this.
+    pub async fn set_log_level(&self, s: &Session, name: &str, level: &str) -> AppResult<Vec<c4::sysman::Logger>> {
+        let (host, identity, pin) = self.sysman_target(s).await?;
+        c4::sysman::set_level(&host, &identity, pin.as_deref(), name, level).await.map_err(|e| AppError::Other(e.to_string()))
+    }
+
+    /// Where the controller's system manager is and how to reach it: the Director's own host,
+    /// with the Director's identity, pinned to the certificate the live Director connection
+    /// presented (the system manager presents the same one).
+    async fn sysman_target(&self, s: &Session) -> AppResult<(String, c4::Identity, Option<String>)> {
+        let saved = self.resolve_director(Some(&s.id))?;
+        let (host, port) = c4::soap::split_addr(&saved.host, 0);
+        // A forwarded Director's port leads only to Director; the system manager isn't there.
+        if port != 0 {
+            return Err(AppError::Other(format!(
+                "{} is reached through a forwarded port ({}), so its system manager (port {}) can't be; log levels need the controller's own address",
+                saved.name, saved.host, c4::sysman::PORT
+            )));
+        }
+        Ok((host, self.identity_for_use().await?, Some(s.director.info.server_fingerprint.clone())))
+    }
+
     pub fn ensure_writable(&self, saved: &SavedDirector) -> AppResult<()> {
         match saved.mode {
             AccessMode::ReadOnly => Err(AppError::ReadOnly(saved.name.clone())),

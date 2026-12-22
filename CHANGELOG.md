@@ -18,6 +18,9 @@ What changed in each openComposer release. Every release gets a section here bef
 - **Edit a camera's settings:** address, ports, snapshot refresh, publicly accessible, HTTPS, authentication (type, username, password) and aspect ratio, with **Load defaults** from the camera's driver. One approval for everything you change, and undo puts the old values back (except a password).
 - Snapshots work with cameras that use Digest login, not just Basic.
 
+### Logging
+- The assistant can read a controller's log levels, as Composer's controller Logging tab shows them, and set one, such as Director's log from trace back to debug. Setting one needs your approval and is read back from the controller.
+
 ### macOS
 - macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.
 
