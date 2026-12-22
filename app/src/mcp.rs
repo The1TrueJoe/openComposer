@@ -436,6 +436,14 @@ impl OpenComposerMcp {
         self.run("camera", s, f).await
     }
 
+    #[tool(description = "Set legacy switch or dimmer paddle LEDs in one approval. Read light_leds on the physical device with get_item first. \
+        Give the device or light proxy id and only the colors to change (six RGB hex digits). Set attached only when explicitly requested. \
+        This does not operate the load. Recheck the device colors with get_item after applying. Attachment has no color-variable readback.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_light_leds(&self, Parameters(a): Parameters<crate::light_leds::LightLedArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_light_leds", format!("#{}", a.id), crate::light_leds::set_light_leds(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \
         https_port, rtsp_port (only for a camera with H.264), snapshot_refresh_rate (seconds), publicly_accessible, \
         use_https, authentication_required (True/False), authentication_type (BASIC or DIGEST), username, password, \

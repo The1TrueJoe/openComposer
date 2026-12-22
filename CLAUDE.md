@@ -76,6 +76,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
   evaluation. Proxy event names (e.g. a light's PUSH) come from Control4's built-in proxy
   definitions, which `GetItems` leaves unnamed. Z-Wave edits not captured.
+- Paddle LEDs (`app/src/light_leds.rs`): colors are `SET_{TOP,BOTTOM}_LED_{ON,OFF}` and
+  attachment `SET_LED_ATTACHED`, sent to the physical driver as `SendCommand`, so there's no
+  undo. Seen on hardware: one switch color set and restored. Not tried: dimmer writes and
+  `SET_LED_ATTACHED`.
 - Codex agent path is unverified (no Codex on the dev machine).
 - Identify (`add_network_binding`) after `add_device` is accepted by Director but didn't bind
   the WB-300 in a test; unverified until checked against a real discovered device.
