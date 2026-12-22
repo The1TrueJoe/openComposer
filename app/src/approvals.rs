@@ -281,6 +281,7 @@ async fn propose_with(
     check_properties(&ops, &catalog, &base)?;
     check_actions(&ops, &catalog, &base)?;
     check_code(&ops, &catalog, &base)?;
+    c4::ops::check_new_variable_refs(&ops, &base).map_err(AppError::Other)?;
     check_drivers(app, &session, &ops).await?;
     check_keypads(&session, &ops, &base).await?;
     let names = catalog.names();

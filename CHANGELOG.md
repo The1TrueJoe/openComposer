@@ -24,6 +24,10 @@ What changed in each openComposer release. Every release gets a section here bef
 - **Edit a camera's settings:** address, ports, snapshot refresh, publicly accessible, HTTPS, authentication (type, username, password) and aspect ratio, with **Load defaults** from the camera's driver. One approval for everything you change, and undo puts the old values back (except a password).
 - Snapshots work with cameras that use Digest login, not just Basic.
 
+### Variables
+- **Add and remove project variables** (Boolean, Color, Device, Float, Number, String), as in Composer's Variables view. A new variable's value is checked against its type, and a Number, Float or Boolean starts at 0. A variable that programming still uses can't be removed. Undo works both ways.
+- Programming lists "When the variable … changes" events under Variables with the variable's name, and you can add lines to them.
+
 ### Programming
 - A lock's events (Locked, Unlocked, Locked/Unlocked Manually, Locked/Unlocked Proxy, Fault, Battery Normal/Warning/Critical) are listed and named on the lock, as in Composer, and you can add programming under them.
 

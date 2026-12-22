@@ -210,6 +210,95 @@ pub mod var_type {
     }
 }
 
+/// The types Composer offers for a new project variable. Director stores whatever `type` it
+/// is sent (99 included, checked on a 3.4.3 controller), so only these are let through.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VariableKind {
+    Boolean,
+    Color,
+    Device,
+    Float,
+    Number,
+    String,
+}
+
+impl VariableKind {
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Boolean => var_type::BOOLEAN,
+            Self::Color => 15,
+            Self::Device => 14,
+            Self::Float => var_type::FLOAT,
+            Self::Number => var_type::NUMBER,
+            Self::String => var_type::STRING,
+        }
+    }
+
+    pub fn from_code(t: u32) -> Option<Self> {
+        [Self::Boolean, Self::Color, Self::Device, Self::Float, Self::Number, Self::String].into_iter().find(|k| k.code() == t)
+    }
+
+    /// The value a new variable starts with, checked against its type. Without one, a
+    /// Number, Float or Boolean starts at 0 (what the project stores for one Composer made;
+    /// never empty: Director stores an empty Number, and Composer's Variables view then
+    /// fails to show the list) and the rest empty. Color and Device values have a format of their own we haven't
+    /// seen stored, so they start empty and take no value here.
+    pub fn initial_value(self, value: Option<&str>) -> Result<String, String> {
+        let v = value.map(str::trim);
+        match (self, v) {
+            (Self::String, _) => Ok(value.unwrap_or_default().to_string()),
+            (Self::Number | Self::Float | Self::Boolean, None | Some("")) => Ok("0".into()),
+            // The same check as a line that sets or tests one (`variable_value`).
+            (Self::Number | Self::Float | Self::Boolean, Some(v)) => variable_value(self.code(), v),
+            (Self::Color | Self::Device, None | Some("")) => Ok(String::new()),
+            (Self::Color | Self::Device, Some(_)) => {
+                Err(format!("a new {} variable starts empty; set its value afterwards", var_type::label(self.code())))
+            }
+        }
+    }
+}
+
+/// Where programming uses a variable: lines under its own change event, and lines elsewhere
+/// that test or set it, on either side of a comparison or a copy. Each as `(device, event)`.
+/// A line is found by its `#!` template (`VNAME:d,v`, `COMP_VNAME` included), or by its
+/// `cmdcond`, for lines whose text was given by the caller or predates the templates: the
+/// variable it acts on (`owneridtype="variable" owneriditem="v"`, filed under the variable's
+/// device) or the one it compares or copies from (`deviceid`/`variableid` params).
+pub fn variable_uses(p: &Project, v: VarRef) -> Vec<(u32, u32)> {
+    let named = [format!("VNAME:{},{}", v.device, v.id), format!("VAR:{},{}", v.device, v.id)];
+    let param = format!(r#"<param name="deviceid" type="int">{}</param><param name="variableid" type="int">{}</param>"#, v.device, v.id);
+    // The closing quote ends the id, so 946 doesn't match 9460.
+    let owner = format!(r#"owneridtype="variable" owneriditem="{}""#, v.id);
+    let uses = |lines: &[CodeItem]| -> bool {
+        fn walk(lines: &[CodeItem], hit: &dyn Fn(&CodeItem) -> bool) -> bool {
+            lines.iter().any(|l| hit(l) || walk(&l.children, hit))
+        }
+        walk(lines, &|l: &CodeItem| {
+            let ends = |s: &str| l.display.match_indices(s).any(|(i, _)| !l.display[i + s.len()..].starts_with(|c: char| c.is_ascii_digit()));
+            named.iter().any(|n| ends(n)) || l.cmdcond.contains(&param) || (l.device == v.device && l.cmdcond.contains(&owner))
+        })
+    };
+    let mut out = Vec::new();
+    for (k, code) in &p.programming {
+        let Some((d, e)) = k.split_once(':').and_then(|(d, e)| Some((d.parse().ok()?, e.parse().ok()?))) else { continue };
+        let own = d == v.device && e == v.id && !code.is_empty();
+        if own || uses(code) {
+            out.push((d, e));
+        }
+    }
+    out
+}
+
+/// What a project variable's change event is called (its event id is the variable's id).
+pub fn variable_event_name(p: &Project, device: u32, event: u32) -> Option<String> {
+    if device != VARIABLES_AGENT {
+        return None;
+    }
+    let v = p.variables.iter().find(|v| v.device == device && v.id == event)?;
+    Some(format!("When the variable {} changes", v.name))
+}
+
 // ---- driver conditionals -------------------------------------------------------------------
 
 /// What a conditional takes in programming: the comparisons on offer and its parameters.
@@ -748,7 +837,7 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
                             *value = None;
                         }
                         (None, Some(val)) => {
-                            *val = normalize(v.var_type, val)?;
+                            *val = variable_value(v.var_type, val)?;
                             if v.var_type == var_type::BOOLEAN && *logic == Logic::NotEqual {
                                 // Composer offers "is True" / "is False" only.
                                 *val = if val == "1" { "0".into() } else { "1".into() };
@@ -779,11 +868,11 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
                     return Err(format!("arithmetic needs a Number or Float; “{}” is a {}", v.name, var_type::label(v.var_type)));
                 }
                 VarAction::Set { value } | VarAction::Add { value } | VarAction::Subtract { value } | VarAction::Multiply { value } | VarAction::Divide { value } => {
-                    *value = normalize(v.var_type, value)?;
+                    *value = variable_value(v.var_type, value)?;
                 }
                 VarAction::Random { min, max } => {
-                    *min = normalize(v.var_type, min)?;
-                    *max = normalize(v.var_type, max)?;
+                    *min = variable_value(v.var_type, min)?;
+                    *max = variable_value(v.var_type, max)?;
                 }
                 VarAction::Copy { from } => {
                     find_var(p, from)?;
@@ -834,17 +923,30 @@ fn find_var<'a>(p: &'a Project, r: &VarRef) -> Result<&'a crate::model::Variable
         .ok_or_else(|| format!("{} has no variable #{} (get_variables lists them)", p.name_of(r.device), r.id))
 }
 
-/// A value as Director wants it for a variable of type `t`: Booleans as 1/0, numbers parsed.
-fn normalize(t: u32, v: &str) -> Result<String, String> {
+/// A value as Director wants it for a variable of type `t`, checked and written back in one
+/// form: Booleans as 1/0, a Number as a 32-bit whole number, a Float as a finite number in
+/// plain decimal ("+.5" → "0.5", "1e3" → "1000"). Composer reads a Number's value as a 32-bit
+/// integer and its Variables view fails on anything else, so a value that wouldn't fit is
+/// refused here, whether it is a new variable's or one a line sets or tests. Other types'
+/// values pass as given, trimmed.
+pub fn variable_value(t: u32, v: &str) -> Result<String, String> {
     let v = v.trim();
     match t {
         var_type::BOOLEAN => match v.to_ascii_lowercase().as_str() {
             "1" | "true" | "on" | "yes" => Ok("1".into()),
             "0" | "false" | "off" | "no" => Ok("0".into()),
-            _ => Err(format!("“{v}” isn't true or false")),
+            _ => Err(format!("a Boolean value is true or false (1 or 0), not “{v}”")),
         },
-        var_type::NUMBER => v.parse::<i64>().map(|n| n.to_string()).map_err(|_| format!("“{v}” isn't a whole number")),
-        var_type::FLOAT => v.parse::<f64>().map(|_| v.to_string()).map_err(|_| format!("“{v}” isn't a number")),
+        var_type::NUMBER => v
+            .parse::<i32>()
+            .map(|n| n.to_string())
+            .map_err(|_| format!("a Number value is a whole number from {} to {}, not “{v}”", i32::MIN, i32::MAX)),
+        var_type::FLOAT => v
+            .parse::<f64>()
+            .ok()
+            .filter(|f| f.is_finite())
+            .map(|f| f.to_string())
+            .ok_or_else(|| format!("a Float value is a number, not “{v}”")),
         _ => Ok(v.to_string()),
     }
 }

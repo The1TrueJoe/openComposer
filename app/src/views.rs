@@ -439,6 +439,13 @@ pub fn programming(p: &Project, cat: &Catalog, device: Option<u32>) -> Value {
             }
             let mut lines = Vec::new();
             code_lines(p, code, 0, &mut lines);
+            // A project variable's change event: owned by the Variables agent (no item) and
+            // numbered by the variable, so neither the catalog nor the items name it.
+            if d == c4::program::VARIABLES_AGENT && p.item(d).is_none() {
+                let name = c4::program::variable_event_name(p, d, e);
+                return Some(json!({ "device": { "id": d, "name": "Variables", "kind": "agent" }, "event": e, "event_name": name,
+                    "variable": { "device": d, "id": e }, "lines": lines }));
+            }
             Some(json!({ "device": short_item(p, d), "event": e, "event_name": names.event(d, e), "lines": lines }))
         })
         .collect();
@@ -447,6 +454,34 @@ pub fn programming(p: &Project, cat: &Catalog, device: Option<u32>) -> Value {
 
 pub fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A project variable's change event, as Composer stored one on a 3.4.3 controller: the
+    /// Variables agent isn't an item, so it is named here, with the variable.
+    #[test]
+    fn a_variable_change_event_is_named() {
+        let mut p = Project::parse(include_str!("../../crates/c4/tests/fixtures/sample-project.xml")).unwrap();
+        p.variables.push(c4::model::Variable {
+            device: 100001, id: 945, name: "LockTest.".into(), var_type: 2, readonly: false, hidden: false,
+            description: String::new(), value: "0".into(),
+        });
+        let op = c4::Op::AddCode {
+            device: 100001, event: 945, parent: 0, before: 0, target: 21, command: "OPEN".into(), params: vec![],
+            display: "Lock the NAME".into(),
+        };
+        op.predict(&mut p, &mut Default::default()).unwrap();
+        let v = programming(&p, &Catalog::default(), Some(100001));
+        let ev = &v["events"][0];
+        assert_eq!(ev["device"]["name"], "Variables");
+        assert_eq!(ev["event"], 945);
+        assert_eq!(ev["event_name"], "When the variable LockTest. changes");
+        assert_eq!(ev["variable"]["id"], 945);
+        assert_eq!(ev["lines"].as_array().unwrap().len(), 1);
+    }
 }
 
 #[cfg(test)]
