@@ -65,7 +65,7 @@ pub struct ButtonLed {
     pub button: u32,
     pub on_color: String,
     pub off_color: String,
-    /// The color the LED was last set to; none until the keypad has set one.
+    /// The color the driver last recorded, which the LED can differ from; none until it has one.
     pub current_color: Option<String>,
     pub follow_bound_color: bool,
 }

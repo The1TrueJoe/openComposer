@@ -3,10 +3,10 @@
 //! `keypad_proxy`, so `keypad_buttons` can't read them. They keep the settings in their item's
 //! saved state, and Composer changes each one with its own command to the keypad.
 //!
-//! What it is not: turning an LED on or off. The keypad does that itself, from its button link or
-//! from a write to its `LED_<n>_STATE` variable. That variable can disagree with the LED: on one
-//! keypad it read off while the keypad showed, and had saved as current, its on color. So the
-//! saved current color is what's reported here.
+//! What it is not: turning an LED on or off. Only the button's link does that. A write to the
+//! `LED_<n>_STATE` variable changes the state and current color the driver reports, but sends the
+//! keypad nothing, as the Zigbee log of a real one showed. So the current color reported here is
+//! what the driver last recorded, and the LED can differ. Colors do reach the keypad.
 //!
 //! Seen on a two-button keypad without hardware (OS 3.4.3): with Follow Bound Color on, colors
 //! from the button's link replace these; with it off they are ignored, but the link still turns
