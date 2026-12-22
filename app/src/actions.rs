@@ -316,7 +316,13 @@ pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     if let Ok(live) = s.director.live_variables(a.id).await {
         p.add_runtime_variables(live);
     }
-    views::item(&p, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))
+    let mut item = views::item(&p, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))?;
+    // An older keypad's LEDs are in its saved state, which changes without a project change.
+    if crate::keypad_leds::is_keypad(&p, a.id) {
+        let state = s.director.item_state(a.id).await.ok().flatten();
+        item["keypad_leds"] = json!(state.as_deref().and_then(c4::keypad::parse_button_leds));
+    }
+    Ok(item)
 }
 
 pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value> {

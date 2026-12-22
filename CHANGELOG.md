@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Lighting
+- Assistants can read and change the button LEDs on Control4's older keypads: on color, off color and Follow Bound Color.
+
 ## 0.3.12 — 2026-12-22
 
 ### Connecting

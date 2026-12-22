@@ -58,6 +58,48 @@ impl KeypadButton {
     }
 }
 
+/// A button's LED on one of the older keypads (`control4_keypad_kpz-*.c4i`), which have no
+/// `keypad_proxy` and keep these settings in their item's saved state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ButtonLed {
+    pub button: u32,
+    pub on_color: String,
+    pub off_color: String,
+    /// The color the LED was last set to; none until the keypad has set one.
+    pub current_color: Option<String>,
+    pub follow_bound_color: bool,
+}
+
+/// The buttons in a keypad's saved state. `None` when any of them is missing a setting, so a
+/// layout this doesn't know is never shown, or changed, on a guess.
+pub fn parse_button_leds(state: &str) -> Option<Vec<ButtonLed>> {
+    let doc = roxmltree::Document::parse(state).ok()?;
+    let root = doc.root_element();
+    if !root.has_tag_name("ButtonSaveData") {
+        return None;
+    }
+    let buttons = root
+        .descendants()
+        .filter(|n| n.has_tag_name("ButtonInfo"))
+        .map(|n| {
+            let text = |tag: &str| n.children().find(|c| c.has_tag_name(tag)).and_then(|c| c.text()).map(str::trim);
+            let rgb = |tag: &str| color(text(tag)?).ok();
+            Some(ButtonLed {
+                button: text("ButtonNum")?.parse().ok()?,
+                on_color: rgb("LedOnColor")?,
+                off_color: rgb("LedOffColor")?,
+                current_color: rgb("LedCurColor"),
+                follow_bound_color: match text("FollowBoundColor")? {
+                    "True" => true,
+                    "False" => false,
+                    _ => return None,
+                },
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (!buttons.is_empty()).then_some(buttons)
+}
+
 /// When a button's LED lights: the keypad's own names for them.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -330,6 +372,34 @@ pub fn parse_buttons(xml: &str) -> Option<Vec<KeypadButton>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A two-button keypad's saved state on a controller. Button 2 was never lit.
+    const STATE: &str = "<ButtonSaveData><KPDVersion>1.0.0.1</KPDVersion><ButtonsInfo>\
+        <ButtonInfo><ButtonNum>0</ButtonNum><LedOnColor>000058</LedOnColor><LedOffColor>000000</LedOffColor>\
+        <LedCurColor>000058</LedCurColor><ManagedFlag>False</ManagedFlag><CurState>False</CurState>\
+        <LedSetColor>False</LedSetColor><FollowBoundColor>False</FollowBoundColor></ButtonInfo>\
+        <ButtonInfo><ButtonNum>2</ButtonNum><LedOnColor>b00000</LedOnColor><LedOffColor>0000b0</LedOffColor>\
+        <LedCurColor></LedCurColor><ManagedFlag>True</ManagedFlag><CurState>False</CurState>\
+        <LedSetColor>False</LedSetColor><FollowBoundColor>True</FollowBoundColor></ButtonInfo>\
+        </ButtonsInfo></ButtonSaveData>";
+
+    #[test]
+    fn reads_each_button_and_refuses_a_state_it_does_not_know() {
+        let b = parse_button_leds(STATE).unwrap();
+        assert_eq!(serde_json::to_value(&b).unwrap(), serde_json::json!([
+            {"button":0, "on_color":"000058", "off_color":"000000", "current_color":"000058", "follow_bound_color":false},
+            {"button":2, "on_color":"b00000", "off_color":"0000b0", "current_color":null, "follow_bound_color":true},
+        ]));
+        for bad in [
+            STATE.replace("<FollowBoundColor>True</FollowBoundColor>", ""),
+            STATE.replace("b00000", "red"),
+            "<ButtonSaveData><ButtonsInfo/></ButtonSaveData>".into(),
+            "<lua_gen_persisting/>".into(),
+            String::new(),
+        ] {
+            assert_eq!(parse_button_leds(&bad), None, "{bad}");
+        }
+    }
 
     // Trimmed from a Configurable Keypad's GET_PROPERTIES reply on a Control4 controller.
     const REPLY: &str = "<State><FINISH>0</FINISH><BUTTON_LIST_INFO>\

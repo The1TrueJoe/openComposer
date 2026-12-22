@@ -503,6 +503,15 @@ impl Director {
         Ok(r.doc()?.descendants().filter(|n| n.has_tag_name("variable")).map(crate::model::parse_variable).collect())
     }
 
+    /// An item's saved state as Director has it now: the text of its `<state>`, whose layout is
+    /// the driver's own. `None` when it has none.
+    pub async fn item_state(&self, id: u32) -> Result<Option<String>> {
+        let r = self.conn.call(Call::new("GetItem").num("iditem", id as i64)).await?;
+        let doc = r.doc()?;
+        let item = doc.descendants().find(|n| n.has_tag_name("item"));
+        Ok(item.and_then(|i| i.children().find(|c| c.has_tag_name("state"))).and_then(|s| s.text()).map(str::to_string))
+    }
+
     /// Lines a driver printed: what is buffered, then whatever arrives within `wait`.
     /// Returns `(line, arrived_during_wait)`.
     pub async fn lua_output(&self, device: u32, wait: Duration, contains: Option<&str>) -> Vec<(crate::lua_output::LuaLine, bool)> {
