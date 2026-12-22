@@ -142,9 +142,6 @@ export interface WhatsNew {
 export interface FoundCert {
   path: string;
   label: string;
-  /** "pem" (used as-is) or "p12" (asks for its password). */
-  kind: "pem" | "p12";
-  needs_password: boolean;
   source: string;
 }
 

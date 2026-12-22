@@ -63,20 +63,14 @@ export function CertificateForm({ identity, onChanged, onTakeover }: { identity:
 
   useEffect(() => {
     let cancelled = false;
-    // Ready-to-use certificates (a .pem with its .key — no password) first.
-    const order = (certs: FoundCert[]) => [...certs].sort((a, b) => Number(a.needs_password) - Number(b.needs_password));
+    // Only ready-to-use certificates are discovered (a .pem with its .key beside it).
     api.discoverCerts().then((certs) => {
       if (cancelled) return;
-      setFound(order(certs));
-      // If Composer already left a certificate that needs no password, adopt it on first
-      // setup — no clicks, no prompt. An encrypted .p12 still waits for the owner to pick
-      // it and type its password below.
-      if (!identity.loaded && !autoTried) {
-        const ready = certs.find((c) => !c.needs_password);
-        if (ready) {
-          setAutoTried(true);
-          void importPaths([ready.path], null, { auto: true });
-        }
+      setFound(certs);
+      // If Composer already left one, adopt it on first setup: no clicks, no prompt.
+      if (!identity.loaded && !autoTried && certs[0]) {
+        setAutoTried(true);
+        void importPaths([certs[0].path], null, { auto: true });
       }
     }, () => { if (!cancelled) setFound([]); });
     return () => { cancelled = true; };
@@ -108,7 +102,7 @@ export function CertificateForm({ identity, onChanged, onTakeover }: { identity:
             <button key={f.path} className="cert-found-row" disabled={busy} title={f.path}
                     onClick={() => void importPaths([f.path])}>
               <FileKey2 size={14} strokeWidth={1.8} />
-              <span className="cert-found-name"><b>{f.label}</b><span className="dim small">{f.source}{f.needs_password ? " · needs its password" : " · ready to use"}</span></span>
+              <span className="cert-found-name"><b>{f.label}</b><span className="dim small">{f.source} · ready to use</span></span>
               <span className="act small">Use</span>
             </button>
           ))}
