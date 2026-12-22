@@ -1386,18 +1386,30 @@ fn project_variables_of(op: &Op) -> Vec<u32> {
 /// Refuse a change that refers to a variable added earlier in the same change. Its id there
 /// is only predicted (Director picks the real one), so the reference could land on another
 /// variable or none: the caller adds the variable first and uses the id it gets back
-/// (`created_item_ids`) in a later change, as with the lines inside a new If.
+/// (`created_item_ids`) in a later change, as with the lines inside a new If. A variable
+/// removed earlier in the change is refused too: a new one predicted into its id would
+/// otherwise pass.
 pub fn check_new_variable_refs(ops: &[Op], base: &Project) -> Result<(), String> {
     let mut p = base.clone();
     let mut added: Vec<(u32, String)> = Vec::new();
+    let mut removed: Vec<u32> = Vec::new();
     let had = |p: &Project| p.variables.iter().filter(|v| v.device == crate::program::VARIABLES_AGENT).map(|v| v.id).collect::<Vec<_>>();
     for (i, op) in ops.iter().enumerate() {
-        if let Some((_, name)) = project_variables_of(op).iter().find_map(|id| added.iter().find(|(a, _)| a == id)) {
+        let refs = project_variables_of(op);
+        if let Some(id) = refs.iter().find(|id| removed.contains(id)) {
+            return Err(format!("change {} refers to variable {id}, which this same change removes", i + 1));
+        }
+        if let Some((_, name)) = refs.iter().find_map(|id| added.iter().find(|(a, _)| a == id)) {
             return Err(format!(
                 "change {} refers to the variable “{name}” added in this same change; add the variable first, then use the id \
                  it gets (created_item_ids) in a later change",
                 i + 1
             ));
+        }
+        if let Op::RemoveVariable { id } = op {
+            removed.push(*id);
+            // So a later add is predicted as Director would number it.
+            let _ = op.predict(&mut p, &mut AgentState::default());
         }
         if let Op::AddVariable { name, .. } = op {
             let before = had(&p);
@@ -1807,7 +1819,10 @@ mod tests {
         assert!(err.contains("change 2") && err.contains("“New”") && err.contains("created_item_ids"), "{err}");
         assert!(check_new_variable_refs(&[add.clone(), Op::RemoveVariable { id: 1126 }], &p).is_err());
         // Existing variables are fine in the same change.
-        assert!(check_new_variable_refs(&[add, under(945), Op::RemoveVariable { id: 1125 }], &p).is_ok());
+        assert!(check_new_variable_refs(&[add.clone(), under(945), Op::RemoveVariable { id: 1125 }], &p).is_ok());
+        // A variable removed earlier in the change can't be used, even if the new one would take its id.
+        let err = check_new_variable_refs(&[Op::RemoveVariable { id: 945 }, add, under(945)], &p).unwrap_err();
+        assert!(err.contains("change 3") && err.contains("removes"), "{err}");
     }
 
     #[test]
