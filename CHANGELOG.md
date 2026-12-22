@@ -27,6 +27,9 @@ What changed in each openComposer release. Every release gets a section here bef
 ### Connections
 - Devices in the same room now each show their own matching ports, including relay outputs, contact inputs and keypad links.
 
+### Takeover
+- Taking over a controller on Control4 OS 4.3 now works. openComposer turns SSH on through a Lua driver in the project, so the built-in agents' sandbox no longer blocks setup.
+
 ## 0.3.11 — 2026-12-13
 
 ### Rooms
