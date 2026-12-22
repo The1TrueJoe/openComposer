@@ -319,7 +319,8 @@ impl App {
     }
 
     /// Where the controller's system manager is and how to reach it: the Director's own host,
-    /// with the Director's identity and pin (it presents the same certificate).
+    /// with the Director's identity, pinned to the certificate the live Director connection
+    /// presented (the system manager presents the same one).
     async fn sysman_target(&self, s: &Session) -> AppResult<(String, c4::Identity, Option<String>)> {
         let saved = self.resolve_director(Some(&s.id))?;
         let (host, port) = c4::soap::split_addr(&saved.host, 0);
@@ -330,7 +331,7 @@ impl App {
                 saved.name, saved.host, c4::sysman::PORT
             )));
         }
-        Ok((host, self.identity_for_use().await?, saved.fingerprint.clone()))
+        Ok((host, self.identity_for_use().await?, Some(s.director.info.server_fingerprint.clone())))
     }
 
     pub fn ensure_writable(&self, saved: &SavedDirector) -> AppResult<()> {

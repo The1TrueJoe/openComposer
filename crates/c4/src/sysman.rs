@@ -142,7 +142,7 @@ fn took(rows: &[Logger], level: &str) -> bool {
 pub async fn command(host: &str, identity: &Identity, pin: Option<&str>, line: &str) -> Result<Vec<String>> {
     let (config, _) = tls_config(identity, pin)?;
     let run = async {
-        let tcp = TcpStream::connect((host, PORT)).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
+        let tcp = connect_any(host).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
         let name = ServerName::try_from(host.to_string())
             .map_err(|e| SysmanError::Connect { host: host.into(), source: std::io::Error::other(e) })?;
         let mut tls = TlsConnector::from(Arc::new(config))
@@ -162,6 +162,26 @@ pub async fn command(host: &str, identity: &Identity, pin: Option<&str>, line: &
             Err(SysmanError::Refused { command: line.into(), reason: reason.join("; ") })
         }
     }
+}
+
+/// Try every address `host` resolves to at once and keep the first that answers, as Director's
+/// connect does: a `.local` name often resolves first to an IPv6 link-local address that never
+/// connects.
+async fn connect_any(host: &str) -> std::io::Result<TcpStream> {
+    let addrs: Vec<_> = tokio::net::lookup_host((host, PORT)).await?.collect();
+    let mut set = tokio::task::JoinSet::new();
+    for addr in addrs {
+        set.spawn(TcpStream::connect(addr));
+    }
+    let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "the name didn't resolve");
+    while let Some(res) = set.join_next().await {
+        match res {
+            Ok(Ok(s)) => return Ok(s),
+            Ok(Err(e)) => last = e,
+            Err(e) => last = std::io::Error::other(e),
+        }
+    }
+    Err(last)
 }
 
 /// Lines up to the closing `OK` (`Ok`) or `ERROR` (`Err`), without it.
