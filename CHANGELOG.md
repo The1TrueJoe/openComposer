@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Lighting
+- In Properties, change the four paddle LED colors independently on compatible legacy lights and switches. LED attachment is a separate choice.
+
 ### Updates
 - openComposer checks for a new version when it opens, before you connect, and asks whether to update now, later, or skip that version.
 - After an update, a "What's new" window lists the changes in each version you skipped past.
@@ -21,8 +24,14 @@ What changed in each openComposer release. Every release gets a section here bef
 ### Programming
 - A lock's events (Locked, Unlocked, Locked/Unlocked Manually, Locked/Unlocked Proxy, Fault, Battery Normal/Warning/Critical) are listed and named on the lock, as in Composer, and you can add programming under them.
 
+### Logging
+- The assistant can read a controller's log levels, as Composer's controller Logging tab shows them, and set one, such as Director's log from trace back to debug. Setting one needs your approval and is read back from the controller.
+
 ### macOS
 - macOS now recognises openComposer as an app: the Local Network setting shows its icon and name instead of a blank program, and everything it starts (such as the assistant's CLI) is counted as openComposer's.
+
+### Connections
+- Devices in the same room now each show their own matching ports, including relay outputs, contact inputs and keypad links.
 
 ## 0.3.11 — 2026-12-13
 

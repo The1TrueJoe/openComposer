@@ -847,6 +847,14 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 .await
                 .map(|_| Applied { created: vec![], notes: vec![format!("asked the Update Manager agent to install {release}")] })
                 .map_err(|e| e.to_string()),
+            Op::SetLogLevel { logger, level } => app
+                .set_log_level(session, logger, level)
+                .await
+                .map(|rows| {
+                    let now: Vec<String> = rows.iter().map(|r| format!("{} {}", r.kind, r.level)).collect();
+                    Applied { created: vec![], notes: vec![format!("{logger} now logs at {}", now.join(", "))] }
+                })
+                .map_err(|e| e.to_string()),
             _ => op.apply(&session.director, catalog.as_ref().and_then(|c| c4::ops::template_for(c, op))).await.map_err(|e| e.to_string()),
         };
         match result {

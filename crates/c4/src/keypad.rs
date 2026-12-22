@@ -134,7 +134,7 @@ fn one() -> u32 {
 }
 
 /// A color as the keypad takes it: six hex digits, lower case, no `#`.
-fn color(c: &str) -> Result<String, String> {
+pub fn color(c: &str) -> Result<String, String> {
     let c = c.trim().trim_start_matches('#').to_ascii_lowercase();
     if c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit()) {
         Ok(c)

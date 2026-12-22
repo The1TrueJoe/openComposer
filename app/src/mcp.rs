@@ -322,6 +322,16 @@ impl OpenComposerMcp {
         self.run("start_os_update", s, actions::start_os_update(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "The controller's log levels, as Composer's controller Logging tab shows them: every logger \
+        (name, type, level, set or defaulted, destination), or one `logger`'s rows. With `level`, sets that logger \
+        (needs approval; takes effect at once, changes no project data). `director` is Director's log; \
+        `driver_debug_nl` is drivers' debug output. Trace makes Director's log roll over within minutes.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn log_level(&self, Parameters(a): Parameters<LogLevelArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} {}", a.logger.clone().unwrap_or_default(), a.level.clone().unwrap_or_default()).trim().to_string();
+        self.run("log_level", s, actions::log_level(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
         annotations(read_only_hint = true))]
     async fn library_drivers(&self) -> Result<CallToolResult, McpError> {
@@ -424,6 +434,14 @@ impl OpenComposerMcp {
         let s = format!("camera #{}", a.id);
         let f = async move { crate::cameras::camera(&self.app, a).await.map(|mut v| { crate::cameras::hide_passwords(&mut v); v }) };
         self.run("camera", s, f).await
+    }
+
+    #[tool(description = "Set legacy switch or dimmer paddle LEDs in one approval. Read light_leds on the physical device with get_item first. \
+        Give the device or light proxy id and only the colors to change (six RGB hex digits). Set attached only when explicitly requested. \
+        This does not operate the load. Recheck the device colors with get_item after applying. Attachment has no color-variable readback.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_light_leds(&self, Parameters(a): Parameters<crate::light_leds::LightLedArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_light_leds", format!("#{}", a.id), crate::light_leds::set_light_leds(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \
