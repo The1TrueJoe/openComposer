@@ -9,6 +9,7 @@ import { DriverIcon } from "../../components/icons";
 import { Failure, Loading } from "../../components/shell";
 import type { InspectorTab, Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+import { PaddleLeds } from "./PaddleLeds";
 import { CameraPanel, isCamera } from "./CameraPanel";
 import { Connections } from "./Connections";
 import { RoomNavigatorTab } from "./RoomNavigator";
@@ -37,7 +38,7 @@ const TABS: { id: InspectorTab; label: string }[] = [
  *  no connections (or that isn't on the network), has nothing to show there. */
 function tabsOf(d: ItemDetail): Record<InspectorTab, boolean> {
   return {
-    properties: d.properties.length > 0 || !!d.actions?.length || isCamera(d),
+    properties: d.properties.length > 0 || !!d.actions?.length || isCamera(d) || !!d.light_leds,
     navigator: d.kind === "room",
     connections: d.connections.length > 0 || d.children.some((c) => c.connections.length > 0),
     network: d.network.length > 0 || d.network_connections.length > 0 || !!d.device?.search_type,
@@ -183,7 +184,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
       <div className={cx("panel-body", ((agentOn && hasNative) || webTab || shown === "connections") && "fill")}>
         {agentOn && nv && <AgentPanel v={nv} shell={shell} onSelect={onSelect} reload={native.reload} />}
         {agentOn && !nv && nativeError && <Failure error={nativeError} retry={native.reload} />}
-        {!webTab && !(agentOn && hasNative) && shown === "properties" && <Properties d={d} shell={shell} />}
+        {!webTab && !(agentOn && hasNative) && shown === "properties" && <Properties d={d} shell={shell} reload={item.reload} />}
         {!webTab && !(agentOn && hasNative) && shown === "navigator" && <RoomNavigatorTab d={d} shell={shell} onSelect={onSelect} />}
         {!webTab && !(agentOn && hasNative) && shown === "connections" && <Connections d={d} shell={shell} onSelect={onSelect} />}
         {!webTab && !(agentOn && hasNative) && shown === "network" && <Network d={d} shell={shell} />}
@@ -255,12 +256,13 @@ const isMasked = (v: string) => v.startsWith("••");
 // returns the options rather than the static driver file. Both render as a dropdown.
 const isList = (type: string) => type === "LIST" || type === "DYNAMIC_LIST";
 
-function Properties({ d, shell }: { d: ItemDetail; shell: Shell }) {
+function Properties({ d, shell, reload }: { d: ItemDetail; shell: Shell; reload: () => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   // A camera's own settings come first, as in Composer; the driver's follow as "advanced".
   const camera = isCamera(d);
   return (
     <>
+      {d.light_leds && <PaddleLeds key={d.id} leds={d.light_leds} shell={shell} reload={reload} />}
       {camera && <CameraPanel d={d} shell={shell} />}
       {camera && d.properties.length > 0 && <div className="section">Advanced properties</div>}
       {d.properties.length ? (
@@ -287,7 +289,7 @@ function Properties({ d, shell }: { d: ItemDetail; shell: Shell }) {
             })}
           </tbody>
         </table>
-      ) : !camera && <p className="empty pad">No properties.</p>}
+      ) : !camera && !d.light_leds && <p className="empty pad">No properties.</p>}
       {!!d.actions?.length && (
         <>
           <div className="section">Driver actions</div>

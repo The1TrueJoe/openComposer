@@ -13,6 +13,7 @@ pub mod certs;
 pub mod commands;
 pub mod config;
 pub mod library;
+pub mod light_leds;
 pub mod mcp;
 pub mod oauth;
 pub mod proc;

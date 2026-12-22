@@ -327,6 +327,9 @@ pub enum Op {
     /// update and reboot. `changes` names them for the approval card. Changes no project data,
     /// but gets a restore point: Composer saves a backup before an update too.
     StartOsUpdate { agent: u32, release: String, catalog: String, changes: Vec<String> },
+    /// Set a controller logger's level, as Composer's controller Logging tab does (see
+    /// [`crate::sysman`]). Changes no project data, so it takes no restore point.
+    SetLogLevel { logger: String, level: String },
     /// Manage the Zigbee mesh (permit-join, remove a node, flash an access point). Changes
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`crate::zigbee`].
@@ -480,6 +483,7 @@ impl Op {
             Op::SendCommand { .. }
                 | Op::RunAction { .. }
                 | Op::ZigbeeControl { .. }
+                | Op::SetLogLevel { .. }
                 | Op::RemoveDriverFile { .. }
                 | Op::AddWallpaper { .. }
                 | Op::RemoveWallpaper { .. }
@@ -620,6 +624,7 @@ impl Op {
                 format!("Update {} to OS {release}; they restart", if changes.is_empty() { "devices".to_string() } else { changes.join(", ") })
             }
             Op::LoadProject { label, .. } => format!("Replace the whole project with {label}"),
+            Op::SetLogLevel { logger, level } => format!("Set the controller's {logger} log level to {level}"),
         }
     }
 
@@ -984,6 +989,9 @@ impl Op {
                 change.validate().map_err(OpError::BadAgentChange)?;
             }
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::StartOsUpdate { .. } => {}
+            Op::SetLogLevel { logger, level } => {
+                crate::sysman::check_logger(logger).and_then(|_| crate::sysman::check_level(level)).map_err(|e| OpError::BadAgentChange(e.to_string()))?
+            }
             Op::AddWallpaper { name, .. } | Op::RemoveWallpaper { name } => {
                 if !is_wallpaper_name(name) {
                     return Err(OpError::BadWallpaper(name.clone()));
@@ -1222,6 +1230,8 @@ impl Op {
             }
             // Async, so `Director::start_os_update` sends it rather than `send_calls`.
             Op::StartOsUpdate { .. } => vec![],
+            // Not Director's: the app sends it to the controller's system manager.
+            Op::SetLogLevel { .. } => vec![],
             Op::LoadProject { xml, .. } => {
                 let body = xml.trim_start();
                 let body = match body.strip_prefix("<?xml") {

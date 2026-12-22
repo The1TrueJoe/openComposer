@@ -408,7 +408,11 @@ export type VarAction =
   | { type: "set"; value: string } | { type: "copy"; from: VarRef } | { type: "toggle" }
   | { type: "add" | "subtract" | "multiply" | "divide"; value: string } | { type: "random"; min: string; max: string };
 
+export type LightLedColors = Record<"top_on" | "top_off" | "bottom_on" | "bottom_off", string>;
+export type LightLedChanges = Partial<LightLedColors> & { attached?: boolean };
+
 export interface ItemDetail {
+  light_leds?: (LightLedColors & { device: number }) | null;
   id: number;
   name: string;
   kind: KindLabel;
@@ -962,7 +966,7 @@ export interface SwapPlan {
 export interface SwapOverride { from_owner: number; from_id: number; to_owner?: number; to_id?: number }
 
 export interface Outcome {
-  status: ApprovalStatus;
+  status: ApprovalStatus | "unchanged";
   message: string;
   approval_id: string;
   changes: string[];
