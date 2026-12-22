@@ -14,6 +14,9 @@ What changed in each openComposer release. Every release gets a section here bef
 - After an update, a "What's new" window lists the changes in each version you skipped past.
 - Links in release notes and in the assistant's replies open in your browser instead of inside the app.
 
+### Programming
+- Events a driver adds while running now appear in Design and Programming. You can see their saved actions and add new ones.
+
 ### Cameras
 - A camera's Properties now start with its camera settings, as in Composer: address, HTTP, HTTPS and RTSP ports, snapshot refresh, publicly accessible, HTTPS, authentication and aspect ratio. The driver's own properties follow under "Advanced properties".
 - A live snapshot from the camera, fetched from your computer, so you can see right away whether it's reachable.

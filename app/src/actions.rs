@@ -291,6 +291,7 @@ pub async fn find_items(app: &Arc<App>, a: FindArgs) -> AppResult<Value> {
 pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, mut cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    cat = s.with_live_events(cat, &snap.project, [a.id]).await;
     // Connections its driver adds at runtime aren't in the catalog; Director lists them.
     if let Ok(live) = s.director.live_connections(a.id).await {
         if live.iter().any(|c| !cat.devices.get(&a.id).is_some_and(|d| d.connections.iter().any(|k| k.id == c.id))) {
@@ -327,15 +328,22 @@ pub async fn connections(app: &Arc<App>, a: ConnectionsArgs) -> AppResult<Value>
 pub async fn programming(app: &Arc<App>, a: ProgrammingArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
-    // Lines can test or set a driver's own variables, which the project file doesn't list;
-    // read the live variables of the devices the shown lines name, so the lines name them.
-    let shown: Vec<c4::model::CodeItem> = snap
-        .project
-        .programming
-        .iter()
-        .filter(|(k, _)| a.device.is_none_or(|d| k.split(':').next() == Some(d.to_string().as_str())))
-        .flat_map(|(_, lines)| lines.iter().cloned())
-        .collect();
+    // Ask only devices with scripts on unlisted events. The same lines can refer to
+    // variables created at runtime, whose names are also missing from the project.
+    let mut owners = Vec::new();
+    let mut shown = Vec::new();
+    for (key, lines) in &snap.project.programming {
+        let Some((d, e)) = key.split_once(':') else { continue };
+        let (Ok(d), Ok(e)) = (d.parse::<u32>(), e.parse::<u32>()) else { continue };
+        if a.device.is_some_and(|id| id != d) {
+            continue;
+        }
+        if cat.devices.get(&d).is_none_or(|info| !info.events.contains_key(&e)) {
+            owners.push(d);
+        }
+        shown.extend_from_slice(lines);
+    }
+    let cat = s.with_live_events(cat, &snap.project, owners).await;
     let mut p = snap.project.clone();
     for d in c4::program::variable_devices_in(&shown) {
         if let Ok(live) = s.director.live_variables(d).await {

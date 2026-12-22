@@ -168,6 +168,14 @@ impl Catalog {
         })
     }
 
+    /// Supplement declared events with those currently reported by this owner.
+    pub fn add_runtime_events(&mut self, device: u32, live: BTreeMap<u32, String>) {
+        let info = self.devices.entry(device).or_insert_with(|| DeviceInfo { id: device, ..Default::default() });
+        for (id, name) in live {
+            info.events.entry(id).or_insert(name);
+        }
+    }
+
     /// Add connections Director reports for a device that its driver file doesn't declare
     /// (made at runtime with `C4:AddDynamicBinding`, such as a relay controller's relay
     /// input). Declared connections keep their definitions.
@@ -218,6 +226,13 @@ fn conditional_def(c: roxmltree::Node<'_, '_>) -> ConditionalDef {
     }
 }
 
+// The driver definition and GET_EVENTS both list event children.
+fn event_names(events: roxmltree::Node) -> BTreeMap<u32, String> {
+    events.children().filter(|e| e.has_tag_name("event")).filter_map(|e| {
+        Some((child_u32(e, "id")?, child_text(e, "name").unwrap_or_default().into()))
+    }).collect()
+}
+
 /// Build a [`DeviceInfo`] from a `<devicedata>` node: a device's or proxy's declarative
 /// interface — proxies, connections, events, properties, actions, icon, capabilities, web tabs,
 /// commands and conditionals. Shared by [`Director::catalog`], which reads this document from
@@ -256,11 +271,7 @@ pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> Devi
         }
     }
     if let Some(evs) = child(dd, "events") {
-        for e in evs.children().filter(|c| c.has_tag_name("event")) {
-            if let Some(eid) = child_u32(e, "id") {
-                info.events.insert(eid, child_text(e, "name").unwrap_or_default().into());
-            }
-        }
+        info.events = event_names(evs);
     }
     if let Some(props) = child(dd, "config").and_then(|c| child(c, "properties")) {
         for pr in props.children().filter(|c| c.has_tag_name("property")) {
@@ -466,6 +477,16 @@ impl Director {
         });
         conn.enable_events().await?;
         Ok(Self { conn, dialect, info, lua, ui, variables, prop_lists })
+    }
+
+    /// Events the driver added with C4:AddEvent. GetItems gives only its static list.
+    pub async fn live_events(&self, device: u32) -> Result<BTreeMap<u32, String>> {
+        let body = self.agent_read(device, "GET_EVENTS", &[]).await?;
+        if body.trim().is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let doc = roxmltree::Document::parse(&body).map_err(ModelError::from)?;
+        Ok(event_names(doc.root_element()))
     }
 
     /// A device's connections as Director has them now, including the ones its driver adds at
@@ -911,6 +932,16 @@ pub fn reply_json(body: &str) -> serde_json::Value {
 #[cfg(test)]
 mod reply_tests {
     use super::reply_json;
+
+    #[test]
+    fn reads_one_or_many_runtime_events_by_id() {
+        let parse = |xml: &str| super::event_names(roxmltree::Document::parse(xml).unwrap().root_element());
+        assert_eq!(parse("<events><event><id>10</id><name>Pressed</name></event></events>")[&10], "Pressed");
+        let names = parse("<events><event><id>11</id><name>Upper tap</name><sort_order>-1</sort_order></event>
+            <event><id>12</id><name>Lower tap</name></event></events>");
+        assert_eq!(names[&11], "Upper tap");
+        assert_eq!(names[&12], "Lower tap");
+    }
 
     #[test]
     fn reads_xml_answers_as_json_and_keeps_text() {

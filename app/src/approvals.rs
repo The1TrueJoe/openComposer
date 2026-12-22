@@ -259,6 +259,14 @@ async fn propose_with(
 
     let before = session.snapshot(true).await?;
     let catalog = with_runtime_connections(&session, &ops, session.catalog(false).await?).await;
+    // Ask only owners whose event the catalog doesn't already name.
+    let owners: Vec<u32> = ops
+        .iter()
+        .filter_map(code_event)
+        .filter(|(device, event)| !catalog.devices.get(*device).is_some_and(|d| d.events.contains_key(*event)))
+        .map(|(device, _)| *device)
+        .collect();
+    let catalog = session.with_live_events(catalog, &before.project, owners).await;
     // What the changes are checked and predicted against: the snapshot plus the variables the
     // devices they program on created while running, which the project file leaves out. The
     // before and predicted projects both have them, so they don't show in the diff.
@@ -602,18 +610,22 @@ fn check_properties(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult
     Ok(())
 }
 
+fn code_event(op: &Op) -> Option<(&u32, &u32)> {
+    match op {
+        Op::AddCode { device, event, .. }
+        | Op::AddConditional { device, event, .. }
+        | Op::AddElse { device, event, .. }
+        | Op::AddControl { device, event, .. }
+        | Op::AddVariableCommand { device, event, .. } => Some((device, event)),
+        _ => None,
+    }
+}
+
 /// Programming lines must hang off an event the device declares and send a command the
 /// target declares (when it declares any — proxies' built-in commands aren't listed).
 fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
     for op in ops {
-        let (device, event) = match op {
-            Op::AddCode { device, event, .. }
-            | Op::AddConditional { device, event, .. }
-            | Op::AddElse { device, event, .. }
-            | Op::AddControl { device, event, .. }
-            | Op::AddVariableCommand { device, event, .. } => (device, event),
-            _ => continue,
-        };
+        let Some((device, event)) = code_event(op) else { continue };
         if let Some(d) = cat.devices.get(device) {
             // A table-filled list (a lock proxy's) was measured on one OS only: don't refuse past it.
             if !d.events.is_empty() && !d.events_partial && !d.events.contains_key(event) {
@@ -1013,6 +1025,24 @@ mod tests {
     use c4::director::{Catalog, ConnectionDef, DeviceInfo};
     use c4::model::{Item, ItemKind, Project};
     use serde_json::json;
+
+    #[test]
+    fn programming_checks_the_runtime_event_on_its_owner() {
+        let mut catalog = Catalog::default();
+        let mut info = DeviceInfo { id: 10, ..Default::default() };
+        info.events.insert(1, "Unavailable".into());
+        catalog.devices.insert(10, info);
+        let project = Project::default();
+        let ops = [Op::AddCode {
+            device: 10, event: 12, parent: 0, before: 0, target: 20,
+            command: "ON".into(), params: vec![], display: "Turn on NAME".into(),
+        }];
+        assert!(check_code(&ops, &catalog, &project).is_err());
+        catalog.add_runtime_events(10, [(1, "Echo".into()), (12, "Lower tap".into())].into());
+        assert_eq!(catalog.names().event(10, 1), Some("Unavailable"));
+        assert!(check_code(&ops, &catalog, &project).is_ok());
+        assert_eq!(catalog.names().event(10, 12), Some("Lower tap"));
+    }
 
     #[test]
     fn a_table_filled_event_list_refuses_no_id() {

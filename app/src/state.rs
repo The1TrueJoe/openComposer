@@ -21,6 +21,7 @@ type SharedEmitter = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
 /// How often a session in use re-reads its project in the background, to notice changes made
 /// elsewhere (Composer, a touchscreen, another openComposer).
+const LIVE_EVENTS_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// A session nobody has read from for this long isn't watched: no Uploads while idle.
 const WATCH_IDLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -459,6 +460,23 @@ impl Session {
         };
         *self.catalog.write().await = Some(c.clone());
         Ok(c)
+    }
+
+    /// A proxy can echo its parent's GET_EVENTS. Read only devices and agents.
+    /// Overlay them for this request so a deleted event never sticks in the cached catalog.
+    pub async fn with_live_events(&self, mut cat: Arc<Catalog>, p: &c4::Project, devices: impl IntoIterator<Item = u32>) -> Arc<Catalog> {
+        use c4::model::ItemKind;
+        for id in devices.into_iter().collect::<std::collections::BTreeSet<_>>() {
+            if !p.items.get(&id).is_some_and(|i| matches!(i.kind, ItemKind::Device | ItemKind::Agent)) {
+                continue;
+            }
+            // A driver that doesn't answer mustn't hold up the read.
+            let Ok(Ok(events)) = tokio::time::timeout(LIVE_EVENTS_WAIT, self.director.live_events(id)).await else { continue };
+            if !events.is_empty() {
+                Arc::make_mut(&mut cat).add_runtime_events(id, events);
+            }
+        }
+        cat
     }
 
     pub async fn names(&self) -> AppResult<Names> {
