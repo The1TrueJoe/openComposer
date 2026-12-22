@@ -159,6 +159,12 @@ fn subdriver_connection_owner(
     if item.kind != ItemKind::Proxy {
         return None;
     }
+    // Standalone proxies in the same room each own their ports, even when their
+    // drivers use identical binding numbers and classes.
+    let parent = p.item(item.parent?)?;
+    if parent.kind != ItemKind::Device {
+        return None;
+    }
     let declares = |id: u32| {
         cat.devices.get(&id).is_some_and(|d| {
             d.connections.iter().any(|candidate| {
@@ -169,7 +175,7 @@ fn subdriver_connection_owner(
             })
         })
     };
-    let siblings: Vec<u32> = p.item(item.parent?)?.children.iter().copied()
+    let siblings: Vec<u32> = parent.children.iter().copied()
         .filter(|id| p.item(*id).is_some_and(|i| i.kind == ItemKind::Proxy) && declares(*id))
         .collect();
     if siblings.len() <= 1 {
@@ -183,6 +189,37 @@ fn subdriver_connection_owner(
         })
     });
     Some(wired.unwrap_or_else(|| siblings.iter().copied().min().unwrap()))
+}
+
+#[test]
+fn matching_proxy_ports_are_shared_only_under_one_device() {
+    use c4::model::Item;
+
+    let mut project = Project::default();
+    let mut catalog = Catalog::default();
+    for id in 1..=3 {
+        project.items.insert(id, Item {
+            id, name: format!("Item {id}"), driver: None, properties: Default::default(),
+            kind: if id == 1 { ItemKind::Room } else { ItemKind::Proxy },
+            parent: (id != 1).then_some(1),
+            children: if id == 1 { vec![2, 3] } else { vec![] },
+        });
+        if id != 1 {
+            catalog.devices.insert(id, DeviceInfo {
+                id,
+                connections: vec![ConnectionDef {
+                    id: 100, name: "Relay".into(), consumer: false, conn_type: 1, classes: vec!["RELAY".into()],
+                }],
+                ..Default::default()
+            });
+        }
+    }
+    assert_eq!(connections_of(&project, &catalog, 2).len(), 1);
+    assert_eq!(connections_of(&project, &catalog, 3).len(), 1);
+
+    project.items.get_mut(&1).unwrap().kind = ItemKind::Device;
+    assert_eq!(connections_of(&project, &catalog, 2).len(), 1);
+    assert!(connections_of(&project, &catalog, 3).is_empty());
 }
 
 /// Connection definitions of one item, with what each is connected to.
