@@ -16,6 +16,11 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ### Programming
 - Events a driver adds while running now appear in Design and Programming. You can see their saved actions and add new ones.
+- A lock's events (Locked, Unlocked, Locked/Unlocked Manually, Locked/Unlocked Proxy, Fault, Battery Normal/Warning/Critical) are listed and named on the lock, as in Composer, and you can add programming under them.
+- Show missing button press, release and level change names on legacy lights and switches.
+- Edit single, double and triple taps on the top and bottom paddles of legacy lights and switches with multi-tap support.
+- Light V2 paddles list their push, release, double and triple tap events, so you can program them.
+- Opening an event from Design scrolls its entry into view in Programming, even in a short window.
 
 ### Cameras
 - A camera's Properties now start with its camera settings, as in Composer: address, HTTP, HTTPS and RTSP ports, snapshot refresh, publicly accessible, HTTPS, authentication and aspect ratio. The driver's own properties follow under "Advanced properties".
@@ -27,9 +32,6 @@ What changed in each openComposer release. Every release gets a section here bef
 ### Variables
 - **Add and remove project variables** (Boolean, Color, Device, Float, Number, String), as in Composer's Variables view. A new variable's value is checked against its type, and a Number, Float or Boolean starts at 0. A variable that programming still uses can't be removed. Undo works both ways.
 - Programming lists "When the variable … changes" events under Variables with the variable's name, and you can add lines to them.
-
-### Programming
-- A lock's events (Locked, Unlocked, Locked/Unlocked Manually, Locked/Unlocked Proxy, Fault, Battery Normal/Warning/Critical) are listed and named on the lock, as in Composer, and you can add programming under them.
 
 ### Logging
 - The assistant can read a controller's log levels, as Composer's controller Logging tab shows them, and set one, such as Director's log from trace back to debug. Setting one needs your approval and is read back from the controller.
