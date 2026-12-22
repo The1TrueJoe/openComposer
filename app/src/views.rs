@@ -357,6 +357,7 @@ pub fn item(p: &Project, cat: &Catalog, id: u32, runtime_lists: &std::collection
         "network": p.network_bindings.iter().filter(|n| n.device == id).collect::<Vec<_>>(),
         "network_connections": info.map(|d| d.connections.iter().filter(|c| c.conn_type == 4)
             .map(|c| json!({ "id": c.id, "name": c.name, "classes": c.classes })).collect::<Vec<_>>()).unwrap_or_default(),
+        "light_leds": crate::light_leds::settings(p, id),
         "variables": p.variables.iter().filter(|v| own.contains(&Some(v.device))).collect::<Vec<_>>(),
         "events": events,
         "children": children,
@@ -446,4 +447,22 @@ pub fn programming(p: &Project, cat: &Catalog, device: Option<u32>) -> Value {
 
 pub fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod lock_event_tests {
+    use super::*;
+
+    /// A lock proxy's events aren't in its definition; programming under them is named from
+    /// the built-in table, as in Composer.
+    #[test]
+    fn a_lock_proxys_events_are_named() {
+        let mut p = Project::parse(include_str!("../../crates/c4/tests/fixtures/sample-project.xml")).unwrap();
+        p.programming.insert(c4::model::event_key(21, 5), vec![]);
+        let mut info = c4::director::DeviceInfo { id: 21, ..Default::default() };
+        c4::director::add_builtin_proxy_events(&mut info, "lock.c4i");
+        let cat = Catalog { devices: [(21, info)].into(), ..Default::default() };
+        let v = programming(&p, &cat, Some(21));
+        assert_eq!(v["events"][0]["event_name"], "Locked Proxy");
+    }
 }

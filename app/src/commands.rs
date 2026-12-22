@@ -305,6 +305,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "download_logs" => actions::download_logs(app, self::args(a)?).await,
         "os_updates" => actions::os_updates(app, self::args(a)?).await,
         "start_os_update" => actions::start_os_update(app, req(a)?, UI_SOURCE).await,
+        "log_level" => actions::log_level(app, self::args(a)?, UI_SOURCE).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
         "import_driver" => actions::import_driver(app, req(a)?),
         "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
@@ -325,10 +326,11 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "camera" => crate::cameras::camera(app, req(a)?).await,
         "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
         "camera_snapshot" => crate::cameras::camera_snapshot(app, req(a)?).await,
+        "set_light_leds" => crate::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
         "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "start_os_update" | "add_driver" | "import_driver" | "send_command") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "start_os_update" | "log_level" | "add_driver" | "import_driver" | "send_command" | "set_light_leds") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)

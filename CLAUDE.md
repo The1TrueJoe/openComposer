@@ -75,7 +75,14 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   refused. Typed DriverWorks conditionals use `LOGIC`/`VALUE` per the SDK docs, unverified
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
   evaluation. Proxy event names (e.g. a light's PUSH) come from Control4's built-in proxy
-  definitions, which `GetItems` leaves unnamed. Z-Wave edits not captured.
+  definitions, which `GetItems` leaves unnamed. Some proxies' events aren't in `GetItems` at all (a lock.c4i proxy's
+  1-10); `program::builtin_proxy_events` lists them by driver file, measured on a controller, and
+  `Director::catalog` adds them. Their names are the ones Composer shows (Director stores none). Measured on OS
+  3.4 only, so a line under an id outside the table is still allowed (`events_partial`). Z-Wave edits not captured.
+- Paddle LEDs (`app/src/light_leds.rs`): colors are `SET_{TOP,BOTTOM}_LED_{ON,OFF}` and
+  attachment `SET_LED_ATTACHED`, sent to the physical driver as `SendCommand`, so there's no
+  undo. Seen on hardware: one switch color set and restored. Not tried: dimmer writes and
+  `SET_LED_ATTACHED`.
 - Codex agent path is unverified (no Codex on the dev machine).
 - Identify (`add_network_binding`) after `add_device` is accepted by Director but didn't bind
   the WB-300 in a test; unverified until checked against a real discovered device.
@@ -190,6 +197,15 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   the release itself. Seen from Composer: the agent refused `START_UPDATE` with "component
   operation in progress" until the controller was rebooted. Not yet sent by openComposer. Not
   done: 2026.x, listed only as `+Composer`.
+- Log levels (`crates/c4/src/sysman.rs`, `log_level`): the controller's system manager (sysmand)
+  answers one text command per line on TCP 5810, over the same mutual TLS and certificate as
+  Director, so Director's pin applies; answers end in `OK` or `ERROR`. `log` lists loggers,
+  `log <name> <level>` sets one (levels from its own `log help`). Composer's controller
+  Logging tab sends the same commands (seen in sysmand's log on a controller we manage). A set
+  is an `Op` (`SetLogLevel`, no restore point) read back afterwards; setting `director`
+  changes only its program row, not its syslog row (OS 3.4). Not reachable for a Director
+  behind a forwarded port. `log <name> add|remove` and sysmand's other commands (reboot,
+  daemons) are deliberately not sent.
 - Driver swap (`crates/c4/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
   Swap driver…): moves one device's wiring, same-named settings and name onto a device running a
   different driver. Two approvals: add the new device, then one card that unwires the old, wires

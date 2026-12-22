@@ -627,7 +627,8 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
     for op in ops {
         let Some((device, event)) = code_event(op) else { continue };
         if let Some(d) = cat.devices.get(device) {
-            if !d.events.is_empty() && !d.events.contains_key(event) {
+            // A table-filled list (a lock proxy's) was measured on one OS only: don't refuse past it.
+            if !d.events.is_empty() && !d.events_partial && !d.events.contains_key(event) {
                 let have: Vec<String> = d.events.iter().map(|(id, n)| format!("{id} {n}")).collect();
                 return Err(AppError::Other(format!(
                     "“{}” has no event {event}; its events are: {}",
@@ -858,6 +859,14 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 .await
                 .map(|_| Applied { created: vec![], notes: vec![format!("asked the Update Manager agent to install {release}")] })
                 .map_err(|e| e.to_string()),
+            Op::SetLogLevel { logger, level } => app
+                .set_log_level(session, logger, level)
+                .await
+                .map(|rows| {
+                    let now: Vec<String> = rows.iter().map(|r| format!("{} {}", r.kind, r.level)).collect();
+                    Applied { created: vec![], notes: vec![format!("{logger} now logs at {}", now.join(", "))] }
+                })
+                .map_err(|e| e.to_string()),
             _ => op.apply(&session.director, catalog.as_ref().and_then(|c| c4::ops::template_for(c, op))).await.map_err(|e| e.to_string()),
         };
         match result {
@@ -1033,6 +1042,28 @@ mod tests {
         assert_eq!(catalog.names().event(10, 1), Some("Unavailable"));
         assert!(check_code(&ops, &catalog, &project).is_ok());
         assert_eq!(catalog.names().event(10, 12), Some("Lower tap"));
+    }
+
+    #[test]
+    fn a_table_filled_event_list_refuses_no_id() {
+        // A lock proxy's events come from a table measured on one OS: an id past it is let through,
+        // while a driver's own list still refuses an id it doesn't declare.
+        let comment = |device, event| Op::AddControl {
+            device,
+            event,
+            parent: 0,
+            before: 0,
+            control: c4::program::Control::Comment { text: "x".into() },
+        };
+        let mut lock = DeviceInfo { id: 937, ..Default::default() };
+        c4::director::add_builtin_proxy_events(&mut lock, "lock.c4i");
+        let own = DeviceInfo { id: 936, events: [(10, "Online".to_string())].into(), ..Default::default() };
+        let catalog = Catalog { devices: [(937, lock), (936, own)].into(), ..Default::default() };
+        let project = Project::default();
+        assert!(check_code(&[comment(937, 5)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(937, 11)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(936, 10)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(936, 11)], &catalog, &project).is_err());
     }
 
     #[test]
