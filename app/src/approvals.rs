@@ -615,7 +615,8 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
             _ => continue,
         };
         if let Some(d) = cat.devices.get(device) {
-            if !d.events.is_empty() && !d.events.contains_key(event) {
+            // A table-filled list (a lock proxy's) was measured on one OS only: don't refuse past it.
+            if !d.events.is_empty() && !d.events_partial && !d.events.contains_key(event) {
                 let have: Vec<String> = d.events.iter().map(|(id, n)| format!("{id} {n}")).collect();
                 return Err(AppError::Other(format!(
                     "“{}” has no event {event}; its events are: {}",
@@ -1012,6 +1013,28 @@ mod tests {
     use c4::director::{Catalog, ConnectionDef, DeviceInfo};
     use c4::model::{Item, ItemKind, Project};
     use serde_json::json;
+
+    #[test]
+    fn a_table_filled_event_list_refuses_no_id() {
+        // A lock proxy's events come from a table measured on one OS: an id past it is let through,
+        // while a driver's own list still refuses an id it doesn't declare.
+        let comment = |device, event| Op::AddControl {
+            device,
+            event,
+            parent: 0,
+            before: 0,
+            control: c4::program::Control::Comment { text: "x".into() },
+        };
+        let mut lock = DeviceInfo { id: 937, ..Default::default() };
+        c4::director::add_builtin_proxy_events(&mut lock, "lock.c4i");
+        let own = DeviceInfo { id: 936, events: [(10, "Online".to_string())].into(), ..Default::default() };
+        let catalog = Catalog { devices: [(937, lock), (936, own)].into(), ..Default::default() };
+        let project = Project::default();
+        assert!(check_code(&[comment(937, 5)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(937, 11)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(936, 10)], &catalog, &project).is_ok());
+        assert!(check_code(&[comment(936, 11)], &catalog, &project).is_err());
+    }
 
     #[test]
     fn parent_connection_is_hidden_only_for_classes_owned_by_its_proxy() {

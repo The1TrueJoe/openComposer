@@ -75,7 +75,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   refused. Typed DriverWorks conditionals use `LOGIC`/`VALUE` per the SDK docs, unverified
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
   evaluation. Proxy event names (e.g. a light's PUSH) come from Control4's built-in proxy
-  definitions, which `GetItems` leaves unnamed. Z-Wave edits not captured.
+  definitions, which `GetItems` leaves unnamed. Some proxies' events aren't in `GetItems` at all (a lock.c4i proxy's
+  1-10); `program::builtin_proxy_events` lists them by driver file, measured on a controller, and
+  `Director::catalog` adds them. Their names are the ones Composer shows (Director stores none). Measured on OS
+  3.4 only, so a line under an id outside the table is still allowed (`events_partial`). Z-Wave edits not captured.
 - Paddle LEDs (`app/src/light_leds.rs`): colors are `SET_{TOP,BOTTOM}_LED_{ON,OFF}` and
   attachment `SET_LED_ATTACHED`, sent to the physical driver as `SendCommand`, so there's no
   undo. Seen on hardware: one switch color set and restored. Not tried: dimmer writes and
