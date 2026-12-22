@@ -6,7 +6,7 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 ### Keypads
-- Program presses, releases and single, double and triple taps on both buttons of the Control4 LSZ-3W1 keypad.
+- Program presses, releases and single, double and triple taps on the Control4 LSZ-3W1, KPZ-3B1 and KPZ-6B1 keypads.
 
 ## 0.3.12 — 2026-12-22
 

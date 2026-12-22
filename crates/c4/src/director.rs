@@ -903,10 +903,19 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
                 }
             }
         }
-    } else if info.manufacturer == "Control4" && info.model == "LSZ-3W1" {
-        // The two-button keypad uses the outer positions. Saved Programming
-        // identifies the second tap group at 5201, not the light proxy's 5101.
-        for (button, press, single) in [(1, 1, 5001), (2, 5, 5201)] {
+    } else if info.manufacturer == "Control4" {
+        // Tap groups follow the physical position. The two-button keypad uses the
+        // outer positions, so its second group is 5201, not the light proxy's 5101.
+        // Saved Programming on OS 3.4.3 confirms each group by its triple tap; some
+        // single and double ids on the larger keypads follow the sequence.
+        let positions: &[u32] = match info.model.as_str() {
+            "LSZ-3W1" => &[0, 2],
+            "KPZ-3B1" => &[0, 1, 2],
+            "KPZ-6B1" => &[0, 1, 2, 3, 4, 5],
+            _ => &[],
+        };
+        for (button, position) in (1..).zip(positions) {
+            let (press, single) = (position * 2 + 1, position * 100 + 5001);
             for (id, action) in [
                 (press, "Press"), (press + 1, "Release"),
                 (single, "Single Tap"), (single + 1, "Double Tap"), (single + 2, "Triple Tap"),
@@ -947,6 +956,28 @@ mod paddle_tests {
         assert_eq!(events_for(&xml.replace("LSZ-3W1", "Other")).len(), 4);
         let named = xml.replace("<id>1</id>", "<id>1</id><name>Custom</name>");
         assert_eq!(events_for(&named)[&1], "Custom");
+    }
+
+    #[test]
+    fn larger_keypads_name_every_button_position() {
+        for (model, buttons) in [("KPZ-3B1", 3), ("KPZ-6B1", 6)] {
+            let declared: String = (1..=12).map(|id| format!("<event><id>{id}</id></event>")).collect();
+            let events = events_for(&format!(
+                "<item><type>7</type><devicedata><manufacturer>Control4</manufacturer>\
+                 <model>{model}</model><events>{declared}</events></devicedata></item>"
+            ));
+            assert_eq!(events.len(), 12 + 3 * buttons as usize);
+            for button in 1..=buttons {
+                let tap = 5000 + 100 * (button - 1);
+                assert_eq!(events[&(button * 2 - 1)], format!("Button {button} Press"));
+                assert_eq!(events[&(button * 2)], format!("Button {button} Release"));
+                assert_eq!(events[&(tap + 1)], format!("Button {button} Single Tap"));
+                assert_eq!(events[&(tap + 2)], format!("Button {button} Double Tap"));
+                assert_eq!(events[&(tap + 3)], format!("Button {button} Triple Tap"));
+            }
+            // The three-button driver also declares events for buttons it doesn't have.
+            assert!((buttons * 2 + 1..=12).all(|id| events[&id].is_empty()));
+        }
     }
 
     #[test]
