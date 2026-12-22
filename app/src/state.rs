@@ -21,6 +21,7 @@ type SharedEmitter = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
 /// How often a session in use re-reads its project in the background, to notice changes made
 /// elsewhere (Composer, a touchscreen, another openComposer).
+const LIVE_EVENTS_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// A session nobody has read from for this long isn't watched: no Uploads while idle.
 const WATCH_IDLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -429,7 +430,8 @@ impl Session {
             if !p.items.get(&id).is_some_and(|i| matches!(i.kind, ItemKind::Device | ItemKind::Agent)) {
                 continue;
             }
-            let Ok(events) = self.director.live_events(id).await else { continue };
+            // A driver that doesn't answer mustn't hold up the read.
+            let Ok(Ok(events)) = tokio::time::timeout(LIVE_EVENTS_WAIT, self.director.live_events(id)).await else { continue };
             if !events.is_empty() {
                 Arc::make_mut(&mut cat).add_runtime_events(id, events);
             }

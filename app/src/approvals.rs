@@ -259,7 +259,13 @@ async fn propose_with(
 
     let before = session.snapshot(true).await?;
     let catalog = with_runtime_connections(&session, &ops, session.catalog(false).await?).await;
-    let owners = ops.iter().filter_map(code_event).map(|(device, _)| *device);
+    // Ask only owners whose event the catalog doesn't already name.
+    let owners: Vec<u32> = ops
+        .iter()
+        .filter_map(code_event)
+        .filter(|(device, event)| !catalog.devices.get(*device).is_some_and(|d| d.events.contains_key(*event)))
+        .map(|(device, _)| *device)
+        .collect();
     let catalog = session.with_live_events(catalog, &before.project, owners).await;
     // What the changes are checked and predicted against: the snapshot plus the variables the
     // devices they program on created while running, which the project file leaves out. The
