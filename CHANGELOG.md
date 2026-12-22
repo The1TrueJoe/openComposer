@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Connecting
+- openComposer no longer offers Composer's own certificate for reuse. It is locked with a password Windows keeps, so it can't be opened; set up access over SSH instead and openComposer installs its own certificate.
+
 ### Lighting
 - In Properties, change the four paddle LED colors independently on compatible legacy lights and switches. LED attachment is a separate choice.
 
