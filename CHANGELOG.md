@@ -6,6 +6,8 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+## 0.3.12 — 2026-12-22
+
 ### Connecting
 - openComposer no longer offers Composer's own certificate for reuse. It is locked with a password Windows keeps, so it can't be opened; set up access over SSH instead and openComposer installs its own certificate.
 
