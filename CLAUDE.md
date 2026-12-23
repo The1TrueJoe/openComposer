@@ -100,6 +100,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   attachment `SET_LED_ATTACHED`, sent to the physical driver as `SendCommand`, so there's no
   undo. Seen on hardware: one switch color set and restored. Not tried: dimmer writes and
   `SET_LED_ATTACHED`.
+- Older keypad LEDs (`app/src/keypad_leds.rs`): read from the item's `<state>`, set with
+  `SET_LED_ON`/`SET_LED_OFF` {COLOR, BUTTON_ID} and `SET_FOLLOW_BOUND_COLOR` {FOLLOW, BUTTON_ID},
+  sent as `SendCommand`, so there's no undo. Read on real two-button keypads; changed only
+  on one with no hardware. Not tried: the three- and six-button ones. There's no UI for it yet.
 - Codex agent path is unverified (no Codex on the dev machine).
 - Identify (`add_network_binding`) after `add_device` is accepted by Director but didn't bind
   the WB-300 in a test; unverified until checked against a real discovered device.

@@ -12,6 +12,7 @@ pub mod cameras;
 pub mod certs;
 pub mod commands;
 pub mod config;
+pub mod keypad_leds;
 pub mod library;
 pub mod light_leds;
 pub mod mcp;

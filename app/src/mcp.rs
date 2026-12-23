@@ -447,6 +447,16 @@ impl OpenComposerMcp {
         self.run("set_light_leds", format!("#{}", a.id), crate::light_leds::set_light_leds(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "Set a button's LED on one of Control4's older keypads (control4_keypad_kpz-…), as Composer's LED \
+        properties do: on_color, off_color (six RGB hex digits) and follow_bound_color, in one approval. Read keypad_leds with \
+        get_item first, for each button's `button` and its settings, and again after applying. With follow_bound_color on, the \
+        device the button is linked to replaces the colors. This does not turn the LED on or off or press the button. For a \
+        keypad with a keypad_proxy use keypad_buttons.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_keypad_leds(&self, Parameters(a): Parameters<crate::keypad_leds::KeypadLedArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_keypad_leds", format!("#{}", a.id), crate::keypad_leds::set_keypad_leds(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \
         https_port, rtsp_port (only for a camera with H.264), snapshot_refresh_rate (seconds), publicly_accessible, \
         use_https, authentication_required (True/False), authentication_type (BASIC or DIGEST), username, password, \
