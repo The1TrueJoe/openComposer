@@ -25,6 +25,8 @@
 //! that run; what other values mean isn't known. The keypad's own slot count isn't read, so a
 //! button past the bottom of a keypad isn't caught here; the keypad refuses it.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::soap::Call;
@@ -369,6 +371,18 @@ pub fn parse_buttons(xml: &str) -> Option<Vec<KeypadButton>> {
     Some(buttons)
 }
 
+/// The Programming events a keypad proxy offers for the buttons it has now, by event id. The
+/// proxy declares only one generic event per action; Composer stores each button's under
+/// 5000 + 100 × button id + the `KEYPAD_BUTTON_ACTION` code. Read back on OS 3.4.3 from a double
+/// tap on button 3 (5303) and a single tap on button 2 (5202); the others follow the formula.
+pub fn button_events(buttons: &[KeypadButton]) -> BTreeMap<u32, String> {
+    const ACTIONS: [&str; 5] = ["Released", "Pressed", "Single Tap", "Double Tap", "Triple Tap"];
+    buttons
+        .iter()
+        .flat_map(|b| (0..).zip(ACTIONS).map(move |(code, action)| (5000 + 100 * b.id + code, format!("{} {action}", b.name))))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +427,17 @@ mod tests {
 
     fn add(button: u32, slots: u32) -> KeypadChange {
         KeypadChange::Add { button, name: "Lamp".into(), slots, led_behavior: None, on_color: None, off_color: None }
+    }
+
+    #[test]
+    fn each_button_has_its_own_events() {
+        let events = button_events(&parse_buttons(REPLY).unwrap());
+        assert_eq!(events.len(), 10);
+        assert_eq!(events[&5000], "Rocker Top Button Released");
+        assert_eq!(events[&5001], "Rocker Top Button Pressed");
+        assert_eq!(events[&5303], "Frank Double Tap");
+        assert_eq!(events[&5304], "Frank Triple Tap");
+        assert!(button_events(&[]).is_empty());
     }
 
     #[test]

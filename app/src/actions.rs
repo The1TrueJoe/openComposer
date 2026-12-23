@@ -1676,6 +1676,29 @@ pub fn import_driver(app: &App, a: ImportDriverArgs) -> AppResult<Value> {
     Ok(serde_json::to_value(d).unwrap_or_default())
 }
 
+// A file installed directly on the controller need not exist in the local library.
+fn device_label(a: &AddDriverArgs, installed: Option<&Value>, local: Option<&str>) -> String {
+    let controller = installed.and_then(|info| info.get("name")?.as_str());
+    [a.name.as_deref(), controller, local].into_iter().flatten()
+        .find(|name| !name.trim().is_empty()).unwrap_or(&a.filename).to_owned()
+}
+
+#[cfg(test)]
+mod device_label_tests {
+    use super::*;
+
+    #[test]
+    fn installed_driver_uses_its_display_name_without_a_library_entry() {
+        let mut args: AddDriverArgs = serde_json::from_value(json!({"room": 1, "filename": "sample.c4z"})).unwrap();
+        let info = json!({"name": "Sample Device"});
+        assert_eq!(device_label(&args, Some(&info), None), "Sample Device");
+        assert_eq!(device_label(&args, Some(&Value::Null), Some("Local")), "Local");
+        assert_eq!(device_label(&args, None, None), "sample.c4z");
+        args.name = Some("Custom".into());
+        assert_eq!(device_label(&args, Some(&info), Some("Local")), "Custom");
+    }
+}
+
 /// Add a device for a driver file, installing the file first if the controller lacks it
 /// (from the library or another connected Director), optionally identifying it on the
 /// network — one approval for all of it.
@@ -1706,12 +1729,7 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
         }
         ops.push(Op::InstallDriver { filename: a.filename.clone(), source: from, bytes });
     }
-    let name = a
-        .name
-        .clone()
-        .filter(|n| !n.trim().is_empty())
-        .or_else(|| meta.as_ref().map(|m| m.name.clone()).filter(|n| !n.is_empty()))
-        .unwrap_or_else(|| a.filename.clone());
+    let name = device_label(&a, installed.as_ref(), meta.as_ref().map(|m| m.name.as_str()));
     ops.push(Op::AddDevice { room: a.room, name, driver: a.filename.clone() });
     if let Some(id) = a.identify {
         let binding = id.binding.or_else(|| meta.as_ref().and_then(|m| m.network_bindings.first().copied())).unwrap_or(6001);

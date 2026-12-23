@@ -6,6 +6,13 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Design
+- A device you add from a driver that is only on the controller gets the driver's name instead of its file name.
+
+### Keypads
+- Program presses, releases and single, double and triple taps on the Control4 LSZ-3W1, KPZ-3B1 and KPZ-6B1 keypads.
+- A driver's keypad lists Pressed, Released, Single Tap, Double Tap and Triple Tap for each of its buttons, and you can add programming under them.
+
 ### Lighting
 - Assistants can read and change the button LEDs on Control4's older keypads: on color, off color and Follow Bound Color.
 
