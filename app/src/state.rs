@@ -467,10 +467,21 @@ impl Session {
     pub async fn with_live_events(&self, mut cat: Arc<Catalog>, p: &c4::Project, devices: impl IntoIterator<Item = u32>) -> Arc<Catalog> {
         use c4::model::ItemKind;
         for id in devices.into_iter().collect::<std::collections::BTreeSet<_>>() {
-            if !p.items.get(&id).is_some_and(|i| matches!(i.kind, ItemKind::Device | ItemKind::Agent)) {
+            let Some(item) = p.items.get(&id) else { continue };
+            // One that doesn't answer mustn't hold up the read.
+            if item.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("keypad_proxy.c4i")) {
+                // Its buttons, and so its events, are added at runtime.
+                let read = self.director.agent_read(id, "GET_PROPERTIES", &[]);
+                let Ok(Ok(reply)) = tokio::time::timeout(LIVE_EVENTS_WAIT, read).await else { continue };
+                let events = c4::keypad::button_events(&c4::keypad::parse_buttons(&reply).unwrap_or_default());
+                if !events.is_empty() {
+                    Arc::make_mut(&mut cat).add_runtime_events(id, events);
+                }
                 continue;
             }
-            // A driver that doesn't answer mustn't hold up the read.
+            if !matches!(item.kind, ItemKind::Device | ItemKind::Agent) {
+                continue;
+            }
             let Ok(Ok(events)) = tokio::time::timeout(LIVE_EVENTS_WAIT, self.director.live_events(id)).await else { continue };
             if !events.is_empty() {
                 Arc::make_mut(&mut cat).add_runtime_events(id, events);
