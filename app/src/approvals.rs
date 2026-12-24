@@ -630,6 +630,9 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
         if let Some(d) = cat.devices.get(device) {
             // A table-filled list (a lock proxy's) was measured on one OS only: don't refuse past it.
             if !d.events.is_empty() && !d.events_partial && !d.events.contains_key(event) {
+                if ops.iter().any(|o| matches!(o, Op::AddTimer { agent, .. } if agent == device)) {
+                    return Err(AppError::Other(format!("“{}” has no event {event} yet: add the timer first, then program it in a later change", p.name_of(*device))));
+                }
                 let have: Vec<String> = d.events.iter().map(|(id, n)| format!("{id} {n}")).collect();
                 return Err(AppError::Other(format!(
                     "“{}” has no event {event}; its events are: {}",

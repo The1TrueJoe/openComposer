@@ -54,6 +54,7 @@ pub async fn view(d: &Director, p: &Project, ag: &AgentState, _cat: &Catalog, id
         AgentKind::PushNotification => push_notification(d, p, ag, id).await?,
         AgentKind::EmailNotification => email_notification(ag, id),
         AgentKind::ScreenSaver => screen_saver(p, ag, id),
+        AgentKind::Timer => timers(d, p, id).await?,
     };
     Ok(json!({ "id": id, "view": kind, "title": kind.title(), "agent": agent, "data": data }))
 }
@@ -266,6 +267,27 @@ fn email_notification(ag: &AgentState, id: u32) -> Value {
         .map(|t| json!({ "id": t.id, "name": t.spec.name, "subject": t.spec.subject, "message": t.spec.body, "to": t.spec.to, "spec": t.spec }))
         .collect();
     json!({ "templates": rows })
+}
+
+/// Read from the agent: timers start and stop on their own, so the snapshot's states are old.
+async fn timers(d: &Director, p: &Project, id: u32) -> AppResult<Value> {
+    let reply = d.agent_read(id, "GetTimers", &[]).await?;
+    // Anything but a timer list is a failed read, not "no timers".
+    if !reply.contains("<timers") {
+        let why = c4::devicecommand::reply_failure(&reply).unwrap_or_else(|| "it answered without a timer list".into());
+        return Err(crate::state::AppError::Other(format!("could not read the timers: {why}")));
+    }
+    let rows: Vec<Value> = agents::parse_timers(&reply)
+        .iter()
+        .map(|t| {
+            let events: Vec<Value> = agents::TimerEvent::ALL
+                .iter()
+                .map(|e| json!({ "event": e.id(t.id), "name": e.label(), "programming": programming(p, id, e.id(t.id)) }))
+                .collect();
+            json!({ "id": t.id, "name": t.spec.name, "interval": agents::interval_text(t.spec.interval_ms), "state": t.state, "events": events, "spec": t.spec })
+        })
+        .collect();
+    Ok(json!({ "timers": rows }))
 }
 
 fn screen_saver(p: &Project, ag: &AgentState, id: u32) -> Value {

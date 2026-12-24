@@ -12,7 +12,7 @@ import type { ConnectionRow,
 } from "../api/types";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { splitContext } from "./agent.ts";
-import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule } from "./mockAgents.ts";
+import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -378,6 +378,7 @@ const masked = (name: string, value: string) =>
 function itemDetail(id: number): ItemDetail {
   const it = item(id);
   const dev = project.catalog.get(id);
+  const timer = it.driver?.includes("agent_timer") ? timerProgramming() : null;
   const properties = dev?.properties.length
     ? dev.properties.map((d) => ({
         name: d.name, value: masked(d.name, it.properties[d.name] ?? d.default ?? ""), type: d.prop_type,
@@ -394,8 +395,9 @@ function itemDetail(id: number): ItemDetail {
     network: project.network.filter((n) => n.device === id),
     network_connections: project.network.some((n) => n.device === id) ? [{ id: 6001, name: "IP Connection", classes: ["TCP"] }] : [],
     variables: project.variables.filter((v) => v.device === id),
-    events: dev ? Object.entries(dev.events).map(([eid, name]) => ({ id: Number(eid), name, programming: project.programming.get(`${id}:${eid}`) ?? [] })) : [],
-    commands: dev ? dev.commands ?? [] : null,
+    events: (timer?.events ?? Object.entries(dev?.events ?? {}).map(([eid, name]) => ({ id: Number(eid), name })))
+      .map((e) => ({ ...e, programming: project.programming.get(`${id}:${e.id}`) ?? [] })),
+    commands: timer?.commands ?? (dev ? dev.commands ?? [] : null),
     conditionals: dev ? dev.conditionals ?? [] : null,
     children: it.children.map((c) => ({ ...short(c), kind: item(c).kind, driver: item(c).driver, connections: connectionsOf(c) })),
   };
@@ -1033,6 +1035,7 @@ function command(target: number, cmd: string, params: CommandParam[]): string[] 
   const d = owner(target);
   const p = (n: string) => params.find((x) => x.name === n)?.value ?? "";
   if (showcaseCommand(d, cmd, p)) return [];
+  if (timerCommand(item(target).driver, cmd, p("id"))) return [];
   if (item(target).kind === "room") {
     // Director's room: what it's watching or listening to, room off, its volume.
     const id = p("deviceid");

@@ -325,6 +325,22 @@ fn inverse(
                 (None, _) => skip(format!("email notification #{id}")),
             }
         }
+        Op::AddTimer { agent, timer } => match new_record(b, a, *agent, &timer.name) {
+            Some(id) => u.ops.push(Op::RemoveTimer { agent: *agent, id }),
+            None => skip(format!("the timer “{}”", timer.name)),
+        },
+        Op::ModifyTimer { agent, id, .. } | Op::RemoveTimer { agent, id } => {
+            let was = match b.agents.agent_data.get(agent) {
+                Some(AgentData::Timers { timers }) => timers.iter().find(|t| t.id == *id),
+                _ => None,
+            };
+            match (was, op) {
+                (Some(t), Op::ModifyTimer { .. }) => u.ops.push(Op::ModifyTimer { agent: *agent, id: *id, timer: t.spec.clone() }),
+                // Nothing in programming used it, so a new id is as good.
+                (Some(t), _) => u.ops.push(Op::AddTimer { agent: *agent, timer: t.spec.clone() }),
+                (None, _) => skip(format!("timer #{id}")),
+            }
+        }
         Op::AddVariable { name: var, .. } => {
             let agent = crate::program::VARIABLES_AGENT;
             let had = |id: u32| bp.variables.iter().any(|v| v.device == agent && v.id == id);
@@ -449,6 +465,7 @@ fn new_record(b: &State<'_>, a: &State<'_>, agent: u32, name: &str) -> Option<u3
             Some(AgentData::Announcements { announcements }) => announcements.iter().map(|x| (x.id, x.name.clone())).collect(),
             Some(AgentData::Push { templates, .. }) => templates.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
             Some(AgentData::Email { templates }) => templates.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
+            Some(AgentData::Timers { timers }) => timers.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
             _ => vec![],
         }
     };
@@ -729,5 +746,25 @@ mod tests {
         let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
         assert_eq!(u.ops, [Op::KeypadButton { keypad: 20, change: KeypadChange::Remove { button: 2 } }]);
         assert_eq!(u.not_undone.len(), 1, "{:?}", u.not_undone);
+    }
+
+    #[test]
+    fn timers_go_back() {
+        use crate::agents::TimerSpec;
+        let mut p0 = project();
+        p0.items.insert(8, crate::model::Item { id: 8, name: "Timer".into(), kind: crate::model::ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_timer.c4i".into()), properties: Default::default() });
+        let mut a0 = agents();
+        a0.agent_data.insert(8, AgentData::Timers { timers: crate::agents::parse_timers(r#"<timers><timer name="Fan" id="1" timeval="5000" repeating="1" status="0"/></timers>"#) });
+        let spec = |name: &str| TimerSpec { name: name.into(), interval_ms: 60_000, repeating: false };
+        for op in [Op::AddTimer { agent: 8, timer: spec("Porch") }, Op::ModifyTimer { agent: 8, id: 1, timer: spec("Fan off") }, Op::RemoveTimer { agent: 8, id: 1 }] {
+            let (mut p, mut a) = (p0.clone(), a0.clone());
+            let ops = [op];
+            run(&mut p, &mut a, &ops);
+            assert_ne!(a.agent_data[&8], a0.agent_data[&8]);
+            let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+            assert!(u.not_undone.is_empty(), "{:?}", u.not_undone);
+            run(&mut p, &mut a, &u.ops);
+            assert_eq!(a.agent_data[&8], a0.agent_data[&8]);
+        }
     }
 }

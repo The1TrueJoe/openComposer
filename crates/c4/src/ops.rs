@@ -49,6 +49,9 @@ macro_rules! agent_op {
             | Op::AddEmailTemplate { .. }
             | Op::ModifyEmailTemplate { .. }
             | Op::RemoveEmailTemplate { .. }
+            | Op::AddTimer { .. }
+            | Op::ModifyTimer { .. }
+            | Op::RemoveTimer { .. }
     };
 }
 
@@ -267,6 +270,13 @@ pub enum Op {
     AddEmailTemplate { agent: u32, template: crate::agents::EmailTemplateSpec },
     ModifyEmailTemplate { agent: u32, id: u32, template: crate::agents::EmailTemplateSpec },
     RemoveEmailTemplate { agent: u32, id: u32 },
+    /// Add a timer (Composer's Timers "Add"). The agent picks its id.
+    AddTimer { agent: u32, timer: crate::agents::TimerSpec },
+    /// Change a timer's name, interval or repeating. A running timer isn't stopped.
+    ModifyTimer { agent: u32, id: u32, timer: crate::agents::TimerSpec },
+    /// Remove a timer. Refused while programming uses it: under its events, or a line that
+    /// starts, stops or tests it.
+    RemoveTimer { agent: u32, id: u32 },
     /// Put a driver file on the controller (via its web API, not c4soap). The project is
     /// unchanged until a device uses it.
     InstallDriver {
@@ -809,9 +819,10 @@ impl Op {
             Op::RunAction { device, .. } | Op::SendCommand { device, .. } => {
                 p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
             }
-            Op::AddCode { device, event, parent, before, target, display, .. } => {
+            Op::AddCode { device, event, parent, before, target, command, params, display } => {
                 event_owner(p, *device, *event)?;
                 p.item(*target).ok_or(OpError::NoSuchItem(*target))?;
+                crate::agent_ops::check_timer_line(agents, *target, params)?;
                 let code = p.programming.entry(crate::model::event_key(*device, *event)).or_default();
                 let id = max_code_id(code) + 1;
                 let line = crate::model::CodeItem {
@@ -821,7 +832,7 @@ impl Op {
                     // Director stores Composer's template with NAME in it; views fill it in.
                     display: display.clone(),
                     enabled: true,
-                    cmdcond: String::new(),
+                    cmdcond: line_command(command, params),
                     children: vec![],
                 };
                 place(code, *parent, *before, line)?;
@@ -1094,12 +1105,6 @@ impl Op {
                 vec![Call::new("SendToDevice").num("iddevice", *device).xml("data", cmd)]
             }
             Op::AddCode { device, event, parent, before, target, command, params, display } => {
-                let e = crate::xml::escape;
-                let ps: String = params
-                    .iter()
-                    .map(|p| format!(r#"<param><name>{}</name><value type="{}"><static>{}</static></value></param>"#, e(&p.name), e(&p.r#type), e(&p.value)))
-                    .collect();
-                let cmdcond = format!(r#"<devicecommand owneridtype="" owneriditem="-1"><command>{}</command><params>{ps}</params></devicecommand>"#, e(command));
                 vec![
                     Call::new("AddCodeItem")
                         .num("iddevice", *device)
@@ -1110,7 +1115,7 @@ impl Op {
                         .num("type", 1)
                         .num("idcmdconddevice", *target)
                         .str("displayname", display)
-                        .xml("cmdcond", cmdcond),
+                        .xml("cmdcond", line_command(command, params)),
                 ]
             }
             // The room driver's own command, as Snap One's public driver library sends it
@@ -1437,8 +1442,18 @@ fn owner_name(p: &Project, id: u32) -> String {
     if id == crate::program::VARIABLES_AGENT && p.item(id).is_none() { "Variables".into() } else { p.name_of(id) }
 }
 
+/// A device command line's `cmdcond`.
+fn line_command(command: &str, params: &[CodeParam]) -> String {
+    let e = crate::xml::escape;
+    let ps: String = params
+        .iter()
+        .map(|p| format!(r#"<param><name>{}</name><value type="{}"><static>{}</static></value></param>"#, e(&p.name), e(&p.r#type), e(&p.value)))
+        .collect();
+    format!(r#"<devicecommand owneridtype="" owneriditem="-1"><command>{}</command><params>{ps}</params></devicecommand>"#, e(command))
+}
+
 /// An event for an error message: its owner, and the variable for a variable's change event.
-fn event_label(p: &Project, device: u32, event: u32) -> String {
+pub(crate) fn event_label(p: &Project, device: u32, event: u32) -> String {
     match crate::program::variable_event_name(p, device, event) {
         Some(n) => n,
         None => format!("{} event {event}", owner_name(p, device)),

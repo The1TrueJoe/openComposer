@@ -31,6 +31,7 @@ pub enum AgentKind {
     PushNotification,
     EmailNotification,
     ScreenSaver,
+    Timer,
 }
 
 impl AgentKind {
@@ -45,6 +46,7 @@ impl AgentKind {
             "control4_agent_notification" => Self::PushNotification,
             "control4_agent_emailnotification" => Self::EmailNotification,
             "control4_agent_screensaver" => Self::ScreenSaver,
+            "control4_agent_timer" => Self::Timer,
             _ => return None,
         })
     }
@@ -59,6 +61,7 @@ impl AgentKind {
             Self::PushNotification => "Push Notification",
             Self::EmailNotification => "Email Notification",
             Self::ScreenSaver => "Screen Saver",
+            Self::Timer => "Timer",
         }
     }
 }
@@ -540,6 +543,7 @@ pub enum AgentData {
     Push { templates: Vec<NotificationTemplate>, categories: Vec<(u32, String)>, severities: Vec<(u32, String)> },
     Email { templates: Vec<EmailTemplate> },
     ScreenSaver(ScreenSaver),
+    Timers { timers: Vec<Timer> },
 }
 
 impl AgentData {
@@ -552,6 +556,7 @@ impl AgentData {
             AgentKind::PushNotification => Self::Push { templates: vec![], categories: vec![], severities: vec![] },
             AgentKind::EmailNotification => Self::Email { templates: vec![] },
             AgentKind::ScreenSaver => Self::ScreenSaver(ScreenSaver::default()),
+            AgentKind::Timer => Self::Timers { timers: vec![] },
             AgentKind::Scheduler => return None,
         })
     }
@@ -569,6 +574,7 @@ impl AgentData {
             },
             AgentKind::EmailNotification => Self::Email { templates: parse_email_templates(state) },
             AgentKind::ScreenSaver => Self::ScreenSaver(parse_screensaver(state)),
+            AgentKind::Timer => Self::Timers { timers: parse_timers(state) },
             AgentKind::Scheduler => return None,
         })
     }
@@ -597,8 +603,32 @@ impl AgentData {
             }
             Self::Push { .. } => vec![(1, "When a push notification is sent".into())],
             Self::Email { .. } => vec![(1, "When an email notification is sent".into())],
+            Self::Timers { timers } => timers
+                .iter()
+                .flat_map(|t| TimerEvent::ALL.map(|e| (e.id(t.id), format!("When Timer '{}' {}", t.spec.name, e.verb()))))
+                .collect(),
             Self::WakeSleep { .. } | Self::ScreenSaver(_) => vec![],
         }
+    }
+
+    /// What programming can send the agent, worded as Composer writes the line. Only the Timer
+    /// agent's so far; Start, Stop and Restart are as found in projects, the others follow them.
+    pub fn commands(&self) -> Vec<crate::director::CommandDef> {
+        let Self::Timers { timers } = self else { return vec![] };
+        ["Start", "Stop", "Restart", "Reset", "Pause", "Resume"]
+            .iter()
+            .map(|verb| crate::director::CommandDef {
+                name: format!("{verb}Timer"),
+                description: format!("{verb} Timer 'id'"),
+                params: vec![crate::director::PropertyDef {
+                    name: "id".into(),
+                    prop_type: "INTEGER".into(),
+                    items: timers.iter().map(|t| t.id.to_string()).collect(),
+                    labels: timers.iter().map(|t| t.spec.name.clone()).collect(),
+                    ..Default::default()
+                }],
+            })
+            .collect()
     }
 
     /// The agent's records worded for a diff: what each is, and its settings as people read them.
@@ -610,6 +640,7 @@ impl AgentData {
             Self::Push { templates, categories, severities } => templates.iter().map(|t| t.record(p, categories, severities)).collect(),
             Self::Email { templates } => templates.iter().map(EmailTemplate::record).collect(),
             Self::ScreenSaver(s) => vec![s.record(p)],
+            Self::Timers { timers } => timers.iter().map(Timer::record).collect(),
         }
     }
 }
@@ -1753,6 +1784,118 @@ pub fn parse_email_templates(xml: &str) -> Vec<EmailTemplate> {
         .collect()
 }
 
+// ---- Timer -------------------------------------------------------------------------------------
+
+/// What can be set on a timer (Composer's Timers editor).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TimerSpec {
+    /// Unique among the timers.
+    pub name: String,
+    /// How long it runs, in milliseconds (at least 1000; 4 hours = 14400000).
+    pub interval_ms: u32,
+    /// Start over each time it runs out, until something stops it.
+    #[serde(default)]
+    pub repeating: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimerState {
+    Stopped,
+    Running,
+    Paused,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Timer {
+    pub id: u32,
+    #[serde(flatten)]
+    pub spec: TimerSpec,
+    /// What it was doing when read. Left out of diffs: timers run on their own.
+    pub state: TimerState,
+}
+
+/// A timer's events. The agent reports each as the timer's id and the kind's offset; the sum is
+/// the event programming hangs from (seen on a 3.x controller for all six).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimerEvent {
+    Expires,
+    Starts,
+    Stops,
+    Resets,
+    Pauses,
+    Resumes,
+}
+
+impl TimerEvent {
+    pub const ALL: [TimerEvent; 6] = [Self::Expires, Self::Starts, Self::Stops, Self::Resets, Self::Pauses, Self::Resumes];
+
+    pub fn id(self, timer: u32) -> u32 {
+        (self as u32 + 1) * 100_000 + timer
+    }
+
+    /// "Expires", "Started"… for a list of one timer's events.
+    pub fn label(self) -> &'static str {
+        ["Expires", "Started", "Stopped", "Reset", "Paused", "Resumed"][self as usize]
+    }
+
+    /// Composer's wording in Programming.
+    fn verb(self) -> &'static str {
+        ["expires", "has been started", "has been stopped", "has been reset", "has been paused", "has been resumed"][self as usize]
+    }
+}
+
+impl TimerSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.interval_ms < 1000 {
+            return Err(format!("a timer runs for at least 1 second (interval_ms 1000; got {})", self.interval_ms));
+        }
+        Ok(())
+    }
+}
+
+/// "4 h", "1 h 30 min", "45 min 15 s": a timer's interval as people say it.
+pub fn interval_text(ms: u32) -> String {
+    let (h, m, s, rest) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000);
+    let parts: Vec<String> =
+        [(h, "h"), (m, "min"), (s, "s"), (rest, "ms")].iter().filter(|(n, _)| *n > 0).map(|(n, unit)| format!("{n} {unit}")).collect();
+    if parts.is_empty() { "0 s".into() } else { parts.join(" ") }
+}
+
+impl Timer {
+    fn record(&self) -> Record {
+        let fields = vec![
+            ("interval".to_string(), interval_text(self.spec.interval_ms)),
+            ("repeating".to_string(), if self.spec.repeating { "yes" } else { "no" }.to_string()),
+        ];
+        Record { what: "timer", id: self.id, name: self.spec.name.clone(), fields }
+    }
+}
+
+/// The timer agent's `GetTimers` reply or its stored `<timers>` (the same `<timer>`s).
+pub fn parse_timers(xml: &str) -> Vec<Timer> {
+    let Some(doc) = parse(xml) else { return vec![] };
+    doc.descendants()
+        .filter(|n| n.has_tag_name("timer"))
+        .filter_map(|t| {
+            Some(Timer {
+                id: attr(t, "id").parse().ok()?,
+                spec: TimerSpec {
+                    name: attr(t, "name"),
+                    interval_ms: attr(t, "timeval").parse().unwrap_or(0),
+                    repeating: truthy(&attr(t, "repeating")),
+                },
+                // A paused timer reads as stopped, with the time it has left.
+                state: match (attr(t, "status").as_str(), attr(t, "paused_remaining").as_str()) {
+                    ("1", _) => TimerState::Running,
+                    (_, "" | "0") => TimerState::Stopped,
+                    _ => TimerState::Paused,
+                },
+            })
+        })
+        .collect()
+}
+
 // ---- Screen Saver ------------------------------------------------------------------------------
 
 /// The touchscreens' photo screen saver (Composer's Screen Saver agent); read-only here.
@@ -1862,6 +2005,21 @@ mod tests {
         let t = parse_templates("<templates><template><templateid>2</templateid><name>Gate Open</name><category>2</category><severity>2</severity><subject>Open</subject><message/><timestamp>1</timestamp><attachments><attachment><owner>378</owner><id>1003</id></attachment></attachments></template></templates>");
         assert_eq!((t[0].id, t[0].spec.attachments[0]), (2, Attachment { owner: 378, id: 1003 }));
         assert_eq!(parse_templates(&t[0].spec.to_xml(2))[0], t[0]);
+    }
+
+    #[test]
+    fn reads_timers() {
+        let t = parse_timers(r#"<timers><lastid>24</lastid><version>3</version><timer name="test timer" id="1" timeval="5000" repeating="0" status="0" paused_remaining="3896" expired="0"/><timer name="Ramp" id="8" timeval="3000" repeating="1" status="1" paused_remaining="0" expired="0"/><timer name="Off" id="24" timeval="2715000" repeating="0" status="0" paused_remaining="0" expired="1"/></timers>"#);
+        assert_eq!(t.iter().map(|t| (t.id, t.state)).collect::<Vec<_>>(), [(1, TimerState::Paused), (8, TimerState::Running), (24, TimerState::Stopped)]);
+        assert_eq!((t[1].spec.repeating, t[1].spec.interval_ms), (true, 3000));
+        assert_eq!([0, 5000, 1500, 2_715_000, 14_400_000].map(interval_text), ["0 s", "5 s", "1 s 500 ms", "45 min 15 s", "4 h"]);
+        // The ids programming hangs from: 100020 is what runs when timer 20 expires.
+        let data = AgentData::Timers { timers: t };
+        let ev = data.events();
+        let start = &data.commands()[0];
+        assert_eq!((start.name.as_str(), start.description.as_str()), ("StartTimer", "Start Timer 'id'"));
+        assert_eq!((&start.params[0].items[1], &start.params[0].labels[1]), (&"8".to_string(), &"Ramp".to_string()));
+        assert!(ev.contains(&(100_024, "When Timer 'Off' expires".into())) && ev.contains(&(600_008, "When Timer 'Ramp' has been resumed".into())));
     }
 
     #[test]

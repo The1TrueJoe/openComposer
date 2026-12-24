@@ -8,7 +8,7 @@ import {
   api, errText, type CodeLineView, type CommandDef, type CommandParam, type ConditionalView, type ItemDetail, type LineRole,
   type Logic, type TreeNode, type VariableRow,
 } from "../../api";
-import { commandsOf, humanize, type Available } from "../../lib/control";
+import { commandsOf, humanize, paramLabel, type Available } from "../../lib/control";
 
 /** A place for a new (or moved) line: `before` under `parent`, the `add_code` op's own terms
  *  (`before` 0 = the end of `parent`'s block, `parent` 0 = top level). `index` is the flat row
@@ -259,7 +259,7 @@ export function displayFor(def: CommandDef, params: CommandParam[]): string {
   t = t.replace(/\bPARAM(\d+)\b/g, (m, n) => params[Number(n) - 1]?.value ?? m);
   for (const p of params) {
     if (p.name === "NAME" || !p.name) continue;
-    t = word(t, p.name, p.value);
+    t = word(t, p.name, paramLabel(def.params.find((d) => d.name === p.name), p.value));
   }
   return t;
 }

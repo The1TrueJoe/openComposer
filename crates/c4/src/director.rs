@@ -60,6 +60,9 @@ pub struct PropertyDef {
     pub default: Option<String>,
     pub readonly: bool,
     pub items: Vec<String>,
+    /// What people call each of `items`, when those are ids (a timer's); empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
     pub minimum: Option<String>,
     pub maximum: Option<String>,
 }
@@ -158,11 +161,19 @@ impl Catalog {
         for (agent, events) in agent_events(agents) {
             let info = self.devices.entry(agent).or_insert_with(|| DeviceInfo { id: agent, ..Default::default() });
             info.events = events.into_iter().collect();
+            if let Some(d @ crate::agents::AgentData::Timers { .. }) = agents.agent_data.get(&agent) {
+                info.commands = d.commands();
+            }
         }
     }
 
     /// Whether [`Self::set_schedule_events`] would change nothing.
     pub fn has_schedule_events(&self, agents: &crate::agents::AgentState) -> bool {
+        // A timer's names change its events too, so its commands only need to be there.
+        let timers = agents.agent_data.iter().filter(|(_, d)| matches!(d, crate::agents::AgentData::Timers { .. }));
+        if timers.into_iter().any(|(agent, _)| self.devices.get(agent).is_none_or(|d| d.commands.is_empty())) {
+            return false;
+        }
         agent_events(agents).into_iter().all(|(agent, events)| {
             self.devices.get(&agent).is_some_and(|d| d.events.len() == events.len() && events.iter().all(|(id, n)| d.events.get(id) == Some(n)))
         })
@@ -283,6 +294,7 @@ pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> Devi
                 items: child(pr, "items")
                     .map(|i| i.children().filter_map(|c| c.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
                     .unwrap_or_default(),
+                labels: vec![],
                 minimum: child_text(pr, "minimum").map(String::from),
                 maximum: child_text(pr, "maximum").map(String::from),
             });
@@ -364,7 +376,11 @@ fn item_driver_file<'a>(item: roxmltree::Node<'a, '_>) -> &'a str {
 fn agent_events(agents: &crate::agents::AgentState) -> Vec<(u32, Vec<(u32, String)>)> {
     let mut out: Vec<(u32, Vec<(u32, String)>)> =
         agents.schedules.iter().map(|(agent, entries)| (*agent, entries.iter().map(|e| (e.id, e.spec.name.clone())).collect())).collect();
-    out.extend(agents.agent_data.iter().map(|(agent, d)| (*agent, d.events())).filter(|(_, e)| !e.is_empty()));
+    out.extend(agents.agent_data.iter().filter_map(|(agent, d)| {
+        let e = d.events();
+        // The timer agent declares nothing itself, so its last timer takes its events along.
+        (!e.is_empty() || matches!(d, crate::agents::AgentData::Timers { .. })).then_some((*agent, e))
+    }));
     out
 }
 
@@ -1210,5 +1226,25 @@ mod builtin_event_tests {
         let mut protocol = DeviceInfo::default();
         add_builtin_proxy_events(&mut protocol, files[1]);
         assert!(protocol.events.is_empty() && !protocol.events_partial);
+    }
+
+    #[test]
+    fn the_timer_agents_events_and_commands_follow_its_timers() {
+        use crate::agents::{AgentData, AgentState, parse_timers};
+        let with = |xml: &str| {
+            let mut a = AgentState::default();
+            a.agent_data.insert(8, AgentData::Timers { timers: parse_timers(xml) });
+            a
+        };
+        let (none, one) = (with("<timers/>"), with(r#"<timers><timer name="Fan" id="1" timeval="5000" repeating="0" status="0"/></timers>"#));
+        let mut c = Catalog::default();
+        c.devices.insert(8, DeviceInfo { id: 8, ..Default::default() });
+        for (agents, events) in [(&none, 0), (&one, 6), (&none, 0)] {
+            assert!(!c.has_schedule_events(agents));
+            c.set_schedule_events(agents);
+            assert!(c.has_schedule_events(agents));
+            let d = &c.devices[&8];
+            assert_eq!((d.events.len(), d.commands.len(), d.commands[0].params[0].items.len()), (events, 6, events / 6));
+        }
     }
 }

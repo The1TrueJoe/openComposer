@@ -8,7 +8,7 @@ import { useState } from "react";
 import type { CommandParam, ParamDef } from "../../api";
 import { Select, Switch } from "../../components/controls";
 import { DriverIcon } from "../../components/icons";
-import { initialValue, isListType, paramProblem, paramType, type Available } from "../../lib/control";
+import { initialValue, isListType, paramOptions, paramProblem, paramType, type Available } from "../../lib/control";
 import { cx } from "../../lib/ui";
 import { displayFor, withName } from "./code";
 
@@ -68,12 +68,13 @@ function Form({ a, driver, where, onCancel, onAdd }: {
 /** One parameter, as its type asks: a list is a picker, a range a slider with a number beside it. */
 export function Field({ p, value, problem, onChange }: { p: ParamDef; value: string; problem: string | null; onChange: (v: string) => void }) {
   const t = paramType(p);
+  const options = paramOptions(p);
   const numeric = t.includes("INTEGER") || t.includes("FLOAT") || t === "NUMBER";
   const ranged = numeric && p.minimum != null && p.maximum != null;
-  const hint = ranged ? `${p.minimum}–${p.maximum}` : numeric ? (t.includes("FLOAT") ? "number" : "whole number") : isListType(t) ? "one of the list" : "text";
+  const hint = options ? "one of the list" : ranged ? `${p.minimum}–${p.maximum}` : numeric ? (t.includes("FLOAT") ? "number" : "whole number") : isListType(t) ? "one of the list" : "text";
   let input: React.ReactNode;
-  if (isListType(t) && p.items.length) {
-    input = <Select value={value} onValueChange={onChange} label={p.name} options={p.items.map((o) => ({ value: o, label: o }))} />;
+  if (options) {
+    input = <Select value={value} onValueChange={onChange} label={p.name} options={options} />;
   } else if (t === "BOOL" || t === "BOOLEAN") {
     input = <Switch checked={/^(1|true)$/i.test(value)} label={p.name} onCheckedChange={(c) => onChange(c ? "True" : "False")} />;
   } else {
