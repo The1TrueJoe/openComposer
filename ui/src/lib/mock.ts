@@ -441,7 +441,6 @@ function describe(op: Op): string {
         case "enable_zap": return `Enable device ${op.iddevice} as a Zigbee access point${op.action.coordinator ? ", as the mesh coordinator" : ""}`;
         case "disable_zap": return `Disable the Zigbee access point on device ${op.iddevice}`;
       }
-      break;
     case "send_command": {
       const ps = (op.params ?? []).map((p) => `${p.name}=${p.value}`).join(", ");
       return `Send ${op.command}${ps ? ` (${ps})` : ""} to ${n(op.device)}`;
@@ -2106,6 +2105,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     case "adopt_gary_ca":
       await sleep(300);
       takeoverCa = { label: `adopted from ${a.folder}`, cn: "ca1-beta2.control4.com" };
+      identity = { loaded: true, unlocked: true, label: `issued by ${takeoverCa.cn}`, fingerprint: "b7:3c:91:de:04:2a:11:22", error: null };
       return { ca_cn: takeoverCa.cn, issued_cn: "Composer_openComposer" };
     case "take_over_controller": {
       if (!a.confirm) throw "the takeover changes the controller and reboots it — confirm it first";

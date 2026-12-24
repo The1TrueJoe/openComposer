@@ -87,6 +87,8 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
       const r = await api.adoptGaryCa(folder);
       toast.success(`Adopted CA “${r.ca_cn}” and created a client certificate — ready to connect`);
       ca.reload();
+      onChanged();
+      onDone?.();
     } catch (e) {
       toast.error(errText(e));
     }
