@@ -3,28 +3,18 @@
  *  conversation switcher, and the warning for a chat that started without openComposer's tools. */
 
 import * as Popover from "@radix-ui/react-popover";
-import { AlertTriangle, Check, ChevronDown, FileText, History, Image as ImageIcon, MessageSquarePlus, Paperclip, SlidersHorizontal, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, FileText, History, Image as ImageIcon, MessageSquarePlus, Paperclip, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type ConversationInfo, type Effort, type Provider, type ProviderStatus } from "../api";
+import { api, errText, type ConversationInfo, type Effort, type Provider } from "../api";
 import { CLAUDE_MODELS, EFFORTS, PROVIDER_NAMES, chatTitle, modelLabel, type AgentPrefs } from "../lib/agent";
+import { useProviders } from "../lib/providers";
 import { baseName, pickFiles } from "../lib/files";
 import { ago, cx } from "../lib/ui";
 import { Tip } from "./Dialogs";
 import { Select, Spinner } from "./controls";
 
 // ---- provider, model, effort -------------------------------------------------------------------
-
-/** The CLIs installed on this computer, asked once per session. */
-let providersOnce: Promise<ProviderStatus[]> | null = null;
-export function useProviders(): ProviderStatus[] | null {
-  const [list, setList] = useState<ProviderStatus[] | null>(null);
-  useEffect(() => {
-    providersOnce ??= api.agentProviders().catch((e) => { providersOnce = null; throw e; });
-    providersOnce.then(setList, () => setList([]));
-  }, []);
-  return list;
-}
 
 /** A pill saying what the chat runs with; opens the settings. `conv` is the chat it applies to
  *  (switching restarts its CLI with the same session); without one it sets the next new chat. */
@@ -37,7 +27,7 @@ export function AgentSettings({ conv, prefs, onPrefs, onProvider, compact, align
   compact?: boolean;
   align?: "start" | "end";
 }) {
-  const providers = useProviders();
+  const { providers, loading, refresh } = useProviders();
   const provider = conv?.provider ?? prefs.provider;
   const model = conv ? conv.model ?? "" : prefs.model;
   const effort = (conv ? conv.effort ?? "" : prefs.effort) as Effort | "";
@@ -62,7 +52,7 @@ export function AgentSettings({ conv, prefs, onPrefs, onProvider, compact, align
 
   const label = `${compact ? "" : `${PROVIDER_NAMES[provider].split(" ")[0]} · `}${modelLabel(model, effort)}`;
   return (
-    <Popover.Root>
+    <Popover.Root onOpenChange={(open) => { if (open) void refresh(); }}>
       <Tip text="Agent, model and effort">
         <Popover.Trigger asChild>
           <button className={cx("model-pill", compact && "compact")} aria-label="Agent, model and effort">
@@ -74,12 +64,19 @@ export function AgentSettings({ conv, prefs, onPrefs, onProvider, compact, align
         <Popover.Content className="pop agent-pop" align={align} side="top" sideOffset={8} collisionPadding={10}>
           <div className="agent-form">
             <span className="k">Agent</span>
-            {providers
-              ? <Select value={provider} disabled={!onProvider && !!conv} label="Agent"
-                        onValueChange={(p) => { onPrefs({ provider: p }); onProvider?.(p); }}
-                        options={providers.map((p) => ({ value: p.provider, disabled: !p.installed,
-                          label: p.installed ? `${PROVIDER_NAMES[p.provider]}${p.version ? ` · ${p.version.split(" ")[0]}` : ""}` : `${PROVIDER_NAMES[p.provider]} — not installed` }))} />
-              : <Spinner />}
+            <span className="row nowrap" style={{ gap: 6 }}>
+              {providers
+                ? <Select value={provider} disabled={!onProvider && !!conv} label="Agent"
+                          onValueChange={(p) => { onPrefs({ provider: p }); onProvider?.(p); }}
+                          options={providers.map((p) => ({ value: p.provider, disabled: !p.installed,
+                            label: p.installed ? `${PROVIDER_NAMES[p.provider]}${p.version ? ` · ${p.version.split(" ")[0]}` : ""}` : `${PROVIDER_NAMES[p.provider]} — not installed` }))} />
+                : <Spinner />}
+              <Tip text="Refresh installed CLIs">
+                <button type="button" className="icon-btn" aria-label="Refresh installed CLIs" onClick={() => void refresh()} disabled={loading}>
+                  {loading ? <Spinner /> : <RefreshCw size={13} strokeWidth={1.8} />}
+                </button>
+              </Tip>
+            </span>
             <span className="k">Model</span>
             <span className="row nowrap">
               <input className="mono" list={list} value={draft} placeholder="default" aria-label="Model" disabled={busy || !!conv?.busy}
