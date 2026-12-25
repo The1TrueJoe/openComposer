@@ -80,6 +80,20 @@ What changed in each openComposer release. Every release gets a section here bef
 - Undo puts a removed programming line back where it was, with what was inside it, its Else and its AND/OR parts.
 - Assistants can add and remove AND/OR parts too (add_condition_part, remove_condition_part), and undo puts them back.
 
+### Media
+- Tuners (AM, FM, cable, satellite and UHF/VHF) get a Channels tab: see every station or channel the controller keeps for that tuner, and add, change or delete them. Each change is one approval and can be undone. A name and number the tuner already has is refused, as Composer does.
+- openComposer refuses to send any media-database request that is missing something it needs, so a half-filled request can't stop Director.
+- Assistants can read a tuner's list with the new media_channels tool and change it with the media_channel change.
+- Assistants can read the controller's digital-media scan settings (media_scan_settings) and propose new settings, Scan Now or Stop (the media_scan change). Untested: no controller we have answers these yet.
+
+### Device logs
+- Download logs can fetch another controller's or a touch screen's logs too, through the controller, as Composer's Device Logs does. Pick the device from the button. Untested on a touch screen.
+- Assistants get a log_sources tool listing those devices, and download_logs takes a device.
+
+### Updates
+- Before an OS update, assistants can ask the controller whether the system can move to a release (os_update_check): the checks it runs and any driver the release won't allow, with its device. Untested on a controller.
+- An OS update waiting to start can be cancelled (cancel_os_update, one approval). Untested on a controller.
+
 ### Appearance
 - Settings > Appearance: choose light or dark mode, or keep following the system.
 - Pick an accent colour from the presets or any colour you like. Hover, selection and text shades are made from it, and openComposer uses a lighter or darker shade where the colour itself would be hard to read, and tells you when it does.

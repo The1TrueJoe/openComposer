@@ -275,8 +275,8 @@ pub struct UiShowArgs {
     /// Select this item in the project tree (opens Design).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<u32>,
-    /// Inspector tab: properties, navigator (rooms), connections, network, variables, events,
-    /// documentation (the driver's own) or lua (its output and console).
+    /// Inspector tab: properties, navigator (rooms), channels (tuners), connections, network, variables,
+    /// events, documentation (the driver's own) or lua (its output and console).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<String>,
     /// Open the approvals drawer.
@@ -1516,10 +1516,15 @@ pub fn outcome(a: &Approval) -> Value {
         Status::Failed => format!("Approved, but Director refused: {}", a.error.clone().unwrap_or_default()),
         Status::Pending | Status::Applying => "Still in progress.".into(),
     };
-    json!({
+    let mut out = json!({
         "status": a.status, "message": message, "approval_id": a.id, "changes": a.descriptions,
         "created_item_ids": created, "restore_point": a.restore_point, "verification": verification,
-    })
+    });
+    // What writes that make no project change said back (a new channel's id, say).
+    if a.ops.iter().any(|o| matches!(o, Op::MediaChannel { .. } | Op::MediaScan { .. } | Op::CancelOsUpdate { .. })) {
+        out["notes"] = json!(a.applied.iter().flat_map(|x| x.notes.clone()).collect::<Vec<_>>());
+    }
+    out
 }
 
 pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<Value> {
@@ -1783,18 +1788,99 @@ pub async fn controller_drivers(app: &Arc<App>, a: DirectorArg) -> AppResult<Val
 pub struct DownloadLogsArgs {
     #[serde(default)]
     pub director: Option<String>,
+    /// Another device's logs (a touch screen, a secondary controller), by device id from
+    /// log_sources. Omit for the controller's own.
+    #[serde(default)]
+    pub device: Option<u32>,
     /// Save it here instead of under `logs/` (the app's Save dialog).
     #[serde(default)]
     #[schemars(skip)]
     pub path: Option<String>,
 }
 
+/// A device the controller can fetch logs from (Composer's Tools › Device Logs).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct LogSource {
+    pub device: u32,
+    pub name: String,
+    pub room: Option<String>,
+    /// Its IP address and system-manager id (`c4:<model>-<mac>`), from its network identity.
+    pub address: String,
+    pub uuid: String,
+    pub online: bool,
+    /// The controller openComposer is connected to (its own snapshot).
+    pub controller: bool,
+}
+
+/// Every device whose logs the controller can fetch: the controller itself, and each device
+/// identified as Control4 hardware that runs a system manager (other controllers, touch
+/// screens). Composer lists the devices with a connection on the system manager's port 5810;
+/// the project's network identities name the same devices, with the address and id it sends.
+pub fn log_sources(p: &Project, info: &c4::DirectorInfo) -> Vec<LogSource> {
+    let mut out = vec![LogSource {
+        device: info.device_id,
+        name: p.name_of(info.device_id),
+        room: p.room_of(info.device_id).map(|r| r.name.clone()),
+        address: String::new(),
+        uuid: info.uuid.clone(),
+        online: true,
+        controller: true,
+    }];
+    for b in &p.network_bindings {
+        let st = b.search_type.to_ascii_lowercase();
+        let c4_hardware = b.uuid.starts_with("c4:") && (st.contains(":control4_") || st.contains(":uidevice_"));
+        if b.address_type != 1 || !c4_hardware || b.device == info.device_id || b.uuid == info.uuid || out.iter().any(|o| o.device == b.device) {
+            continue;
+        }
+        out.push(LogSource {
+            device: b.device,
+            name: p.name_of(b.device),
+            room: p.room_of(b.device).map(|r| r.name.clone()),
+            address: b.address.clone(),
+            uuid: b.uuid.clone(),
+            online: b.status.eq_ignore_ascii_case("online") && !b.address.is_empty(),
+            controller: false,
+        });
+    }
+    out
+}
+
+/// The devices download_logs can fetch logs from.
+pub async fn device_log_sources(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    Ok(json!({ "sources": log_sources(&snap.project, &s.director.info) }))
+}
+
 /// Download a controller snapshot (its logs), as Composer's Device Logs › Download does, to
-/// `path` or under `logs/` in openComposer's data folder. Changes nothing in the project.
+/// `path` or under `logs/` in openComposer's data folder: the controller's own, or another
+/// device's, which the controller fetches from that device and passes on. Changes nothing.
 pub async fn download_logs(app: &Arc<App>, a: DownloadLogsArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
+    let source = match a.device {
+        Some(id) => {
+            let snap = s.snapshot(false).await?;
+            let p = &snap.project;
+            // A proxy stands for its device here, as in the tree.
+            let parent = p.item(id).and_then(|i| i.parent).filter(|_| p.item(id).is_some_and(|i| i.kind == c4::model::ItemKind::Proxy));
+            let found = log_sources(p, &s.director.info).into_iter().find(|r| r.device == id || Some(r.device) == parent);
+            Some(found.ok_or_else(|| {
+                AppError::Other(format!("#{id} isn't a device the controller can fetch logs from (a controller or touch screen identified in the project); log_sources lists them"))
+            })?)
+        }
+        None => None,
+    };
     let b = app.broker(&s).await?;
-    let (name, bytes) = b.snapshot().await.map_err(|e| AppError::Other(e.to_string()))?;
+    let (name, bytes) = match &source {
+        Some(src) if !src.controller => {
+            if !src.online {
+                return Err(AppError::Other(format!("{} is offline, so the controller can't fetch its logs", src.name)));
+            }
+            b.device_snapshot(Some(&src.address), &src.uuid).await
+        }
+        _ => b.snapshot().await,
+    }
+    .map_err(|e| AppError::Other(e.to_string()))?;
     let files = zip::ZipArchive::new(std::io::Cursor::new(&bytes))
         .map_err(|e| AppError::Other(format!("the controller's snapshot isn't a readable zip: {e}")))?
         .len();
@@ -1807,7 +1893,8 @@ pub async fn download_logs(app: &Arc<App>, a: DownloadLogsArgs) -> AppResult<Val
         }
     };
     std::fs::write(&path, &bytes).map_err(|e| AppError::Other(format!("can't save {}: {e}", path.display())))?;
-    Ok(json!({ "path": path.display().to_string(), "name": name, "kb": (bytes.len() as u64).div_ceil(1024), "files": files }))
+    let device = source.map(|s| s.name);
+    Ok(json!({ "path": path.display().to_string(), "name": name, "kb": (bytes.len() as u64).div_ceil(1024), "files": files, "device": device }))
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -1994,6 +2081,129 @@ pub async fn start_os_update(app: &Arc<App>, a: StartOsUpdateArgs, source: &str)
         (None, false) => "The agent hasn't answered yet; call os_updates to see whether devices are updating.".to_string(),
     });
     Ok(out)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct OsUpdateCheckArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// A release from os_updates' `available`, e.g. 4.2.1.757028-res.
+    pub release: String,
+    /// Seconds to wait for the agent's answer, up to 120 (Composer waits 2 minutes). Default 120.
+    #[serde(default = "two_minutes")]
+    pub wait_secs: u64,
+}
+
+fn two_minutes() -> u64 {
+    120
+}
+
+/// Ask the Update Manager agent whether the system can move to `release` before updating, as
+/// Composer's Update Manager does: its checks, and the drivers the release doesn't allow.
+/// Changes nothing. Untested: no controller has answered this question yet.
+pub async fn os_update_check(app: &Arc<App>, a: OsUpdateCheckArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
+    let agent = c4::updates::find_agent(p).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be asked", c4::updates::AGENT_DRIVER))
+    })?;
+    let devices = os_devices(&s.director, agent).await?;
+    let (available, _) = offered(app, &os_version(&s.director, &devices)).await?;
+    let (_, catalog, release) = available
+        .iter()
+        .find(|(_, _, r)| r.name == a.release)
+        .ok_or_else(|| AppError::Other(format!("{} isn't offered for this controller; call os_updates for what is", a.release)))?;
+    let mark = s.director.ui.mark();
+    s.director.evaluate_os_update(agent, &release.name, catalog).await?;
+    let wait = a.wait_secs.clamp(1, 120);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
+    let answer = loop {
+        let got = s.director.ui.since(agent, mark);
+        if let Some(m) = got.into_iter().rev().find(|m| m.command == "update_evaluation_result") {
+            break Some(m);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            break None;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    let untested = "This check matches what Composer sends but hasn't been seen answering on a controller yet.";
+    let Some(e) = answer.and_then(|m| c4::updates::parse_evaluation(m.params.get("xml")?)) else {
+        return Ok(json!({ "release": release.name, "answered": false,
+            "note": format!("The Update Manager agent didn't answer within {wait} s. {untested}") }));
+    };
+    let blocked: Vec<Value> = e
+        .tests
+        .iter()
+        .flat_map(|t| &t.disallowed_drivers)
+        .map(|d| json!({ "device": d.device, "name": d.device.map(|id| p.name_of(id)).unwrap_or_else(|| d.name.clone()), "room": d.location, "driver": d.file }))
+        .collect();
+    Ok(json!({
+        "release": release.name, "answered": true, "can_update": e.can_update, "status": e.status,
+        "tests": e.tests, "disallowed_drivers": blocked, "note": untested,
+    }))
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct CancelOsUpdateArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Cancel an OS update that is waiting to start, as Composer's Update Manager does. One
+/// approved change. Untested: no controller has answered it yet.
+pub async fn cancel_os_update(app: &Arc<App>, a: CancelOsUpdateArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let snap = s.snapshot(false).await?;
+    let agent = c4::updates::find_agent(&snap.project).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({})", c4::updates::AGENT_DRIVER))
+    })?;
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::CancelOsUpdate { agent }], a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MediaChannelsArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The tuner (an AM/FM, cable, satellite or UHF/VHF device), or a device whose only proxy is one.
+    pub device: u32,
+}
+
+/// A tuner's channel list, as Composer's Media › Channels shows it: every station and channel
+/// Director's media database holds for it, sorted by number.
+pub async fn media_channels(app: &Arc<App>, a: MediaChannelsArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    let p = &snap.project;
+    let (device, search, kind) = views::tuner(p, &cat, a.device).ok_or_else(|| {
+        AppError::Other(format!("“{}” keeps no channel list: its driver declares no broadcast search type (tuners do)", p.name_of(a.device)))
+    })?;
+    let channels = s.director.channels(device).await?;
+    Ok(json!({ "device": device, "name": p.name_of(device), "search_type": search, "default_kind": kind, "channels": channels }))
+}
+
+/// The controller's digital-media scan settings (Composer's Media › Scanning), and the storage
+/// devices it could scan. Untested on a controller: the Virtual Director doesn't serve them.
+pub async fn media_scan_settings(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
+    let schedule = s.director.media_scan_schedule().await?;
+    // Network shares, USB and eSATA disks are storage devices of their own; the controller has
+    // its own storage too.
+    let mut storage: Vec<Value> = vec![json!({ "id": s.director.info.device_id, "name": p.name_of(s.director.info.device_id) })];
+    storage.extend(
+        p.items
+            .values()
+            .filter(|i| i.driver.as_deref().is_some_and(|d| d.to_ascii_lowercase().contains("mediastorage")))
+            .map(|i| json!({ "id": i.id, "name": p.name_of(i.id), "room": p.room_of(i.id).map(|r| r.name.clone()) })),
+    );
+    Ok(json!({ "schedule": schedule, "storage": storage, "note": "Media scanning matches what Composer sends but is untested on a controller." }))
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -2759,4 +2969,44 @@ pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> 
     }
     out["documentation"] = doc;
     Ok(out)
+}
+
+#[cfg(test)]
+mod log_source_tests {
+    use super::*;
+    use c4::model::{Item, ItemKind, NetworkBinding};
+
+    fn info() -> c4::DirectorInfo {
+        c4::DirectorInfo {
+            host: "controller".into(), name: "Main".into(), uuid: "c4:control4_ea1-000fff000001".into(), device_id: 30,
+            version: "3.3.3".into(), verified_version: true, server_fingerprint: String::new(),
+        }
+    }
+
+    fn binding(device: u32, uuid: &str, search_type: &str, address: &str, status: &str) -> NetworkBinding {
+        NetworkBinding {
+            device, binding: 6001, address_type: 1, address: address.into(), uuid: uuid.into(), search_type: search_type.into(), status: status.into(),
+        }
+    }
+
+    #[test]
+    fn lists_the_controller_and_control4_screens_but_not_other_devices() {
+        let mut p = Project::default();
+        for (id, name) in [(30, "Main"), (41, "Kitchen Screen"), (42, "Bedroom Screen"), (43, "Receiver"), (44, "Second EA")] {
+            p.items.insert(id, Item { id, name: name.into(), kind: ItemKind::Device, parent: None, children: vec![], driver: None, properties: Default::default() });
+        }
+        p.network_bindings = vec![
+            binding(30, "c4:control4_ea1-000fff000001", "c4:control4_ea1:control4_ea1", "127.0.0.1", "online"),
+            binding(41, "c4:uidevice_ts_t4-000fff000041", "c4:uidevice_ts_t4:ts_t4_inwall8", "192.168.1.41", "online"),
+            binding(42, "c4:uidevice_ts_t4-000fff000042", "c4:uidevice_ts_t4:ts_t4_tabletop8", "", "offline"),
+            binding(43, "denon-avr-0005cd", "c4:av_gen:denon:avr-x3800h", "192.168.1.43", "online"),
+            binding(44, "c4:control4_ea3-000fff000044", "c4:control4_ea3:control4_ea3", "192.168.1.44", "online"),
+        ];
+        let got = log_sources(&p, &info());
+        let ids: Vec<u32> = got.iter().map(|s| s.device).collect();
+        assert_eq!(ids, vec![30, 41, 42, 44]);
+        assert!(got[0].controller && got[0].address.is_empty());
+        assert_eq!((got[1].address.as_str(), got[1].uuid.as_str(), got[1].online), ("192.168.1.41", "c4:uidevice_ts_t4-000fff000041", true));
+        assert!(!got[2].online);
+    }
 }
