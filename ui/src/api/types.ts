@@ -703,11 +703,11 @@ export interface DriverUpdateCheck {
   sources: Record<DriverSource, { ok?: boolean; error?: string }>;
 }
 
-export interface UpdateDriversOutcome extends Partial<Outcome> {
+export type UpdateDriversOutcome = Omit<Partial<Outcome>, "status" | "message"> & {
   status: Outcome["status"] | "nothing_to_update";
   message: string;
   skipped: { filename: string; status: string; message: string }[];
-}
+};
 
 /** A controller snapshot (its logs) saved by `download_logs`. */
 export interface LogsResult {
