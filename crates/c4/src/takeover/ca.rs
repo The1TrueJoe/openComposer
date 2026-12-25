@@ -191,6 +191,26 @@ impl Ca {
     /// `Composer_` for a controller to accept it as a Composer client. The certificate is a
     /// non-CA client+server-auth leaf, matching what the controllers expect.
     pub fn issue_composer(&self, cn: &str) -> Result<Issued> {
+        self.issue(cn, &[ExtendedKeyUsagePurpose::ClientAuth, ExtendedKeyUsagePurpose::ServerAuth], vec![])
+    }
+
+    /// Sign a leaf for one side of a TLS tunnel (openComposer's relay, [`crate::relay`]): a
+    /// server-auth-only or client-auth-only certificate, so a client's cert can't stand in for
+    /// the server. A server leaf also carries the old Netscape "SSL server" type, which an
+    /// OpenVPN 2.0 client checks (`ns-cert-type server`) in place of the key usage.
+    pub fn issue_leaf(&self, cn: &str, role: LeafRole) -> Result<Issued> {
+        match role {
+            LeafRole::Server => self.issue(
+                cn,
+                &[ExtendedKeyUsagePurpose::ServerAuth],
+                // nsCertType (2.16.840.1.113730.1.1) = BIT STRING, bit 1 set: SSL server.
+                vec![rcgen::CustomExtension::from_oid_content(&[2, 16, 840, 1, 113730, 1, 1], vec![0x03, 0x02, 0x06, 0x40])],
+            ),
+            LeafRole::Client => self.issue(cn, &[ExtendedKeyUsagePurpose::ClientAuth], vec![]),
+        }
+    }
+
+    fn issue(&self, cn: &str, ekus: &[ExtendedKeyUsagePurpose], extra: Vec<rcgen::CustomExtension>) -> Result<Issued> {
         let ca_key = ca_keypair(&self.key_pem)?;
         let ca_params = CertificateParams::from_ca_cert_pem(&self.cert_pem)
             .map_err(|e| CaError::Load(e.to_string()))?;
@@ -206,16 +226,21 @@ impl Ca {
         params.is_ca = IsCa::NoCa;
         params.key_usages =
             vec![KeyUsagePurpose::DigitalSignature, KeyUsagePurpose::KeyEncipherment];
-        params.extended_key_usages = vec![
-            ExtendedKeyUsagePurpose::ClientAuth,
-            ExtendedKeyUsagePurpose::ServerAuth,
-        ];
+        params.extended_key_usages = ekus.to_vec();
+        params.custom_extensions = extra;
         let cert = params
             .signed_by(&leaf_key, &ca_cert, &ca_key)
             .map_err(|e| CaError::Issue(e.to_string()))?;
 
         Ok(Issued { cert_pem: lf(cert.pem()), key_pem: leaf_key_pem })
     }
+}
+
+/// Which side of a tunnel a leaf from [`Ca::issue_leaf`] is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeafRole {
+    Server,
+    Client,
 }
 
 /// A freshly issued client certificate and its private key, both PEM.
@@ -411,6 +436,22 @@ mod tests {
         // It carries client auth.
         let eku = leaf.extended_key_usage().unwrap().unwrap().value;
         assert!(eku.client_auth);
+    }
+
+    #[test]
+    fn tunnel_leaves_carry_only_their_own_side() {
+        let ca = Ca::generate("openComposer relay CA").unwrap();
+        let server = parsed(&ca.issue_leaf("ocrelay-server", LeafRole::Server).unwrap().cert_pem);
+        let eku = server.extended_key_usage().unwrap().unwrap().value;
+        assert!(eku.server_auth && !eku.client_auth);
+        // The Netscape "SSL server" type an OpenVPN 2.0 client checks.
+        let ns = server.extensions().iter().find(|e| e.oid.to_id_string() == "2.16.840.1.113730.1.1").unwrap();
+        assert_eq!(ns.value, &[0x03, 0x02, 0x06, 0x40]);
+
+        let client = parsed(&ca.issue_leaf("ocrelay-x-1a2b", LeafRole::Client).unwrap().cert_pem);
+        let eku = client.extended_key_usage().unwrap().unwrap().value;
+        assert!(eku.client_auth && !eku.server_auth);
+        assert!(client.extensions().iter().all(|e| e.oid.to_id_string() != "2.16.840.1.113730.1.1"));
     }
 
     #[test]
