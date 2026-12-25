@@ -123,6 +123,9 @@ pub fn server_conf(port: u16) -> String {
 port {port}
 proto tcp-server
 dev tun
+# Must stay net30: 2.0 can't do subnet, and OpenVPN 2.7 defaults to subnet. 2.0 logs an error
+# for the pushed `topology` line and carries on. 2.7 warns server-side net30 will go: the relay
+# image stays on OpenVPN 2.6 (server/relay/Dockerfile).
 topology net30
 server {NETWORK} {NETMASK}
 ca ca.crt
@@ -141,8 +144,6 @@ data-ciphers-fallback AES-256-CBC
 auth SHA256
 tls-version-min 1.0
 tls-cipher ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-SHA:DHE-RSA-AES256-SHA:@SECLEVEL=0
-# 2.0 doesn't know `topology` and logs an error for it; net30 is every client's default anyway.
-push-remove topology
 persist-key
 persist-tun
 status status.log 10
@@ -373,7 +374,7 @@ mod tests {
     #[test]
     fn server_conf_has_the_compat_floor_and_the_files_it_needs() {
         let c = server_conf(1194);
-        for line in ["port 1194", "proto tcp-server", "topology net30", "server 10.77.0.0 255.255.0.0", "dh dh.pem", "client-config-dir ccd", "ifconfig-pool-persist ipp.txt 60", "data-ciphers AES-256-GCM:AES-256-CBC", "data-ciphers-fallback AES-256-CBC", "auth SHA256", "tls-version-min 1.0", "tls-cipher ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-SHA:DHE-RSA-AES256-SHA:@SECLEVEL=0", "push-remove topology", "keepalive 10 60", "status-version 2"] {
+        for line in ["port 1194", "proto tcp-server", "topology net30", "server 10.77.0.0 255.255.0.0", "dh dh.pem", "client-config-dir ccd", "ifconfig-pool-persist ipp.txt 60", "data-ciphers AES-256-GCM:AES-256-CBC", "data-ciphers-fallback AES-256-CBC", "auth SHA256", "tls-version-min 1.0", "tls-cipher ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-SHA:DHE-RSA-AES256-SHA:@SECLEVEL=0", "keepalive 10 60", "status-version 2"] {
             assert!(c.lines().any(|l| l == line), "missing {line}");
         }
         // Nothing that would route a controller's own traffic through the relay.

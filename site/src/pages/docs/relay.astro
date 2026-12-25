@@ -72,12 +72,12 @@ const site = `{ "id": "smith", "name": "Smith residence", "host": "10.77.0.6", "
         <li>Data channel: <code>AES-256-CBC</code> with <code>SHA256</code>. Newer clients use <code>AES-256-GCM</code>.</li>
         <li>Control channel: TLS 1.0 with <code>ECDHE-RSA-AES256-SHA</code>, or <code>DHE-RSA-AES256-SHA</code> on builds without ECDHE. Newer clients use TLS 1.2 or later. TLS 1.0 needs OpenSSL's security level 0 on the relay.</li>
         <li>Certificates: the controller checks the relay's certificate type the old way (<code>ns-cert-type server</code>); the install script sets this when it sees 2.0.</li>
-        <li>Addressing: net30, the default for every client. The relay doesn't push a <code>topology</code> line, which 2.0 doesn't know.</li>
+        <li>Addressing: <code>topology net30</code>, set explicitly because OpenVPN 2.7 servers default to subnet, which 2.0 can't use. A 2.0 controller logs an error about the <code>topology</code> line the relay sends and carries on. OpenVPN 2.7 also warns that net30 will be removed from servers, so the relay image stays on OpenVPN 2.6.</li>
       </ul>
       <p>Don't change these lines in <code>server.conf</code> while OS 3.x controllers are enrolled: they would stop connecting.</p>
 
       <h2>When the relay restarts</h2>
-      <p>Controllers come back by themselves. Each one pings the relay every 10 seconds, starts over after 60 seconds without an answer, and retries the connection every 5 seconds until it gets through. It keeps the same tunnel address.</p>
+      <p>Controllers come back by themselves and keep the same tunnel address. If the relay restarts, each controller sees the connection drop and dials again every 5 seconds until it gets through. If the relay goes quiet without dropping the connection (a frozen host, a network that stops passing traffic), each controller pings every 10 seconds and starts over after 60 seconds without an answer. While the relay host is off the network entirely, one try can take about two minutes to give up before the next.</p>
     </div>
   </div>
 </Base>
