@@ -2,14 +2,15 @@
  *  about, lines that won't run dimmed, a marker where new lines go. Lines can be selected,
  *  removed, switched off and on, and moved (dragged, or a step at a time); new lines are
  *  dropped between them. Where a drop lands follows the pointer: up and down picks the gap,
- *  left and right how deep — inside the block above, at its end, or after it. The page turns
- *  all of it into ops. */
+ *  left and right how deep — inside the block above, at its end, or after it. An If's AND/OR
+ *  parts show under it, each flipped, changed or removed on its own. The page turns all of it
+ *  into ops. */
 
 import {
   ArrowDown, ArrowUp, CornerDownRight, GitBranch, GitMerge, Hash, LogOut, OctagonX, Pencil, Plus, Power, PowerOff, Repeat, Timer, Trash2, Variable, Zap,
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { CodeLineView, LineRole, TreeNode } from "../../api";
+import type { CodeLineView, CodePart, LineRole, TreeNode } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { DriverIcon } from "../../components/icons";
 import { cx } from "../../lib/ui";
@@ -22,11 +23,11 @@ const INDENT = 20;
 const TEXT_LEFT = 16 + 30 + 8;
 
 const ICONS: Partial<Record<LineRole, typeof GitBranch>> = {
-  if: GitBranch, while: Repeat, else: CornerDownRight, comment: Hash, delay: Timer, stop: OctagonX, break: LogOut, variable: Variable, operator: GitMerge,
+  if: GitBranch, while: Repeat, else: CornerDownRight, comment: Hash, delay: Timer, stop: OctagonX, break: LogOut, variable: Variable,
 };
 
 export function Script({ owner, ownerName, eventName, lines, nodes, selected, onSelect, slot, onSlot, dragging, onDrop, canWrite, why,
-  onDelete, onMove, onToggle, onAddElse, onCopy, onPaste, onEdit }: {
+  onDelete, onMove, onToggle, onAddElse, onCopy, onPaste, onEdit, joining, onJoin, onPart }: {
   owner: TreeNode | null;
   ownerName: string;
   eventName: string;
@@ -54,6 +55,12 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
   onPaste?: () => void;
   /** Change row `index` in place. */
   onEdit: (index: number) => void;
+  /** The If row taking a new AND/OR part, while one is being picked. */
+  joining: number | null;
+  /** Start (or stop, with null) adding an AND/OR part to the If on row `index`. */
+  onJoin: (index: number | null) => void;
+  /** Flip, change or remove AND/OR part `part` of the If on row `index`. */
+  onPart: (index: number, part: CodePart, what: "flip" | "edit" | "remove") => void;
 }) {
   const [over, setOver] = useState<Slot | null>(null);
   // The line being dragged to a new place, by row.
@@ -179,6 +186,7 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
         const toggleable = canToggle(l);
         const elseHere = elseSlot(lines, i);
         const cantEdit = editProblem(l);
+        const parts = l.parts ?? [];
         return (
           <Fragment key={l.id}>
             {gap(i)}
@@ -196,7 +204,7 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
                 <span className="sl-ic">
                   {Icon ? <Icon size={14} strokeWidth={1.9} /> : <DriverIcon driver={target?.driver} kind={target?.kind ?? "device"} size={15} />}
                 </span>
-                <span className="sl-text"><LineText text={l.text} word={flow?.word ?? null} name={role === "command" ? target?.name : undefined} /></span>
+                <span className="sl-text"><LineText text={parts.length ? (l.head ?? l.text) : l.text} word={flow?.word ?? null} name={role === "command" ? target?.name : undefined} /></span>
                 {!l.enabled && <span className="code-off">disabled</span>}
               </span>
               <span className="sl-acts">
@@ -204,6 +212,12 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
                   <Tip text={why ?? "Change this line (Enter, or double-click it)"}>
                     <span><button className="icon-btn" aria-label="Change line" disabled={!canWrite}
                                   onClick={(e) => { e.stopPropagation(); onEdit(i); }}><Pencil size={13} strokeWidth={1.8} /></button></span>
+                  </Tip>
+                )}
+                {role === "if" && (
+                  <Tip text={why ?? (joining === i ? "Stop adding an AND/OR" : "Add an AND or OR to this If's test: then pick a conditional in Actions")}>
+                    <span><button className="icon-btn" aria-label="Add AND/OR" aria-pressed={joining === i} disabled={!canWrite}
+                                  onClick={(e) => { e.stopPropagation(); onJoin(joining === i ? null : i); }}><GitMerge size={13} strokeWidth={1.8} /></button></span>
                   </Tip>
                 )}
                 {elseHere && (
@@ -234,6 +248,34 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
                 </Tip>
               </span>
             </div>
+            {parts.length > 0 && (
+              <div className={cx("sl-parts", off[i] && "off", moving === i && "moving")} style={{ paddingLeft: TEXT_LEFT - 16 + 22 + l.depth * INDENT }}
+                   role="group" aria-label="AND/OR parts of this If">
+                {pairs(parts).map(([op, test]) => (
+                  <div key={(op ?? test)!.id} className="sl-part">
+                    {op && (
+                      <Tip text={why ?? `Make this ${op.operator === "or" ? "AND" : "OR"}`}>
+                        <span><button className="sl-op" disabled={!canWrite} aria-label={`${op.text}: make it ${op.operator === "or" ? "AND" : "OR"}`}
+                                      onClick={(e) => { e.stopPropagation(); onPart(i, op, "flip"); }}>{op.text}</button></span>
+                      </Tip>
+                    )}
+                    <span className="sl-text">{test ? test.text : ""}</span>
+                    <span className="sl-acts">
+                      {test && (
+                        <Tip text={why ?? (test.condition ? "Change this test" : "This test isn't one openComposer writes; remove it and add the new one")}>
+                          <span><button className="icon-btn" aria-label="Change test" disabled={!canWrite || !test.condition}
+                                        onClick={(e) => { e.stopPropagation(); onPart(i, test, "edit"); }}><Pencil size={12} strokeWidth={1.8} /></button></span>
+                        </Tip>
+                      )}
+                      <Tip text={why ?? "Take this part out of the test"}>
+                        <span><button className="icon-btn del" aria-label="Remove part" disabled={!canWrite}
+                                      onClick={(e) => { e.stopPropagation(); onPart(i, (op ?? test)!, "remove"); }}><Trash2 size={12} strokeWidth={1.8} /></button></span>
+                      </Tip>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </Fragment>
         );
       })}
@@ -247,6 +289,18 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
       )}
     </div>
   );
+}
+
+/** An If's parts two by two (an AND or OR, then its test); one out of order stands alone. */
+function pairs(parts: CodePart[]): [CodePart | null, CodePart | null][] {
+  const out: [CodePart | null, CodePart | null][] = [];
+  for (let k = 0; k < parts.length; k++) {
+    const x = parts[k];
+    if (x.kind === 6 && parts[k + 1] && parts[k + 1].kind !== 6) { out.push([x, parts[k + 1]]); k++; }
+    else if (x.kind === 6) out.push([x, null]);
+    else out.push([null, x]);
+  }
+  return out;
 }
 
 /** The line's text, with its keyword and the device it's about picked out. */

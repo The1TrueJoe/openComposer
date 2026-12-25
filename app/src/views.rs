@@ -268,7 +268,11 @@ fn code_lines(p: &Project, code: &[CodeItem], depth: usize, out: &mut Vec<Value>
             "kind": c.kind, "role": c4::program::role(c), "display": c.display, "command": command,
             "params": params.unwrap_or_default(),
             // What an If/While tests and a Delay/comment holds, so a line can be edited in place.
-            "condition": c4::program::parse_condition(c), "control": c4::program::parse_control(c) }));
+            "condition": c4::program::parse_condition(c), "control": c4::program::parse_control(c),
+            // An If's AND/OR parts in order (an AND or OR, then a test…), and its own test without them.
+            "head": (!c.expression.is_empty()).then(|| c4::program::render(&c.display, c.device, p)),
+            "parts": c.expression.iter().map(|x| json!({ "id": x.id, "kind": x.kind, "text": c4::program::code_text(x, p), "target": x.device,
+                "operator": c4::program::Joiner::of(x), "condition": c4::program::parse_condition(x) })).collect::<Vec<_>>() }));
         code_lines(p, &c.children, depth + 1, out);
     }
 }

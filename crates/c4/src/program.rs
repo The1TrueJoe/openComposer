@@ -1,11 +1,11 @@
 //! Programming beyond plain device commands: conditionals (If), loops (While), Else, Delay,
-//! Stop, Break, comments and variables — the code item kinds, the `cmdcond` XML Director takes
-//! for each, the line text Composer stores, and where in a script each may go.
+//! Stop, Break, comments, variables and the AND/OR parts of an If's test — the code item
+//! kinds, the `cmdcond` XML Director takes for each, the line text Composer stores, and where
+//! in a script each may go.
 //!
 //! Formats are checked against the 3.3.3 Virtual Director, which stores them verbatim and
-//! answers `EnableCodeItem`/`MoveCodeItem` as noted below. Not here: adding AND/OR parts
-//! (`AddCodeItemToExpression`; parts already there are read, see [`has_compound`]),
-//! conditionals on Device/Room/Media/Color variables, and the
+//! answers `EnableCodeItem`/`MoveCodeItem`/`UpdateCodeItemCommand`/`AddCodeItemToExpression`
+//! as noted below. Not here: conditionals on Device/Room/Media/Color variables, and the
 //! value-taking conditionals of Control4's built-in proxies (see [`shape`]).
 
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ pub mod kind {
     /// A sibling right after its If; the else-branch is its children.
     pub const ELSE: u32 = 4;
     pub const COMMENT: u32 = 5;
-    /// AND/OR inside a compound condition.
+    /// AND/OR in an If's test (its `<expression>`).
     pub const OPERATOR: u32 = 6;
 }
 
@@ -171,6 +171,34 @@ pub enum VarAction {
     Random { min: String, max: String },
 }
 
+/// How an AND/OR part joins its test on to the ones before it.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Joiner {
+    #[serde(alias = "AND")]
+    And,
+    #[serde(alias = "OR")]
+    Or,
+}
+
+impl Joiner {
+    /// The operator's text, as Director stores it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Joiner::And => "AND",
+            Joiner::Or => "OR",
+        }
+    }
+
+    /// What a stored AND/OR part says (`None` for any other item).
+    pub fn of(ci: &CodeItem) -> Option<Self> {
+        if ci.kind != kind::OPERATOR {
+            return None;
+        }
+        [Joiner::And, Joiner::Or].into_iter().find(|j| ci.display.trim().eq_ignore_ascii_case(j.word()))
+    }
+}
+
 /// What a line is changed into (`edit_code`): an add op's own terms, without a place.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -183,7 +211,8 @@ pub enum LineSpec {
         params: Vec<CodeParam>,
         display: String,
     },
-    /// A test, as `add_conditional` takes it; an If stays an If, a While a While.
+    /// A test, as `add_conditional` takes it; an If stays an If, a While a While. For an
+    /// AND/OR part's test, the test it becomes (`loop` false).
     AddConditional {
         #[serde(default)]
         r#loop: bool,
@@ -203,20 +232,28 @@ pub enum LineSpec {
         #[schemars(skip)]
         var_type: u32,
     },
+    /// An AND or OR part of an If's test, flipped to `operator`.
+    Operator { operator: Joiner },
+    /// A line as it was stored, put back by an undo; never taken from outside.
+    #[serde(skip_deserializing)]
+    #[schemars(skip)]
+    Stored { kind: u32, device: u32, display: String, cmdcond: String },
 }
 
 impl LineSpec {
-    /// The add op that makes this line at the top of `device`'s `event`, to complete and check it.
-    pub fn to_op(&self, device: u32, event: u32) -> Op {
+    /// The add op that makes this line at the top of `device`'s `event`, to complete and check
+    /// it (`None` for an AND/OR or a stored line, which no add op makes).
+    pub fn to_op(&self, device: u32, event: u32) -> Option<Op> {
         let (parent, before) = (0, 0);
-        match self.clone() {
+        Some(match self.clone() {
             LineSpec::AddCode { target, command, params, display } => Op::AddCode { device, event, parent, before, target, command, params, display },
             LineSpec::AddConditional { r#loop, condition, display } => Op::AddConditional { device, event, parent, before, r#loop, condition, display },
             LineSpec::AddControl { control } => Op::AddControl { device, event, parent, before, control },
             LineSpec::AddVariableCommand { variable, action, display, var_type } => {
                 Op::AddVariableCommand { device, event, parent, before, variable, action, display, var_type }
             }
-        }
+            LineSpec::Operator { .. } | LineSpec::Stored { .. } => return None,
+        })
     }
 
     fn from_op(op: Op) -> Option<Self> {
@@ -245,6 +282,8 @@ impl LineSpec {
                 let shown = if display.is_empty() { action.display(variable, *var_type) } else { display.clone() };
                 (kind::COMMAND, variable.device, shown, action.xml(variable, *var_type))
             }
+            LineSpec::Operator { operator } => (kind::OPERATOR, SYSTEM_DEVICE, operator.word().into(), String::new()),
+            LineSpec::Stored { kind, device, display, cmdcond } => (*kind, *device, display.clone(), cmdcond.clone()),
         }
     }
 }
@@ -351,7 +390,7 @@ pub fn variable_uses(p: &Project, v: VarRef) -> Vec<(u32, u32)> {
     let owner = format!(r#"owneridtype="variable" owneriditem="{}""#, v.id);
     let uses = |lines: &[CodeItem]| -> bool {
         fn walk(lines: &[CodeItem], hit: &dyn Fn(&CodeItem) -> bool) -> bool {
-            lines.iter().any(|l| hit(l) || walk(&l.children, hit))
+            lines.iter().any(|l| hit(l) || walk(&l.expression, hit) || walk(&l.children, hit))
         }
         walk(lines, &|l: &CodeItem| {
             let ends = |s: &str| l.display.match_indices(s).any(|(i, _)| !l.display[i + s.len()..].starts_with(|c: char| c.is_ascii_digit()));
@@ -556,8 +595,10 @@ impl Condition {
     }
 
     /// The line as Composer stores it: "If NAME is on", or a `#!` template for a variable.
-    /// `def` is the device conditional's definition (its description is the template).
+    /// `def` is the device conditional's definition (its description is the template). With
+    /// no `word`, the test alone ("NAME is on"), as an AND/OR part stores it.
     pub fn display(&self, word: &str, def: Option<&ConditionalDef>) -> String {
+        let lead = |t: String| if word.is_empty() { t } else { format!("{word} {t}") };
         match self {
             Condition::Device { name, logic, params, .. } => {
                 let mut t = def.map(|d| d.description.trim().to_string()).filter(|d| !d.is_empty()).unwrap_or_else(|| format!("NAME {name}"));
@@ -569,20 +610,20 @@ impl Condition {
                     let key = if typed && p.name == "VALUE" { value_macro(&t).unwrap_or("VALUE").to_string() } else { p.name.clone() };
                     t = replace_word(&t, &key, &p.value);
                 }
-                format!("{word} {t}")
+                lead(t)
             }
             Condition::Variable { variable, logic, value, other, var_type } => {
                 let me = vname(variable);
                 match other {
                     Some(o) => encode(
-                        &format!("{word} {{VNAME}} is {} the value in {{COMP_VNAME}}", logic.var_words()),
+                        &lead(format!("{{VNAME}} is {} the value in {{COMP_VNAME}}", logic.var_words())),
                         &[("VNAME", me), ("COMP_VNAME", vname(o))],
                     ),
                     None if *var_type == var_type::BOOLEAN => {
                         let truth = if value.as_deref() == Some("1") { "True" } else { "False" };
-                        encode(&format!("{word} {{VNAME}} is {truth}"), &[("VNAME", me)])
+                        encode(&lead(format!("{{VNAME}} is {truth}")), &[("VNAME", me)])
                     }
-                    None => encode(&format!("{word} {{VNAME}} {} {}", logic.var_words(), value.as_deref().unwrap_or_default()), &[("VNAME", me)]),
+                    None => encode(&lead(format!("{{VNAME}} {} {}", logic.var_words(), value.as_deref().unwrap_or_default())), &[("VNAME", me)]),
                 }
             }
         }
@@ -741,9 +782,15 @@ pub fn code_command(ci: &CodeItem) -> Option<(String, Vec<CodeParam>)> {
 }
 
 /// A code line as Composer shows it: NAME replaced by the device it acts on, `#!` templates
-/// expanded. Lives here, not on `CodeItem`, so the model stays free of the render engine.
+/// expanded, an If's AND/OR parts after its own test ("If A is on AND B is off"). Lives here,
+/// not on `CodeItem`, so the model stays free of the render engine.
 pub fn code_text(ci: &CodeItem, p: &Project) -> String {
-    render(&ci.display, ci.device, p)
+    let mut t = render(&ci.display, ci.device, p);
+    for part in &ci.expression {
+        t.push(' ');
+        t.push_str(&render(&part.display, part.device, p));
+    }
+    t
 }
 
 /// A stored line as people read it: Composer's `#!` templates expanded (variable, device and
@@ -795,6 +842,7 @@ pub fn variable_devices_in(lines: &[CodeItem]) -> Vec<u32> {
                 out.push(d);
             }
         }
+        out.extend(variable_devices_in(&line.expression));
         out.extend(variable_devices_in(&line.children));
     }
     out.sort_unstable();
@@ -857,11 +905,21 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
         Op::AddConditional { r#loop, condition, display, .. } => {
             complete_condition(condition, display, if *r#loop { "While" } else { "If" }, p, cat)?;
         }
-        Op::EditCode { device, event, line, .. } => {
-            let mut op = line.to_op(*device, *event);
-            complete(&mut op, p, cat)?;
-            *line = LineSpec::from_op(op).expect("an add op stays one");
+        Op::EditCode { device, event, id, line } => {
+            let part = p.programming.get(&crate::model::event_key(*device, *event)).is_some_and(|c| find_part(c, *id).is_some());
+            match line {
+                LineSpec::AddConditional { r#loop: true, .. } if part => return Err("an AND/OR part is a test, not a While".into()),
+                // A part's test is stored without If in front.
+                LineSpec::AddConditional { condition, display, .. } if part => complete_condition(condition, display, "", p, cat)?,
+                _ => {
+                    if let Some(mut op) = line.to_op(*device, *event) {
+                        complete(&mut op, p, cat)?;
+                        *line = LineSpec::from_op(op).expect("an add op stays one");
+                    }
+                }
+            }
         }
+        Op::AddConditionPart { condition, display, .. } => complete_condition(condition, display, "", p, cat)?,
         Op::AddVariableCommand { variable, action, display, var_type: t, .. } => {
             let v = find_var(p, variable)?;
             if v.readonly {
@@ -992,8 +1050,9 @@ pub fn condition_display(c: &Condition, word: &str, def: Option<&ConditionalDef>
 /// before it is checked (a driver's own variables aren't in the project file).
 pub fn variable_devices(op: &Op) -> Vec<u32> {
     match op {
-        Op::EditCode { device, event, line, .. } => variable_devices(&line.to_op(*device, *event)),
-        Op::AddConditional { condition: Condition::Variable { variable, other, .. }, .. } => {
+        Op::EditCode { device, event, line, .. } => line.to_op(*device, *event).map(|op| variable_devices(&op)).unwrap_or_default(),
+        Op::AddConditional { condition: Condition::Variable { variable, other, .. }, .. }
+        | Op::AddConditionPart { condition: Condition::Variable { variable, other, .. }, .. } => {
             std::iter::once(variable.device).chain(other.iter().map(|o| o.device)).collect()
         }
         Op::AddVariableCommand { variable, action, .. } => {
@@ -1111,9 +1170,6 @@ pub(crate) fn position(siblings: &[CodeItem], before: u32, line_kind: u32) -> Re
     if siblings.get(pos).is_some_and(|c| c.kind == kind::ELSE) {
         return Err("nothing can go between an If and its Else".into());
     }
-    if line_kind != kind::OPERATOR && siblings.get(pos).is_some_and(|c| c.kind == kind::OPERATOR) {
-        return Err("lines inside an If or While go after the AND/OR parts of its test".into());
-    }
     if line_kind == kind::ELSE && !pos.checked_sub(1).and_then(|i| siblings.get(i)).is_some_and(|c| c.kind == kind::CONDITIONAL) {
         return Err("an Else goes right after an If (one without an Else already)".into());
     }
@@ -1133,10 +1189,12 @@ pub(crate) fn detach(code: &mut Vec<CodeItem>, id: u32) -> Option<Vec<CodeItem>>
     code.iter_mut().find_map(|c| detach(&mut c.children, id))
 }
 
-/// Every id in these lines and under them.
+/// Every id in these lines and under them, AND/OR parts included, in the order Director
+/// numbers them as they are added one by one: a line, its parts, then what's inside it.
 pub(crate) fn ids(code: &[CodeItem], out: &mut Vec<u32>) {
     for c in code {
         out.push(c.id);
+        ids(&c.expression, out);
         ids(&c.children, out);
     }
 }
@@ -1206,19 +1264,20 @@ pub fn parse_control(ci: &CodeItem) -> Option<Control> {
     }
 }
 
-/// Copies of lines `ids` of one script, in script order, each with what's nested under it and
-/// an If with its Else (they go together, as Director moves them). A line under another one
-/// picked is already in its copy. An Else or a compound part can't be picked on its own.
+/// Copies of lines `ids` of one script, in script order, each with what's nested under it, its
+/// AND/OR parts, and an If with its Else (they go together, as Director moves them). A line
+/// under another one picked is already in its copy. An Else can't be picked on its own.
 pub fn copy_lines(code: &[CodeItem], ids: &[u32]) -> Result<Vec<CodeItem>, String> {
     if ids.is_empty() {
         return Err("say which lines to copy".into());
     }
     for id in ids {
+        if find_part(code, *id).is_some() {
+            return Err(format!("#{id} is an AND/OR part of a test: copy the If it belongs to"));
+        }
         let line = find(code, *id).ok_or_else(|| format!("no programming line #{id} under that event"))?;
-        match line.kind {
-            kind::ELSE => return Err(format!("line #{id} is an Else: copy its If, which brings the Else along")),
-            kind::OPERATOR => return Err(COMPOUND.into()),
-            _ => {}
+        if line.kind == kind::ELSE {
+            return Err(format!("line #{id} is an Else: copy its If, which brings the Else along"));
         }
     }
     fn walk(lines: &[CodeItem], ids: &[u32], out: &mut Vec<CodeItem>) {
@@ -1239,37 +1298,39 @@ pub fn copy_lines(code: &[CodeItem], ids: &[u32]) -> Result<Vec<CodeItem>, Strin
     }
     let mut out = Vec::new();
     walk(code, ids, &mut out);
-    if has_compound(&out) {
-        return Err(COMPOUND.into());
-    }
     Ok(out)
 }
 
-/// Give these lines (and what's under them) fresh ids from `next` on, in script order: the
-/// order Director numbers them in as they are added one by one.
+/// Give these lines (with their parts and what's under them) fresh ids from `next` on, in the
+/// order Director numbers them as they are added one by one (see [`ids`]).
 pub fn renumber(lines: &mut [CodeItem], next: &mut u32) {
     for l in lines {
         l.id = *next;
         *next += 1;
+        renumber(&mut l.expression, next);
         renumber(&mut l.children, next);
     }
 }
 
-/// The devices these lines (and what's under them) are filed under.
+/// The devices these lines (their parts and what's under them) are filed under.
 pub fn devices_in(lines: &[CodeItem], out: &mut Vec<u32>) {
     for l in lines {
         if !out.contains(&l.device) {
             out.push(l.device);
         }
+        devices_in(&l.expression, out);
         devices_in(&l.children, out);
     }
 }
 
-/// Fill in what a copy needs from the project as earlier changes leave it: the lines, read
-/// from their event, numbered as Director is predicted to number them where they go.
+/// Fill in what a copy needs from the project as earlier changes leave it (the lines, read
+/// from their event, numbered as Director is predicted to number them where they go), and
+/// what removing an AND/OR part takes with it.
 pub fn prepare(op: &mut Op, p: &Project) {
-    if let Op::EditCode { device, event, id, line, was } = op {
-        *was = p.programming.get(&crate::model::event_key(*device, *event)).and_then(|c| edit_basis(c, *id, line).ok());
+    // The parts that go with the one removed, as they are now.
+    if let Op::RemoveConditionPart { device, event, id, ids } = op {
+        let code = p.programming.get(&crate::model::event_key(*device, *event));
+        *ids = code.and_then(|c| find_part(c, *id)).map(|(owner, at)| part_pair(&owner.expression, at)).unwrap_or_default();
     }
     if let Op::CopyCode { device, event, from_device, from_event, ids: picked, lines, .. } = op {
         if lines.is_empty() {
@@ -1281,76 +1342,161 @@ pub fn prepare(op: &mut Op, p: &Project) {
     }
 }
 
-/// A line about to be changed (`edit_code`), as it is: where it sits, its Else, and the id
-/// the first new line is predicted to get (`next`; an Else rebuilt with it gets `next + 1`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct EditBasis {
-    pub parent: u32,
-    pub line: CodeItem,
-    pub else_line: Option<CodeItem>,
-    pub next: u32,
-}
+// ---- changing lines in place, AND/OR parts ----------------------------------------------------
 
-/// The line under `parent` that holds line `id` (0 = the top level).
-fn parent_of(code: &[CodeItem], parent: u32, id: u32) -> Option<u32> {
-    code.iter().find_map(|c| if c.id == id { Some(parent) } else { parent_of(&c.children, c.id, id) })
-}
-
-/// Line `id` as it is, checked that it can become `spec`: an If or While stays one (an If with
-/// an Else stays an If), a line stays a line, and an Else or compound part isn't changed here.
-pub fn edit_basis(code: &[CodeItem], id: u32, spec: &LineSpec) -> Result<EditBasis, String> {
-    let line = find(code, id).ok_or_else(|| format!("no programming line #{id} under that event"))?;
-    let parent = parent_of(code, 0, id).unwrap_or(0);
-    match line.kind {
-        kind::ELSE => return Err("an Else has nothing to change; change its If".into()),
-        kind::OPERATOR => return Err(COMPOUND.into()),
-        _ => {}
-    }
-    if has_compound(std::slice::from_ref(line)) {
-        return Err(COMPOUND.into());
-    }
-    let (new_kind, ..) = spec.parts();
+/// Change line or AND/OR part `id` in place, as `UpdateCodeItemCommand` does: its device, text
+/// and command or test change; its id, what's inside it, its parts and whether it's enabled
+/// don't. Director's call takes no kind, so a line keeps its own: an If stays an If, a command
+/// a command, an AND/OR part a part.
+pub fn edit(code: &mut [CodeItem], id: u32, spec: &LineSpec) -> Result<(), String> {
+    let (k, device, display, cmdcond) = spec.parts();
+    let part = find_part(code, id).is_some();
+    // A part's test is stored without If in front.
+    let display = match spec {
+        LineSpec::AddConditional { condition, display: given, .. } if part && given.trim().is_empty() => condition.display("", None),
+        _ => display,
+    };
+    let it = if part {
+        let (owner, at) = find_part_mut(code, id).expect("found above");
+        &mut owner.expression[at]
+    } else {
+        find_mut(code, id).ok_or_else(|| format!("no programming line #{id} under that event"))?
+    };
     let block = |k: u32| matches!(k, kind::CONDITIONAL | kind::LOOP);
-    if block(line.kind) != block(new_kind) {
-        return Err("an If or While can only become an If or While, and a line only another line; remove it and add the new one".into());
+    let refused = match (part, it.kind) {
+        (_, kind::ELSE) => Some("an Else has nothing to change; change its If"),
+        (true, kind::OPERATOR) => (k != kind::OPERATOR).then_some("that's an AND or OR: change it with {op: operator, operator: and | or}"),
+        (true, _) => (k != kind::CONDITIONAL || matches!(spec, LineSpec::AddConditional { r#loop: true, .. }))
+            .then_some("that's a test in an If's AND/OR parts: change it to another test ({op: add_conditional, condition})"),
+        (false, _) if k == kind::OPERATOR => Some("only an AND/OR part of a test can become AND or OR"),
+        (false, old) if old != k && block(old) && block(k) => Some("an If stays an If and a While a While when changed in place; remove it and add the other"),
+        (false, old) if old != k => {
+            Some("a line keeps its kind when changed in place (a command stays a command, a comment a comment, an If an If); remove it and add the new one")
+        }
+        _ => None,
+    };
+    if let Some(why) = refused {
+        return Err(why.into());
     }
-    let siblings: &[CodeItem] = if parent == 0 { code } else { find(code, parent).map(|p| p.children.as_slice()).unwrap_or_default() };
-    let at = siblings.iter().position(|c| c.id == id).unwrap_or(0);
-    let else_line = (line.kind == kind::CONDITIONAL).then(|| siblings.get(at + 1)).flatten().filter(|c| c.kind == kind::ELSE).cloned();
-    if else_line.is_some() && new_kind == kind::LOOP {
-        return Err("an If with an Else can't become a While; remove the Else first".into());
-    }
-    Ok(EditBasis { parent, line: line.clone(), else_line, next: max_id(code) + 1 })
-}
-
-/// The script after the change `edit_steps` sends: the new line where the old one was, with
-/// what was inside it, and the Else rebuilt after it.
-pub fn apply_edit(code: &mut Vec<CodeItem>, was: &EditBasis, spec: &LineSpec) -> Result<(), String> {
-    let (k, target, display, cmdcond) = spec.parts();
-    let siblings = siblings_mut(code, was.parent)?;
-    let pos = siblings.iter().position(|c| c.id == was.line.id).ok_or_else(|| format!("no programming line #{} there", was.line.id))?;
-    let old = siblings.remove(pos);
-    let enabled = old.enabled || k == kind::COMMENT;
-    siblings.insert(pos, CodeItem { id: was.next, kind: k, device: target, display, enabled, cmdcond, children: old.children });
-    if was.else_line.is_some() && siblings.get(pos + 1).is_some_and(|c| c.kind == kind::ELSE) {
-        let e = siblings.remove(pos + 1);
-        siblings.insert(pos + 1, CodeItem { id: was.next + 1, ..e });
-    }
+    it.device = device;
+    it.display = display;
+    it.cmdcond = cmdcond;
     Ok(())
 }
 
-/// Why lines with AND/OR parts aren't copied or changed here: Director keeps the parts in the
-/// If's `<expression>`, and the call that adds one isn't known yet.
-pub const COMPOUND: &str = "that If or While has AND/OR parts, which openComposer can't rebuild yet; change or copy it in Composer";
-
-/// Whether any of these lines (or what's inside them) is an AND/OR part.
-pub fn has_compound(lines: &[CodeItem]) -> bool {
-    lines.iter().any(|l| l.kind == kind::OPERATOR || has_compound(&l.children))
+/// The If or While whose AND/OR part `id` is, and where the part sits in its test.
+pub fn find_part(code: &[CodeItem], id: u32) -> Option<(&CodeItem, usize)> {
+    for c in code {
+        if let Some(at) = c.expression.iter().position(|x| x.id == id) {
+            return Some((c, at));
+        }
+        if let Some(f) = find_part(&c.children, id) {
+            return Some(f);
+        }
+    }
+    None
 }
 
-/// The highest line id in a script (0 for none).
+fn find_part_mut(code: &mut [CodeItem], id: u32) -> Option<(&mut CodeItem, usize)> {
+    for c in code.iter_mut() {
+        if let Some(at) = c.expression.iter().position(|x| x.id == id) {
+            return Some((c, at));
+        }
+        if let Some(f) = find_part_mut(&mut c.children, id) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// That an If's AND/OR parts go AND or OR, then a test, and so on, ending in a test. Director
+/// stores them in any order (two in a row were taken on the Virtual Director), so this is
+/// checked here before parts are added.
+pub fn check_parts(parts: &[CodeItem]) -> Result<(), String> {
+    let ok = parts.len() % 2 == 0
+        && parts.iter().enumerate().all(|(i, x)| if i % 2 == 0 { x.kind == kind::OPERATOR } else { x.kind == kind::CONDITIONAL });
+    if ok {
+        Ok(())
+    } else {
+        Err("its AND/OR parts are out of order (they go AND or OR, then a test, and so on); remove the stray part first".into())
+    }
+}
+
+/// What removing part `at` of a test takes, so the rest stays in order: a test goes with the
+/// AND/OR before it, an AND/OR with the test after it. A part out of order goes on its own.
+pub fn part_pair(parts: &[CodeItem], at: usize) -> Vec<u32> {
+    let op = |i: usize| parts.get(i).is_some_and(|x| x.kind == kind::OPERATOR);
+    let Some(x) = parts.get(at) else { return vec![] };
+    if op(at) {
+        match parts.get(at + 1) {
+            Some(n) if !op(at + 1) => vec![x.id, n.id],
+            _ => vec![x.id],
+        }
+    } else if at > 0 && op(at - 1) {
+        vec![parts[at - 1].id, x.id]
+    } else {
+        vec![x.id]
+    }
+}
+
+/// Join `test` on to If `id`'s test with `operator`, before part `before` (an AND or OR of that
+/// If; 0 = at the end). The two parts are numbered as Director is predicted to number them.
+pub fn add_part(code: &mut [CodeItem], id: u32, before: u32, operator: Joiner, test: CodeItem) -> Result<(), String> {
+    let next = max_id(code) + 1;
+    if find_part(code, id).is_some() {
+        return Err(format!("#{id} is itself an AND/OR part; give the id of the If it belongs to"));
+    }
+    let owner = find_mut(code, id).ok_or_else(|| format!("no programming line #{id} under that event"))?;
+    match owner.kind {
+        kind::CONDITIONAL => {}
+        // Seen on the Virtual Director: removing a While with parts leaves its first part
+        // behind as a line of its own.
+        kind::LOOP => return Err("AND/OR parts go on an If; Director doesn't remove a While with them cleanly".into()),
+        _ => return Err(format!("line #{id} “{}” isn't an If", owner.display)),
+    }
+    check_parts(&owner.expression)?;
+    let at = if before == 0 {
+        owner.expression.len()
+    } else {
+        owner
+            .expression
+            .iter()
+            .position(|x| x.id == before && x.kind == kind::OPERATOR)
+            .ok_or_else(|| format!("#{before} isn't an AND or OR of that If's test; new parts go before one, or at the end (0)"))?
+    };
+    let joiner = CodeItem {
+        id: next,
+        kind: kind::OPERATOR,
+        device: SYSTEM_DEVICE,
+        display: operator.word().into(),
+        enabled: true,
+        cmdcond: String::new(),
+        children: vec![],
+        expression: vec![],
+    };
+    let test = CodeItem { id: next + 1, kind: kind::CONDITIONAL, enabled: true, children: vec![], expression: vec![], ..test };
+    owner.expression.splice(at..at, [joiner, test]);
+    Ok(())
+}
+
+/// Take AND/OR part `id` out of its If's test, with the part that goes with it
+/// ([`part_pair`]). Returns the ids taken out.
+pub fn remove_part(code: &mut [CodeItem], id: u32) -> Result<Vec<u32>, String> {
+    if find_part(code, id).is_none() {
+        return Err(match find(code, id) {
+            Some(_) => format!("line #{id} isn't an AND/OR part; remove it with remove_code"),
+            None => format!("no AND/OR part #{id} under that event"),
+        });
+    }
+    let (owner, at) = find_part_mut(code, id).expect("found above");
+    let pair = part_pair(&owner.expression, at);
+    owner.expression.retain(|x| !pair.contains(&x.id));
+    Ok(pair)
+}
+
+/// The highest line or part id in a script (0 for none).
 pub fn max_id(code: &[CodeItem]) -> u32 {
-    code.iter().map(|c| c.id.max(max_id(&c.children))).max().unwrap_or(0)
+    code.iter().map(|c| c.id.max(max_id(&c.expression)).max(max_id(&c.children))).max().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -1362,7 +1508,7 @@ mod tests {
     }
 
     fn line(cmdcond: &str) -> CodeItem {
-        CodeItem { id: 1, kind: 1, device: 20, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![] }
+        CodeItem { id: 1, kind: 1, device: 20, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![], expression: vec![] }
     }
 
     #[test]
@@ -1452,7 +1598,7 @@ mod tests {
 
     #[test]
     fn copies_bring_their_insides_and_else() {
-        let l = |id, kind, children| CodeItem { id, kind, device: 20, display: format!("#{id}"), enabled: true, cmdcond: String::new(), children };
+        let l = |id, kind, children| CodeItem { id, kind, device: 20, display: format!("#{id}"), enabled: true, cmdcond: String::new(), children, expression: vec![] };
         let code = vec![
             l(1, kind::COMMAND, vec![]),
             l(2, kind::CONDITIONAL, vec![l(3, kind::COMMAND, vec![])]),
@@ -1469,6 +1615,27 @@ mod tests {
         let mut next = max_id(&code) + 1;
         renumber(&mut copies, &mut next);
         assert_eq!((copies[0].id, copies[0].children[0].id, copies[1].id, copies[1].children[0].id, copies[2].id), (7, 8, 9, 10, 11));
+    }
+
+    /// A test goes with the AND/OR before it, an AND/OR with the test after it; copies
+    /// renumber an If, then its parts, then what's inside it.
+    #[test]
+    fn parts_pair_up_and_renumber() {
+        let l = |id, kind| CodeItem { id, kind, device: 20, display: format!("#{id}"), enabled: true, cmdcond: String::new(), children: vec![], expression: vec![] };
+        let parts = vec![l(2, kind::OPERATOR), l(3, kind::CONDITIONAL), l(4, kind::OPERATOR), l(5, kind::CONDITIONAL)];
+        assert!(check_parts(&parts).is_ok());
+        assert_eq!((part_pair(&parts, 0), part_pair(&parts, 1), part_pair(&parts, 3)), (vec![2, 3], vec![2, 3], vec![4, 5]));
+        assert!(check_parts(&parts[1..]).is_err(), "a test first");
+        assert!(check_parts(&parts[..3]).is_err(), "ending on an AND/OR");
+        assert_eq!(part_pair(&parts[1..], 0), vec![3], "a stray test goes on its own");
+
+        let mut code = vec![CodeItem { expression: parts, children: vec![l(6, kind::COMMAND)], ..l(1, kind::CONDITIONAL) }];
+        let mut next = 10;
+        renumber(&mut code, &mut next);
+        let mut ids = vec![];
+        super::ids(&code, &mut ids);
+        assert_eq!(ids, [10, 11, 12, 13, 14, 15]);
+        assert_eq!(max_id(&code), 15);
     }
 
     #[test]
