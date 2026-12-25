@@ -16,6 +16,7 @@ import { FlowSheets } from "../../components/FlowSvg";
 import { PrintCopy, ReportView } from "../reports/ReportView";
 import type { Shell } from "../../lib/shell";
 import { useLoad } from "../../lib/ui";
+import { useResolvedMode } from "../../lib/appearance";
 
 type BoxNode = Node<Box, "box">;
 type AreaNode = Node<{ label: string; kind: "floor" | "room" }, "area">;
@@ -59,6 +60,7 @@ export default function ConnectionGraph({ d, shell, onSelect }: { d: ItemDetail;
   const tree = useLoad(() => api.tree(), [shell.rev]);
   const [whole, setWhole] = useState(false);
   const [extra, setExtra] = useState(false);
+  const mode = useResolvedMode();
   const kinds = useMemo<ConnKind[]>(() => (extra ? [...SHOWN, "network", "room"] : SHOWN), [extra]);
   const graph = useMemo(() => {
     if (!rows.data || !tree.data) return null;
@@ -154,7 +156,7 @@ export default function ConnectionGraph({ d, shell, onSelect }: { d: ItemDetail;
             fitViewOptions={{ padding: 0.12, maxZoom: 1.1 }}
             minZoom={0.15}
             proOptions={{ hideAttribution: true }}
-            colorMode="system"
+            colorMode={mode}
           >
             <Background gap={18} size={1} />
             <Controls showInteractive={false} />

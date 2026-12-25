@@ -47,15 +47,6 @@ pub fn plan_on(ops: &[Op], before: State<'_>, after: State<'_>, live: &AgentStat
     let removed = removed_items(ops, &before, &after);
     // Code lines are found per event, once, however many ops added to it.
     let mut code_events = BTreeSet::new();
-    // An event with a changed line that got other new lines in the same change: the changed
-    // line's replacement can't be told from them safely, so none of them is undone.
-    for op in ops {
-        let Op::EditCode { device, event, .. } = op else { continue };
-        let others = ops.iter().filter(|o| o.code_event() == Some((*device, *event)) && adds_lines(o)).count();
-        if others > 1 && code_events.insert((*device, *event)) {
-            u.not_undone.push(format!("the lines added and changed in “{}” programming (the restore point has them)", before.project.name_of(*device)));
-        }
-    }
     // The scenes as this undo's own ops leave them, in order, so each re-added scene gets the
     // id it is predicted (and remapped) to have when the ops run.
     let mut scenes = live.clone();
@@ -204,33 +195,78 @@ fn inverse(
                 new_tops(code, &old, &mut new);
             }
             for id in new.into_iter().rev() {
-                u.ops.push(Op::RemoveCode { device: *device, event: *event, id });
+                u.ops.push(Op::RemoveCode { device: *device, event: *event, id, parts: vec![] });
             }
         }
-        Op::RemoveCode { device, .. } => skip(format!("a programming line removed from “{}”", name(*device))),
-        // The old line (and its Else) are put back above its replacement, which then goes.
-        Op::EditCode { device, event, id, .. } => {
-            if gone(*device) || !code_events.insert((*device, *event)) {
+        // Put back as a copy of what was there (Director gives it new ids), parts and all.
+        Op::RemoveCode { device, event, id, .. } => {
+            if gone(*device) {
                 return;
             }
             let key = event_key(*device, *event);
-            let old_code = bp.programming.get(&key);
-            let old_ids: BTreeSet<u32> = old_code.map(|c| all_ids(c)).unwrap_or_default();
-            let mut new = Vec::new();
-            if let Some(code) = a.project.programming.get(&key) {
-                new_tops(code, &old_ids, &mut new);
+            let was = bp.programming.get(&key).map(Vec::as_slice).unwrap_or_default();
+            let now = a.project.programming.get(&key).map(Vec::as_slice).unwrap_or_default();
+            match (restore_place(was, now, *id), crate::program::copy_lines(was, &[*id])) {
+                (Some((parent, before)), Ok(lines)) => u.ops.push(Op::CopyCode {
+                    device: *device,
+                    event: *event,
+                    parent,
+                    before,
+                    from_device: *device,
+                    from_event: *event,
+                    ids: vec![*id],
+                    lines,
+                }),
+                _ => skip(format!("a programming line removed from “{}” (what it was inside is gone too)", name(*device))),
             }
-            let was = old_code.and_then(|c| Some((c, place(c, 0, *id)?)));
-            match (new.as_slice(), was) {
-                ([replacement], Some((code, (parent, _)))) => {
-                    let lines = crate::program::copy_lines(code, &[*id]).unwrap_or_default();
-                    u.ops.push(Op::CopyCode {
-                        device: *device, event: *event, parent, before: *replacement,
-                        from_device: *device, from_event: *event, ids: vec![*id], lines,
-                    });
-                    u.ops.push(Op::RemoveCode { device: *device, event: *event, id: *replacement });
+        }
+        // A line changed in place keeps its id, so it is changed back to what it was.
+        Op::EditCode { device, event, id, .. } => {
+            if gone(*device) {
+                return;
+            }
+            let code = bp.programming.get(&event_key(*device, *event));
+            let old = code.and_then(|c| crate::program::find(c, *id).or_else(|| crate::program::find_part(c, *id).map(|(owner, at)| &owner.expression[at])));
+            match old {
+                Some(l) => u.ops.push(Op::EditCode {
+                    device: *device,
+                    event: *event,
+                    id: *id,
+                    line: crate::program::LineSpec::Stored { kind: l.kind, device: l.device, display: l.display.clone(), cmdcond: l.cmdcond.clone() },
+                }),
+                None => skip(format!("a changed line in “{}” programming", name(*device))),
+            }
+        }
+        // The parts the change joined on to the If come out again: each new test, with the new
+        // AND/OR before it.
+        Op::AddConditionPart { device, event, id, .. } => {
+            if gone(*device) {
+                return;
+            }
+            let key = event_key(*device, *event);
+            let had: BTreeSet<u32> = bp.programming.get(&key).map(|c| all_ids(c)).unwrap_or_default();
+            let parts = a.project.programming.get(&key).and_then(|c| crate::program::find(c, *id)).map(|l| l.expression.clone()).unwrap_or_default();
+            for (i, part) in parts.iter().enumerate() {
+                let is_op = part.kind == crate::program::kind::OPERATOR;
+                let test_after = parts.get(i + 1).is_some_and(|n| !had.contains(&n.id) && n.kind != crate::program::kind::OPERATOR);
+                let queued = u.ops.iter().any(|o| matches!(o, Op::RemoveConditionPart { id: x, .. } if *x == part.id));
+                if !had.contains(&part.id) && !(is_op && test_after) && !queued {
+                    u.ops.push(Op::RemoveConditionPart { device: *device, event: *event, id: part.id, ids: vec![] });
                 }
-                _ => skip(format!("a changed line in “{}” programming", name(*device))),
+            }
+        }
+        // Put back where it was, when it's the only part this change took from that If.
+        Op::RemoveConditionPart { device, event, id, .. } => {
+            if gone(*device) {
+                return;
+            }
+            let key = event_key(*device, *event);
+            match removed_part(bp.programming.get(&key).map(Vec::as_slice), a.project.programming.get(&key).map(Vec::as_slice), *id) {
+                Some((owner, operator, test, before)) => match crate::program::parse_condition(&test) {
+                    Some(condition) => u.ops.push(Op::AddConditionPart { device: *device, event: *event, id: owner, before, operator, condition, display: test.display }),
+                    None => skip(format!("the AND/OR part “{}” of “{}” programming (its test isn't one openComposer writes)", test.display, name(*device))),
+                },
+                None => skip(format!("an AND/OR part removed from “{}” programming", name(*device))),
             }
         }
         Op::MoveCode { device, event, id, .. } => match bp.programming.get(&event_key(*device, *event)).and_then(|c| place(c, 0, *id)) {
@@ -550,18 +586,22 @@ fn removed_items(ops: &[Op], b: &State<'_>, a: &State<'_>) -> Vec<u32> {
     out
 }
 
-/// Whether an op puts new lines into its event.
-fn adds_lines(op: &Op) -> bool {
-    matches!(
-        op,
-        Op::AddCode { .. }
-            | Op::AddConditional { .. }
-            | Op::AddElse { .. }
-            | Op::AddControl { .. }
-            | Op::AddVariableCommand { .. }
-            | Op::CopyCode { .. }
-            | Op::EditCode { .. }
-    )
+/// An AND/OR pair `id` was taken out with, when that's all that changed in its If's test: the
+/// If, the AND/OR, the test, and the part that followed them (0 = they were at the end).
+fn removed_part(before: Option<&[CodeItem]>, after: Option<&[CodeItem]>, id: u32) -> Option<(u32, crate::program::Joiner, CodeItem, u32)> {
+    let (owner, at) = crate::program::find_part(before?, id)?;
+    let pair = crate::program::part_pair(&owner.expression, at);
+    let [op_id, test_id] = pair[..] else { return None };
+    let now = crate::program::find(after?, owner.id)?;
+    let left: Vec<u32> = owner.expression.iter().map(|x| x.id).filter(|x| !pair.contains(x)).collect();
+    if now.expression.iter().map(|x| x.id).collect::<Vec<_>>() != left {
+        return None;
+    }
+    let find = |x: u32| owner.expression.iter().position(|p| p.id == x);
+    let joiner = crate::program::Joiner::of(&owner.expression[find(op_id)?])?;
+    let test = owner.expression[find(test_id)?].clone();
+    let next = owner.expression.get(find(test_id)? + 1).map(|x| x.id).unwrap_or(0);
+    Some((owner.id, joiner, test, next))
 }
 
 fn all_ids(code: &[CodeItem]) -> BTreeSet<u32> {
@@ -593,6 +633,27 @@ fn place(code: &[CodeItem], parent: u32, id: u32) -> Option<(u32, u32)> {
         return Some((parent, code.get(next).map(|c| c.id).unwrap_or(0)));
     }
     code.iter().find_map(|c| place(&c.children, c.id, id))
+}
+
+/// Where removed line `id` goes back: under its old parent, before the first line that followed
+/// it (past an If's Else) and is still there. None when its parent is gone too.
+fn restore_place(was: &[CodeItem], now: &[CodeItem], id: u32) -> Option<(u32, u32)> {
+    fn siblings(code: &[CodeItem], parent: u32, id: u32) -> Option<(u32, &[CodeItem], usize)> {
+        if let Some(i) = code.iter().position(|c| c.id == id) {
+            return Some((parent, code, i));
+        }
+        code.iter().find_map(|c| siblings(&c.children, c.id, id))
+    }
+    let (parent, sib, i) = siblings(was, 0, id)?;
+    if parent != 0 && crate::program::find(now, parent).is_none() {
+        return None;
+    }
+    let mut next = i + 1;
+    if sib[i].kind == crate::program::kind::CONDITIONAL && sib.get(next).is_some_and(|c| c.kind == crate::program::kind::ELSE) {
+        next += 1;
+    }
+    let before = sib[next.min(sib.len())..].iter().map(|c| c.id).find(|x| crate::program::find(now, *x).is_some()).unwrap_or(0);
+    Some((parent, before))
 }
 
 fn has_code(p: &Project, agent: u32, events: &[u32]) -> bool {
@@ -823,6 +884,82 @@ mod tests {
             Op::SetCodeEnabled { device: 20, event: 1, id: 2, enabled: false },
             Op::MoveCode { device: 20, event: 1, id: 1, parent: 0, before: 0 },
         ]);
+    }
+
+    /// A line changed in place is changed back (it kept its id); AND/OR parts added come out
+    /// again, and a part taken out goes back where it was.
+    #[test]
+    fn compound_programming_goes_back() {
+        use crate::program::{Condition, Joiner, LineSpec};
+        let on = |target: u32| Condition::Device { target, name: "LOAD_ON".into(), logic: None, params: vec![] };
+        // Before the change: If #3 "Receiver is on AND Receiver is on" (parts #4, #5).
+        let (mut p0, a0) = (project(), agents());
+        run(&mut p0, &mut a0.clone(), &[
+            Op::AddConditional { device: 20, event: 1, parent: 0, before: 0, r#loop: false, condition: on(21), display: "If NAME is on".into() },
+            Op::AddConditionPart { device: 20, event: 1, id: 3, before: 0, operator: Joiner::And, condition: on(21), display: "NAME is on".into() },
+        ]);
+        let back = |ops: &[Op]| -> (Project, Undo) {
+            let (mut p, mut a) = (p0.clone(), a0.clone());
+            run(&mut p, &mut a, ops);
+            let u = plan(ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+            run(&mut p, &mut a, &u.ops);
+            (p, u)
+        };
+
+        let off = Condition::Device { target: 21, name: "LOAD_OFF".into(), logic: None, params: vec![] };
+        let (p, u) = back(&[
+            Op::EditCode { device: 20, event: 1, id: 3, line: LineSpec::AddConditional { r#loop: false, condition: off, display: "If NAME is off".into() } },
+            Op::EditCode { device: 20, event: 1, id: 4, line: LineSpec::Operator { operator: Joiner::Or } },
+            Op::AddConditionPart { device: 20, event: 1, id: 3, before: 0, operator: Joiner::And, condition: on(20), display: "NAME is on".into() },
+        ]);
+        assert!(u.not_undone.is_empty(), "{:?}", u.not_undone);
+        assert_eq!(p.programming, p0.programming);
+
+        // Re-added parts get new ids from Director; the test reads the same again.
+        let (p, u) = back(&[Op::RemoveConditionPart { device: 20, event: 1, id: 5, ids: vec![] }]);
+        assert_eq!(
+            u.ops,
+            [Op::AddConditionPart { device: 20, event: 1, id: 3, before: 0, operator: Joiner::And, condition: on(21), display: "NAME is on".into() }]
+        );
+        let parts = |p: &Project| p.programming["20:1"][1].expression.iter().map(|x| (x.kind, x.device, x.display.clone(), x.cmdcond.clone())).collect::<Vec<_>>();
+        assert_eq!(parts(&p), parts(&p0));
+    }
+
+    /// A removed line comes back as a copy, with what was inside it, its Else and its AND/OR
+    /// parts, where it was (with new ids).
+    #[test]
+    fn removed_lines_go_back() {
+        use crate::program::{Condition, Control, Joiner};
+        let on = Condition::Device { target: 21, name: "LOAD_ON".into(), logic: None, params: vec![] };
+        let (mut p0, a0) = (project(), agents());
+        run(&mut p0, &mut a0.clone(), &[
+            Op::AddConditional { device: 20, event: 1, parent: 0, before: 1, r#loop: false, condition: on.clone(), display: "If NAME is on".into() },
+            Op::AddConditionPart { device: 20, event: 1, id: 3, before: 0, operator: Joiner::Or, condition: on.clone(), display: "NAME is on".into() },
+            Op::AddControl { device: 20, event: 1, parent: 3, before: 0, control: Control::Delay { ms: 1000 } },
+            Op::AddElse { device: 20, event: 1, parent: 0, before: 1 },
+            Op::AddControl { device: 20, event: 1, parent: 7, before: 0, control: Control::Stop },
+            Op::SetCodeEnabled { device: 20, event: 1, id: 6, enabled: false },
+        ]);
+        let shape = |p: &Project| {
+            fn walk(code: &[CodeItem], p: &Project, out: &mut Vec<String>) {
+                for c in code {
+                    out.push(format!("{} {} {}", c.kind, crate::program::code_text(c, p), c.enabled));
+                    walk(&c.children, p, out);
+                }
+            }
+            let mut out = Vec::new();
+            walk(&p.programming["20:1"], p, &mut out);
+            out
+        };
+        let ops = [Op::RemoveCode { device: 20, event: 1, id: 3, parts: vec![] }];
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        run(&mut p, &mut a, &ops);
+        let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+        assert!(u.not_undone.is_empty(), "{:?}", u.not_undone);
+        assert!(matches!(&u.ops[..], [Op::CopyCode { parent: 0, before: 1, .. }]), "{:?}", u.ops);
+        run(&mut p, &mut a, &u.ops);
+        assert_eq!(shape(&p), shape(&p0));
+        assert_eq!(shape(&p)[0], "2 If Receiver is on OR Receiver is on true");
     }
 
     #[test]

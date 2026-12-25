@@ -418,6 +418,7 @@ async fn propose_with(
     check_actions(&ops, &catalog, &base)?;
     check_code(&ops, &catalog, &base)?;
     c4::ops::check_new_variable_refs(&ops, &base).map_err(AppError::Other)?;
+    c4::ops::check_new_line_refs(&ops, &base).map_err(AppError::Other)?;
     check_drivers(app, &session, &ops).await?;
     check_keypads(&session, &ops, &base).await?;
     let names = catalog.names();
@@ -727,7 +728,9 @@ fn code_event(op: &Op) -> Option<(&u32, &u32)> {
         | Op::AddControl { device, event, .. }
         | Op::AddVariableCommand { device, event, .. }
         | Op::EditCode { device, event, .. }
-        | Op::CopyCode { device, event, .. } => Some((device, event)),
+        | Op::CopyCode { device, event, .. }
+        | Op::AddConditionPart { device, event, .. }
+        | Op::RemoveConditionPart { device, event, .. } => Some((device, event)),
         _ => None,
     }
 }
@@ -793,14 +796,19 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
     // A line being removed, moved or switched on or off is described by its text, which can
     // name such variables too.
     for op in ops {
-        let (Op::RemoveCode { device, event, id }
+        let (Op::RemoveCode { device, event, id, .. }
         | Op::MoveCode { device, event, id, .. }
         | Op::SetCodeEnabled { device, event, id, .. }
-        | Op::EditCode { device, event, id, .. }) = op
+        | Op::EditCode { device, event, id, .. }
+        | Op::AddConditionPart { device, event, id, .. }
+        | Op::RemoveConditionPart { device, event, id, .. }) = op
         else {
             continue;
         };
-        if let Some(line) = p.programming.get(&c4::model::event_key(*device, *event)).and_then(|c| c4::program::find(c, *id)) {
+        let code = p.programming.get(&c4::model::event_key(*device, *event));
+        // An AND/OR part is described with the If it belongs to.
+        let line = code.and_then(|c| c4::program::find(c, *id).or_else(|| c4::program::find_part(c, *id).map(|(owner, _)| owner)));
+        if let Some(line) = line {
             devices.extend(c4::program::variable_devices_in(std::slice::from_ref(line)));
         }
     }

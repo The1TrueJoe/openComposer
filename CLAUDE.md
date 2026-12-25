@@ -93,16 +93,24 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   If takes its Else), enable/disable; variable set/copy/math/random are built
   but weren't sent. Lines inside a new If need its Director-assigned id, so they go in a
   later change, except in `copy_code`, whose calls run one at a time and name new lines by the
-  ids Director returns. `edit_code` rebuilds a line as Composer's calls allow: the new line
-  above the old, the insides moved in (`MoveCodeItem`), an If's Else rebuilt, the old removed;
-  the new line and Else get the next two ids (checked on the Virtual Director, as is a pasted
-  If with its Else and insides). `UpdateCodeItemCommand` (`iddevice`, `idevent`, `idcodeitem`,
-  `display`, `cmdcond`) changes a line in place keeping its id and insides, but sets the line's
-  device to 0 and no device parameter name was found, so it isn't used. AND/OR parts are type-6
-  items in the If's `<expression>` (read as its first children); `AddCodeItemToExpression`
-  needs `type` (0-6, else "Invalid type") and once put a type-6 item there, but the parameter
-  naming the If wasn't pinned down, so adding parts isn't done and lines with parts are left
-  alone. Not done: enabling a whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
+  ids Director returns. `edit_code` is one `UpdateCodeItemCommand` (`iddevice`, `idevent`,
+  `idcodeitem`, `idcodeitemdevice`, `display`, `cmdcond`): the line keeps its id, insides,
+  parts and enabled state (checked on the Virtual Director on an If, a command, a comment, a
+  disabled Delay, a part's test and an AND flipped to OR). The call takes no kind, so a line
+  keeps its own. AND/OR parts are type-6 operator items and type-2 tests (no "If" in the
+  display) in the If's `<expression>` (`CodeItem::expression`), the If's own test first:
+  `AddCodeItemToExpression` (`idexpressioncodeitem` = the If, `idbeforecodeitem` = an operator
+  or 0, `type`, `idcmdconddevice`, `displayname`, `cmdcond`) adds one, an operator then its
+  test; `RemoveCodeItem` takes a pair out. Director doesn't check the order, so
+  `program::check_parts` does. A failed add still uses up an id (naming a part as the If
+  returns no id), so lines and parts added in a change can't be named later in the same
+  change (`ops::check_new_line_refs`); re-read instead. A While takes parts too, but removing
+  one left its first part behind as a line, so new parts go on an If only, and `remove_code`
+  removes the parts of the line and of everything it takes along first, in the same change
+  (`RemoveCode.parts`, filled in `program::prepare`). Undo re-adds a removed line as a
+  `copy_code` of what was there (new ids). `EnableCodeItem` on a part replies success and changes nothing, so it's
+  refused. Moving an If keeps its parts; a copy adds the If, then its parts on the new id.
+  Not done: enabling a whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
   Control4's built-in proxies (light_v2 IS_BRIGHTNESS_CURRENT, id-only TV ones): listed but
   refused. Typed DriverWorks conditionals use `LOGIC`/`VALUE` per the SDK docs, unverified
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
@@ -360,3 +368,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `OC_SITES` (JSON); the guide is `site/src/pages/docs/server.astro`. `AccessMode::Bypass` skips every
   approval, `always_ask` batches included; `App::log` also writes each tool call to tracing
   (`opencomposer::activity`) as the server's audit trail.
+- Appearance (`config::Appearance`, Settings › Appearance, `ui/src/lib/appearance.ts` and `theme.ts`):
+  the mode is `<html data-theme>`, set before the first paint by `ui/index.html` from
+  `window.__OC_APPEARANCE__` (a plugin init script, `commands::appearance_init_script`). Dark
+  tokens hang off `:root[data-theme="dark"]`, never `prefers-color-scheme`. Accent shades are
+  derived per mode with colord (`theme.ts`, held at WCAG AA, checked by `theme.check.ts` in CI)
+  and set inline on `:root`, as are connection colour overrides. Text size is the webview zoom
+  (`commands::apply_appearance`); only the browser build uses CSS `zoom`.
