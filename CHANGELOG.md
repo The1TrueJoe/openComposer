@@ -6,6 +6,8 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+## 0.3.13 — 2026-12-25
+
 ### Connecting
 - After adopting a CA folder, openComposer connects to the chosen controller without a restart.
 
