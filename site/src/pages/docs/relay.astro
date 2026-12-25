@@ -55,7 +55,7 @@ const site = `{ "id": "smith", "name": "Smith residence", "host": "10.77.0.6", "
       <ul>
         <li>Adds <code>/etc/opencomposer-relay/</code> (its certificate, key and config, readable by root only).</li>
         <li>Adds <code>/etc/init.d/opencomposer-relay</code>, and a link to it from <code>/etc/rc.d</code> (or the runlevel folders on other systems), so it starts at boot.</li>
-        <li>Starts one <code>openvpn</code> process. Its log is <code>/var/log/opencomposer-relay.log</code>.</li>
+        <li>Starts one OpenVPN client, kept running by a small loop, under its own name <code>ocrelay-openvpn</code> (a link to the controller's <code>openvpn</code>). Its log is <code>/var/log/opencomposer-relay.log</code>.</li>
       </ul>
       <p>Nothing else. If any step fails, the install undoes what it did. A controller OS update may remove the client. If a controller drops off the relay after an update, enrol it again.</p>
 

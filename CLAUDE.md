@@ -237,8 +237,12 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `setupvpnhost`, and uses no Control4 cert, key or service. Unenrol removes it and writes
   `ccd/<cn>` = `disable` (the relay answers AUTH_FAILED and the client exits). The server's
   cipher/TLS lines are pinned for OpenVPN 2.0 clients; see `server_conf` and the relay docs page.
-  Verified live on the EA-1 (2026-12-25): install, tunnel, Director/sysman/web API/SSH over it,
-  boot hook, revoke, uninstall back to the backup. Not yet: a real reboot, an OS update.
+  The client runs in the foreground under a supervisor loop in the init script, as
+  `/etc/opencomposer-relay/ocrelay-openvpn` (a link to the controller's openvpn): on the EA-1
+  something early in boot SIGTERMs a process named `openvpn` (not Control4's `openvpn stop`), so a
+  plain `--daemon` client died at every boot. Verified live on the EA-1 (2026-12-25): install,
+  tunnel, Director/sysman/web API/SSH over it, revoke, relay restart, a plain reboot (tunnel back
+  by itself ~40 s after boot), uninstall back to the backup. Not yet: an OS update.
 - Transport parity: the SOAP side already matches a standard client (`category="composer"`,
   mutual TLS with legacy RSA keys, pinned self-signed cert, NUL-terminated XML — unchanged). For
   the HTTP side, the broker and driver-web-tab clients and `App::http` all send
