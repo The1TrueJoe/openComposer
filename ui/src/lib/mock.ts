@@ -13,7 +13,7 @@ import type { ConnectionRow,
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
-import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
+import { agentCatalog, agentDriver, agentView, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import {
@@ -381,7 +381,7 @@ const masked = (name: string, value: string) =>
 function itemDetail(id: number): ItemDetail {
   const it = item(id);
   const dev = project.catalog.get(id);
-  const timer = it.driver?.includes("agent_timer") ? timerProgramming() : null;
+  const timer = it.driver?.includes("agent_timer") ? timerProgramming() : it.driver?.includes("agent_macros") ? macroProgramming() : null;
   const properties = dev?.properties.length
     ? dev.properties.map((d) => ({
         name: d.name, value: masked(d.name, it.properties[d.name] ?? d.default ?? ""), type: d.prop_type,
@@ -415,6 +415,7 @@ function describe(op: Op): string {
     case "add_device": return `Add “${op.name}” (${op.driver}) to ${n(op.room)}`;
     case "add_room": return `Add room “${op.name}” to ${n(op.floor)}`;
     case "add_location": return `Add ${op.kind} “${op.name}” to ${n(op.parent)}`;
+    case "add_agent": return `Add the ${op.kind.replace(/_/g, " ")} agent “${op.name}” to the project`;
     case "remove_item": return `Remove ${project.items.get(op.id)?.kind ?? "item"} ${n(op.id)}`;
     case "rename_item": return `Rename ${n(op.id)} to “${op.name}”`;
     case "move_item": return `Move ${n(op.id)} to ${n(op.parent)}`;
@@ -491,6 +492,13 @@ function predict(ops: Op[]): Change[] {
         const kind: ItemKind = op.op === "add_device" ? "device" : op.op === "add_room" ? "room" : op.kind;
         added = { id: guess++, name: op.name, item_kind: kind, location: [...ancestors(parent).map((a) => a.name), item(parent).name] };
         changes.push({ kind: "item_added", driver: op.op === "add_device" ? op.driver : "roomdevice.c4i", descendants: 0, item: added });
+        break;
+      }
+      case "add_agent": {
+        const driver = agentDriver(op.kind);
+        if ([...project.items.values()].some((i) => i.kind === "agent" && i.driver === driver)) throw `the project already has that agent`;
+        added = { id: guess++, name: op.name, item_kind: "agent", location: [item(1).name] };
+        changes.push({ kind: "item_added", driver, descendants: 0, item: added });
         break;
       }
       case "remove_item": {
@@ -713,6 +721,12 @@ function apply(op: Op): number[] {
       return [];
     case "start_os_update":
       return [];
+    case "add_agent": {
+      const id = nextId++;
+      project.items.set(id, { id, name: op.name, kind: "agent", parent: 1, children: [], driver: agentDriver(op.kind), properties: {} });
+      item(1).children.push(id);
+      return [id];
+    }
     case "load_project":
       return [];
     case "add_schedule_entry":
@@ -1813,6 +1827,8 @@ async function act(name: string, a: Args): Promise<unknown> {
       const it = item(Number(a.id));
       return agentView(it.id, it.driver, it.name, agentCtx);
     }
+    case "agent_catalog":
+      return agentCatalog((driver) => [...project.items.values()].find((i) => i.kind === "agent" && i.driver === driver)?.id ?? null);
     case "device_state":
       await sleep(90);
       return { device: Number(a.device), variables: deviceVariables(Number(a.device)) };
