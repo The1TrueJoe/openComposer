@@ -1,7 +1,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { ArrowDownToLine, BookOpen, Bug, CircleDot, Eraser, ExternalLink, GitPullRequest, Pause, Play, Search, Tag, Terminal } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownToLine, BookOpen, Bug, CircleDot, Eraser, ExternalLink, GitPullRequest, Pause, Play, RefreshCw, Search, Tag, Terminal } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type DriverDocs, type ItemDetail, type LuaLine, type PropertyView } from "../../api";
 import { Tip } from "../../components/Dialogs";
@@ -65,6 +65,9 @@ export function docHtml(doc: NonNullable<DriverDocs["documentation"]>): string {
 
 /** The installed driver's own documentation, read from its package, and for a driver from Open
  *  C4 Drivers where to see its code, report a problem and get a release. */
+// pdf.js is large: loaded only when a driver's documentation is a PDF.
+const PdfView = lazy(() => import("./PdfView"));
+
 export function DocsTab({ d }: { d: ItemDetail }) {
   const docs = useLoad(() => api.driverDocs(d.id), [d.id]);
   const html = useMemo(() => (docs.data?.documentation && docs.data.documentation.format !== "pdf" ? docHtml(docs.data.documentation) : null), [docs.data]);
@@ -82,7 +85,12 @@ export function DocsTab({ d }: { d: ItemDetail }) {
           {reg.releases_url && <a className="doc-link" href={reg.releases_url}><Tag size={13} strokeWidth={1.8} />Releases</a>}
         </div>
       )}
-      {doc && html != null ? (
+      {doc?.format === "pdf" && doc.pdf ? (
+        <>
+          <div className="doc-source dim small"><BookOpen size={12} strokeWidth={1.8} /><code>{doc.path}</code></div>
+          <Suspense fallback={<div className="flow-wait"><Spinner /></div>}><PdfView data={doc.pdf} /></Suspense>
+        </>
+      ) : doc && html != null ? (
         <>
           <div className="doc-source dim small"><BookOpen size={12} strokeWidth={1.8} /><code>{doc.path}</code>{doc.from_rtf && " (RTF, shown as plain formatted text; its pictures aren't shown)"}</div>
           <div className="md doc-body" dangerouslySetInnerHTML={{ __html: html }} />
@@ -90,7 +98,7 @@ export function DocsTab({ d }: { d: ItemDetail }) {
       ) : (
         <div className="placeholder">
           <BookOpen size={22} strokeWidth={1.5} />
-          <p>{doc?.format === "pdf" ? <>This driver's documentation is a PDF (<code>{doc.path}</code>), which openComposer can't show yet.</> : hint ?? "This driver has no documentation."}</p>
+          <p>{doc?.format === "pdf" ? <>This driver's documentation is a PDF (<code>{doc.path}</code>) too large to show.</> : hint ?? "This driver has no documentation."}</p>
           {reg?.repo_url && <p className="dim small">Its repository may have more: <a href={reg.repo_url}>{reg.repo_url} <ExternalLink size={11} strokeWidth={1.8} /></a></p>}
         </div>
       )}
@@ -241,9 +249,17 @@ function DebugSwitch({ d, shell }: { d: ItemDetail; shell: Shell }) {
 }
 
 /** Lua typed here runs inside the driver (LUA_COMMANDS); what it prints shows above. */
+// Lua that may have changed the project (C4:Set…, C4:AddVariable and the like), so the
+// console points at Refresh project. Anything else ran in the driver only, as far as we know.
+const CHANGES_PROJECT = /\bC4\s*:\s*(Set|Add|Delete|Remove|Update|Rename|Create|Bind|Unbind|Register|Unregister|Persist)/;
+
 function LuaConsole({ d, shell }: { d: ItemDetail; shell: Shell }) {
   const [code, setCode] = useState("");
   const [running, setRunning] = useState(false);
+  // After a run: whether it looked like it changed the project. Lua isn't followed by a re-read
+  // (that took seconds a line); the user asks for one.
+  const [ran, setRan] = useState<null | { changes: boolean }>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const asks = shell.director?.mode === "approve";
   const run = async () => {
     if (!code.trim() || running) return;
@@ -251,10 +267,22 @@ function LuaConsole({ d, shell }: { d: ItemDetail; shell: Shell }) {
     try {
       const r = await api.runLua(d.id, code);
       if (r.status !== "sent") toast(r.message);
+      else setRan((was) => ({ changes: CHANGES_PROJECT.test(code) || !!was?.changes }));
     } catch (e) {
       toast.error("The Lua didn't run", { description: errText(e) });
     } finally {
       setRunning(false);
+    }
+  };
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await api.refreshProject();
+      setRan(null);
+    } catch (e) {
+      toast.error("The project couldn't be re-read", { description: errText(e) });
+    } finally {
+      setRefreshing(false);
     }
   };
   return (
@@ -272,6 +300,16 @@ function LuaConsole({ d, shell }: { d: ItemDetail; shell: Shell }) {
           </button></span>
         </Tip>
       </div>
+      {ran && (
+        <div className="lua-refresh small">
+          <span className={ran.changes ? "" : "dim"}>{ran.changes ? "This Lua may have changed the project." : "The project isn't re-read after Lua."}</span>
+          <Tip text="Re-read the project from Director">
+            <button className={cx("act", ran.changes && "primary")} disabled={refreshing} onClick={() => void refresh()}>
+              <RefreshCw size={13} strokeWidth={1.8} className={refreshing ? "spinning" : ""} />Refresh project
+            </button>
+          </Tip>
+        </div>
+      )}
     </div>
   );
 }

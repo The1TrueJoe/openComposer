@@ -2162,13 +2162,17 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
     // Marked before sending, so what the command sets off is told apart from what came before.
     let (lua_mark, variable_mark) = (s.director.lua.mark(), s.director.variables.mark());
     let (mut out, sent, reply_ms) = if lua {
-        let r = approvals::propose_guarded(app, Some(&saved.id), vec![op], Some("Run Lua in the driver".into()), source).await?;
+        let r = approvals::propose_command(app, Some(&saved.id), op, Some("Run Lua in the driver".into()), source).await?;
         if r.status != Status::Applied {
             return Ok(outcome(&r));
         }
         let notes: Vec<Value> = r.applied.iter().flat_map(|x| x.notes.iter()).map(|n| c4::director::reply_json(n)).collect();
+        // The project isn't re-read after Lua (it would make every run take seconds); a run
+        // that called C4 setters can ask for that with refresh_project.
+        let out = json!({ "status": "sent", "reply": notes, "approval_id": r.id,
+            "note": "The project wasn't re-read. If this Lua changed it (C4:Set… and the like), call refresh_project." });
         // Timed from the decision: the wait for a click isn't the driver's.
-        (json!({ "status": "sent", "reply": notes, "approval_id": r.id }), std::time::Instant::now(), None)
+        (out, std::time::Instant::now(), None)
     } else {
         let sent = std::time::Instant::now();
         let r = op.apply(&s.director, None).await?;
@@ -2570,6 +2574,16 @@ pub async fn agent_view(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     crate::agent_views::view(&s.director, &snap.project, &snap.agents, &cat, a.id).await
 }
 
+/// Re-read the project from Director now (after something outside openComposer may have
+/// changed it, such as Lua run in a driver) and tell the window. Read-only.
+pub async fn refresh_project(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    s.invalidate().await;
+    let snap = s.snapshot(true).await?;
+    app.emit("project-changed", json!({ "director": s.id }));
+    Ok(json!({ "project": snap.project.name, "items": snap.project.items.len() }))
+}
+
 /// The web tabs a device's driver declares, as URLs to open in the app (see `webui`).
 pub async fn driver_tabs(app: &Arc<App>, a: TabsArgs) -> AppResult<Value> {
     crate::webui::tabs(app, a.director.as_deref(), a.device).await
@@ -2581,8 +2595,8 @@ pub struct DriverDocsArgs {
     pub director: Option<String>,
     /// The device whose driver to read; a proxy reads its device's driver.
     pub device: u32,
-    /// Also return the pictures the page shows, as data URLs by package path (large; the app's
-    /// Documentation tab asks for them).
+    /// Also return the pictures the page shows, as data URLs by package path, and a PDF page as
+    /// base64 in `pdf` (large; the app's Documentation tab asks for them).
     #[serde(default)]
     pub images: bool,
 }
@@ -2628,6 +2642,9 @@ pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> 
         let imgs: serde_json::Map<String, Value> =
             d.images.iter().map(|i| (i.path.clone(), json!(format!("data:{};base64,{}", i.mime, b64.encode(&i.bytes))))).collect();
         doc["images"] = Value::Object(imgs);
+        if let Some(pdf) = &d.pdf {
+            doc["pdf"] = json!(b64.encode(pdf));
+        }
     }
     out["documentation"] = doc;
     Ok(out)

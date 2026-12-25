@@ -208,12 +208,14 @@ export interface DriverDocs {
   driver: string;
   documentation: {
     path: string;
-    /** A PDF has no `content`: the app names the file instead. */
+    /** A PDF has no `content`: it comes in `pdf`. */
     format: "html" | "markdown" | "text" | "pdf";
     from_rtf: boolean;
     content: string;
     /** Pictures by their path in the package, as data URLs. */
     images?: Record<string, string>;
+    /** A PDF page, base64. */
+    pdf?: string;
   } | null;
   registry?: RegistryLinks;
   hint?: string;

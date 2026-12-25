@@ -32,6 +32,9 @@ pub struct DriverDocs {
     /// in the package. Empty unless asked for.
     #[serde(skip)]
     pub images: Vec<DocImage>,
+    /// The PDF itself when the page is one (`content` is then empty). None unless asked for.
+    #[serde(skip)]
+    pub pdf: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Debug)]
@@ -46,8 +49,9 @@ const MAX_DOC: u64 = 16 << 20;
 const MAX_IMAGE: u64 = 2 << 20;
 const MAX_IMAGES: u64 = 8 << 20;
 
-/// The documentation in a driver file, if it has any.
-pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDocs> {
+/// The documentation in a driver file, if it has any. `with_files` also reads the page's
+/// pictures, or the PDF when the page is one.
+pub fn read(filename: &str, bytes: &[u8], with_files: bool) -> Option<DriverDocs> {
     let xml = crate::drivers::driver_xml(filename, bytes);
     let declared = xml.as_deref().and_then(declared);
     let mut zip = bytes.starts_with(b"PK\x03\x04").then(|| zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()).flatten();
@@ -61,7 +65,8 @@ pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDoc
                 _ => guess(&names),
             }?;
             if ext_of(&path) == "pdf" {
-                return Some(DriverDocs { path, format: DocFormat::Pdf, from_rtf: false, content: String::new(), images: vec![] });
+                let pdf = if with_files { Some(entry_bytes(z, &path)?) } else { None };
+                return Some(DriverDocs { path, format: DocFormat::Pdf, from_rtf: false, content: String::new(), images: vec![], pdf });
             }
             let mut text = entry_text(z, &path)?;
             // Some drivers' page is a script app (a React build in www/documentation/), which shows
@@ -91,11 +96,11 @@ pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDoc
         };
         (format, false, raw)
     };
-    let images = match (with_images && !from_rtf, zip.as_mut()) {
+    let images = match (with_files && !from_rtf, zip.as_mut()) {
         (true, Some(z)) => images(z, &path, &content),
         _ => vec![],
     };
-    Some(DriverDocs { path, format, from_rtf, content, images })
+    Some(DriverDocs { path, format, from_rtf, content, images, pdf: None })
 }
 
 fn entry_names<R: Read + std::io::Seek>(z: &zip::ZipArchive<R>) -> Vec<String> {
@@ -167,14 +172,18 @@ fn guess(names: &[String]) -> Option<String> {
         .map(|(_, _, _, n)| n)
 }
 
-fn entry_text<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, path: &str) -> Option<String> {
+fn entry_bytes<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, path: &str) -> Option<Vec<u8>> {
     let f = z.by_name(path).ok()?;
     if f.size() > MAX_DOC {
         return None;
     }
     let mut buf = Vec::new();
     f.take(MAX_DOC).read_to_end(&mut buf).ok()?;
-    Some(String::from_utf8_lossy(&buf).into_owned())
+    Some(buf)
+}
+
+fn entry_text<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, path: &str) -> Option<String> {
+    entry_bytes(z, path).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 fn image_mime(path: &str) -> Option<&'static str> {
@@ -362,7 +371,8 @@ mod tests {
         assert_eq!((d.path.as_str(), d.format), ("www/documentation.md", DocFormat::Markdown));
         let pdf = c4z(&[("driver.xml", br#"<devicedata><documentation file="www/documentation.pdf" /></devicedata>"#), ("www/documentation.pdf", b"%PDF-1.4")]);
         let d = read("x.c4z", &pdf, false).unwrap();
-        assert_eq!((d.format, d.content.as_str()), (DocFormat::Pdf, ""));
+        assert_eq!((d.format, d.content.as_str(), d.pdf), (DocFormat::Pdf, "", None));
+        assert_eq!(read("x.c4z", &pdf, true).unwrap().pdf.as_deref(), Some(&b"%PDF-1.4"[..]));
     }
 
     #[test]

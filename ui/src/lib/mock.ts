@@ -889,8 +889,12 @@ function driverDocs(id: number): DriverDocs {
   if (it.id === 22) return { ...base,
     registry: { id: "denon_avr_x3800h", name: "Denon AVR-X3800H", owner: "openc4drivers", tag: "v1.4.0", repo_url: "https://github.com/openc4drivers/denon-avr", issues_url: "https://github.com/openc4drivers/denon-avr/issues", releases_url: "https://github.com/openc4drivers/denon-avr/releases" },
     documentation: { path: "README.md", format: "markdown", from_rtf: false, content: "# Denon AVR (Open C4 Drivers)\n\nIP control for 2020 and later Denon receivers.\n\n## Setup\n\n1. Give the receiver a fixed address.\n2. Identify it, or type the address in **IP Address**.\n\n## Known issues\n\n- Zone 3 volume isn't reported back yet.\n\nFound a problem? Open an issue on GitHub." } };
+  if (it.id === 64) return { ...base, documentation: { path: "www/documentation.pdf", format: "pdf", from_rtf: false, content: "", pdf: DOC_PDF } };
   return { ...base, documentation: null, hint: `${it.driver} has no documentation in it.` };
 }
+
+// A one-page PDF, as a driver's documentation.pdf.
+const DOC_PDF = "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA1IDAgUiA+PiA+PiAvQ29udGVudHMgNCAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAxODAgPj4Kc3RyZWFtCkJUIC9GMSAxOCBUZiA1MCA3NDAgVGQgKERJUkVDVFYgR2VuaWUgSVApIFRqIDAgLTMwIFRkIC9GMSAxMSBUZiAoU2V0IHRoZSByZWNlaXZlcidzIElQIEFkZHJlc3MsIHRoZW4gSWRlbnRpZnkuKSBUaiAwIC0xNiBUZCAoVHVybiBvbiBFeHRlcm5hbCBEZXZpY2UgQ29udHJvbCBvbiB0aGUgcmVjZWl2ZXIuKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDQ3MiAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjU0MgolJUVPRgo=";
 
 const luaLines = new Map<number, LuaLine[]>();
 let luaSeq = 0;
@@ -1639,6 +1643,10 @@ async function act(name: string, a: Args): Promise<unknown> {
         agents: all.filter((i) => i.kind === "agent").map((x) => ({ id: x.id, name: x.name, driver: x.driver })),
       };
     }
+    case "refresh_project":
+      await sleep(400);
+      emit("project-changed", { director: config.active_director ?? "" });
+      return { project: project.name, items: project.items.size };
     case "project_tree":
       await sleep(150);
       return { tree: tree(1), project: project.name };
@@ -1881,7 +1889,7 @@ async function act(name: string, a: Args): Promise<unknown> {
         if (r.status !== "applied") return r;
         runMockLua(id, code);
         log("You (openComposer)", "send_command", `LUA_COMMANDS → #${id}`);
-        return { status: "sent", reply: [], approval_id: r.approval_id };
+        return { status: "sent", reply: [], approval_id: r.approval_id, note: "The project wasn't re-read. If this Lua changed it (C4:Set… and the like), call refresh_project." };
       }
       await sleep(160);
       const reply = command(id, String(a.command), params);

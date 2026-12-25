@@ -186,9 +186,12 @@ export const api = {
   /** What the driver printed since openComposer connected; with `after`, only newer lines. */
   luaOutput: (iddevice: number, after?: number) => action<LuaOutput>("lua_output", { iddevice, after }),
   /** Run Lua in the driver (LUA_COMMANDS). On an Approve Director it waits for its approval card,
-   *  even from here; resolves with the outcome when it was declined or expired. */
+   *  even from here; resolves with the outcome when it was declined or expired. The project
+   *  isn't re-read afterwards: see `refreshProject`. */
   runLua: (device: number, code: string) =>
     action<{ status: "sent"; reply: string[] } | Outcome>("send_command", { device, command: "LUA_COMMANDS", params: [{ name: "COMMANDS", type: "STRING", value: code }] }),
+  /** Re-read the project from Director (Lua runs don't); fires `project-changed`. */
+  refreshProject: () => action<{ project: string; items: number }>("refresh_project", {}),
   /** What Composer's own editor for a built-in agent shows (Scheduler, Advanced Lighting…). */
   agentView: (id: number) => action<AgentView>("agent_view", { id }),
   /** What a room's navigators show and hide, menu by menu (from the project). */

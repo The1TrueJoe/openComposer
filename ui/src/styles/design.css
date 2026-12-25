@@ -245,6 +245,8 @@
 .doc-body { padding: 10px 16px 0; max-width: 820px; }
 .doc-body img { max-width: 100%; height: auto; border-radius: 4px; }
 .doc-body pre { white-space: pre-wrap; }
+.pdf-view { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 10px 16px 16px; max-width: 820px; }
+.pdf-page { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
 
 /* Lua: the driver's output, its debug switch and a console. */
 .lua-tab { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -257,6 +259,7 @@
 .lua-console-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .lua-console-row { display: flex; gap: 8px; align-items: flex-end; }
 .lua-console-row textarea { flex: 1; min-width: 0; resize: vertical; font-size: 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); color: var(--text); }
+.lua-refresh { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
 /* Items: Composer's four tabs. */
 .items-tabs { padding: 0 6px 0 2px; }

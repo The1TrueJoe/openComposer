@@ -35,7 +35,7 @@ help the user write a driver. An installed driver's own documentation is driver_
 driver: turn its Debug Mode property on (propose_changes op set_property), then read lua_output, follow variables with \
 watch_variables, and send_command with watch_seconds to see what a command sets off. send_command \
 LUA_COMMANDS with a COMMANDS param runs Lua inside the driver; on an Approve controller the user \
-approves each run. For the DriverWorks API, read and link Control4's SDK documentation at \
+approves each run, and the project isn't re-read afterwards (refresh_project if the Lua changed it). For the DriverWorks API, read and link Control4's SDK documentation at \
 https://snap-one.github.io/docs-driverworks/ rather than guessing."
     };
 }
@@ -325,6 +325,14 @@ impl OpenComposerMcp {
     async fn lua_output(&self, Parameters(a): Parameters<LuaOutputArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("#{}", a.iddevice);
         self.run("lua_output", s, actions::lua_output(&self.app, a)).await
+    }
+
+    #[tool(description = "Re-read the project from Director now. openComposer doesn't re-read it after Lua run with \
+        send_command LUA_COMMANDS; call this when that Lua may have changed the project (C4:Set… calls and the like) \
+        before reading items, properties or programming again.", annotations(read_only_hint = true))]
+    async fn refresh_project(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        let s = a.director.clone().unwrap_or_default();
+        self.run("refresh_project", s, actions::refresh_project(&self.app, a)).await
     }
 
     #[tool(description = "An installed driver's own documentation, read from its file (the controller's copy, else \
@@ -664,7 +672,8 @@ impl OpenComposerMcp {
         Commands are sent at once. To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its \
         device with the code in a COMMANDS param; set watch_seconds to get what it prints. Lua can do anything in the \
         driver, so on an Approve controller it waits for the user's approval (a denied or expired run returns that \
-        status and nothing is sent); on Auto or Bypass it runs at once.",
+        status and nothing is sent); on Auto or Bypass it runs at once. The project isn't re-read after Lua: call \
+        refresh_project if it may have changed it.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);
