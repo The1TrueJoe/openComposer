@@ -41,6 +41,46 @@ pub fn set_order(entries: &mut [RoomListEntry], devices: &[u32]) -> Result<(), S
     Ok(())
 }
 
+/// The room command that stores a menu's order, by the list the room keeps it in.
+pub fn order_command(list: &str) -> Option<&'static str> {
+    Some(match list {
+        "OrderedWatchList" => "SET_WATCH_DEVICE_ORDER",
+        "OrderedListenList" => "SET_LISTEN_DEVICE_ORDER",
+        "OrderedLightList" => "SET_LIGHT_DEVICE_ORDER",
+        "OrderedLightSceneList" => "SET_LIGHT_SCENE_ORDER",
+        "OrderedComfortList" => "SET_COMFORT_DEVICE_ORDER",
+        "OrderedSecurityList" => "SET_SECURITY_DEVICE_ORDER",
+        "OrderedCameraList" => "SET_CAMERA_DEVICE_ORDER",
+        "OrderedBlindList" => "SET_BLIND_DEVICE_ORDER",
+        "OrderedContactRelayList" => "SET_CONTACTRELAY_DEVICE_ORDER",
+        "OrderedPoolList" => "SET_POOL_DEVICE_ORDER",
+        "OrderedMovieList" => "SET_MOVIE_DEVICE_ORDER",
+        "OrderedMusicList" => "SET_MUSIC_DEVICE_ORDER",
+        "OrderedTVList" => "SET_TV_DEVICE_ORDER",
+        "OrderedRadioList" => "SET_RADIO_DEVICE_ORDER",
+        "OrderedThermostatList" => "SET_THERMOSTAT_DEVICE_ORDER",
+        _ => return None,
+    })
+}
+
+/// A menu's devices in the order they're sent: the shown ones as `devices` orders them, then
+/// the hidden ones (as Composer sends them), with their 1-based place.
+pub fn sent_order(devices: &[u32], hidden: &[u32]) -> Vec<(u32, u32, bool)> {
+    let shown = devices.iter().filter(|d| !hidden.contains(d)).map(|d| (*d, false));
+    let rest = devices.iter().filter(|d| hidden.contains(d)).map(|d| (*d, true));
+    shown.chain(rest).enumerate().map(|(i, (d, h))| (d, i as u32 + 1, h)).collect()
+}
+
+/// `DEVICE_DATA_XML` for a menu's order: `<devicedata><device><deviceid>…</deviceid><order>1
+/// </order><hidden>0</hidden></device>…</devicedata>`.
+pub fn order_xml(devices: &[u32], hidden: &[u32]) -> String {
+    let inner: String = sent_order(devices, hidden)
+        .iter()
+        .map(|(d, order, h)| format!("<device><deviceid>{d}</deviceid><order>{order}</order><hidden>{}</hidden></device>", u8::from(*h)))
+        .collect();
+    format!("<devicedata>{inner}</devicedata>")
+}
+
 /// What copying one menu from a room to another changes in the other room.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ListCopy {
@@ -211,6 +251,16 @@ mod tests {
             _ => "Zone",
         }
         .to_string()
+    }
+
+    #[test]
+    fn an_order_goes_out_shown_first_then_hidden() {
+        assert_eq!(
+            order_xml(&[5, 6, 7], &[6]),
+            "<devicedata><device><deviceid>5</deviceid><order>1</order><hidden>0</hidden></device><device><deviceid>7</deviceid><order>2</order><hidden>0</hidden></device><device><deviceid>6</deviceid><order>3</order><hidden>1</hidden></device></devicedata>"
+        );
+        assert_eq!(order_command("OrderedLightSceneList"), Some("SET_LIGHT_SCENE_ORDER"));
+        assert_eq!(order_command("OrderedMediaWallDeviceList"), None);
     }
 
     #[test]

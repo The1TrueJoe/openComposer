@@ -42,7 +42,8 @@ fn programming(p: &Project, agent: u32, event: u32) -> Vec<Value> {
 /// The view for one agent, or `view: null` when Composer shows it with the generic tabs only.
 pub async fn view(d: &Director, p: &Project, ag: &AgentState, _cat: &Catalog, id: u32) -> AppResult<Value> {
     let Some(it) = p.item(id) else { return Err(crate::state::AppError::Other(format!("no item #{id} in this project"))) };
-    let Some(kind) = it.driver.as_deref().and_then(AgentKind::from_driver) else {
+    // Custom Buttons menus are edited with the room's navigator tools.
+    let Some(kind) = it.driver.as_deref().and_then(AgentKind::from_driver).filter(|k| *k != AgentKind::CustomButtons) else {
         return Ok(json!({ "id": id, "view": null }));
     };
     let agent = json!({ "id": id, "name": it.name });
@@ -57,10 +58,11 @@ pub async fn view(d: &Director, p: &Project, ag: &AgentState, _cat: &Catalog, id
         AgentKind::Timer => timers(d, p, id).await?,
         AgentKind::Macros => macros(d, p, ag, id).await,
         AgentKind::MediaSessions => media_sessions(d, p, ag, id).await,
-        AgentKind::Communication => communication(d, ag, id).await,
-        AgentKind::MediaScenes => media_scenes(d, ag, id).await,
+        AgentKind::Communication => communication(d, p, ag, id).await,
+        AgentKind::MediaScenes => media_scenes(d, p, ag, id).await,
         AgentKind::Access => access(ag, id),
-        AgentKind::Identity => identity(d, ag, id).await,
+        AgentKind::Identity => identity(d, p, ag, id).await,
+        AgentKind::CustomButtons => unreachable!("filtered above"),
     };
     Ok(json!({ "id": id, "view": kind, "title": kind.title(), "agent": agent, "data": data }))
 }
@@ -336,23 +338,82 @@ async fn media_sessions(d: &Director, p: &Project, ag: &AgentState, id: u32) -> 
         .iter()
         .map(|g| json!({ "id": g.id, "name": g.name, "rooms": g.rooms.iter().map(|r| named(p, *r)).collect::<Vec<_>>() }))
         .collect();
+    // Only rooms that play Control4 digital media can be grouped; the agent drops the others.
+    let possible = d.agent_read(id, "GET_POSSIBLE_GROUP_ROOMS", &[]).await.ok().filter(|x| x.contains("<rooms")).map(|x| agents::parse_group_rooms(&x));
+    let rooms: Vec<Value> = rooms(p)
+        .into_iter()
+        .map(|mut r| {
+            let rid = r["id"].as_u64().unwrap_or(0) as u32;
+            let g = possible.as_ref().and_then(|ps| ps.iter().find(|g| g.id == rid));
+            r["eligible"] = json!(possible.is_none() || g.is_some());
+            r["audio"] = json!(g.map(|g| g.audio));
+            r["video"] = json!(g.map(|g| g.video));
+            r
+        })
+        .collect();
     json!({ "upper_volume": m.upper_volume, "min": m.upper_volume_min.unwrap_or(10), "max": m.upper_volume_max.unwrap_or(100),
-        "groups": groups, "rooms": rooms(p) })
+        "groups": groups, "rooms": rooms, "eligible_known": possible.is_some() })
 }
 
-/// The Communication agent: its groups and devices as it lists them, SIP passwords masked.
-async fn communication(d: &Director, ag: &AgentState, id: u32) -> Value {
+/// The Communication agent as its editor shows it: endpoints (with their own Do Not Disturb and
+/// Monitor Mode, read-only), groups and their members, the answer timeout, and the
+/// Communication Server and Advanced settings. SIP passwords are never read into these.
+async fn communication(d: &Director, p: &Project, ag: &AgentState, id: u32) -> Value {
+    use c4::intercom::{self as ic, IntercomOption};
+    let read = |cmd: &'static str| async move { d.agent_read(id, cmd, &[]).await.ok() };
     let stored = match agent_data(ag, id) {
         Some(agents::AgentData::Intercom(i)) => i.clone(),
         _ => agents::Intercom::default(),
     };
-    let read = |cmd: &'static str| async move { d.agent_read(id, cmd, &[]).await.ok().and_then(|x| c4::state_tree::parse(&x)) };
-    let groups: Vec<Value> = stored.groups.iter().map(|g| json!({ "id": g.id, "name": g.name })).collect();
-    json!({ "groups": groups, "devices": read("GET_DEVICE_LIST").await, "live_groups": read("GET_GROUPS").await,
-        "timeout": read("GET_TIMEOUT").await, "stored": stored.tree })
+    let endpoint_list = read("GET_ENDPOINT_LIST").await.unwrap_or_default();
+    let endpoints = ic::parse_endpoints(&endpoint_list);
+    let groups = match read("GET_GROUPS").await.filter(|x| x.contains("<groups")) {
+        Some(x) => ic::parse_groups(&x),
+        None => ic::parse_groups(&endpoint_list),
+    };
+    let groups: Vec<Value> = if groups.is_empty() {
+        stored.groups.iter().map(|g| json!({ "id": g.id, "name": g.name, "ring_type": g.ring_type.unwrap_or_default(), "members": [] })).collect()
+    } else {
+        groups.iter().map(|g| json!({ "id": g.id, "name": g.name, "ring_type": g.ring_type, "members": g.members })).collect()
+    };
+    let devices: Vec<Value> = ic::parse_devices(&read("GET_DEVICES").await.unwrap_or_default())
+        .into_iter()
+        .map(|m| {
+            let item = p.item(m.id).map(|_| named(p, m.id));
+            json!({ "id": m.id, "name": m.name, "room": m.room, "door_station": m.door_station, "mobile_user": m.mobile_user, "can_join": m.can_join(), "item": item })
+        })
+        .collect();
+    let exdevices = ic::parse_exdevices(&read("GET_EXDEVICES").await.unwrap_or_default());
+    let mode = read("GET_COMMSERVER_MODE").await.and_then(|x| ic::tag_text(&x, "mode")).unwrap_or_default();
+    let proxy = ic::parse_proxy_server(&read("GET_PROXY_SERVER").await.unwrap_or_default());
+    let mut options = serde_json::Map::new();
+    for o in IntercomOption::ALL {
+        let reply = d.agent_read(id, o.wire().0, &[]).await.ok();
+        options.insert(serde_json::to_value(o).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), json!(reply.and_then(|x| o.parse(&x))));
+    }
+    json!({
+        "endpoints": endpoints,
+        "groups": groups,
+        "devices": devices,
+        "exdevices": exdevices,
+        "timeout": read("GET_TIMEOUT").await.and_then(|x| ic::parse_timeout(&x)),
+        "timeout_range": [ic::TIMEOUT_MIN, ic::TIMEOUT_MAX],
+        "comm_server": {
+            "mode": ic::CommServerMode::parse(&mode),
+            "mode_text": if mode.is_empty() { "Not Set".to_string() } else { mode },
+            "address": read("GET_COMMSERVER_ADDRESS").await.and_then(|x| ic::tag_text(&x, "address")).unwrap_or_default(),
+            "controllers": ic::parse_controllers(&read("GET_COMMSERVER_CONTROLLERS").await.unwrap_or_default()),
+            "events": ic::parse_events(&read("GET_COMMSERVER_EVENTS").await.unwrap_or_default()).into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
+            "can_be_server": ic::can_be_server(&proxy.device_name),
+        },
+        "proxy_server": proxy,
+        "gateway_status": read("GetGatewayStatus").await.and_then(|x| ic::tag_text(&x, "gateway_status")),
+        "sip_proxy_ip": read("getSipProxyIP").await.and_then(|x| ic::tag_text(&x, "sipproxyip")),
+        "options": options,
+    })
 }
 
-async fn media_scenes(d: &Director, ag: &AgentState, id: u32) -> Value {
+async fn media_scenes(d: &Director, p: &Project, ag: &AgentState, id: u32) -> Value {
     let stored = match agent_data(ag, id) {
         Some(agents::AgentData::MediaScenes { scenes }) => scenes.clone(),
         _ => vec![],
@@ -362,11 +423,12 @@ async fn media_scenes(d: &Director, ag: &AgentState, id: u32) -> Value {
         .unwrap_or(stored)
         .iter()
         .map(|s| {
+            let rooms: Vec<Value> = s.rooms.iter().map(|r| json!({ "settings": r, "room": named(p, r.room) })).collect();
             json!({ "id": s.id, "name": s.name, "always_active": s.always_active, "discrete_volume": s.discrete_volume,
-                "initial_volume": s.initial_volume, "room_count": s.room_count(), "rooms": s.rooms })
+                "initial_volume": s.initial_volume, "room_count": s.room_count(), "rooms": rooms })
         })
         .collect();
-    json!({ "scenes": rows })
+    json!({ "scenes": rows, "all_rooms": rooms(p) })
 }
 
 /// The access code is never sent to the UI, only whether one is set.
@@ -375,7 +437,18 @@ fn access(ag: &AgentState, id: u32) -> Value {
         Some(agents::AgentData::Access(a)) => a.clone(),
         _ => agents::AccessSettings::default(),
     };
-    let features: Vec<Value> = a.features.iter().map(|(f, locked)| json!({ "feature": f, "label": feature_label(f), "locked": locked })).collect();
+    let hideable = |f: &str| c4::user_access::FEATURES.iter().any(|(n, h)| *n == f && *h);
+    let mut features: Vec<Value> = a
+        .features
+        .iter()
+        .map(|(f, mode)| json!({ "feature": f, "label": feature_label(f), "mode": mode, "locked": mode != "Unlocked", "hideable": hideable(f) }))
+        .collect();
+    // Features the agent's stored state doesn't list yet, so each can still be set.
+    for (f, h) in c4::user_access::FEATURES {
+        if !a.features.iter().any(|(n, _)| n == f) {
+            features.push(json!({ "feature": f, "label": feature_label(f), "mode": null, "locked": false, "hideable": h }));
+        }
+    }
     json!({ "code_set": a.code_set, "active": a.active, "hide_digits": a.hide_digits, "lock_timeout": a.lock_timeout, "features": features })
 }
 
@@ -386,15 +459,66 @@ fn feature_label(f: &str) -> String {
     c.next().map(|first| first.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-/// Users as the agent lists them (`GET_USERS`), secrets masked; its stored state otherwise.
-async fn identity(d: &Director, ag: &AgentState, id: u32) -> Value {
+/// Users as the agent lists them (`GET_USERS`), its stored state (secrets masked), and the
+/// touch screens with who each signs in as: their UI settings are set here too.
+async fn identity(d: &Director, p: &Project, ag: &AgentState, id: u32) -> Value {
     let stored = match agent_data(ag, id) {
         Some(agents::AgentData::Stored { tree }) => tree.clone(),
         _ => None,
     };
-    let users = d.agent_read(id, "GET_USERS", &[]).await.ok().and_then(|x| c4::state_tree::parse(&x));
-    let prefs = d.agent_read(id, "GET_USER_PREFERENCES", &[]).await.ok().and_then(|x| c4::state_tree::parse(&x));
-    json!({ "users": users, "preferences": prefs, "stored": stored })
+    let users = c4::user_access::parse_users(&d.agent_read(id, "GET_USERS", &[]).await.unwrap_or_default());
+    let mut screens = Vec::new();
+    for s in items_with(p, &["uidevice.c4i"]) {
+        let sid = s["id"].as_u64().unwrap_or(0) as u32;
+        let user = d.agent_read(sid, "GET_DEFAULT_UI_USER", &[]).await.ok().and_then(|x| c4::intercom::tag_text(&x, "default_ui_user"));
+        let mut s = s;
+        s["default_user"] = json!(user);
+        s["touchscreen"] = json!(c4::agent_ops::is_touchscreen(p, sid));
+        screens.push(s);
+    }
+    json!({ "users": users, "stored": stored, "screens": screens, "primary_user": c4::user_access::PRIMARY_USER,
+        "return_home": c4::user_access::RETURN_HOME, "screensaver_start": c4::user_access::SCREENSAVER_START, "screensaver_modes": c4::user_access::SCREENSAVER_MODES })
+}
+
+/// Checks a change needs the agents' live answers for, before anyone is asked to approve it:
+/// rooms a room group can't have (the agent would drop them without a word) and intercom
+/// members the agent doesn't list or won't take.
+pub async fn check_live(d: &Director, p: &Project, ops: &[c4::Op]) -> Result<(), String> {
+    use c4::Op;
+    for op in ops {
+        match op {
+            Op::AddRoomGroup { agent, rooms, .. } | Op::ModifyRoomGroup { agent, rooms, .. } => {
+                let Some(possible) = d.agent_read(*agent, "GET_POSSIBLE_GROUP_ROOMS", &[]).await.ok().filter(|x| x.contains("<rooms")) else { continue };
+                let possible = agents::parse_group_rooms(&possible);
+                let bad: Vec<String> = rooms.iter().filter(|r| !possible.iter().any(|g| g.id == **r)).map(|r| format!("“{}”", p.name_of(*r))).collect();
+                if !bad.is_empty() {
+                    let can: Vec<String> = possible.iter().map(|g| format!("“{}”", g.name)).collect();
+                    return Err(format!(
+                        "{} can't be in a room group: only rooms that play Control4 digital media can, and the agent would drop the others. Rooms that can: {}",
+                        bad.join(", "),
+                        if can.is_empty() { "none".into() } else { can.join(", ") }
+                    ));
+                }
+            }
+            Op::SetIntercomGroupMembers { agent, devices, .. } => {
+                let mut known = c4::intercom::parse_devices(&d.agent_read(*agent, "GET_DEVICES", &[]).await.unwrap_or_default());
+                for x in c4::intercom::parse_exdevices(&d.agent_read(*agent, "GET_EXDEVICES", &[]).await.unwrap_or_default()) {
+                    known.push(c4::intercom::Member { id: x.id, name: x.caller_id, room: String::new(), door_station: x.door_station, mobile_user: x.mobile_user, user: String::new() });
+                }
+                for dev in devices {
+                    match known.iter().find(|m| m.id == *dev) {
+                        None => return Err(format!("#{dev} isn't one of the Communication agent's intercom devices (agent_view lists them)")),
+                        Some(m) if !m.can_join() => {
+                            return Err(format!("“{}” can't be in a group: door stations, external devices other than the mobile app, and the admin user can't", m.name));
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn screen_saver(p: &Project, ag: &AgentState, id: u32) -> Value {

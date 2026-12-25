@@ -227,22 +227,18 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
         Op::SetSceneSettings { agent, scene, settings } => {
             let toggle = settings.toggle.map_or("no toggle scene".to_string(), |t| format!("toggles to {}", scene_name(*agent, t)));
             format!(
-                "Set lighting scene {}: {toggle}, tracking {}, hold rates up {} ms down {} ms, keypad LEDs",
+                "Set lighting scene {}: {toggle}, active when {}, hold rates up {} ms down {} ms, keypad LEDs",
                 scene_name(*agent, *scene),
-                if settings.track { "on" } else { "off" },
+                if settings.track { "any light matches" } else { "every light matches" },
                 settings.hold_rate_up_ms,
                 settings.hold_rate_down_ms
             )
         }
         Op::SetSceneMemberOptions { agent, scene, light, options: o } => format!(
-            "Set {} in lighting scene {}: level tracking {} at {}%, colour tracking {}{}{}",
+            "Set {} in lighting scene {}: tracking {}",
             n(*light),
             scene_name(*agent, *scene),
-            o.level_tracking,
-            o.track_level,
-            o.color_tracking,
-            if o.flash { ", flash" } else { "" },
-            if o.ignore_ramp { ", ignore ramp" } else { "" }
+            o.text()
         ),
         Op::AddMacro { name, .. } => format!("Add macro “{}”", name.trim()),
         Op::RemoveMacro { agent, id } => {
@@ -266,8 +262,46 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
             };
             format!("Remove intercom group {}", name.unwrap_or_else(|| format!("#{id}")))
         }
+        Op::SetIntercomGroupMembers { group, devices, .. } => {
+            let who: Vec<String> = devices.iter().map(|d| if p.item(*d).is_some() { n(*d) } else { format!("#{d}") }).collect();
+            format!("Set the members of intercom group “{}”: {}", group.trim(), if who.is_empty() { "none".into() } else { who.join(", ") })
+        }
+        Op::RenameIntercomGroup { agent, id, name } => {
+            let was = match data_ref(agents, *agent) {
+                Some(AgentData::Intercom(i)) => i.groups.iter().find(|g| g.id == *id).map(|g| format!("“{}”", g.name)),
+                _ => None,
+            };
+            format!("Rename intercom group {} to “{}”", was.unwrap_or_else(|| format!("#{id}")), name.trim())
+        }
+        Op::SetIntercomRingType { group, ring_type, .. } => format!("Ring intercom group “{}” as {}", group.trim(), ring_type.label()),
+        Op::SetIntercomTimeout { seconds, .. } => format!("Ring intercom calls for {seconds} s before they stop"),
+        Op::IntercomSetting { change, .. } => format!("{} (untested)", change.describe()),
+        Op::AddMediaScene { name, .. } => format!("Add media scene “{}” (untested)", name.trim()),
+        Op::ModifyMediaScene { scene, .. } => {
+            let rooms: Vec<String> = scene.rooms.iter().map(|r| n(r.room)).collect();
+            format!("Set media scene “{}”: {} (untested)", scene.name.trim(), if rooms.is_empty() { "no rooms".into() } else { rooms.join(", ") })
+        }
+        Op::RemoveMediaScene { agent, id } => format!("Remove media scene {} (untested)", media_scene_name(agents, *agent, *id)),
+        Op::SetMediaSceneOptions { agent, id, options: o } => format!(
+            "Set media scene {}: {}, {}, starts at {}% (untested)",
+            media_scene_name(agents, *agent, *id),
+            if o.always_active { "always active" } else { "not always active" },
+            if o.discrete_volume { "one volume for every room" } else { "each room's own volume" },
+            o.initial_volume
+        ),
+        Op::SetAccess { user, change, .. } => format!("{} (untested)", change.describe(user)),
+        Op::IdentityUser { change, .. } => format!("{} (untested)", change.describe()),
+        Op::SetTouchScreenUi { device, setting } => format!("Have {} {} (untested, needs a touch screen)", n(*device), setting.describe()),
         _ => return None,
     })
+}
+
+fn media_scene_name(agents: &AgentState, agent: u32, id: u32) -> String {
+    match data_ref(agents, agent) {
+        Some(AgentData::MediaScenes { scenes }) => scenes.iter().find(|s| s.id == id).map(|s| format!("“{}”", s.name)),
+        _ => None,
+    }
+    .unwrap_or_else(|| format!("#{id}"))
 }
 
 /// Apply to a copy of the project, refusing what Composer's editors refuse. `None` for ops
@@ -288,7 +322,17 @@ pub fn predict(op: &Op, p: &mut Project, agents: &mut AgentState) -> Option<Resu
         Op::AddMacro { .. } | Op::RemoveMacro { .. } => macros(op, p, agents),
         Op::SetMediaSessionVolume { agent, upper_volume } => media_sessions(p, agents, *agent, *upper_volume),
         Op::AddRoomGroup { .. } | Op::ModifyRoomGroup { .. } | Op::RemoveRoomGroup { .. } => room_groups(op, p, agents),
-        Op::AddIntercomGroup { .. } | Op::RemoveIntercomGroup { .. } => intercom(op, p, agents),
+        Op::AddIntercomGroup { .. }
+        | Op::RemoveIntercomGroup { .. }
+        | Op::SetIntercomGroupMembers { .. }
+        | Op::RenameIntercomGroup { .. }
+        | Op::SetIntercomRingType { .. }
+        | Op::SetIntercomTimeout { .. }
+        | Op::IntercomSetting { .. } => intercom(op, p, agents),
+        Op::AddMediaScene { .. } | Op::ModifyMediaScene { .. } | Op::RemoveMediaScene { .. } | Op::SetMediaSceneOptions { .. } => media_scenes(op, p, agents),
+        Op::SetAccess { agent, user, change } => access(p, agents, *agent, user, change),
+        Op::IdentityUser { agent, change } => expect_agent(p, *agent, AgentKind::Identity).and_then(|_| change.validate().map_err(bad)),
+        Op::SetTouchScreenUi { device, setting } => touch_screen(p, *device, setting),
         _ => return None,
     })
 }
@@ -712,28 +756,155 @@ fn room_groups(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), 
 }
 
 fn intercom(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
+    use crate::intercom::{TIMEOUT_MAX, TIMEOUT_MIN, group_name_problem};
     let agent = match op {
-        Op::AddIntercomGroup { agent, .. } | Op::RemoveIntercomGroup { agent, .. } => *agent,
+        Op::AddIntercomGroup { agent, .. }
+        | Op::RemoveIntercomGroup { agent, .. }
+        | Op::SetIntercomGroupMembers { agent, .. }
+        | Op::RenameIntercomGroup { agent, .. }
+        | Op::SetIntercomRingType { agent, .. }
+        | Op::SetIntercomTimeout { agent, .. }
+        | Op::IntercomSetting { agent, .. } => *agent,
         _ => unreachable!(),
     };
     let AgentData::Intercom(i) = data_of(p, agents, agent, AgentKind::Communication)? else { unreachable!() };
+    let named = |groups: &[agents::IntercomGroup], name: &str| groups.iter().position(|g| g.name.trim().eq_ignore_ascii_case(name.trim()));
+    let no_group = |name: &str| bad(format!("there is no intercom group named “{}” (other than All)", name.trim()));
     match op {
         Op::AddIntercomGroup { name, .. } => {
-            if name.trim().eq_ignore_ascii_case("all") {
-                return Err(bad("“All” is the agent's own group of every device"));
+            if let Some(why) = group_name_problem(name) {
+                return Err(bad(why));
             }
             unique(name, i.groups.iter().map(|g| (g.id, g.name.clone())), None, "an intercom group")?;
             let id = i.next_group_id.unwrap_or_else(|| i.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1);
             i.next_group_id = Some(id + 1);
-            i.groups.push(agents::IntercomGroup { id, name: name.trim().into() });
+            i.groups.push(agents::IntercomGroup { id, name: name.trim().into(), ring_type: None, members: Some(vec![]) });
         }
         Op::RemoveIntercomGroup { id, .. } => {
             let pos = i.groups.iter().position(|g| g.id == *id).ok_or_else(|| bad(format!("there is no intercom group #{id}")))?;
             i.groups.remove(pos);
         }
+        Op::SetIntercomGroupMembers { group, devices, .. } => {
+            let pos = named(&i.groups, group).ok_or_else(|| no_group(group))?;
+            let mut seen = std::collections::BTreeSet::new();
+            if let Some(d) = devices.iter().find(|d| !seen.insert(**d)) {
+                return Err(bad(format!("#{d} is in the list twice")));
+            }
+            i.groups[pos].members = Some(devices.clone());
+        }
+        Op::RenameIntercomGroup { id, name, .. } => {
+            if let Some(why) = group_name_problem(name) {
+                return Err(bad(why));
+            }
+            unique(name, i.groups.iter().map(|g| (g.id, g.name.clone())), Some(*id), "an intercom group")?;
+            let g = i.groups.iter_mut().find(|g| g.id == *id).ok_or_else(|| bad(format!("there is no intercom group #{id} (All can't be renamed)")))?;
+            g.name = name.trim().into();
+        }
+        Op::SetIntercomRingType { group, ring_type, .. } => {
+            let pos = named(&i.groups, group).ok_or_else(|| no_group(group))?;
+            i.groups[pos].ring_type = Some(*ring_type);
+        }
+        Op::SetIntercomTimeout { seconds, .. } => {
+            if !(TIMEOUT_MIN..=TIMEOUT_MAX).contains(seconds) {
+                return Err(bad(format!("the answer timeout is {TIMEOUT_MIN}–{TIMEOUT_MAX} s (got {seconds})")));
+            }
+        }
+        Op::IntercomSetting { change, .. } => change.validate().map_err(bad)?,
         _ => unreachable!(),
     }
     Ok(())
+}
+
+fn expect_agent(p: &Project, agent: u32, want: AgentKind) -> Result<(), OpError> {
+    let it = p.item(agent).ok_or(OpError::NoSuchItem(agent))?;
+    if it.driver.as_deref().and_then(AgentKind::from_driver) != Some(want) {
+        return Err(OpError::WrongAgent { id: agent, name: it.name.clone(), want: want.title() });
+    }
+    Ok(())
+}
+
+fn media_scenes(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
+    let agent = match op {
+        Op::AddMediaScene { agent, .. } | Op::ModifyMediaScene { agent, .. } | Op::RemoveMediaScene { agent, .. } | Op::SetMediaSceneOptions { agent, .. } => *agent,
+        _ => unreachable!(),
+    };
+    if let Op::ModifyMediaScene { scene, .. } = op {
+        scene.validate().map_err(bad)?;
+        for r in &scene.rooms {
+            let it = p.item(r.room).ok_or(OpError::NoSuchItem(r.room))?;
+            if it.kind != ItemKind::Room {
+                return Err(bad(format!("#{} “{}” isn't a room", r.room, it.name)));
+            }
+        }
+    }
+    let AgentData::MediaScenes { scenes } = data_of(p, agents, agent, AgentKind::MediaScenes)? else { unreachable!() };
+    let no_such = |id: u32| bad(format!("there is no media scene #{id}"));
+    match op {
+        Op::AddMediaScene { name, .. } => {
+            unique(name, scenes.iter().map(|s| (s.id, s.name.clone())), None, "a media scene")?;
+            let id = scenes.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+            scenes.push(agents::MediaScene { id, name: name.trim().into(), always_active: false, discrete_volume: false, initial_volume: 0, rooms: vec![] });
+        }
+        Op::ModifyMediaScene { id, scene, .. } => {
+            unique(&scene.name, scenes.iter().map(|s| (s.id, s.name.clone())), Some(*id), "a media scene")?;
+            let s = scenes.iter_mut().find(|s| s.id == *id).ok_or_else(|| no_such(*id))?;
+            s.name = scene.name.trim().into();
+            s.rooms = scene.rooms.clone();
+        }
+        Op::RemoveMediaScene { id, .. } => {
+            let pos = scenes.iter().position(|s| s.id == *id).ok_or_else(|| no_such(*id))?;
+            scenes.remove(pos);
+        }
+        Op::SetMediaSceneOptions { id, options: o, .. } => {
+            if o.initial_volume > 100 {
+                return Err(bad(format!("a scene's volume is 0–100 (got {})", o.initial_volume)));
+            }
+            let s = scenes.iter_mut().find(|s| s.id == *id).ok_or_else(|| no_such(*id))?;
+            s.always_active = o.always_active;
+            s.discrete_volume = o.discrete_volume;
+            s.initial_volume = o.initial_volume as i64;
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+/// The Access agent's stored settings are the main user's; another user's change is checked
+/// but leaves them as they are.
+fn access(p: &mut Project, agents: &mut AgentState, agent: u32, user: &str, change: &crate::user_access::AccessChange) -> Result<(), OpError> {
+    use crate::user_access::{AccessChange, PRIMARY_USER};
+    change.validate().map_err(bad)?;
+    if user.trim().is_empty() {
+        return Err(bad("say whose access settings these are (primaryuser for the main user)"));
+    }
+    let AgentData::Access(a) = data_of(p, agents, agent, AgentKind::Access)? else { unreachable!() };
+    if user.trim() != PRIMARY_USER {
+        return Ok(());
+    }
+    match change {
+        AccessChange::Active { on } => a.active = *on,
+        AccessChange::HideDigits { on } => a.hide_digits = *on,
+        AccessChange::Code { .. } => a.code_set = true,
+        AccessChange::LockTimeout { value } => a.lock_timeout = Some(*value as i64),
+        AccessChange::Feature { feature, mode } => {
+            let f = feature.trim().to_ascii_lowercase();
+            match a.features.iter_mut().find(|(n, _)| *n == f) {
+                Some(x) => x.1 = mode.wire().into(),
+                None => a.features.push((f, mode.wire().into())),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A touch screen's UI settings go to its navigator, or a controller's on-screen one.
+fn touch_screen(p: &Project, device: u32, setting: &crate::user_access::TouchScreenSetting) -> Result<(), OpError> {
+    let it = p.item(device).ok_or(OpError::NoSuchItem(device))?;
+    if driver_of(p, device) != "uidevice.c4i" {
+        let hint = p.items.values().find(|c| c.parent == Some(device) && driver_of(p, c.id) == "uidevice.c4i").map(|c| format!("; use its navigator #{} “{}”", c.id, c.name)).unwrap_or_default();
+        return Err(bad(format!("#{device} “{}” isn't a navigator (uidevice.c4i){hint}", it.name)));
+    }
+    setting.validate().map_err(bad)
 }
 
 /// A line sent to the Timer agent names a timer it has: a new timer can take a removed one's id,
@@ -855,16 +1026,22 @@ pub fn calls(op: &Op) -> Option<Vec<Call>> {
         Op::SetSceneMemberOptions { agent, scene, light, options: o } => {
             let (sid, lid) = (int(*scene), int(*light));
             let tf = |b: bool| if b { "True" } else { "False" };
-            [
+            let mut fields = vec![
                 ("flash", tf(o.flash).to_string()),
                 ("ignore_ramp", tf(o.ignore_ramp).to_string()),
                 ("track_level_tracking", int(o.level_tracking)),
                 ("track_level", int(o.track_level)),
                 ("track_color_tracking", int(o.color_tracking)),
-            ]
-            .iter()
-            .map(|(k, v)| send(*agent, "EDIT_MEMBER", &[("SCENE_ID", "INTEGER", &sid), ("MEMBER_ID", "INTEGER", &lid), (*k, "STRING", v.as_str())]))
-            .collect()
+            ];
+            // A specific colour is tracked against x/y in its mode (0 colour, 1 white).
+            if let (1, Some(c)) = (o.color_tracking, o.track_color) {
+                let (x, y, mode) = c.to_xy();
+                fields.extend([("track_color_mode", mode.to_string()), ("track_color_x", agents::coord(x)), ("track_color_y", agents::coord(y))]);
+            }
+            fields
+                .iter()
+                .map(|(k, v)| send(*agent, "EDIT_MEMBER", &[("SCENE_ID", "INTEGER", &sid), ("MEMBER_ID", "INTEGER", &lid), (*k, "STRING", v.as_str())]))
+                .collect()
         }
         Op::AddMacro { agent, name } => vec![send(*agent, "ADD_MACRO", &[("name", "STRING", name.trim())])],
         Op::RemoveMacro { agent, id } => vec![send(*agent, "DELETE_MACRO", &[("id", "INTEGER", &int(*id))])],
@@ -883,8 +1060,48 @@ pub fn calls(op: &Op) -> Option<Vec<Call>> {
         Op::RemoveRoomGroup { agent, id } => vec![send(*agent, "DELETE_GROUP", &[("group_id", "INTEGER", &int(*id))])],
         Op::AddIntercomGroup { agent, name } => vec![send(*agent, "CREATE_GROUP", &[("name", "STRING", name.trim())])],
         Op::RemoveIntercomGroup { agent, id } => vec![send(*agent, "DELETE_GROUP", &[("groupId", "INTEGER", &int(*id))])],
+        // Members by group name, ids only: the agent fills in the rest from its own records.
+        Op::SetIntercomGroupMembers { agent, group, devices } => {
+            vec![send(*agent, "SET_GROUP_DEVICES", &[("name", "STRING", group.trim()), ("xml", "XML", &crate::intercom::members_xml(devices))])]
+        }
+        Op::RenameIntercomGroup { agent, id, name } => vec![send(*agent, "RENAME_GROUP", &[("groupId", "INT", &int(*id)), ("name", "STRING", name.trim())])],
+        Op::SetIntercomRingType { agent, group, ring_type } => {
+            vec![send(*agent, "SET_GROUP_RING_TYPE", &[("name", "STRING", group.trim()), ("ringType", "STRING", ring_type.wire())])]
+        }
+        Op::SetIntercomTimeout { agent, seconds, .. } => vec![send(*agent, "SET_TIMEOUT", &[("timeout", "INT", &int(*seconds))])],
+        Op::IntercomSetting { agent, change } => send_all(*agent, change.commands()),
+        Op::AddMediaScene { agent, name } => {
+            let x = format!("<scene><name>{}</name></scene>", crate::xml::escape(name.trim()));
+            vec![send(*agent, "ADD_SCENE", &[("SCENE_XML", "XML", &x)])]
+        }
+        Op::ModifyMediaScene { agent, id, scene } => {
+            vec![send(*agent, "MODIFY_SCENE", &[("SCENE_ID", "INT", &int(*id)), ("SCENE_XML", "XML", &scene.to_xml(*id))])]
+        }
+        Op::RemoveMediaScene { agent, id } => vec![send(*agent, "DELETE_SCENE", &[("SCENE_ID", "INT", &int(*id))])],
+        Op::SetMediaSceneOptions { agent, id, options: o } => {
+            let (sid, tf) = (int(*id), |b: bool| if b { "True" } else { "False" });
+            vec![
+                send(*agent, "SET_SCENE_ALWAYS_ACTIVE", &[("ALWAYS_ACTIVE", "BOOLEAN", tf(o.always_active)), ("SCENE_ID", "INT", &sid)]),
+                send(*agent, "SET_SCENE_DISCRETE", &[("SCENE_ID", "INT", &sid), ("DISCRETE_VALUE", "BOOLEAN", tf(o.discrete_volume))]),
+                send(*agent, "SET_INITIAL_VOLUME", &[("SCENE_ID", "INT", &sid), ("INITIAL_SCENE_VOLUME", "INT", &int(o.initial_volume))]),
+            ]
+        }
+        Op::SetAccess { agent, user, change } => send_all(*agent, change.commands(user.trim())),
+        Op::IdentityUser { agent, change } => send_all(*agent, change.commands()),
+        Op::SetTouchScreenUi { device, setting } => send_all(*device, vec![setting.command()]),
         _ => return None,
     })
+}
+
+/// Agent or device commands built elsewhere, each as one `SendToDevice`.
+fn send_all(device: u32, commands: Vec<crate::intercom::Command>) -> Vec<Call> {
+    commands
+        .iter()
+        .map(|c| {
+            let ps: Vec<(&str, &str, &str)> = c.params.iter().map(|(n, t, v)| (*n, *t, v.as_str())).collect();
+            send(device, c.name, &ps)
+        })
+        .collect()
 }
 
 fn timer_params<'a>(t: &'a agents::TimerSpec, ms: &'a str) -> [(&'static str, &'static str, &'a str); 3] {
@@ -1091,7 +1308,9 @@ mod tests {
         let mut add = Op::AddAgent { kind: AgentKind::Macros, name: "Macros".into(), project: 0 };
         prepare(&mut add, &p, &ag);
         let call = add.calls(None)[0].encode(false);
-        assert!(call.contains("AddItem") && call.contains("control4_agent_macros.c4i"), "{call}");
+        assert!(call.contains("AddItem") && call.contains("<control>control4_agent_macros</control>") && call.contains(r#"name="idagent" type="number">0<"#), "{call}");
+        let cb = Op::AddAgent { kind: AgentKind::CustomButtons, name: "Custom Buttons".into(), project: 1 }.calls(None)[0].encode(false);
+        assert!(cb.contains("<control>control4_agent_custombuttons</control>"), "{cb}");
         add.predict(&mut p, &mut ag).unwrap();
         assert!(matches!(ag.agent_data.values().last(), Some(AgentData::Macros { .. })));
         assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddAgent { kind: AgentKind::Macros, name: "Macros 2".into(), project: 0 }).is_err());

@@ -72,7 +72,7 @@ pub fn copy_ops(p: &Project, from: u32, targets: &[u32], lists: &[String], order
                 ops.push(Op::SetRoomVisibility { room: *t, list: copy.list.clone(), device: *device, hidden: *hidden });
             }
             if let (true, Some(devices)) = (order, copy.order) {
-                ops.push(Op::SetRoomMenuOrder { room: *t, list: copy.list, devices });
+                ops.push(Op::SetRoomMenuOrder { room: *t, list: copy.list, devices, hidden: vec![] });
             }
         }
     }

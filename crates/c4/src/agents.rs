@@ -38,15 +38,17 @@ pub enum AgentKind {
     Access,
     Identity,
     Communication,
+    CustomButtons,
 }
 
 impl AgentKind {
     /// Every kind, in the order the "Add agent" list shows them.
-    pub const ALL: [AgentKind; 14] = [
+    pub const ALL: [AgentKind; 15] = [
         Self::Access,
         Self::AdvancedLighting,
         Self::Announcements,
         Self::Communication,
+        Self::CustomButtons,
         Self::EmailNotification,
         Self::Identity,
         Self::Macros,
@@ -61,7 +63,8 @@ impl AgentKind {
 
     pub fn from_driver(file: &str) -> Option<Self> {
         let f = file.to_ascii_lowercase();
-        let stem = f.strip_suffix(".c4i").unwrap_or(&f);
+        // `.c4i` in projects; some agents ship as `.c4w`.
+        let stem = f.rsplit_once('.').map_or(f.as_str(), |(stem, _)| stem);
         Some(match stem {
             "control4_agent_scheduler" => Self::Scheduler,
             "control4_agent_adv_lighting" => Self::AdvancedLighting,
@@ -79,6 +82,7 @@ impl AgentKind {
             "control4_agent_access" => Self::Access,
             // Composer's Communication agent (intercom).
             "control4_agent_videointercom" => Self::Communication,
+            "control4_agent_custombuttons" => Self::CustomButtons,
             _ => return None,
         })
     }
@@ -100,7 +104,15 @@ impl AgentKind {
             Self::Access => "Access",
             Self::Identity => "Identity",
             Self::Communication => "Communication",
+            Self::CustomButtons => "Custom Buttons",
         }
+    }
+
+    /// The agent's driver without its extension: what `AddItem` names in `<control>` to add it
+    /// (seen on the Virtual Director for Communication and Custom Buttons).
+    pub fn control(self) -> &'static str {
+        let f = self.driver_file();
+        f.rsplit_once('.').map_or(f, |(stem, _)| stem)
     }
 
     /// The agent's driver file, as its item's `config_data_file` names it: from projects, and
@@ -122,6 +134,7 @@ impl AgentKind {
             Self::MediaScenes => "control4_agent_audioscenes.c4i",
             Self::Access => "control4_agent_access.c4i",
             Self::Communication => "control4_agent_videointercom.c4i",
+            Self::CustomButtons => "control4_agent_custombuttons.c4w",
         }
     }
 }
@@ -636,7 +649,7 @@ impl AgentData {
             AgentKind::MediaScenes => Self::MediaScenes { scenes: vec![] },
             AgentKind::Access => Self::Access(AccessSettings::default()),
             AgentKind::Communication => Self::Intercom(Intercom::default()),
-            AgentKind::Identity => Self::Stored { tree: None },
+            AgentKind::Identity | AgentKind::CustomButtons => Self::Stored { tree: None },
             AgentKind::Scheduler => return None,
         })
     }
@@ -660,7 +673,7 @@ impl AgentData {
             AgentKind::MediaScenes => Self::MediaScenes { scenes: parse_media_scenes(state) },
             AgentKind::Access => Self::Access(parse_access(state)),
             AgentKind::Communication => Self::Intercom(parse_intercom(state)),
-            AgentKind::Identity => Self::Stored { tree: crate::state_tree::parse(state) },
+            AgentKind::Identity | AgentKind::CustomButtons => Self::Stored { tree: crate::state_tree::parse(state) },
             AgentKind::Scheduler => return None,
         })
     }
@@ -1111,9 +1124,9 @@ pub struct LightingMember {
     pub ignore_ramp: bool,
 }
 
-/// A member's tracking settings as the agent stores them (`track_*`). ponytail: the codes are
-/// shown as numbers: the agent takes level 0–4 and colour 0–2 (new members get 4 and 2), but
-/// what each means in Composer's editor hasn't been captured yet.
+/// A member's tracking settings as the agent stores them (`track_*`): when the light counts as
+/// matching the scene, for the scene's active state. See [`level_tracking_text`] and
+/// [`color_tracking_text`] for the codes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MemberTracking {
     /// `track_level_tracking`
@@ -1144,7 +1157,8 @@ pub struct SceneSettings {
     /// The scene a keypad toggle switches to ("(Toggle)" companions); omit for none.
     #[serde(default)]
     pub toggle: Option<u32>,
-    /// Scene tracking (`TRACK_MODE`): whether the scene follows its lights to say it's active.
+    /// When the scene counts as active (`TRACK_MODE`): true when any of its lights matches its
+    /// tracking, false when every one does.
     #[serde(default)]
     pub track: bool,
     /// How fast a held keypad button ramps the lights up / down, ms.
@@ -1235,6 +1249,28 @@ impl SceneSettings {
     }
 }
 
+/// What brightness tracking code `track_level_tracking` means, as Composer's editor names it.
+pub fn level_tracking_text(code: u32) -> &'static str {
+    match code {
+        0 => "don't track",
+        1 => "is off",
+        2 => "is on",
+        3 => "on at level",
+        4 => "at the scene's final level",
+        _ => "unknown",
+    }
+}
+
+/// What colour tracking code `track_color_tracking` means.
+pub fn color_tracking_text(code: u32) -> &'static str {
+    match code {
+        0 => "don't track",
+        1 => "a specific colour",
+        2 => "the scene's final colour",
+        _ => "unknown",
+    }
+}
+
 /// What `set_scene_member_options` sets on a light in a scene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MemberOptions {
@@ -1242,15 +1278,20 @@ pub struct MemberOptions {
     pub flash: bool,
     #[serde(default)]
     pub ignore_ramp: bool,
-    /// The agent's level tracking code, 0–4 (new members get 4).
+    /// When the light counts as matching the scene: 0 don't track, 1 is off, 2 is on, 3 on at
+    /// `track_level`, 4 at the scene's final level (what new members get).
     #[serde(default = "four")]
     pub level_tracking: u32,
-    /// The level tracked against, 0–100.
+    /// The level tracked against with level tracking 3, 1–100.
     #[serde(default = "hundred")]
     pub track_level: u32,
-    /// The agent's colour tracking code, 0–2 (new members get 2).
+    /// Colour: 0 don't track, 1 a specific colour (`track_color`), 2 the scene's final colour
+    /// (what new members get).
     #[serde(default = "two")]
     pub color_tracking: u32,
+    /// The colour tracked against with colour tracking 1; omit to keep the stored one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_color: Option<LightColor>,
 }
 
 fn four() -> u32 {
@@ -1272,7 +1313,24 @@ impl MemberOptions {
             level_tracking: t.level_mode.clamp(0, 4) as u32,
             track_level: t.level.clamp(0, 100) as u32,
             color_tracking: t.color_mode.clamp(0, 2) as u32,
+            track_color: t.color,
         }
+    }
+
+    /// The options as words: "level on at level 60%, colour the scene's final colour, flash".
+    pub fn text(&self) -> String {
+        let level = match self.level_tracking {
+            3 => format!("level on at level {}%", self.track_level),
+            n => format!("level {}", level_tracking_text(n)),
+        };
+        let mut v = vec![level, format!("colour {}", color_tracking_text(self.color_tracking))];
+        if self.flash {
+            v.push("flash".into());
+        }
+        if self.ignore_ramp {
+            v.push("ignore ramp".into());
+        }
+        v.join(", ")
     }
 
     /// The agent ignores values outside these, so they're refused up front.
@@ -1286,11 +1344,17 @@ impl MemberOptions {
         if self.track_level > 100 {
             return Err(format!("the tracked level is 0–100% (got {})", self.track_level));
         }
+        if self.level_tracking == 3 && self.track_level == 0 {
+            return Err("tracking “on at level” needs a level of 1–100%".into());
+        }
+        if let Some(c) = self.track_color {
+            c.validate()?;
+        }
         Ok(())
     }
 
     pub fn apply(&self, m: &mut LightingMember) {
-        let color = m.tracking.and_then(|t| t.color);
+        let color = self.track_color.or(m.tracking.and_then(|t| t.color));
         m.flash = self.flash;
         m.ignore_ramp = self.ignore_ramp;
         m.tracking = Some(MemberTracking {
@@ -1336,18 +1400,10 @@ impl LightingScene {
         }
         // Only what the agent stored: a scene predicted before it is read back has none of these.
         for m in self.members.iter().filter(|m| m.tracking.is_some()) {
-            let o = MemberOptions::of(m);
-            let mut v = vec![format!("level tracking {} at {}%, colour tracking {}", o.level_tracking, o.track_level, o.color_tracking)];
-            if o.flash {
-                v.push("flash".into());
-            }
-            if o.ignore_ramp {
-                v.push("ignore ramp".into());
-            }
-            fields.push((format!("{} options", device_text(p, m.device)), v.join(", ")));
+            fields.push((format!("{} options", device_text(p, m.device)), MemberOptions::of(m).text()));
         }
         if let Some(t) = self.track_mode {
-            fields.push(("scene tracking".into(), if t != 0 { "on" } else { "off" }.into()));
+            fields.push(("active when".into(), if t != 0 { "any light matches" } else { "every light matches" }.into()));
         }
         if let (Some(up), Some(down)) = (self.hold_rate_up_ms, self.hold_rate_down_ms) {
             fields.push(("hold rates".into(), format!("up {}, down {}", ms_text(up as i64), ms_text(down as i64))));
@@ -2344,6 +2400,25 @@ pub fn parse_media_groups(xml: &str) -> Vec<MediaGroup> {
         .collect()
 }
 
+/// A room a room group can have (`GET_POSSIBLE_GROUP_ROOMS`): one that plays Control4 digital
+/// media. The agent silently drops any other room from a group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupRoom {
+    pub id: u32,
+    pub name: String,
+    pub audio: bool,
+    pub video: bool,
+}
+
+/// `<rooms><room><id>14</id><name>…</name><has_audio>True</has_audio><has_video>…</room>…`.
+pub fn parse_group_rooms(xml: &str) -> Vec<GroupRoom> {
+    let Some(doc) = parse(xml) else { return vec![] };
+    doc.descendants()
+        .filter(|n| n.has_tag_name("room") && child(*n, "id").is_some())
+        .map(|n| GroupRoom { id: int(n, "id").max(0) as u32, name: text(n, "name"), audio: flag(n, "has_audio"), video: flag(n, "has_video") })
+        .collect()
+}
+
 /// Rooms as the agent's `rooms` param takes them: `14,71`.
 pub fn rooms_param(rooms: &[u32]) -> String {
     rooms.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
@@ -2392,13 +2467,93 @@ pub struct MediaScene {
     pub always_active: bool,
     pub discrete_volume: bool,
     pub initial_volume: i64,
-    /// `<rooms>` as stored. ponytail: a tree until a scene with rooms shows their format.
-    pub rooms: Option<crate::state_tree::StateNode>,
+    pub rooms: Vec<MediaSceneRoom>,
+}
+
+/// One room of a Media Scene, as the scene XML holds it (`<room><deviceid>…<volumeLevel>…`):
+/// its volume and which of its controls follow the scene's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MediaSceneRoom {
+    pub room: u32,
+    /// 0–100.
+    #[serde(default)]
+    pub volume: u32,
+    /// Source selections follow the scene's.
+    #[serde(default)]
+    pub selections_linked: bool,
+    #[serde(default)]
+    pub volume_linked: bool,
+    #[serde(default)]
+    pub mute_linked: bool,
+    /// Turning the room off turns the scene off.
+    #[serde(default)]
+    pub room_off_linked: bool,
+    /// Set the room to `volume` when the scene starts.
+    #[serde(default)]
+    pub set_initial_volume: bool,
+}
+
+/// What `modify_media_scene` sets: the scene's name and its rooms (the whole list).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MediaSceneSpec {
+    pub name: String,
+    #[serde(default)]
+    pub rooms: Vec<MediaSceneRoom>,
+}
+
+/// What `set_media_scene_options` sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MediaSceneOptions {
+    pub always_active: bool,
+    /// One volume for the whole scene instead of each room's own.
+    pub discrete_volume: bool,
+    /// The scene's volume when it starts, 0–100.
+    pub initial_volume: u32,
+}
+
+impl MediaSceneSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("a media scene needs a name".into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for r in &self.rooms {
+            if r.volume > 100 {
+                return Err(format!("a room's volume is 0–100 (got {})", r.volume));
+            }
+            if !seen.insert(r.room) {
+                return Err(format!("room #{} is in the scene twice", r.room));
+            }
+        }
+        Ok(())
+    }
+
+    /// The scene XML `ADD_SCENE`/`MODIFY_SCENE` take (`id` 0 for a new one).
+    pub fn to_xml(&self, id: u32) -> String {
+        let b = |v: bool| if v { 1 } else { 0 };
+        let rooms: String = self
+            .rooms
+            .iter()
+            .map(|r| {
+                format!(
+                    "<room><deviceid>{}</deviceid><volumeLevel>{}</volumeLevel><selectionsLinked>{}</selectionsLinked><volumeLinked>{}</volumeLinked><muteLinked>{}</muteLinked><roomOffLinked>{}</roomOffLinked><setInitialVolume>{}</setInitialVolume></room>",
+                    r.room,
+                    r.volume.min(100),
+                    b(r.selections_linked),
+                    b(r.volume_linked),
+                    b(r.mute_linked),
+                    b(r.room_off_linked),
+                    b(r.set_initial_volume)
+                )
+            })
+            .collect();
+        format!("<scene><name>{}</name><sceneid>{id}</sceneid><rooms>{rooms}</rooms></scene>", escape(self.name.trim()))
+    }
 }
 
 impl MediaScene {
     pub fn room_count(&self) -> usize {
-        self.rooms.as_ref().map_or(0, |r| r.children.len())
+        self.rooms.len()
     }
 
     fn record(&self) -> Record {
@@ -2424,7 +2579,24 @@ pub fn parse_media_scenes(xml: &str) -> Vec<MediaScene> {
             always_active: flag(n, "AlwaysActive"),
             discrete_volume: flag(n, "HasDiscreteVolume"),
             initial_volume: int(n, "sceneInitialVolume"),
-            rooms: child(n, "rooms").and_then(|r| crate::state_tree::parse(&xml[r.range()])),
+            rooms: child(n, "rooms").map(parse_scene_rooms).unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// A scene's `<rooms>`: each `<room>` with a `deviceid`.
+fn parse_scene_rooms(rooms: Node<'_, '_>) -> Vec<MediaSceneRoom> {
+    rooms
+        .children()
+        .filter(|r| r.has_tag_name("room") && child(*r, "deviceid").is_some())
+        .map(|r| MediaSceneRoom {
+            room: int(r, "deviceid").max(0) as u32,
+            volume: int(r, "volumeLevel").clamp(0, 100) as u32,
+            selections_linked: flag(r, "selectionsLinked"),
+            volume_linked: flag(r, "volumeLinked"),
+            mute_linked: flag(r, "muteLinked"),
+            room_off_linked: flag(r, "roomOffLinked"),
+            set_initial_volume: flag(r, "setInitialVolume"),
         })
         .collect()
 }
@@ -2442,13 +2614,14 @@ pub struct AccessSettings {
     pub hide_digits: bool,
     /// `lock_timeout`, as stored.
     pub lock_timeout: Option<i64>,
-    /// (feature as stored, locked), in the agent's order: `control4_home`, `settings`…
-    pub features: Vec<(String, bool)>,
+    /// (feature as stored, `Locked`/`Unlocked`/`Hidden`), in the agent's order:
+    /// `control4_home`, `settings`…
+    pub features: Vec<(String, String)>,
 }
 
 impl AccessSettings {
     fn record(&self) -> Record {
-        let locked: Vec<&str> = self.features.iter().filter(|(_, l)| *l).map(|(f, _)| f.as_str()).collect();
+        let locked: Vec<String> = self.features.iter().filter(|(_, m)| m != "Unlocked").map(|(f, m)| format!("{f} ({})", m.to_lowercase())).collect();
         let fields = vec![
             ("access code".to_string(), if self.code_set { "set" } else { "none" }.to_string()),
             ("locked".to_string(), if locked.is_empty() { "nothing".to_string() } else { locked.join(", ") }),
@@ -2467,7 +2640,7 @@ pub fn parse_access(xml: &str) -> AccessSettings {
         .filter(|c| c.is_element())
         .filter_map(|c| {
             let v = c.text().unwrap_or_default().trim();
-            (v == "Locked" || v == "Unlocked").then(|| (c.tag_name().name().to_string(), v == "Locked"))
+            matches!(v, "Locked" | "Unlocked" | "Hidden").then(|| (c.tag_name().name().to_string(), v.to_string()))
         })
         .collect();
     AccessSettings {
@@ -2493,15 +2666,28 @@ pub struct Intercom {
     pub tree: Option<crate::state_tree::StateNode>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct IntercomGroup {
     pub id: u32,
     pub name: String,
+    /// How a call rings its members; `None` when the stored data doesn't say.
+    #[serde(default)]
+    pub ring_type: Option<crate::intercom::RingType>,
+    /// Member device ids in order; `None` when the stored data doesn't list them.
+    #[serde(default)]
+    pub members: Option<Vec<u32>>,
 }
 
 impl IntercomGroup {
     fn record(&self) -> Record {
-        Record { what: "intercom group", id: self.id, name: self.name.clone(), fields: vec![] }
+        let mut fields = vec![];
+        if let Some(r) = self.ring_type {
+            fields.push(("ring type".to_string(), r.label().to_string()));
+        }
+        if let Some(m) = &self.members {
+            fields.push(("members".to_string(), if m.is_empty() { "none".into() } else { m.iter().map(|d| format!("#{d}")).collect::<Vec<_>>().join(", ") }));
+        }
+        Record { what: "intercom group", id: self.id, name: self.name.clone(), fields }
     }
 }
 
@@ -2521,7 +2707,11 @@ pub fn parse_intercom(xml: &str) -> Intercom {
         .filter_map(|g| {
             let id = group_id(g)?;
             let name = g.attribute("name").map(str::to_string).unwrap_or_else(|| text(g, "name"));
-            (id != 0).then_some(IntercomGroup { id, name })
+            let ring_type = child(g, "ringType").map(|r| crate::intercom::RingType::parse(r.text().unwrap_or_default()));
+            let members = child(g, "devices").map(|ds| {
+                ds.children().filter(|d| d.is_element()).filter_map(|d| child_text(d, "deviceId").and_then(|t| t.parse().ok())).collect()
+            });
+            (id != 0).then_some(IntercomGroup { id, name, ring_type, members })
         })
         .collect();
     let next = doc.descendants().find(|n| n.has_tag_name("nextGroupId")).and_then(|n| n.text()).and_then(|t| t.trim().parse().ok());
@@ -2715,13 +2905,13 @@ mod tests {
         assert_eq!(g, [MediaGroup { id: 2, name: String::new(), rooms: vec![14, 71] }]);
         assert_eq!(rooms_param(&g[0].rooms), "14,71");
         let ic = parse_intercom("<intercom_agent><popup_timeout>30</popup_timeout><devices><device><id>5</id><sip_password>s3cret</sip_password></device></devices><groups><group><groupId>1</groupId><name>Upstairs</name></group></groups><nextGroupId>2</nextGroupId></intercom_agent>");
-        assert_eq!((ic.groups, ic.next_group_id), (vec![IntercomGroup { id: 1, name: "Upstairs".into() }], Some(2)));
+        assert_eq!((ic.groups, ic.next_group_id), (vec![IntercomGroup { id: 1, name: "Upstairs".into(), ..Default::default() }], Some(2)));
         assert!(!serde_json::to_string(&ic.tree).unwrap().contains("s3cret"), "SIP passwords are masked");
         let Some(AgentData::Stored { tree: Some(t) }) = AgentData::parse(AgentKind::Identity, "<users><user name=\"Sam\"><pin>2468</pin></user></users>") else { panic!() };
         assert!(!serde_json::to_string(&t).unwrap().contains("2468"));
         let ac = parse_access("<control4_agent_access><code>4821</code><hide_digits>True</hide_digits><is_active>True</is_active><control4_home>Unlocked</control4_home><settings>Locked</settings><lock_timeout>1</lock_timeout></control4_agent_access>");
         assert!(ac.code_set && ac.active && ac.hide_digits);
-        assert_eq!(ac.features, [("control4_home".to_string(), false), ("settings".to_string(), true)]);
+        assert_eq!(ac.features, [("control4_home".to_string(), "Unlocked".to_string()), ("settings".to_string(), "Locked".to_string())]);
         assert!(!format!("{ac:?}").contains("4821"), "the code never leaves");
         let sc = parse_media_scenes("<audio_scenes><sceneid>1</sceneid><scenes><scene><sceneid>1</sceneid><name>Party</name><AlwaysActive>False</AlwaysActive><HasDiscreteVolume>True</HasDiscreteVolume><sceneInitialVolume>30</sceneInitialVolume><rooms/></scene></scenes></audio_scenes>");
         assert_eq!((sc.len(), sc[0].id, sc[0].name.as_str(), sc[0].discrete_volume, sc[0].initial_volume), (1, 1, "Party", true, 30));
