@@ -22,7 +22,18 @@ const SHOTS = [
   { name: "agent", go: (p) => tab(p, "Agent") },
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
+  { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
+  // The design shot again with another accent, then back to the built-in blue.
+  { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
 ];
+
+/** Pick an accent preset in Settings > Appearance. */
+async function accent(p, name) {
+  await tab(p, "Settings");
+  const swatch = p.getByRole("radio", { name });
+  if (!(await swatch.count())) throw new Skip("no Appearance settings");
+  await swatch.click();
+}
 
 /** The receiver sits in the middle of the living room's AV, so its connections fill both views. */
 async function connections(p, view) {
@@ -129,6 +140,7 @@ for (const scheme of ["light", "dark"]) {
       await settle(page, s.name === "system" ? 11_000 : 1500);
       const framed = await save(s.name);
       if (s.name === "design" && scheme === "dark") await writeFile(join(out, "social.png"), await social(browser, framed));
+      if (s.after) await s.after(page);
     } catch (e) {
       if (e instanceof Skip && s.optional) console.log(`skipped ${s.name}: ${e.message}`);
       else { console.error(`[${scheme}] ${s.name}: ${e.message}`); failed.push(`${s.name}-${scheme}`); }

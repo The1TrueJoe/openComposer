@@ -1,9 +1,10 @@
 /* Tokens, resets, the app shell and the handful of elements every page uses.
-   Compact, and the same dark tokens as junohouse/core so the two feel like one family. The OS
-   picks the theme (prefers-color-scheme) and the app follows it live; there is no in-app switch.
+   Compact, and the same dark tokens as junohouse/core so the two feel like one family. The mode
+   is <html data-theme>: index.html sets it before the first paint and lib/appearance.ts keeps it
+   (Settings > Appearance: system, light or dark), with any accent shades as inline overrides.
    Rules use tokens only: a literal colour outside this block is a bug. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   font: 13px/1.55 ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
 
@@ -42,35 +43,34 @@
 }
 
 /* ---- dark ---- the original palette, value for value. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1e1f24; --bar: #16171b; --side: #202127; --line: #2c2f36;
-    --text: #e7e9ee; --dim: #8b91a0; --accent: #6ea8ff; --on: #5ad18e;
-    --warn: #ffb02e; --bad: #ff6b6b;
-    --sel: #2a4d80; --pop: #1a1b20; --btn: #262932; --field: #16171b;
-    --ink: #ffffff;
-    --shadow: #000000;
-    --scrim: #000a;
-    --text-2: #c7ccd6; --soft: #b4bac7; --muted: #7d8392; --subtle: #6b7180; --faint: #5d6371;
-    --rule: #5a6070; --idle: #4a505e; --track: var(--line); --track-hover: #3a3f4a;
-    --accent-hover: #8cbaff; --accent-text: #a9cbff; --on-accent: #04060c;
-    --sel-fg: #ffffff; --sel-dim: #cfe0f7;
-    --danger: #7a2b2b; --danger-line: #a53a3a; --danger-hover: #8f3232; --on-danger: #ffffff;
-    --bad-text: #ffb3b3; --bad-soft: #ff9a9a; --on-warn: #1c1205;
-    --tip: #0d0e11; --menu: #1c1f26; --bubble: #2b2e37; --bubble-line: #353946;
-    --glow: #262832; --side-hover: #24262d;
-    --divider: color-mix(in srgb, var(--ink) 3%, transparent);
-    --divider-2: color-mix(in srgb, var(--ink) 4%, transparent);
-    --scroll-thumb: color-mix(in srgb, var(--ink) 10.2%, transparent);
-    --scroll-thumb-hover: color-mix(in srgb, var(--ink) 18%, transparent);
-    --spin-track: color-mix(in srgb, #ffffff 26.7%, transparent); --spin-head: #ffffff;
-    --add-bg: color-mix(in srgb, var(--on) 8%, transparent);
-    --del-bg: color-mix(in srgb, var(--bad) 7%, transparent);
-    --chg-bg: color-mix(in srgb, var(--warn) 6%, transparent);
-    --add-strong: #9fe8bd; --del-strong: #ffa3a3; --add-text: #c6efd6; --del-text: #e6b4b4;
-    --add-mark-text: #e3ffef; --del-mark-text: #ffd0d0; --add-fill: #15241c; --del-fill: #2a1a1c;
-    --syn-key: #a9cbff; --syn-str: #c6efd6; --syn-num: #ffcf85; --syn-bool: #d7b4ff;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1e1f24; --bar: #16171b; --side: #202127; --line: #2c2f36;
+  --text: #e7e9ee; --dim: #8b91a0; --accent: #6ea8ff; --on: #5ad18e;
+  --warn: #ffb02e; --bad: #ff6b6b;
+  --sel: #2a4d80; --pop: #1a1b20; --btn: #262932; --field: #16171b;
+  --ink: #ffffff;
+  --shadow: #000000;
+  --scrim: #000a;
+  --text-2: #c7ccd6; --soft: #b4bac7; --muted: #7d8392; --subtle: #6b7180; --faint: #5d6371;
+  --rule: #5a6070; --idle: #4a505e; --track: var(--line); --track-hover: #3a3f4a;
+  --accent-hover: #8cbaff; --accent-text: #a9cbff; --on-accent: #04060c;
+  --sel-fg: #ffffff; --sel-dim: #cfe0f7;
+  --danger: #7a2b2b; --danger-line: #a53a3a; --danger-hover: #8f3232; --on-danger: #ffffff;
+  --bad-text: #ffb3b3; --bad-soft: #ff9a9a; --on-warn: #1c1205;
+  --tip: #0d0e11; --menu: #1c1f26; --bubble: #2b2e37; --bubble-line: #353946;
+  --glow: #262832; --side-hover: #24262d;
+  --divider: color-mix(in srgb, var(--ink) 3%, transparent);
+  --divider-2: color-mix(in srgb, var(--ink) 4%, transparent);
+  --scroll-thumb: color-mix(in srgb, var(--ink) 10.2%, transparent);
+  --scroll-thumb-hover: color-mix(in srgb, var(--ink) 18%, transparent);
+  --spin-track: color-mix(in srgb, #ffffff 26.7%, transparent); --spin-head: #ffffff;
+  --add-bg: color-mix(in srgb, var(--on) 8%, transparent);
+  --del-bg: color-mix(in srgb, var(--bad) 7%, transparent);
+  --chg-bg: color-mix(in srgb, var(--warn) 6%, transparent);
+  --add-strong: #9fe8bd; --del-strong: #ffa3a3; --add-text: #c6efd6; --del-text: #e6b4b4;
+  --add-mark-text: #e3ffef; --del-mark-text: #ffd0d0; --add-fill: #15241c; --del-fill: #2a1a1c;
+  --syn-key: #a9cbff; --syn-str: #c6efd6; --syn-num: #ffcf85; --syn-bool: #d7b4ff;
 }
 
 /* ---- scale ---- one spacing and radius ramp the whole app shares, so padding and gaps line up

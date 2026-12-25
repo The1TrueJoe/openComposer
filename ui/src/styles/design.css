@@ -149,14 +149,12 @@
   --conn-speaker: #9a3412; --conn-stream: #b5179e; --conn-net: #0f766e;
   --conn-red: #d92d2d; --conn-green: #1f9d4c; --conn-blue: #2563eb; --conn-white: #ffffff; --conn-white-line: #8d94a1;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --conn-hdmi: #c3c8d2; --conn-dvi: #9aa1ae; --conn-vga: #6ea8ff; --conn-composite: #ffd23f; --conn-svideo: #a3a9b6;
-    --conn-coax: #ff9a3c; --conn-optical: #ff6b6b; --conn-rf: #38bdf8; --conn-app: #f472b6; --conn-ir: #c084fc;
-    --conn-serial: #a3d65c; --conn-relay: #fbbf24; --conn-zigbee: #4ade80; --conn-zwave: #a5b4fc; --conn-usb: #a8b2c1;
-    --conn-speaker: #fdba74; --conn-stream: #e879f9; --conn-net: #2dd4bf;
-    --conn-red: #ff5c5c; --conn-green: #4fd18a; --conn-blue: #5b9bff; --conn-white: #eef0f4; --conn-white-line: #eef0f4;
-  }
+:root[data-theme="dark"] {
+  --conn-hdmi: #c3c8d2; --conn-dvi: #9aa1ae; --conn-vga: #6ea8ff; --conn-composite: #ffd23f; --conn-svideo: #a3a9b6;
+  --conn-coax: #ff9a3c; --conn-optical: #ff6b6b; --conn-rf: #38bdf8; --conn-app: #f472b6; --conn-ir: #c084fc;
+  --conn-serial: #a3d65c; --conn-relay: #fbbf24; --conn-zigbee: #4ade80; --conn-zwave: #a5b4fc; --conn-usb: #a8b2c1;
+  --conn-speaker: #fdba74; --conn-stream: #e879f9; --conn-net: #2dd4bf;
+  --conn-red: #ff5c5c; --conn-green: #4fd18a; --conn-blue: #5b9bff; --conn-white: #eef0f4; --conn-white-line: #eef0f4;
 }
 .ct-hdmi { --c: var(--conn-hdmi); } .ct-dvi { --c: var(--conn-dvi); } .ct-vga { --c: var(--conn-vga); }
 .ct-composite { --c: var(--conn-composite); } .ct-component { --c: var(--conn-green); } .ct-stereo { --c: var(--conn-red); }

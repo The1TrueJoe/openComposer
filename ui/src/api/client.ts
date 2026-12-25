@@ -6,6 +6,7 @@ import type {
   Report, ReportKind, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
+import type { Appearance } from "./types";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 type Listen = <K extends keyof Events>(event: K, handler: (payload: Events[K]) => void) => Promise<() => void>;
@@ -251,6 +252,8 @@ export const api = {
   /** The notes since the version that ran last, once after an update (until dismissed). */
   whatsNew: () => call<WhatsNew | null>("whats_new"),
   dismissWhatsNew: () => call<void>("dismiss_whats_new"),
+  /** Keep an appearance (lib/appearance.ts shows it); the app also applies the text size. */
+  setAppearance: (appearance: Appearance) => call<void>("set_appearance", { appearance }),
   /** Open an http(s) or mailto link in the default browser rather than in the app's window. */
   openUrl: (url: string) => call<void>("open_url", { url }),
 
