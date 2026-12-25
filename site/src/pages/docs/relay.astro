@@ -13,7 +13,7 @@ const site = `{ "id": "smith", "name": "Smith residence", "host": "10.77.0.6", "
     <p class="lede" style="margin:0 0 12px;text-align:left">Controllers you enrol keep a tunnel open to a relay you run, next to the openComposer server. The server reaches each controller through it, so you need no port forward at the site, no box at the site and no Control4 cloud.</p>
 
     <div class="prose">
-      <p><b>Preview.</b> This is new and hasn't been run against a real controller yet. Try it on a test controller first, and tell us how it went.</p>
+      <p><b>Preview.</b> This has been tried on one controller (OS 3.3.3) so far. Try it on a test controller first, and tell us how it went.</p>
 
       <h2>How it works</h2>
       <ul>
@@ -54,7 +54,7 @@ const site = `{ "id": "smith", "name": "Smith residence", "host": "10.77.0.6", "
       <h2>What enrolling changes on the controller</h2>
       <ul>
         <li>Adds <code>/etc/opencomposer-relay/</code> (its certificate, key and config, readable by root only).</li>
-        <li>Adds <code>/etc/init.d/opencomposer-relay</code>, and a link to it in each runlevel folder, so it starts at boot.</li>
+        <li>Adds <code>/etc/init.d/opencomposer-relay</code>, and a link to it from <code>/etc/rc.d</code> (or the runlevel folders on other systems), so it starts at boot.</li>
         <li>Starts one <code>openvpn</code> process. Its log is <code>/var/log/opencomposer-relay.log</code>.</li>
       </ul>
       <p>Nothing else. If any step fails, the install undoes what it did. A controller OS update may remove the client. If a controller drops off the relay after an update, enrol it again.</p>
@@ -65,6 +65,19 @@ const site = `{ "id": "smith", "name": "Smith residence", "host": "10.77.0.6", "
         <li>The relay sends controllers nothing but their tunnel address, so their own traffic never goes through it.</li>
         <li>Older controllers run old OpenVPN versions, so the relay accepts their older TLS. Each controller still needs a certificate from your relay to join.</li>
       </ul>
+
+      <h2>Older controllers (OpenVPN 2.0)</h2>
+      <p>Controllers on OS 3.x have OpenVPN 2.0, which can't agree on settings with the server: both sides have to be set the same way. The relay's config is pinned to what a 2.0 controller uses, and newer clients get stronger settings from the same config.</p>
+      <ul>
+        <li>Data channel: <code>AES-256-CBC</code> with <code>SHA256</code>. Newer clients use <code>AES-256-GCM</code>.</li>
+        <li>Control channel: TLS 1.0 with <code>ECDHE-RSA-AES256-SHA</code>, or <code>DHE-RSA-AES256-SHA</code> on builds without ECDHE. Newer clients use TLS 1.2 or later. TLS 1.0 needs OpenSSL's security level 0 on the relay.</li>
+        <li>Certificates: the controller checks the relay's certificate type the old way (<code>ns-cert-type server</code>); the install script sets this when it sees 2.0.</li>
+        <li>Addressing: net30, the default for every client. The relay doesn't push a <code>topology</code> line, which 2.0 doesn't know.</li>
+      </ul>
+      <p>Don't change these lines in <code>server.conf</code> while OS 3.x controllers are enrolled: they would stop connecting.</p>
+
+      <h2>When the relay restarts</h2>
+      <p>Controllers come back by themselves. Each one pings the relay every 10 seconds, starts over after 60 seconds without an answer, and retries the connection every 5 seconds until it gets through. It keeps the same tunnel address.</p>
     </div>
   </div>
 </Base>

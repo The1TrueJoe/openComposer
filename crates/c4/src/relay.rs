@@ -132,12 +132,17 @@ dh dh.pem
 client-config-dir ccd
 ifconfig-pool-persist ipp.txt 60
 keepalive 10 60
-# Older controllers run OpenVPN as old as 2.0: CBC fallback, TLS 1.0 floor, legacy ciphers.
-data-ciphers AES-256-GCM:AES-128-GCM:AES-256-CBC
+# Pinned for controllers' OpenVPN 2.0 client (OS 3.x). It can't negotiate: it uses its own
+# `cipher AES-256-CBC` + `auth SHA256` and speaks TLS 1.0 only (seen: ECDHE-RSA-AES256-SHA with
+# an MD5+SHA1 handshake signature, which OpenSSL 3 refuses above SECLEVEL 0). DHE-RSA-AES256-SHA
+# is for 2.0 builds on OpenSSL without ECDHE. Newer clients get GCM and TLS 1.2+.
+data-ciphers AES-256-GCM:AES-256-CBC
 data-ciphers-fallback AES-256-CBC
 auth SHA256
 tls-version-min 1.0
-tls-cipher DEFAULT:@SECLEVEL=0
+tls-cipher ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-SHA:DHE-RSA-AES256-SHA:@SECLEVEL=0
+# 2.0 doesn't know `topology` and logs an error for it; net30 is every client's default anyway.
+push-remove topology
 persist-key
 persist-tun
 status status.log 10
@@ -167,7 +172,10 @@ key client.key
 remote-cert-tls server
 cipher AES-256-CBC
 auth SHA256
+# Reconnect for good: ping every 10 s, restart after 60 s of silence, retry the TCP connect
+# every 5 s (2.0 retries without limit).
 keepalive 10 60
+connect-retry 5
 verb 3
 log-append /var/log/opencomposer-relay.log
 ",
@@ -365,11 +373,11 @@ mod tests {
     #[test]
     fn server_conf_has_the_compat_floor_and_the_files_it_needs() {
         let c = server_conf(1194);
-        for line in ["port 1194", "proto tcp-server", "topology net30", "server 10.77.0.0 255.255.0.0", "dh dh.pem", "client-config-dir ccd", "ifconfig-pool-persist ipp.txt 60", "data-ciphers-fallback AES-256-CBC", "tls-version-min 1.0", "status-version 2"] {
+        for line in ["port 1194", "proto tcp-server", "topology net30", "server 10.77.0.0 255.255.0.0", "dh dh.pem", "client-config-dir ccd", "ifconfig-pool-persist ipp.txt 60", "data-ciphers AES-256-GCM:AES-256-CBC", "data-ciphers-fallback AES-256-CBC", "auth SHA256", "tls-version-min 1.0", "tls-cipher ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-SHA:DHE-RSA-AES256-SHA:@SECLEVEL=0", "push-remove topology", "keepalive 10 60", "status-version 2"] {
             assert!(c.lines().any(|l| l == line), "missing {line}");
         }
         // Nothing that would route a controller's own traffic through the relay.
-        assert!(!c.contains("redirect-gateway") && !c.contains("push "));
+        assert!(!c.contains("redirect-gateway") && !c.contains("push \""));
     }
 
     #[test]
@@ -377,7 +385,11 @@ mod tests {
         let c = client_conf(&ep());
         assert!(c.lines().any(|l| l == "remote relay.example.net 443"));
         assert!(c.lines().any(|l| l == "remote-cert-tls server"));
-        assert!(c.lines().any(|l| l == "cipher AES-256-CBC"));
+        // Must match the server exactly: 2.0 can't negotiate either.
+        for line in ["cipher AES-256-CBC", "auth SHA256", "keepalive 10 60", "connect-retry 5", "resolv-retry infinite", "persist-tun"] {
+            assert!(c.lines().any(|l| l == line), "missing {line}");
+        }
+        assert!(server_conf(443).contains("data-ciphers-fallback AES-256-CBC\nauth SHA256\n"));
         assert!(!c.contains("comp-lzo"));
     }
 

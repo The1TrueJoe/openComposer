@@ -6,6 +6,8 @@
 //!                                                         own root login (no password typed)
 //!   relay_live script <relay dir> <director id> <out dir> issue a client cert and write
 //!                                                         install.sh / uninstall.sh
+//!   relay_live client <relay dir> <director id> <out dir> issue a client cert and write a plain
+//!                                                         client folder (ca, cert, key, relay.conf)
 //!   relay_live run    <host> <key file> <script>          pipe a script to `sh -s`, print its output
 //!   relay_live exec   <host> <key file> <command>         run one command, print its output
 //!   relay_live unkey  <host> <key file>                   remove the test key, log in again to check
@@ -72,6 +74,25 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?;
             println!("test key installed and works: {}", check.trim());
         }
+        "client" => {
+            // A plain client folder (what the install script writes on a controller), for a test
+            // client on any machine: `openvpn --cd <out dir> --config relay.conf`.
+            let dir = Path::new(&arg(&args, 1, "relay dir")?).to_path_buf();
+            let director = arg(&args, 2, "director id")?;
+            let out = Path::new(&arg(&args, 3, "out dir")?).to_path_buf();
+            let info: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("relay.json"))?)?;
+            let endpoint: Endpoint = serde_json::from_value(info["endpoint"].clone())?;
+            let ca = Ca::adopt(&std::fs::read_to_string(dir.join("ca.crt"))?, &std::fs::read_to_string(dir.join("ca.key"))?)?;
+            let tag = uuid::Uuid::new_v4().simple().to_string();
+            let cn = relay::client_cn(&director, &tag[..8]);
+            let leaf = ca.issue_leaf(&cn, LeafRole::Client)?;
+            std::fs::create_dir_all(&out)?;
+            std::fs::write(out.join("ca.crt"), ca.cert_pem())?;
+            std::fs::write(out.join("client.crt"), &leaf.cert_pem)?;
+            write_private(&out.join("client.key"), &leaf.key_pem)?;
+            std::fs::write(out.join("relay.conf"), relay::client_conf(&endpoint))?;
+            println!("{cn}");
+        }
         "script" => {
             let dir = Path::new(&arg(&args, 1, "relay dir")?).to_path_buf();
             let director = arg(&args, 2, "director id")?;
@@ -120,7 +141,7 @@ async fn main() -> anyhow::Result<()> {
             anyhow::ensure!(!still, "the test key still logs in");
             println!("test key removed; it no longer logs in");
         }
-        other => anyhow::bail!("mode must be init, key, script, run, exec or unkey, got `{other}`"),
+        other => anyhow::bail!("mode must be init, key, client, script, run, exec or unkey, got `{other}`"),
     }
     Ok(())
 }
