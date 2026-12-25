@@ -156,14 +156,48 @@ pub async fn search(http: &reqwest::Client, text: &str, rows: u32) -> Result<Reg
 }
 
 /// Every driver the registry lists (`search.json`).
-async fn catalog(http: &reqwest::Client) -> Result<Vec<RegistryDriver>, RegistryError> {
+pub async fn catalog(http: &reqwest::Client) -> Result<Vec<RegistryDriver>, RegistryError> {
     Ok(http.get(format!("{BASE}/search.json")).send().await?.error_for_status()?.json().await?)
 }
 
+/// The registry's newest version of each of `filenames` it lists, as update offers. A file name
+/// more than one registry driver uses (forks) is skipped and named in the second list: which one
+/// is installed can't be told from the name.
+pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> Result<(Vec<crate::driver_updates::Offer>, Vec<String>), RegistryError> {
+    let all = catalog(http).await?;
+    let mut offers = Vec::new();
+    let mut ambiguous = Vec::new();
+    for f in filenames {
+        let hits: Vec<&RegistryDriver> = all.iter().filter(|d| !d.retired && d.filename.eq_ignore_ascii_case(f)).collect();
+        let d = match hits.as_slice() {
+            [d] => *d,
+            [] => continue,
+            _ => {
+                ambiguous.push(f.clone());
+                continue;
+            }
+        };
+        let Ok(det) = detail(http, &d.id).await else { continue };
+        let Some(v) = det.preferred() else { continue };
+        let Some(version) = v.driver_version else { continue };
+        offers.push(crate::driver_updates::Offer {
+            filename: d.filename.clone(),
+            version,
+            source: crate::driver_updates::Source::Openc4drivers,
+            from: format!("registry:{}@{}", d.id, v.tag),
+            release: (!v.tag.is_empty()).then(|| v.tag.clone()),
+            notes_url: (!v.release_url.is_empty()).then(|| v.release_url.clone()),
+        });
+    }
+    Ok((offers, ambiguous))
+}
+
 /// The registry's listing for a driver file name (any case), to tell an installed driver that
-/// came from the registry from one that didn't.
+/// came from the registry from one that didn't. `None` when forks share the name: which one is
+/// installed can't be told from it.
 pub async fn by_filename(http: &reqwest::Client, filename: &str) -> Result<Option<RegistryDriver>, RegistryError> {
-    Ok(catalog(http).await?.into_iter().find(|d| !d.filename.is_empty() && d.filename.eq_ignore_ascii_case(filename)))
+    let mut hits: Vec<RegistryDriver> = catalog(http).await?.into_iter().filter(|d| !d.filename.is_empty() && d.filename.eq_ignore_ascii_case(filename)).collect();
+    Ok(if hits.len() == 1 { hits.pop() } else { None })
 }
 
 /// One published version of a registry driver.
@@ -187,6 +221,9 @@ pub struct RegistryVersion {
     pub notes_html: String,
     #[serde(default)]
     pub release_url: String,
+    /// The `<version>` in this release's `driver.xml`.
+    #[serde(default)]
+    pub driver_version: Option<i64>,
 }
 
 /// A registry driver's full record (`drivers/<id>.json`): its version history, what it works with,

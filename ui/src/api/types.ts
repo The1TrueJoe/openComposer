@@ -26,6 +26,8 @@ export interface Config {
   mcp: { port: number; lan: boolean; token: string };
   agent: { provider: Provider; claude_path: string | null; codex_path: string | null; model: string | null };
   updates: { auto_check: boolean; skipped?: string | null };
+  /** Scheduled driver updates (app/src/driver_updates.rs); off by default. */
+  driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
 }
 
 // ---- self-update (app/src/updates.rs) -------------------------------------------------------
@@ -661,7 +663,16 @@ export type ZigbeeAction =
   | { zigbee: "enable_zap"; coordinator: boolean; idowner?: number }
   | { zigbee: "disable_zap" };
 
+/** Which database a search result came from: Control4's or the Open C4 Drivers registry. */
+export type DriverSource = "control4" | "openc4drivers";
+
 export interface DriverDoc {
+  /** Set on `search_drivers` results. */
+  source?: DriverSource;
+  /** What `add_driver`/`install_driver` take as `from` to install it: `online` or `registry:<id>`. */
+  install_from?: string;
+  /** A registry driver's GitHub repository. */
+  repo_url?: string;
   filename: string;
   name: string;
   manufacturer: string;
@@ -688,6 +699,16 @@ export interface BackupInfo {
   director: string;
   size: number;
   drivers: number;
+  /** What it holds beyond the project and drivers. */
+  extras: BackupExtras;
+}
+
+export interface BackupExtras {
+  media_database: boolean;
+  identity_database: boolean;
+  images: number;
+  announcements: number;
+  wallpapers: number;
 }
 
 /** What `backup_project` answers: the new file, and which driver files couldn't be included. */
@@ -695,7 +716,43 @@ export interface BackupResult extends BackupInfo {
   drivers_missing: string[];
   /** Why driver files were left out altogether (e.g. the web API is off), if they were. */
   note: string | null;
+  /** What of the databases, images and wallpapers was left out, and why. */
+  extras_notes: string[];
 }
+
+// ---- driver updates (app/src/actions.rs check_driver_updates / update_drivers) ----------------
+
+export interface DriverUpdate {
+  filename: string;
+  name: string;
+  current: number | null;
+  latest: number;
+  source: DriverSource;
+  /** Pass as `from` to `update_drivers`. */
+  from: string;
+  release: string | null;
+  notes_url: string | null;
+  devices: number[];
+  /** A .c4z: its devices move to the new version in place. */
+  in_place: boolean;
+}
+
+export interface DriverUpdateCheck {
+  updates: DriverUpdate[];
+  up_to_date: string[];
+  /** Drivers neither source lists. */
+  unknown: number;
+  /** File names more than one registry driver uses, so not checked there. */
+  ambiguous: string[];
+  checked: number;
+  sources: Record<DriverSource, { ok?: boolean; error?: string }>;
+}
+
+export type UpdateDriversOutcome = Omit<Partial<Outcome>, "status" | "message"> & {
+  status: Outcome["status"] | "nothing_to_update";
+  message: string;
+  skipped: { filename: string; status: string; message: string }[];
+};
 
 /** A controller snapshot (its logs) saved by `download_logs`. */
 export interface LogsResult {
@@ -764,6 +821,8 @@ export interface AddDriverArgs {
     address_type?: number;
     binding?: number;
   };
+  /** Where to install the file from if the controller lacks it, e.g. `registry:<id>`. */
+  from?: string;
   reason?: string;
 }
 
@@ -1020,6 +1079,9 @@ export interface Outcome {
   created_item_ids: number[];
   restore_point: string | null;
   verification: { predicted_changes_seen: number; predicted_but_missing: string[]; other_changes_director_made: number } | null;
+  /** `load_backup`: what the backup holds that wasn't put back on the controller. */
+  not_restored?: string[];
+  not_restored_note?: string;
 }
 
 export interface Attention {

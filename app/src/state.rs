@@ -60,7 +60,7 @@ pub struct Session {
     fetching: tokio::sync::Mutex<()>,
     /// One batch of writes at a time per Director.
     pub write_lock: tokio::sync::Mutex<()>,
-    broker: tokio::sync::Mutex<Option<(Instant, Arc<c4::broker::Broker>)>>,
+    broker: tokio::sync::Mutex<Option<(Instant, Arc<c4_webapi::Broker>)>>,
     /// Driver file → icon as a data URL (or None when it has none we can fetch).
     pub icons: tokio::sync::Mutex<HashMap<String, Option<String>>>,
 }
@@ -277,7 +277,7 @@ impl App {
     }
 
     /// The controller's web API for this session; tokens are renewed after 12 hours.
-    pub async fn broker(&self, s: &Session) -> AppResult<Arc<c4::broker::Broker>> {
+    pub async fn broker(&self, s: &Session) -> AppResult<Arc<c4_webapi::Broker>> {
         let saved = self.resolve_director(Some(&s.id))?;
         if !saved.web_api {
             return Err(AppError::Other(format!(
@@ -296,7 +296,7 @@ impl App {
         // web API address of its own, assume the usual port on the same host.
         let addr = saved.web_api_addr.clone().unwrap_or_else(|| c4::soap::split_addr(&saved.host, 0).0);
         let b = Arc::new(
-            c4::broker::Broker::connect(&addr, &identity, saved.web_api_fingerprint.as_deref())
+            c4_webapi::Broker::connect(&addr, &identity, saved.web_api_fingerprint.as_deref(), c4::USER_AGENT)
                 .await
                 .map_err(|e| AppError::Other(e.to_string()))?,
         );
@@ -313,15 +313,15 @@ impl App {
     }
 
     /// The controller's loggers (all, or one name's rows), from its system manager.
-    pub async fn loggers(&self, s: &Session, name: Option<&str>) -> AppResult<Vec<c4::sysman::Logger>> {
+    pub async fn loggers(&self, s: &Session, name: Option<&str>) -> AppResult<Vec<c4_sysman::Logger>> {
         let (host, identity, pin) = self.sysman_target(s).await?;
-        c4::sysman::loggers(&host, &identity, pin.as_deref(), name).await.map_err(|e| AppError::Other(e.to_string()))
+        c4_sysman::loggers(&host, &identity, pin.as_deref(), name).await.map_err(|e| AppError::Other(e.to_string()))
     }
 
     /// Set a logger's level and return its rows as read back. Only approvals call this.
-    pub async fn set_log_level(&self, s: &Session, name: &str, level: &str) -> AppResult<Vec<c4::sysman::Logger>> {
+    pub async fn set_log_level(&self, s: &Session, name: &str, level: &str) -> AppResult<Vec<c4_sysman::Logger>> {
         let (host, identity, pin) = self.sysman_target(s).await?;
-        c4::sysman::set_level(&host, &identity, pin.as_deref(), name, level).await.map_err(|e| AppError::Other(e.to_string()))
+        c4_sysman::set_level(&host, &identity, pin.as_deref(), name, level).await.map_err(|e| AppError::Other(e.to_string()))
     }
 
     /// Where the controller's system manager is and how to reach it: the Director's own host,
@@ -334,7 +334,7 @@ impl App {
         if port != 0 {
             return Err(AppError::Other(format!(
                 "{} is reached through a forwarded port ({}), so its system manager (port {}) can't be; the System page and log levels need the controller's own address",
-                saved.name, saved.host, c4::sysman::PORT
+                saved.name, saved.host, c4_sysman::PORT
             )));
         }
         Ok((host, self.identity_for_use().await?, Some(s.director.info.server_fingerprint.clone())))

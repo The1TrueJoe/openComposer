@@ -5,8 +5,8 @@
  *  disconnect. Each change is a proposal with its approval card. */
 
 import { createColumnHelper, flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type SortingState } from "@tanstack/react-table";
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, ChevronDown, ChevronRight, ChevronUp, Link2, Search, Unlink, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, ChevronDown, ChevronRight, ChevronUp, Link2, Rows3, Search, Unlink, Workflow, X } from "lucide-react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ConnectionDef, type ConnectionRow, type ItemDetail, type KindLabel, type Op, type Peer } from "../../api";
 import { DataTable } from "../../components/DataTable";
 import { Tip } from "../../components/Dialogs";
@@ -23,6 +23,10 @@ interface Conn { key: string; owner: Owner; def: ConnectionDef; kind: ConnKind }
 interface DragPeer { from: Conn; peer: Peer }
 
 const ALL = "";
+// The graph view pulls in xyflow and ELK, so it loads the first time it's opened.
+const ConnectionGraph = lazy(() => import("./ConnectionGraph"));
+const VIEW = "oc-connections-view";
+const readView = (): "table" | "graph" => { try { return localStorage.getItem(VIEW) === "graph" ? "graph" : "table"; } catch { return "table"; } };
 const connCol = createColumnHelper<Conn>();
 
 const samePeer = (a: Peer, b: Peer) => a.device.id === b.device.id && a.binding === b.binding;
@@ -107,6 +111,8 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
   // Plug and its light_v2 proxy are one device, so the proxy must not be offered as an endpoint.
   const family = useMemo(() => new Set<number>([d.id, ...d.children.map((c) => c.id)]), [d]);
   const [picked, setPicked] = useState<string | null>(null);
+  const [view, setView] = useState(readView);
+  const pickView = (v: "table" | "graph") => { setView(v); try { localStorage.setItem(VIEW, v); } catch { /* not remembered */ } };
   // The pill being dragged to re-point a connection. Kept here (not in the table) because the
   // pills live in a column cell: the rows read it to light up as drop targets.
   const [drag, setDrag] = useState<DragPeer | null>(null);
@@ -211,6 +217,16 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
 
   return (
     <div className="conn-split">
+      <div className="conn-views" role="tablist" aria-label="Connections view">
+        {(["table", "graph"] as const).map((v) => (
+          <button key={v} role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => pickView(v)}>
+            {v === "table" ? <Rows3 size={13} strokeWidth={1.9} /> : <Workflow size={13} strokeWidth={1.9} />}{v === "table" ? "Table" : "Graph"}
+          </button>
+        ))}
+      </div>
+      {view === "graph" ? (
+        <Suspense fallback={<div className="flow-wait"><Spinner /></div>}><ConnectionGraph d={d} shell={shell} onSelect={onSelect} /></Suspense>
+      ) : (
       <Panes id="connections" orientation="vertical">
         <MainPane id="mine" minSize={90}>
           <GroupedTable data={viewConns} columns={columns} label={`${d.name}'s connections`} selected={sel?.key ?? null}
@@ -224,6 +240,7 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
           )}
         </CollapsibleBottomPane>
       </Panes>
+      )}
     </div>
   );
 }

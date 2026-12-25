@@ -18,9 +18,36 @@ export function SettingsPage({ shell }: { shell: Shell }) {
       <Mcp shell={shell} />
       <Agent shell={shell} />
       <UpdatesCard shell={shell} />
+      <DriverUpdatesCard shell={shell} />
       <Help />
       <Server />
     </div>
+  );
+}
+
+// ---- Scheduled driver updates ----------------------------------------------------------------
+
+const EVERY = [
+  { value: "24", label: "every day" },
+  { value: "168", label: "every week" },
+  { value: "720", label: "every 30 days" },
+];
+
+function DriverUpdatesCard({ shell }: { shell: Shell }) {
+  const cfg = shell.status.config.driver_updates ?? { auto: false, every_hours: 24 };
+  const set = (auto: boolean, hours = cfg.every_hours) =>
+    void api.setDriverAutoUpdate(auto, hours).catch((e) => toast.error(errText(e)));
+  const every = EVERY.some((e) => e.value === String(cfg.every_hours)) ? EVERY : [...EVERY, { value: String(cfg.every_hours), label: `every ${cfg.every_hours} hours` }];
+  return (
+    <section className="card" id="driver-updates">
+      <h3>Driver updates</h3>
+      <p className="hint flush">Check the drivers of each connected Director for newer versions, in Control4's database and the Open C4 Drivers registry, and propose them in one approval. On a Director set to apply writes at once, they are applied. Backups › Driver updates checks by hand.</p>
+      <div className="row" style={{ gap: 10 }}>
+        <label className="inline-switch"><Switch checked={cfg.auto} onCheckedChange={(v) => set(v)} label="Check for driver updates on a schedule" />Check on a schedule</label>
+        <Select value={String(cfg.every_hours)} onValueChange={(v) => set(cfg.auto, Number(v))} options={every} label="How often" disabled={!cfg.auto} />
+        {cfg.last_run && <span className="dim small">Last checked {ago(cfg.last_run)}</span>}
+      </div>
+    </section>
   );
 }
 

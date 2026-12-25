@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/c4", "crates/c4-mgmt-package", "app"]
+members = ["crates/c4", "crates/c4-director", "crates/c4-mgmt-package", "crates/c4-sysman", "crates/c4-webapi", "crates/c4-zigbee", "app"]
 resolver = "3"
 
 [workspace.package]
@@ -7,6 +7,10 @@ version = "0.3.13"
 edition = "2024"
 # Source-available, noncommercial only — see LICENSE (PolyForm Noncommercial 1.0.0).
 license-file = "LICENSE"
+
+# One pin for the c4soap library, so every crate shares its `Identity` type.
+[workspace.dependencies]
+control4-soap = { git = "https://github.com/The1TrueJoe/control4-soap", rev = "c815176" }
 
 # Keep the build's disk footprint small (we don't debug the binary and don't need fast rebuilds):
 # no debug symbols in dev artifacts — which are the bulk of target/ — and no incremental-compile

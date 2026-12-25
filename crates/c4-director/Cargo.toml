@@ -1,0 +1,12 @@
+# The Director client. Phase 1 holds only the remote-support relay finder (sidecar); the
+# c4soap session, dialects and event readers move here from `c4` later.
+[package]
+name = "c4-director"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+control4-soap.workspace = true
+serde = { version = "1.0.229", features = ["derive"] }
+tokio = { version = "1.54.0", features = ["net", "time"] }
