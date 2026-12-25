@@ -1,0 +1,34 @@
+# Refresh lockfiles after a dependency edit, on a runner: no npm install on the
+# maintainer's machine. A branch push that changes a package.json gets the matching
+# lockfile committed back. That commit doesn't start CI (GITHUB_TOKEN); push again.
+name: refresh lockfile
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["ui/package.json", "site/package.json", ".github/workflows/lockfile.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve
+        run: |
+          for d in ui site; do
+            [ -f "$d/package-lock.json" ] || continue
+            (cd "$d" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
+          done
+      - name: Commit
+        run: |
+          git diff --quiet && { echo "lockfiles already current"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Refresh package-lock.json"
+          git push
