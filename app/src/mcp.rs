@@ -215,7 +215,10 @@ impl OpenComposerMcp {
         add_lighting_scene, rename_lighting_scene, remove_lighting_scene, set_scene_light, remove_scene_light, add_announcement, modify_announcement, \
         remove_announcement, add_wake_sleep_room, modify_wake_sleep_room, remove_wake_sleep_room, add/modify/remove_push_notification, \
         add/modify/remove_email_template, add_timer {agent, timer: {name, interval_ms, repeating?}}, modify_timer {agent, id, timer} (the whole spec, from agent_view), \
-        remove_timer {agent, id} (refused while programming uses it), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
+        remove_timer {agent, id} (refused while programming uses it), set_scene_settings {agent, scene, settings: {toggle?, track, hold_rate_up_ms, hold_rate_down_ms, leds: {top_active, top_inactive, bottom_active, bottom_inactive, toggle_active, toggle_inactive} (rrggbb)}}, \
+        set_scene_member_options {agent, scene, light, options: {flash, ignore_ramp, level_tracking 0-4, track_level 0-100, color_tracking 0-2}}, \
+        add_macro {agent, name} (its steps are add_code on the Macros agent with event = the macro's id; EXECUTE_MACRO {id} runs it), remove_macro {agent, id} (takes its steps along), \
+        set_media_session_volume {agent, upper_volume}, add_agent {kind (agent_catalog lists them), name} (one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
         in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), and zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}). \
@@ -403,13 +406,22 @@ impl OpenComposerMcp {
 
     #[tool(description = "What Composer's own editor shows for a built-in agent: Scheduler events \
         (time, repeat, next run, the programming under each), Advanced Lighting scenes with their lights' steps, \
-        announcements, Wake/Sleep room defaults, push/email notifications, timers (interval, whether each runs, the programming under its events), plus the choices an editor offers \
-        (lights, rooms, screens, media sources, snapshot providers). Entries carry a `spec` to start a change from. \
-        Change them with propose_changes: *_schedule_entry, *_lighting_scene, set/remove_scene_light, *_announcement, \
-        *_wake_sleep_room, *_push_notification, *_email_template, *_timer.",
+        announcements, Wake/Sleep room defaults, push/email notifications, timers (interval, whether each runs, the programming under its events), \
+        macros (each with its steps: the programming under event = macro id), Media Sessions, Media Scenes, Access (the code is never shown) \
+        and Identity users, plus the choices an editor offers \
+        (lights, rooms, screens, media sources, snapshot providers). Entries carry a `spec` (scenes: `settings`, members: `options`) to start a change from. \
+        Change them with propose_changes: *_schedule_entry, *_lighting_scene, set/remove_scene_light, set_scene_settings, set_scene_member_options, *_announcement, \
+        *_wake_sleep_room, *_push_notification, *_email_template, *_timer, add/remove_macro, set_media_session_volume.",
         annotations(read_only_hint = true))]
     async fn agent_view(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
         self.run("agent_view", format!("#{}", a.id), actions::agent_view(&self.app, a)).await
+    }
+
+    #[tool(description = "Control4's built-in agents openComposer knows (kind, title, driver file) and the item id \
+        of each the project has (null when missing). Add a missing one with propose_changes add_agent {kind, name}.",
+        annotations(read_only_hint = true))]
+    async fn agent_catalog(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        self.run("agent_catalog", String::new(), actions::agent_catalog(&self.app, a)).await
     }
 
     #[tool(description = "A device's variables right now (power, level, input…): its live state.",

@@ -2,7 +2,7 @@ import type {
   BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
-  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
+  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
   ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -176,6 +176,8 @@ export const api = {
   driverTabs: (device: number) => action<{ tabs: DriverTab[] }>("driver_tabs", { device }),
   /** What Composer's own editor for a built-in agent shows (Scheduler, Advanced Lighting…). */
   agentView: (id: number) => action<AgentView>("agent_view", { id }),
+  /** The built-in agents openComposer knows, with the item id of each the project has. */
+  agentCatalog: () => action<{ agents: AgentCatalogEntry[] }>("agent_catalog", {}),
   /** What a room's navigators show and hide, menu by menu (from the project). */
   roomNavigator: (id: number) => action<RoomNavigator>("room_navigator", { id }),
   /** The room's navigator wallpaper as a data URL, or null when the controller has none for it. */

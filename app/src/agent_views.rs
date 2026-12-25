@@ -55,6 +55,11 @@ pub async fn view(d: &Director, p: &Project, ag: &AgentState, _cat: &Catalog, id
         AgentKind::EmailNotification => email_notification(ag, id),
         AgentKind::ScreenSaver => screen_saver(p, ag, id),
         AgentKind::Timer => timers(d, p, id).await?,
+        AgentKind::Macros => macros(d, p, ag, id).await,
+        AgentKind::MediaSessions => media_sessions(d, ag, id).await,
+        AgentKind::MediaScenes => media_scenes(d, ag, id).await,
+        AgentKind::Access => access(ag, id),
+        AgentKind::Identity => identity(d, ag, id).await,
     };
     Ok(json!({ "id": id, "view": kind, "title": kind.title(), "agent": agent, "data": data }))
 }
@@ -134,13 +139,17 @@ async fn advanced_lighting(d: &Director, p: &Project, ag: &AgentState, id: u32) 
             let members: Vec<Value> = s
                 .members
                 .iter()
-                .map(|m| json!({ "device": named(p, m.device), "steps": m.steps.iter().map(step_json).collect::<Vec<_>>() }))
+                .map(|m| {
+                    json!({ "device": named(p, m.device), "steps": m.steps.iter().map(step_json).collect::<Vec<_>>(),
+                        "options": agents::MemberOptions::of(m) })
+                })
                 .collect();
             let info = live.iter().find(|l| l.id == s.id);
             let programmed: usize = [s.id * 5, s.id * 5 + 1, s.id * 5 + 4].iter().map(|e| programming(p, id, *e).len()).sum();
             json!({ "id": s.id, "name": s.name, "active": info.is_some_and(|i| i.active), "ramp_capable": info.is_some_and(|i| i.ramp_capable),
                 "toggle": s.toggle_id.and_then(|t| stored.iter().find(|x| x.id == t)).map(|t| json!({ "id": t.id, "name": t.name })),
                 "programmed": programmed,
+                "settings": agents::SceneSettings::of(s),
                 "members": members })
         })
         .collect();
@@ -288,6 +297,80 @@ async fn timers(d: &Director, p: &Project, id: u32) -> AppResult<Value> {
         })
         .collect();
     Ok(json!({ "timers": rows }))
+}
+
+/// The macros as the agent lists them now (the stored list if it doesn't answer), each with
+/// its steps: the programming under its event.
+async fn macros(d: &Director, p: &Project, ag: &AgentState, id: u32) -> Value {
+    let stored = match agent_data(ag, id) {
+        Some(agents::AgentData::Macros { macros, .. }) => macros.clone(),
+        _ => vec![],
+    };
+    let live = d.agent_read(id, "GET_MACROS", &[]).await.ok().filter(|x| x.contains("<macros")).map(|x| agents::parse_macros(&x));
+    let mut list = live.unwrap_or(stored);
+    list.sort_by_key(|m| m.name.to_lowercase());
+    let rows: Vec<Value> = list.iter().map(|m| json!({ "id": m.id, "name": m.name, "steps": programming(p, id, m.id) })).collect();
+    json!({ "macros": rows })
+}
+
+async fn media_sessions(d: &Director, ag: &AgentState, id: u32) -> Value {
+    let mut m = match agent_data(ag, id) {
+        Some(agents::AgentData::MediaSessions(m)) => m.clone(),
+        _ => agents::MediaSessions::default(),
+    };
+    if let Ok(x) = d.agent_read(id, "GET_AGENT_INFO", &[]).await {
+        let live = agents::parse_media_sessions(&x);
+        if live.upper_volume.is_some() {
+            m = agents::MediaSessions { groups: m.groups, ..live };
+        }
+    }
+    json!({ "upper_volume": m.upper_volume, "min": m.upper_volume_min.unwrap_or(10), "max": m.upper_volume_max.unwrap_or(100),
+        "group_count": m.group_count(), "groups": m.groups })
+}
+
+async fn media_scenes(d: &Director, ag: &AgentState, id: u32) -> Value {
+    let stored = match agent_data(ag, id) {
+        Some(agents::AgentData::MediaScenes { scenes }) => scenes.clone(),
+        _ => vec![],
+    };
+    let live = d.agent_read(id, "GET_SCENE_LIST", &[]).await.ok().filter(|x| x.contains("<scenes")).map(|x| agents::parse_media_scenes(&x));
+    let rows: Vec<Value> = live
+        .unwrap_or(stored)
+        .iter()
+        .map(|s| {
+            json!({ "id": s.id, "name": s.name, "always_active": s.always_active, "discrete_volume": s.discrete_volume,
+                "initial_volume": s.initial_volume, "room_count": s.room_count(), "rooms": s.rooms })
+        })
+        .collect();
+    json!({ "scenes": rows })
+}
+
+/// The access code is never sent to the UI, only whether one is set.
+fn access(ag: &AgentState, id: u32) -> Value {
+    let a = match agent_data(ag, id) {
+        Some(agents::AgentData::Access(a)) => a.clone(),
+        _ => agents::AccessSettings::default(),
+    };
+    let features: Vec<Value> = a.features.iter().map(|(f, locked)| json!({ "feature": f, "label": feature_label(f), "locked": locked })).collect();
+    json!({ "code_set": a.code_set, "active": a.active, "hide_digits": a.hide_digits, "lock_timeout": a.lock_timeout, "features": features })
+}
+
+/// `edit_lighting_scenes` → "Edit lighting scenes".
+fn feature_label(f: &str) -> String {
+    let words = f.replace('_', " ");
+    let mut c = words.chars();
+    c.next().map(|first| first.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+/// Users as the agent lists them (`GET_USERS`), secrets masked; its stored state otherwise.
+async fn identity(d: &Director, ag: &AgentState, id: u32) -> Value {
+    let stored = match agent_data(ag, id) {
+        Some(agents::AgentData::Stored { tree }) => tree.clone(),
+        _ => None,
+    };
+    let users = d.agent_read(id, "GET_USERS", &[]).await.ok().and_then(|x| c4::state_tree::parse(&x));
+    let prefs = d.agent_read(id, "GET_USER_PREFERENCES", &[]).await.ok().and_then(|x| c4::state_tree::parse(&x));
+    json!({ "users": users, "preferences": prefs, "stored": stored })
 }
 
 fn screen_saver(p: &Project, ag: &AgentState, id: u32) -> Value {

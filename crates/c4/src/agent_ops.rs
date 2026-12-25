@@ -101,6 +101,7 @@ fn drop_programming(p: &mut Project, agent: u32, events: &[u32]) {
 /// Fill in what the op's calls need from the project it will be applied to.
 pub fn prepare(op: &mut Op, p: &Project, agents: &AgentState) {
     match op {
+        Op::AddAgent { project, .. } => *project = p.root.unwrap_or(1),
         Op::SetSceneLight { agent, scene, light, now, .. } => {
             *now = match data_ref(agents, *agent) {
                 Some(AgentData::Lighting { scenes }) => match scenes.iter().find(|s| s.id == *scene) {
@@ -218,6 +219,35 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
             format!("Change timer {was}{renamed} ({})", runs(timer))
         }
         Op::RemoveTimer { agent, id } => format!("Remove timer {}", timer_name(*agent, *id)),
+        Op::SetSceneSettings { agent, scene, settings } => {
+            let toggle = settings.toggle.map_or("no toggle scene".to_string(), |t| format!("toggles to {}", scene_name(*agent, t)));
+            format!(
+                "Set lighting scene {}: {toggle}, tracking {}, hold rates up {} ms down {} ms, keypad LEDs",
+                scene_name(*agent, *scene),
+                if settings.track { "on" } else { "off" },
+                settings.hold_rate_up_ms,
+                settings.hold_rate_down_ms
+            )
+        }
+        Op::SetSceneMemberOptions { agent, scene, light, options: o } => format!(
+            "Set {} in lighting scene {}: level tracking {} at {}%, colour tracking {}{}{}",
+            n(*light),
+            scene_name(*agent, *scene),
+            o.level_tracking,
+            o.track_level,
+            o.color_tracking,
+            if o.flash { ", flash" } else { "" },
+            if o.ignore_ramp { ", ignore ramp" } else { "" }
+        ),
+        Op::AddMacro { name, .. } => format!("Add macro “{}”", name.trim()),
+        Op::RemoveMacro { agent, id } => {
+            let name = match data_ref(agents, *agent) {
+                Some(AgentData::Macros { macros, .. }) => macros.iter().find(|m| m.id == *id).map(|m| format!("“{}”", m.name)),
+                _ => None,
+            };
+            format!("Remove macro {} and its steps", name.unwrap_or_else(|| format!("#{id}")))
+        }
+        Op::SetMediaSessionVolume { upper_volume, .. } => format!("Set the Media Sessions upper volume threshold to {upper_volume}%"),
         _ => return None,
     })
 }
@@ -236,6 +266,9 @@ pub fn predict(op: &Op, p: &mut Project, agents: &mut AgentState) -> Option<Resu
         Op::AddPushNotification { .. } | Op::ModifyPushNotification { .. } | Op::RemovePushNotification { .. } => push(op, p, agents),
         Op::AddEmailTemplate { .. } | Op::ModifyEmailTemplate { .. } | Op::RemoveEmailTemplate { .. } => email(op, p, agents),
         Op::AddTimer { .. } | Op::ModifyTimer { .. } | Op::RemoveTimer { .. } => timer(op, p, agents),
+        Op::SetSceneSettings { .. } | Op::SetSceneMemberOptions { .. } => scene_options(op, p, agents),
+        Op::AddMacro { .. } | Op::RemoveMacro { .. } => macros(op, p, agents),
+        Op::SetMediaSessionVolume { agent, upper_volume } => media_sessions(p, agents, *agent, *upper_volume),
         _ => return None,
     })
 }
@@ -267,7 +300,7 @@ fn lighting(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpE
         Op::AddLightingScene { name, .. } => {
             unique(name, names(scenes).into_iter(), None, "a lighting scene")?;
             let id = free_id(scenes.iter().map(|s| s.id), 0);
-            scenes.push(agents::LightingScene { id, name: name.trim().into(), toggle_id: None, active: false, members: vec![] });
+            scenes.push(agents::LightingScene { id, name: name.trim().into(), ..Default::default() });
         }
         Op::RenameLightingScene { scene, name, .. } => {
             unique(name, names(scenes).into_iter(), Some(*scene), "a lighting scene")?;
@@ -286,7 +319,7 @@ fn lighting(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpE
             let s = scenes.iter_mut().find(|s| s.id == *scene).ok_or_else(|| no_scene(*scene))?;
             match s.members.iter_mut().find(|m| m.device == *light) {
                 Some(m) => m.steps = steps.clone(),
-                None => s.members.push(agents::LightingMember { device: *light, steps: steps.clone() }),
+                None => s.members.push(agents::LightingMember { device: *light, steps: steps.clone(), ..Default::default() }),
             }
         }
         Op::RemoveSceneLight { scene, light, .. } => {
@@ -543,6 +576,73 @@ fn timer(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpErro
     Ok(())
 }
 
+fn scene_options(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
+    let (agent, scene) = match op {
+        Op::SetSceneSettings { agent, scene, settings } => {
+            settings.validate().map_err(bad)?;
+            (*agent, *scene)
+        }
+        Op::SetSceneMemberOptions { agent, scene, options, .. } => {
+            options.validate().map_err(bad)?;
+            (*agent, *scene)
+        }
+        _ => unreachable!(),
+    };
+    let AgentData::Lighting { scenes } = data_of(p, agents, agent, AgentKind::AdvancedLighting)? else { unreachable!() };
+    if let Op::SetSceneSettings { settings: agents::SceneSettings { toggle: Some(t), .. }, .. } = op {
+        if *t == scene || !scenes.iter().any(|s| s.id == *t) {
+            return Err(bad(format!("a scene toggles to another scene Advanced Lighting has (got #{t})")));
+        }
+    }
+    let s = scenes.iter_mut().find(|s| s.id == scene).ok_or_else(|| bad(format!("Advanced Lighting has no scene #{scene}")))?;
+    match op {
+        Op::SetSceneSettings { settings, .. } => settings.apply(s),
+        Op::SetSceneMemberOptions { light, options, .. } => {
+            let name = s.name.clone();
+            let m = s.members.iter_mut().find(|m| m.device == *light).ok_or_else(|| bad(format!("#{light} isn't in scene “{name}”")))?;
+            options.apply(m);
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+fn macros(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
+    let agent = match op {
+        Op::AddMacro { agent, .. } | Op::RemoveMacro { agent, .. } => *agent,
+        _ => unreachable!(),
+    };
+    let AgentData::Macros { macros, last_id } = data_of(p, agents, agent, AgentKind::Macros)? else { unreachable!() };
+    let mut gone = vec![];
+    match op {
+        Op::AddMacro { name, .. } => {
+            unique(name, macros.iter().map(|m| (m.id, m.name.clone())), None, "a macro")?;
+            // The agent counts on from the last id it gave, so a removed macro's id isn't reused.
+            let id = (*last_id).max(macros.iter().map(|m| m.id).max().unwrap_or(0)) + 1;
+            *last_id = id;
+            macros.push(agents::Macro { id, name: name.trim().into() });
+        }
+        Op::RemoveMacro { id, .. } => {
+            let pos = macros.iter().position(|m| m.id == *id).ok_or_else(|| bad(format!("there is no macro #{id}")))?;
+            macros.remove(pos);
+            gone.push(*id);
+        }
+        _ => unreachable!(),
+    }
+    drop_programming(p, agent, &gone);
+    Ok(())
+}
+
+fn media_sessions(p: &mut Project, agents: &mut AgentState, agent: u32, upper: u32) -> Result<(), OpError> {
+    let AgentData::MediaSessions(m) = data_of(p, agents, agent, AgentKind::MediaSessions)? else { unreachable!() };
+    let (lo, hi) = (m.upper_volume_min.unwrap_or(10), m.upper_volume_max.unwrap_or(100));
+    if upper < lo || upper > hi {
+        return Err(bad(format!("the upper volume threshold is {lo}–{hi}% (got {upper})")));
+    }
+    m.upper_volume = Some(upper);
+    Ok(())
+}
+
 /// A line sent to the Timer agent names a timer it has: a new timer can take a removed one's id,
 /// and a line left naming that id would then run the wrong one.
 pub(crate) fn check_timer_line(agents: &AgentState, target: u32, params: &[crate::ops::CodeParam]) -> Result<(), OpError> {
@@ -631,6 +731,53 @@ pub fn calls(op: &Op) -> Option<Vec<Call>> {
             vec![send(*agent, "ModifyTimer", &ps)]
         }
         Op::RemoveTimer { agent, id } => vec![send(*agent, "DeleteTimer", &[("id", "INTEGER", &int(*id))])],
+        // As the 3.3.3 Virtual Director takes them: EDIT_SCENE one property at a time, LEDs by
+        // button (0 top, 1 bottom, 2 toggle), 65535 for no toggle scene.
+        Op::SetSceneSettings { agent, scene, settings: st } => {
+            let sid = int(*scene);
+            let edit = |props: &[(&str, &str)]| {
+                let mut ps = vec![("SCENE_ID", "INTEGER", sid.as_str())];
+                ps.extend(props.iter().map(|(k, v)| (*k, "STRING", *v)));
+                send(*agent, "EDIT_SCENE", &ps)
+            };
+            let toggle = st.toggle.map_or(agents::NO_SCENE.to_string(), int);
+            let l = &st.leds;
+            let mut out = vec![
+                edit(&[("TOGGLE_ID", &toggle)]),
+                edit(&[("TRACK_MODE", if st.track { "1" } else { "0" })]),
+                edit(&[("HOLD_RATE_UP", &int(st.hold_rate_up_ms))]),
+                edit(&[("HOLD_RATE_DOWN", &int(st.hold_rate_down_ms))]),
+            ];
+            for (button, on, off) in [
+                (agents::LED_TOP, &l.top_active, &l.top_inactive),
+                (agents::LED_BOTTOM, &l.bottom_active, &l.bottom_inactive),
+                (agents::LED_TOGGLE, &l.toggle_active, &l.toggle_inactive),
+            ] {
+                let b = int(button);
+                out.push(edit(&[("BUTTON_ID", &b), ("ACTIVE_COLOR", &on.to_ascii_lowercase())]));
+                out.push(edit(&[("BUTTON_ID", &b), ("INACTIVE_COLOR", &off.to_ascii_lowercase())]));
+            }
+            out
+        }
+        Op::SetSceneMemberOptions { agent, scene, light, options: o } => {
+            let (sid, lid) = (int(*scene), int(*light));
+            let tf = |b: bool| if b { "True" } else { "False" };
+            [
+                ("flash", tf(o.flash).to_string()),
+                ("ignore_ramp", tf(o.ignore_ramp).to_string()),
+                ("track_level_tracking", int(o.level_tracking)),
+                ("track_level", int(o.track_level)),
+                ("track_color_tracking", int(o.color_tracking)),
+            ]
+            .iter()
+            .map(|(k, v)| send(*agent, "EDIT_MEMBER", &[("SCENE_ID", "INTEGER", &sid), ("MEMBER_ID", "INTEGER", &lid), (*k, "STRING", v.as_str())]))
+            .collect()
+        }
+        Op::AddMacro { agent, name } => vec![send(*agent, "ADD_MACRO", &[("name", "STRING", name.trim())])],
+        Op::RemoveMacro { agent, id } => vec![send(*agent, "DELETE_MACRO", &[("id", "INTEGER", &int(*id))])],
+        Op::SetMediaSessionVolume { agent, upper_volume } => {
+            vec![send(*agent, "SET_UPPER_VOLUME_THRESHOLD", &[("upper_volume_threshold", "INTEGER", &int(*upper_volume))])]
+        }
         _ => return None,
     })
 }
@@ -755,6 +902,64 @@ mod tests {
         assert_eq!((field.as_str(), to.as_str()), ("Lamp (Kitchen)", "none"));
         apply(&mut p, &mut ag, Op::RemoveLightingScene { agent: 3, scene: 0 }).unwrap();
         assert!(matches!(apply(&mut p, &mut ag, Op::RemoveLightingScene { agent: 4, scene: 0 }), Err(OpError::WrongAgent { .. })));
+    }
+
+    #[test]
+    fn scene_settings_member_options_and_macros() {
+        let mut p = project();
+        let mut ag = AgentState::default();
+        apply(&mut p, &mut ag, Op::AddLightingScene { agent: 3, name: "Evening".into() }).unwrap();
+        apply(&mut p, &mut ag, Op::AddLightingScene { agent: 3, name: "Evening (Toggle)".into() }).unwrap();
+        apply(&mut p, &mut ag, Op::SetSceneLight { agent: 3, scene: 0, light: 900, steps: vec![step(40, None)], now: MemberNow::Unknown }).unwrap();
+
+        let mut st = agents::SceneSettings { toggle: Some(1), track: true, hold_rate_up_ms: 4000, hold_rate_down_ms: 3000, leds: agents::SceneSettings::default_leds() };
+        st.leds.top_active = "FF8800".into();
+        let set = Op::SetSceneSettings { agent: 3, scene: 0, settings: st.clone() };
+        let calls: Vec<String> = set.calls(None).iter().map(|c| c.encode(false)).collect();
+        assert!(calls.iter().all(|c| c.contains("EDIT_SCENE")) && calls.len() == 10, "{calls:?}");
+        assert!(calls.iter().any(|c| c.contains("ACTIVE_COLOR") && c.contains("ff8800")), "{calls:?}");
+        apply(&mut p, &mut ag, set).unwrap();
+        let Some(AgentData::Lighting { scenes }) = ag.agent_data.get(&3) else { panic!() };
+        assert_eq!(agents::SceneSettings::of(&scenes[0]).leds.top_active, "ff8800");
+        assert_eq!((scenes[0].toggle_id, scenes[0].hold_rate_up_ms), (Some(1), Some(4000)));
+        let toggle_self = Op::SetSceneSettings { agent: 3, scene: 0, settings: agents::SceneSettings { toggle: Some(0), ..st.clone() } };
+        assert!(apply(&mut p.clone(), &mut ag.clone(), toggle_self).is_err());
+        let bad_led = Op::SetSceneSettings { agent: 3, scene: 0, settings: agents::SceneSettings { leds: agents::SceneLeds { top_active: "red".into(), ..st.leds.clone() }, ..st } };
+        assert!(apply(&mut p.clone(), &mut ag.clone(), bad_led).is_err());
+
+        let o = agents::MemberOptions { flash: true, ignore_ramp: false, level_tracking: 1, track_level: 80, color_tracking: 0 };
+        let set = Op::SetSceneMemberOptions { agent: 3, scene: 0, light: 900, options: o };
+        assert_eq!(set.calls(None).iter().filter(|c| c.encode(false).contains("EDIT_MEMBER")).count(), 5);
+        apply(&mut p, &mut ag, set).unwrap();
+        let Some(AgentData::Lighting { scenes }) = ag.agent_data.get(&3) else { panic!() };
+        assert_eq!(agents::MemberOptions::of(&scenes[0].members[0]), o);
+        let too_far = Op::SetSceneMemberOptions { agent: 3, scene: 0, light: 900, options: agents::MemberOptions { level_tracking: 5, ..o } };
+        assert!(apply(&mut p.clone(), &mut ag.clone(), too_far).is_err());
+
+        p.items.insert(9, crate::model::Item { id: 9, name: "Macros".into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_macros.c4i".into()), properties: Default::default() });
+        ag.agent_data.insert(9, AgentData::parse(AgentKind::Macros, "<agent_macro><last_event_id>4</last_event_id><macros><macro><id>2</id><name>Away</name></macro></macros></agent_macro>").unwrap());
+        apply(&mut p, &mut ag, Op::AddMacro { agent: 9, name: " Goodnight ".into() }).unwrap();
+        let Some(AgentData::Macros { macros, .. }) = ag.agent_data.get(&9) else { panic!() };
+        assert_eq!(macros.last().map(|m| (m.id, m.name.as_str())), Some((5, "Goodnight")), "ids aren't reused");
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddMacro { agent: 9, name: "away".into() }).is_err());
+        p.programming.insert(crate::model::event_key(9, 2), vec![]);
+        apply(&mut p, &mut ag, Op::RemoveMacro { agent: 9, id: 2 }).unwrap();
+        assert!(!p.programming.contains_key(&crate::model::event_key(9, 2)), "its steps go with it");
+        assert!(Op::AddMacro { agent: 9, name: "x".into() }.calls(None)[0].encode(false).contains("ADD_MACRO"));
+    }
+
+    #[test]
+    fn agents_are_added_once() {
+        let mut p = project();
+        let mut ag = AgentState::default();
+        let mut add = Op::AddAgent { kind: AgentKind::Macros, name: "Macros".into(), project: 0 };
+        prepare(&mut add, &p, &ag);
+        let call = add.calls(None)[0].encode(false);
+        assert!(call.contains("AddItem") && call.contains("control4_agent_macros.c4i"), "{call}");
+        add.predict(&mut p, &mut ag).unwrap();
+        assert!(matches!(ag.agent_data.values().last(), Some(AgentData::Macros { .. })));
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddAgent { kind: AgentKind::Macros, name: "Macros 2".into(), project: 0 }).is_err());
+        assert!(apply(&mut p, &mut ag, Op::AddAgent { kind: AgentKind::AdvancedLighting, name: "AL".into(), project: 0 }).is_err(), "the fixture has one");
     }
 
     #[test]

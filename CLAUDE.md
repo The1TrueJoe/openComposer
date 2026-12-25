@@ -136,8 +136,22 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `DeleteTimer`, `StartTimer`…; a timer's event id is its own id plus 100000 (expired), 200000
   (started), 300000 (stopped), 400000 (reset), 500000 (paused) or 600000 (resumed). `GetItems`
   is stale until the next `Upload`, so states come from `GetTimers`.
-  Not done: lighting scene colours/hold rates/tracking/toggle scenes, member flash/ignore-ramp,
-  announcement audio file list (SMB only), notification variable encoding (`[Device:Var]`).
+  Seen on the 3.3.3 Virtual Director (#86): an agent is added with `AddItem` type 9 under the
+  project root, `data` = `<item><itemdata><config_data_file>control4_agent_X.c4i</config_data_file>`
+  (`AddDevice` can't load agent drivers). Advanced Lighting `EDIT_SCENE` takes one of
+  `TOGGLE_ID` (65535 = none), `TRACK_MODE` 0/1, `HOLD_RATE_UP`/`HOLD_RATE_DOWN` (ms) or
+  `BUTTON_ID` 0 top/1 bottom/2 toggle with `ACTIVE_COLOR`/`INACTIVE_COLOR` `rrggbb` (it answers
+  `<success/>` even for names it ignores); `EDIT_MEMBER` takes lowercase `flash`, `ignore_ramp`
+  (True/False), `track_level` 0-100, `track_level_tracking` 0-4, `track_color_tracking` 0-2.
+  Macros (`control4_agent_macros.c4i`): `GET_MACROS`, `ADD_MACRO {name}` → `<id>`,
+  `DELETE_MACRO {id}`, `EXECUTE_MACRO {id}`; a macro's steps are programming under event = its
+  id; ids aren't reused (`last_event_id`). Media Sessions: `GET_AGENT_INFO`,
+  `SET_UPPER_VOLUME_THRESHOLD {upper_volume_threshold}` (raised to the minimum). Media Scenes is
+  `control4_agent_audioscenes.c4i` (`GET_SCENE_LIST`); Access keeps its code as `<code>` in
+  `<state>` (masked at parse, `state_tree.rs`); Identity: `GET_USERS`, `GET_USER_PREFERENCES`.
+  Not done: renaming a macro (no command found), what the tracking codes mean, Media Scenes /
+  Access / Identity writes, announcement audio file list (SMB only), notification variable
+  encoding (`[Device:Var]`).
 - The light colour wheel sends `SET_COLOR_TARGET` with light_v2's `LIGHT_COLOR_TARGET_*`
   params; not yet sent to a real light.
 - The project lives in memory per session (`Session::snapshot`): writes re-read it (`snapshot(true)`).

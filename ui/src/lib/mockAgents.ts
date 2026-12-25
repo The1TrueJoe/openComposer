@@ -4,7 +4,7 @@
  *  crates/c4/src/agent_ops.rs do. Fixture data only. */
 
 import type {
-  AgentView, AnnouncementSpec, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec, TimerSpec,
+  AgentCatalogEntry, AgentKind, AgentView, AnnouncementSpec, MemberOptions, SceneSettings, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec, TimerSpec,
   WakeSleepSpec, Weekday,
 } from "../api/types.ts";
 
@@ -100,12 +100,47 @@ function row(e: Entry, ctx: Ctx): ScheduleRow {
 const LIGHTING = 92, ANNOUNCE = 91;
 let lightingNext = 3, announceNext = 3, wakeNext = 2, pushNext = 3, emailNext = 2, timerNext = 3;
 
-const scenes: { id: number; name: string; members: { device: number; steps: LightStep[] }[] }[] = [
-  { id: 0, name: "Kitchen Cooking", members: [{ device: 31, steps: [{ delay_ms: 0, level: 100, rate_ms: 1000, color: { kelvin: 4000 } }] }] },
-  { id: 1, name: "Kitchen Evening", members: [{ device: 31, steps: [{ delay_ms: 0, level: 40, rate_ms: 3000, color: { kelvin: 2700 } },
-    { delay_ms: 600_000, level: 20, rate_ms: 60_000, color: null }] }] },
-  { id: 2, name: "All Off", members: [{ device: 31, steps: [{ delay_ms: 0, level: 0, rate_ms: 750, color: null }] }] },
+const SCENE_DEFAULT = (): SceneSettings => ({ toggle: null, track: false, hold_rate_up_ms: 5000, hold_rate_down_ms: 5000,
+  leds: { top_active: "0000ff", top_inactive: "000000", bottom_active: "000000", bottom_inactive: "0000ff", toggle_active: "0000ff", toggle_inactive: "000000" } });
+const MEMBER_DEFAULT = (): MemberOptions => ({ flash: false, ignore_ramp: false, level_tracking: 4, track_level: 100, color_tracking: 2 });
+type Member = { device: number; steps: LightStep[]; options: MemberOptions };
+const member = (device: number, steps: LightStep[]): Member => ({ device, steps, options: MEMBER_DEFAULT() });
+const scenes: { id: number; name: string; settings: SceneSettings; members: Member[] }[] = [
+  { id: 0, name: "Kitchen Cooking", settings: SCENE_DEFAULT(), members: [member(31, [{ delay_ms: 0, level: 100, rate_ms: 1000, color: { kelvin: 4000 } }])] },
+  { id: 1, name: "Kitchen Evening", settings: { ...SCENE_DEFAULT(), track: true }, members: [member(31, [{ delay_ms: 0, level: 40, rate_ms: 3000, color: { kelvin: 2700 } },
+    { delay_ms: 600_000, level: 20, rate_ms: 60_000, color: null }])] },
+  { id: 2, name: "All Off", settings: SCENE_DEFAULT(), members: [member(31, [{ delay_ms: 0, level: 0, rate_ms: 750, color: null }])] },
 ];
+
+// Macros, Media Sessions and Access; Media Scenes and Identity are missing so "Add agent" has something to add.
+const MACROS = 97;
+let macroNext = 3;
+const macros: { id: number; name: string }[] = [{ id: 1, name: "Goodnight" }, { id: 2, name: "Movie time" }];
+const mediaSessions = { upper_volume: 75, min: 10, max: 100 };
+const ACCESS_FEATURES = ["control4_home", "experience_menu", "back_button", "favorites", "room_selector", "all_option", "media_sharing", "session_icon",
+  "intercom", "settings", "edit_lighting_scenes", "thermostat_schedule", "thermostat_presets", "lock_screen"];
+const label = (f: string) => f.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** The agents `agent_catalog` lists (crates/c4/src/agents.rs `AgentKind::ALL`). */
+const CATALOG: [AgentKind, string, string][] = [
+  ["scheduler", "Scheduler", "control4_agent_scheduler.c4i"], ["advanced_lighting", "Advanced Lighting", "control4_agent_adv_lighting.c4i"],
+  ["announcements", "Announcements", "control4_agent_announcements.c4i"], ["wake_sleep", "Wake/Sleep", "control4_agent_wakeup_goodnight.c4i"],
+  ["push_notification", "Push Notification", "control4_agent_notification.c4i"], ["email_notification", "Email Notification", "control4_agent_emailnotification.c4i"],
+  ["screen_saver", "Screen Saver", "control4_agent_screensaver.c4i"], ["timer", "Timer", "control4_agent_timer.c4i"],
+  ["macros", "Macros", "control4_agent_macros.c4i"], ["media_scenes", "Media Scenes", "control4_agent_audioscenes.c4i"],
+  ["media_sessions", "Media Sessions", "control4_agent_media_sessions.c4i"], ["access", "Access", "control4_agent_access.c4i"],
+  ["identity", "Identity", "control4_agent_identity.c4i"],
+];
+export const agentDriver = (kind: AgentKind) => CATALOG.find(([k]) => k === kind)?.[2] ?? "";
+export const agentCatalog = (has: (driver: string) => number | null): { agents: AgentCatalogEntry[] } =>
+  ({ agents: CATALOG.map(([kind, title, driver]) => ({ kind, title, driver, id: has(driver) })) });
+
+/** What Programming lists for the Macros agent: each macro is an event; EXECUTE_MACRO runs one. */
+export const macroProgramming = () => ({
+  events: macros.map((m) => ({ id: m.id, name: m.name })),
+  commands: [{ name: "EXECUTE_MACRO", description: "Execute macro 'id'", params: [
+    { name: "id", prop_type: "INTEGER", default: null, readonly: false, items: macros.map((m) => String(m.id)), labels: macros.map((m) => m.name), minimum: null, maximum: null }] }],
+});
 const announcements: { id: number; spec: AnnouncementSpec }[] = [
   { id: 1, spec: { name: "Good Morning", audio: "chime.mp3", text: "Good morning!", image: null, display_seconds: 30, ok_button: true,
     rooms: [{ id: 11, volume: 30 }, { id: 13, volume: null }], screens: [], touchscreen_audio: [] } },
@@ -177,9 +212,10 @@ export function agentView(id: number, driver: string | null, name: string, ctx: 
   if (d.includes("adv_lighting")) {
     return { id, view: "advanced_lighting", title: "Advanced Lighting", agent, data: {
       lights: lights(ctx),
-      scenes: scenes.map((s) => ({ id: s.id, name: s.name, active: s.id === 2, ramp_capable: true, toggle: null,
-        programmed: [0, 1, 4].reduce((n, e) => n + ctx.programming(LIGHTING, s.id * 5 + e).length, 0),
-        members: s.members.map((m) => ({ device: ctx.ref(m.device), steps: m.steps.map((st) => ({ ...st, text: stepText(st) })) })) })),
+      scenes: scenes.map((s) => ({ id: s.id, name: s.name, active: s.id === 2, ramp_capable: true,
+        toggle: s.settings.toggle == null ? null : { id: s.settings.toggle, name: sceneOf(s.settings.toggle).name },
+        programmed: [0, 1, 4].reduce((n, e) => n + ctx.programming(LIGHTING, s.id * 5 + e).length, 0), settings: structuredClone(s.settings),
+        members: s.members.map((m) => ({ device: ctx.ref(m.device), steps: m.steps.map((st) => ({ ...st, text: stepText(st) })), options: { ...m.options } })) })),
     } };
   }
   if (d.includes("announcements")) {
@@ -222,6 +258,25 @@ export function agentView(id: number, driver: string | null, name: string, ctx: 
       categories: CATEGORIES, severities: SEVERITIES, attachment_providers: [],
     } };
   }
+  if (d.includes("agent_macros")) {
+    return { id, view: "macros", title: "Macros", agent, data: { macros: macros.map((m) => ({ ...m, steps: ctx.programming(id, m.id) })) } };
+  }
+  if (d.includes("media_sessions")) {
+    return { id, view: "media_sessions", title: "Media Sessions", agent, data: { ...mediaSessions, group_count: 0, groups: { name: "groups" } } };
+  }
+  if (d.includes("audioscenes")) {
+    return { id, view: "media_scenes", title: "Media Scenes", agent, data: { scenes: [
+      { id: 1, name: "Party", always_active: false, discrete_volume: true, initial_volume: 30, room_count: 0, rooms: null }] } };
+  }
+  if (d.includes("agent_access")) {
+    return { id, view: "access", title: "Access", agent, data: { code_set: true, active: true, hide_digits: true, lock_timeout: 1,
+      features: ACCESS_FEATURES.map((f) => ({ feature: f, label: label(f), locked: f === "settings" })) } };
+  }
+  if (d.includes("agent_identity")) {
+    return { id, view: "identity", title: "Identity", agent, data: {
+      users: { name: "users", children: [{ name: "user", children: [{ name: "username", text: "primary" }, { name: "pin", text: "••••" }] }] },
+      preferences: { name: "user_preferences" }, stored: null } };
+  }
   return { id, view: null };
 }
 
@@ -231,12 +286,13 @@ type OtherAgentOp = Extract<Op, { op:
   | "add_wake_sleep_room" | "modify_wake_sleep_room" | "remove_wake_sleep_room"
   | "add_push_notification" | "modify_push_notification" | "remove_push_notification"
   | "add_email_template" | "modify_email_template" | "remove_email_template"
-  | "add_timer" | "modify_timer" | "remove_timer" }>;
+  | "add_timer" | "modify_timer" | "remove_timer"
+  | "set_scene_settings" | "set_scene_member_options" | "add_macro" | "remove_macro" | "set_media_session_volume" }>;
 
 const OTHER = new Set<string>(["add_lighting_scene", "rename_lighting_scene", "remove_lighting_scene", "set_scene_light", "remove_scene_light",
   "add_announcement", "modify_announcement", "remove_announcement", "add_wake_sleep_room", "modify_wake_sleep_room", "remove_wake_sleep_room",
   "add_push_notification", "modify_push_notification", "remove_push_notification", "add_email_template", "modify_email_template", "remove_email_template",
-  "add_timer", "modify_timer", "remove_timer"]);
+  "add_timer", "modify_timer", "remove_timer", "set_scene_settings", "set_scene_member_options", "add_macro", "remove_macro", "set_media_session_volume"]);
 export const isOtherAgentOp = (op: Op): op is OtherAgentOp => OTHER.has(op.op);
 
 const sceneOf = (id: number) => {
@@ -277,6 +333,11 @@ export function describeAgentOp(op: OtherAgentOp, ctx: Ctx): string {
     case "add_timer": return `Add timer “${op.timer.name}” (${intervalText(op.timer.interval_ms)})`;
     case "modify_timer": return `Change timer “${byId(timers, op.id, "timer").spec.name}” (${intervalText(op.timer.interval_ms)})`;
     case "remove_timer": return `Remove timer “${byId(timers, op.id, "timer").spec.name}”`;
+    case "set_scene_settings": return `Set lighting scene “${sceneOf(op.scene).name}”: tracking ${op.settings.track ? "on" : "off"}, keypad LEDs and hold rates`;
+    case "set_scene_member_options": return `Set ${n(op.light)} in lighting scene “${sceneOf(op.scene).name}”: level tracking ${op.options.level_tracking}, colour tracking ${op.options.color_tracking}`;
+    case "add_macro": return `Add macro “${op.name.trim()}”`;
+    case "remove_macro": return `Remove macro “${byId(macros, op.id, "macro").name}” and its steps`;
+    case "set_media_session_volume": return `Set the Media Sessions upper volume threshold to ${op.upper_volume}%`;
   }
 }
 
@@ -344,20 +405,38 @@ export function predictAgentOp(op: OtherAgentOp, ctx: Ctx): Change[] {
       return [changed("timer", t.id, op.timer.name, "interval", intervalText(t.spec.interval_ms), intervalText(op.timer.interval_ms))];
     }
     case "remove_timer": { const t = byId(timers, op.id, "timer"); return [removed("timer", t.id, t.spec.name)]; }
+    case "set_scene_settings": {
+      const s = sceneOf(op.scene);
+      return [changed("lighting scene", s.id, s.name, "scene tracking", s.settings.track ? "on" : "off", op.settings.track ? "on" : "off")];
+    }
+    case "set_scene_member_options": {
+      const s = sceneOf(op.scene);
+      const m = s.members.find((x) => x.device === op.light);
+      if (!m) throw `#${op.light} isn't in scene “${s.name}”`;
+      const t = (o: MemberOptions) => `level tracking ${o.level_tracking} at ${o.track_level}%, colour tracking ${o.color_tracking}${o.flash ? ", flash" : ""}${o.ignore_ramp ? ", ignore ramp" : ""}`;
+      return [changed("lighting scene", s.id, s.name, `${ctx.ref(op.light).name} options`, t(m.options), t(op.options))];
+    }
+    case "add_macro":
+      uniqueName(macros.map((m) => m.name), op.name, "a macro");
+      return [added("macro", macroNext, op.name.trim())];
+    case "remove_macro": { const m = byId(macros, op.id, "macro"); return [removed("macro", m.id, m.name)]; }
+    case "set_media_session_volume":
+      if (op.upper_volume < mediaSessions.min || op.upper_volume > mediaSessions.max) throw `the upper volume threshold is ${mediaSessions.min}–${mediaSessions.max}%`;
+      return [changed("media sessions", 0, "media sessions", "upper volume threshold", `${mediaSessions.upper_volume}%`, `${op.upper_volume}%`)];
   }
 }
 
 export function applyAgentOp(op: OtherAgentOp, ctx: Ctx): void {
   const drop = <T extends { id: number }>(list: T[], id: number) => list.splice(list.findIndex((x) => x.id === id), 1);
   switch (op.op) {
-    case "add_lighting_scene": scenes.push({ id: lightingNext++, name: op.name.trim(), members: [] }); return;
+    case "add_lighting_scene": scenes.push({ id: lightingNext++, name: op.name.trim(), settings: SCENE_DEFAULT(), members: [] }); return;
     case "rename_lighting_scene": sceneOf(op.scene).name = op.name.trim(); return;
     case "remove_lighting_scene": drop(scenes, op.scene); [0, 1, 4].forEach((e) => ctx.dropProgramming(LIGHTING, op.scene * 5 + e)); return;
     case "set_scene_light": {
       const s = sceneOf(op.scene);
       const m = s.members.find((x) => x.device === op.light);
       if (m) m.steps = op.steps;
-      else s.members.push({ device: op.light, steps: op.steps });
+      else s.members.push(member(op.light, op.steps));
       return;
     }
     case "remove_scene_light": { const s = sceneOf(op.scene); s.members = s.members.filter((m) => m.device !== op.light); return; }
@@ -376,6 +455,15 @@ export function applyAgentOp(op: OtherAgentOp, ctx: Ctx): void {
     case "add_timer": timers.push({ id: timerNext++, state: "stopped", spec: op.timer }); return;
     case "modify_timer": byId(timers, op.id, "timer").spec = op.timer; return;
     case "remove_timer": drop(timers, op.id); return;
+    case "set_scene_settings": sceneOf(op.scene).settings = structuredClone(op.settings); return;
+    case "set_scene_member_options": {
+      const m = sceneOf(op.scene).members.find((x) => x.device === op.light);
+      if (m) m.options = { ...op.options };
+      return;
+    }
+    case "add_macro": macros.push({ id: macroNext++, name: op.name.trim() }); return;
+    case "remove_macro": drop(macros, op.id); ctx.dropProgramming(MACROS, op.id); return;
+    case "set_media_session_volume": mediaSessions.upper_volume = op.upper_volume; return;
   }
 }
 

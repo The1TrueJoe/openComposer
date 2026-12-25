@@ -73,7 +73,7 @@ fn inverse(
     let name = |id: u32| bp.name_of(id);
     let mut skip = |why: String| u.not_undone.push(why);
     match op {
-        Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } => {} // in `removed`
+        Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } | Op::AddAgent { .. } => {} // in `removed`
         Op::RemoveItem { id } => skip(format!("“{}” was removed; Director can't put it back as it was", name(*id))),
         Op::SetRoomVisibility { room, list, device, .. } => {
             if gone(*room) || gone(*device) {
@@ -238,6 +238,14 @@ fn inverse(
                 for m in &s.members {
                     u.ops.push(set_light(*agent, id, m.device, m.steps.clone()));
                 }
+                // What the scene and its lights were set to besides steps, when the agent stored it.
+                if s.leds.is_some() {
+                    let toggle = s.toggle_id.filter(|t| scene_of(scenes, *agent, *t).is_some());
+                    u.ops.push(Op::SetSceneSettings { agent: *agent, scene: id, settings: crate::agents::SceneSettings { toggle, ..crate::agents::SceneSettings::of(s) } });
+                }
+                for m in s.members.iter().filter(|m| m.tracking.is_some()) {
+                    u.ops.push(Op::SetSceneMemberOptions { agent: *agent, scene: id, light: m.device, options: crate::agents::MemberOptions::of(m) });
+                }
                 if has_code(bp, *agent, &[scene * 5, scene * 5 + 1, scene * 5 + 4]) {
                     skip(format!("the programming of the lighting scene “{}”", s.name));
                 }
@@ -258,6 +266,40 @@ fn inverse(
                 None => skip(format!("“{}” in lighting scene #{scene}", name(*light))),
             }
         }
+        Op::SetSceneSettings { agent, scene, .. } => {
+            // A new scene goes as a whole.
+            if let Some(s) = scene_of(b.agents, *agent, *scene) {
+                u.ops.push(Op::SetSceneSettings { agent: *agent, scene: *scene, settings: crate::agents::SceneSettings::of(s) });
+            }
+        }
+        Op::SetSceneMemberOptions { agent, scene, light, .. } => {
+            if let Some(m) = scene_of(b.agents, *agent, *scene).and_then(|s| s.members.iter().find(|m| m.device == *light)) {
+                let options = crate::agents::MemberOptions::of(m);
+                u.ops.push(Op::SetSceneMemberOptions { agent: *agent, scene: *scene, light: *light, options });
+            }
+        }
+        Op::AddMacro { agent, name: macro_name } => match new_record(b, a, *agent, macro_name) {
+            Some(id) => u.ops.push(Op::RemoveMacro { agent: *agent, id }),
+            None => skip(format!("the macro “{}”", macro_name.trim())),
+        },
+        Op::RemoveMacro { agent, id } => match b.agents.agent_data.get(agent).and_then(|d| match d {
+            AgentData::Macros { macros, .. } => macros.iter().find(|m| m.id == *id),
+            _ => None,
+        }) {
+            Some(m) => {
+                u.ops.push(Op::AddMacro { agent: *agent, name: m.name.clone() });
+                if has_code(bp, *agent, &[*id]) {
+                    skip(format!("the steps of the macro “{}” (it comes back empty, with a new id)", m.name));
+                }
+            }
+            _ => skip(format!("macro #{id}")),
+        },
+        Op::SetMediaSessionVolume { agent, .. } => match b.agents.agent_data.get(agent) {
+            Some(AgentData::MediaSessions(crate::agents::MediaSessions { upper_volume: Some(v), .. })) => {
+                u.ops.push(Op::SetMediaSessionVolume { agent: *agent, upper_volume: *v })
+            }
+            _ => skip("the Media Sessions volume threshold (its value before isn't known)".into()),
+        },
         Op::AddAnnouncement { agent, announcement, .. } => match new_record(b, a, *agent, &announcement.name) {
             Some(id) => u.ops.push(Op::RemoveAnnouncement { agent: *agent, id }),
             None => skip(format!("the announcement “{}”", announcement.name)),
@@ -406,6 +448,10 @@ fn removed_items(ops: &[Op], b: &State<'_>, a: &State<'_>) -> Vec<u32> {
             Op::AddDevice { room, .. } => *room,
             Op::AddRoom { floor, .. } => *floor,
             Op::AddLocation { parent, .. } => *parent,
+            Op::AddAgent { project, .. } => match (*project, a.project.root) {
+                (0, Some(root)) => root,
+                (p, _) => p,
+            },
             _ => continue,
         };
         let Some(p) = a.project.item(parent) else { continue };
@@ -467,6 +513,7 @@ fn new_record(b: &State<'_>, a: &State<'_>, agent: u32, name: &str) -> Option<u3
             Some(AgentData::Push { templates, .. }) => templates.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
             Some(AgentData::Email { templates }) => templates.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
             Some(AgentData::Timers { timers }) => timers.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
+            Some(AgentData::Macros { macros, .. }) => macros.iter().map(|x| (x.id, x.name.clone())).collect(),
             _ => vec![],
         }
     };
@@ -535,7 +582,11 @@ mod tests {
             name: "Evening".into(),
             toggle_id: None,
             active: false,
-            members: vec![LightingMember { device: 900, steps: vec![step(40)] }, LightingMember { device: 901, steps: vec![step(10)] }],
+            members: vec![
+                LightingMember { device: 900, steps: vec![step(40)], ..Default::default() },
+                LightingMember { device: 901, steps: vec![step(10)], ..Default::default() },
+            ],
+            ..Default::default()
         };
         a.agent_data.insert(7, AgentData::Lighting { scenes: vec![scene] });
         a

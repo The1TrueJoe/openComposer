@@ -640,6 +640,9 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
                 if ops.iter().any(|o| matches!(o, Op::AddTimer { agent, .. } if agent == device)) {
                     return Err(AppError::Other(format!("“{}” has no event {event} yet: add the timer first, then program it in a later change", p.name_of(*device))));
                 }
+                if ops.iter().any(|o| matches!(o, Op::AddMacro { agent, .. } if agent == device)) {
+                    return Err(AppError::Other(format!("“{}” has no macro {event} yet: add the macro first, then add its steps in a later change", p.name_of(*device))));
+                }
                 let have: Vec<String> = d.events.iter().map(|(id, n)| format!("{id} {n}")).collect();
                 return Err(AppError::Other(format!(
                     "“{}” has no event {event}; its events are: {}",
@@ -987,6 +990,8 @@ fn scene_of(op: &Op, on: u32) -> Option<u32> {
         Op::SetSceneLight { agent, scene, .. }
         | Op::RemoveSceneLight { agent, scene, .. }
         | Op::RenameLightingScene { agent, scene, .. }
+        | Op::SetSceneSettings { agent, scene, .. }
+        | Op::SetSceneMemberOptions { agent, scene, .. }
         | Op::RemoveLightingScene { agent, scene } if *agent == on => Some(*scene),
         _ => None,
     }
@@ -1001,6 +1006,8 @@ fn retarget_scene(ops: &mut [Op], done: &mut [bool], start: usize, on: u32, from
         if let Op::SetSceneLight { agent, scene, .. }
         | Op::RemoveSceneLight { agent, scene, .. }
         | Op::RenameLightingScene { agent, scene, .. }
+        | Op::SetSceneSettings { agent, scene, .. }
+        | Op::SetSceneMemberOptions { agent, scene, .. }
         | Op::RemoveLightingScene { agent, scene } = op
         {
             if *agent == on && *scene == from {

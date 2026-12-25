@@ -23,6 +23,7 @@ pub mod registry;
 pub mod scenes;
 pub mod sddp;
 pub mod sidecar;
+pub mod state_tree;
 pub mod swap;
 pub mod sysinfo;
 pub mod sysman;

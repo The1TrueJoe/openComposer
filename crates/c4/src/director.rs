@@ -161,7 +161,7 @@ impl Catalog {
         for (agent, events) in agent_events(agents) {
             let info = self.devices.entry(agent).or_insert_with(|| DeviceInfo { id: agent, ..Default::default() });
             info.events = events.into_iter().collect();
-            if let Some(d @ crate::agents::AgentData::Timers { .. }) = agents.agent_data.get(&agent) {
+            if let Some(d @ (crate::agents::AgentData::Timers { .. } | crate::agents::AgentData::Macros { .. })) = agents.agent_data.get(&agent) {
                 info.commands = d.commands();
             }
         }
@@ -169,9 +169,15 @@ impl Catalog {
 
     /// Whether [`Self::set_schedule_events`] would change nothing.
     pub fn has_schedule_events(&self, agents: &crate::agents::AgentState) -> bool {
-        // A timer's names change its events too, so its commands only need to be there.
+        // A timer's names change its events too, so its commands only need to be there. A
+        // macro's command lists the macros, so it must match.
         let timers = agents.agent_data.iter().filter(|(_, d)| matches!(d, crate::agents::AgentData::Timers { .. }));
         if timers.into_iter().any(|(agent, _)| self.devices.get(agent).is_none_or(|d| d.commands.is_empty())) {
+            return false;
+        }
+        let macros = agents.agent_data.iter().filter(|(_, d)| matches!(d, crate::agents::AgentData::Macros { .. }));
+        let shape = |c: &[CommandDef]| c.iter().map(|c| (c.name.clone(), c.params.iter().map(|p| (p.items.clone(), p.labels.clone())).collect::<Vec<_>>())).collect::<Vec<_>>();
+        if macros.into_iter().any(|(agent, d)| self.devices.get(agent).is_none_or(|i| shape(&i.commands) != shape(&d.commands()))) {
             return false;
         }
         agent_events(agents).into_iter().all(|(agent, events)| {

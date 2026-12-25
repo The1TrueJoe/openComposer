@@ -6,6 +6,13 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Agents
+- A new Macros tab lists the project's macros: add and remove them, run one now, and open a macro's steps in Programming. Programming can run a macro too.
+- Advanced Lighting scenes have settings: keypad LED colours while active and inactive, hold rates, the toggle scene and scene tracking. Each light in a scene can flash, ignore the ramp and set its tracking.
+- New tabs for Media Sessions (set the upper volume threshold), Media Scenes, Access and Identity show what those agents keep. Access codes and PINs are never shown or sent to assistants.
+- Add a missing agent to a project from the project's right-click menu: Add agent.
+- Bug reports also take out codes and PINs that agents store.
+
 ### Automation
 - openComposer runs as a server too: a container image (`ghcr.io/the1truejoe/opencomposer-server`, amd64 and arm64) with the MCP server and no window, set up from a sites file and environment variables, for agents and ticketing systems to drive. The setup guide is on the website.
 - A new Bypass access mode applies every change without an approval, including undo, driver swaps and scene imports, for unattended automation. Every tool call and change is logged.

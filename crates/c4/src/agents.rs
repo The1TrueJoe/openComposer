@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::xml::{child, child_text, escape};
 
 /// The agents openComposer has a native view for, by driver file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentKind {
     Scheduler,
@@ -32,9 +32,31 @@ pub enum AgentKind {
     EmailNotification,
     ScreenSaver,
     Timer,
+    Macros,
+    MediaScenes,
+    MediaSessions,
+    Access,
+    Identity,
 }
 
 impl AgentKind {
+    /// Every kind, in the order the "Add agent" list shows them.
+    pub const ALL: [AgentKind; 13] = [
+        Self::Access,
+        Self::AdvancedLighting,
+        Self::Announcements,
+        Self::EmailNotification,
+        Self::Identity,
+        Self::Macros,
+        Self::MediaScenes,
+        Self::MediaSessions,
+        Self::PushNotification,
+        Self::Scheduler,
+        Self::ScreenSaver,
+        Self::Timer,
+        Self::WakeSleep,
+    ];
+
     pub fn from_driver(file: &str) -> Option<Self> {
         let f = file.to_ascii_lowercase();
         let stem = f.strip_suffix(".c4i").unwrap_or(&f);
@@ -47,6 +69,12 @@ impl AgentKind {
             "control4_agent_emailnotification" => Self::EmailNotification,
             "control4_agent_screensaver" => Self::ScreenSaver,
             "control4_agent_timer" => Self::Timer,
+            "control4_agent_macros" => Self::Macros,
+            "control4_agent_media_sessions" => Self::MediaSessions,
+            "control4_agent_identity" => Self::Identity,
+            // Composer calls the audio scenes agent Media Scenes.
+            "control4_agent_audioscenes" => Self::MediaScenes,
+            "control4_agent_access" => Self::Access,
             _ => return None,
         })
     }
@@ -62,6 +90,31 @@ impl AgentKind {
             Self::EmailNotification => "Email Notification",
             Self::ScreenSaver => "Screen Saver",
             Self::Timer => "Timer",
+            Self::Macros => "Macros",
+            Self::MediaScenes => "Media Scenes",
+            Self::MediaSessions => "Media Sessions",
+            Self::Access => "Access",
+            Self::Identity => "Identity",
+        }
+    }
+
+    /// The agent's driver file, as its item's `config_data_file` names it: from projects, and
+    /// for Macros, Media Scenes and Access from adding them to the 3.3.3 Virtual Director.
+    pub fn driver_file(self) -> &'static str {
+        match self {
+            Self::Scheduler => "control4_agent_scheduler.c4i",
+            Self::AdvancedLighting => "control4_agent_adv_lighting.c4i",
+            Self::Announcements => "control4_agent_announcements.c4i",
+            Self::WakeSleep => "control4_agent_wakeup_goodnight.c4i",
+            Self::PushNotification => "control4_agent_notification.c4i",
+            Self::EmailNotification => "control4_agent_emailnotification.c4i",
+            Self::ScreenSaver => "control4_agent_screensaver.c4i",
+            Self::Timer => "control4_agent_timer.c4i",
+            Self::Macros => "control4_agent_macros.c4i",
+            Self::MediaSessions => "control4_agent_media_sessions.c4i",
+            Self::Identity => "control4_agent_identity.c4i",
+            Self::MediaScenes => "control4_agent_audioscenes.c4i",
+            Self::Access => "control4_agent_access.c4i",
         }
     }
 }
@@ -544,6 +597,19 @@ pub enum AgentData {
     Email { templates: Vec<EmailTemplate> },
     ScreenSaver(ScreenSaver),
     Timers { timers: Vec<Timer> },
+    /// `last_id`: the agent's `last_event_id`, so a new macro's id can be predicted (ids
+    /// aren't reused after a removal).
+    Macros {
+        macros: Vec<Macro>,
+        #[serde(default)]
+        last_id: u32,
+    },
+    MediaSessions(MediaSessions),
+    MediaScenes { scenes: Vec<MediaScene> },
+    Access(AccessSettings),
+    /// What an agent openComposer doesn't model keeps (Identity: its `<state>` is empty on the
+    /// controllers we can read; users live elsewhere), secrets masked.
+    Stored { tree: Option<crate::state_tree::StateNode> },
 }
 
 impl AgentData {
@@ -557,6 +623,11 @@ impl AgentData {
             AgentKind::EmailNotification => Self::Email { templates: vec![] },
             AgentKind::ScreenSaver => Self::ScreenSaver(ScreenSaver::default()),
             AgentKind::Timer => Self::Timers { timers: vec![] },
+            AgentKind::Macros => Self::Macros { macros: vec![], last_id: 0 },
+            AgentKind::MediaSessions => Self::MediaSessions(MediaSessions::default()),
+            AgentKind::MediaScenes => Self::MediaScenes { scenes: vec![] },
+            AgentKind::Access => Self::Access(AccessSettings::default()),
+            AgentKind::Identity => Self::Stored { tree: None },
             AgentKind::Scheduler => return None,
         })
     }
@@ -575,6 +646,11 @@ impl AgentData {
             AgentKind::EmailNotification => Self::Email { templates: parse_email_templates(state) },
             AgentKind::ScreenSaver => Self::ScreenSaver(parse_screensaver(state)),
             AgentKind::Timer => Self::Timers { timers: parse_timers(state) },
+            AgentKind::Macros => Self::Macros { macros: parse_macros(state), last_id: parse_last_macro_id(state) },
+            AgentKind::MediaSessions => Self::MediaSessions(parse_media_sessions(state)),
+            AgentKind::MediaScenes => Self::MediaScenes { scenes: parse_media_scenes(state) },
+            AgentKind::Access => Self::Access(parse_access(state)),
+            AgentKind::Identity => Self::Stored { tree: crate::state_tree::parse(state) },
             AgentKind::Scheduler => return None,
         })
     }
@@ -607,13 +683,30 @@ impl AgentData {
                 .iter()
                 .flat_map(|t| TimerEvent::ALL.map(|e| (e.id(t.id), format!("When Timer '{}' {}", t.spec.name, e.verb()))))
                 .collect(),
-            Self::WakeSleep { .. } | Self::ScreenSaver(_) => vec![],
+            // A macro is an event: its steps are the programming under its id (the agent's state
+            // counts them as `last_event_id`), and EXECUTE_MACRO fires it.
+            Self::Macros { macros, .. } => macros.iter().map(|m| (m.id, m.name.clone())).collect(),
+            Self::WakeSleep { .. } | Self::ScreenSaver(_) | Self::MediaSessions(_) | Self::MediaScenes { .. } | Self::Access(_) | Self::Stored { .. } => vec![],
         }
     }
 
-    /// What programming can send the agent, worded as Composer writes the line. Only the Timer
-    /// agent's so far; Start, Stop and Restart are as found in projects, the others follow them.
+    /// What programming can send the agent, worded as Composer writes the line. The Timer
+    /// agent's Start, Stop and Restart are as found in projects, the others follow them; the
+    /// Macros agent's EXECUTE_MACRO was run as a programming line on the Virtual Director.
     pub fn commands(&self) -> Vec<crate::director::CommandDef> {
+        if let Self::Macros { macros, .. } = self {
+            return vec![crate::director::CommandDef {
+                name: "EXECUTE_MACRO".into(),
+                description: "Execute macro 'id'".into(),
+                params: vec![crate::director::PropertyDef {
+                    name: "id".into(),
+                    prop_type: "INTEGER".into(),
+                    items: macros.iter().map(|m| m.id.to_string()).collect(),
+                    labels: macros.iter().map(|m| m.name.clone()).collect(),
+                    ..Default::default()
+                }],
+            }];
+        }
         let Self::Timers { timers } = self else { return vec![] };
         ["Start", "Stop", "Restart", "Reset", "Pause", "Resume"]
             .iter()
@@ -641,6 +734,11 @@ impl AgentData {
             Self::Email { templates } => templates.iter().map(EmailTemplate::record).collect(),
             Self::ScreenSaver(s) => vec![s.record(p)],
             Self::Timers { timers } => timers.iter().map(Timer::record).collect(),
+            Self::Macros { macros, .. } => macros.iter().map(Macro::record).collect(),
+            Self::MediaSessions(m) => vec![m.record()],
+            Self::MediaScenes { scenes } => scenes.iter().map(MediaScene::record).collect(),
+            Self::Access(a) => vec![a.record()],
+            Self::Stored { .. } => vec![],
         }
     }
 }
@@ -988,14 +1086,212 @@ impl LightStep {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LightingMember {
     /// The light (a lighting proxy).
     pub device: u32,
     pub steps: Vec<LightStep>,
+    /// How the scene tracks this light, as stored; `None` when the agent stored none.
+    #[serde(default)]
+    pub tracking: Option<MemberTracking>,
+    #[serde(default)]
+    pub flash: bool,
+    #[serde(default)]
+    pub ignore_ramp: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// A member's tracking settings as the agent stores them (`track_*`). ponytail: the codes are
+/// shown as numbers: the agent takes level 0–4 and colour 0–2 (new members get 4 and 2), but
+/// what each means in Composer's editor hasn't been captured yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MemberTracking {
+    /// `track_level_tracking`
+    pub level_mode: i64,
+    /// `track_level`, 0–100.
+    pub level: i64,
+    /// `track_color_tracking`
+    pub color_mode: i64,
+    /// `track_color_x`/`_y`/`_mode`, the colour tracked against; `None` when unset (0, 0).
+    pub color: Option<LightColor>,
+}
+
+/// A scene's keypad LED colours, `rrggbb` as stored: the top and bottom buttons of a keypad
+/// bound to it, and a toggle button, while the scene is active and inactive.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SceneLeds {
+    pub top_active: String,
+    pub top_inactive: String,
+    pub bottom_active: String,
+    pub bottom_inactive: String,
+    pub toggle_active: String,
+    pub toggle_inactive: String,
+}
+
+/// What `set_scene_settings` sets on a scene: Composer's scene properties besides its lights.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SceneSettings {
+    /// The scene a keypad toggle switches to ("(Toggle)" companions); omit for none.
+    #[serde(default)]
+    pub toggle: Option<u32>,
+    /// Scene tracking (`TRACK_MODE`): whether the scene follows its lights to say it's active.
+    #[serde(default)]
+    pub track: bool,
+    /// How fast a held keypad button ramps the lights up / down, ms.
+    #[serde(default = "five_seconds")]
+    pub hold_rate_up_ms: u32,
+    #[serde(default = "five_seconds")]
+    pub hold_rate_down_ms: u32,
+    /// Keypad LED colours, `rrggbb`.
+    #[serde(default = "SceneSettings::default_leds")]
+    pub leds: SceneLeds,
+}
+
+fn five_seconds() -> u32 {
+    5000
+}
+
+/// LED button ids the agent's `EDIT_SCENE` takes with `ACTIVE_COLOR`/`INACTIVE_COLOR`.
+pub const LED_TOP: u32 = 0;
+pub const LED_BOTTOM: u32 = 1;
+pub const LED_TOGGLE: u32 = 2;
+
+fn hex6(s: &str) -> bool {
+    s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl SceneSettings {
+    /// What a new scene starts with on 3.3.3.
+    pub fn default_leds() -> SceneLeds {
+        SceneLeds {
+            top_active: "0000ff".into(),
+            top_inactive: "000000".into(),
+            bottom_active: "000000".into(),
+            bottom_inactive: "0000ff".into(),
+            toggle_active: "0000ff".into(),
+            toggle_inactive: "000000".into(),
+        }
+    }
+
+    /// The settings a scene has now, as an editor starts from them.
+    pub fn of(s: &LightingScene) -> Self {
+        Self {
+            toggle: s.toggle_id,
+            track: s.track_mode.is_some_and(|t| t != 0),
+            hold_rate_up_ms: s.hold_rate_up_ms.unwrap_or(5000),
+            hold_rate_down_ms: s.hold_rate_down_ms.unwrap_or(5000),
+            leds: s.leds.clone().unwrap_or_else(Self::default_leds),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        for (what, v) in [("hold rate up", self.hold_rate_up_ms), ("hold rate down", self.hold_rate_down_ms)] {
+            if v > MAX_STEP_MS {
+                return Err(format!("the {what} is at most one hour ({MAX_STEP_MS} ms; got {v})"));
+            }
+        }
+        let l = &self.leds;
+        for (what, c) in [
+            ("top active", &l.top_active),
+            ("top inactive", &l.top_inactive),
+            ("bottom active", &l.bottom_active),
+            ("bottom inactive", &l.bottom_inactive),
+            ("toggle active", &l.toggle_active),
+            ("toggle inactive", &l.toggle_inactive),
+        ] {
+            if !hex6(c) {
+                return Err(format!("the {what} LED colour is six hex digits, rrggbb (got “{c}”)"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Put these on a stored scene, as the agent stores them.
+    pub fn apply(&self, s: &mut LightingScene) {
+        s.toggle_id = self.toggle;
+        s.track_mode = Some(self.track as i64);
+        s.hold_rate_up_ms = Some(self.hold_rate_up_ms);
+        s.hold_rate_down_ms = Some(self.hold_rate_down_ms);
+        let low = |c: &str| c.to_ascii_lowercase();
+        let l = &self.leds;
+        s.leds = Some(SceneLeds {
+            top_active: low(&l.top_active),
+            top_inactive: low(&l.top_inactive),
+            bottom_active: low(&l.bottom_active),
+            bottom_inactive: low(&l.bottom_inactive),
+            toggle_active: low(&l.toggle_active),
+            toggle_inactive: low(&l.toggle_inactive),
+        });
+    }
+}
+
+/// What `set_scene_member_options` sets on a light in a scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemberOptions {
+    #[serde(default)]
+    pub flash: bool,
+    #[serde(default)]
+    pub ignore_ramp: bool,
+    /// The agent's level tracking code, 0–4 (new members get 4).
+    #[serde(default = "four")]
+    pub level_tracking: u32,
+    /// The level tracked against, 0–100.
+    #[serde(default = "hundred")]
+    pub track_level: u32,
+    /// The agent's colour tracking code, 0–2 (new members get 2).
+    #[serde(default = "two")]
+    pub color_tracking: u32,
+}
+
+fn four() -> u32 {
+    4
+}
+fn two() -> u32 {
+    2
+}
+fn hundred() -> u32 {
+    100
+}
+
+impl MemberOptions {
+    pub fn of(m: &LightingMember) -> Self {
+        let t = m.tracking.unwrap_or(MemberTracking { level_mode: 4, level: 100, color_mode: 2, color: None });
+        Self {
+            flash: m.flash,
+            ignore_ramp: m.ignore_ramp,
+            level_tracking: t.level_mode.clamp(0, 4) as u32,
+            track_level: t.level.clamp(0, 100) as u32,
+            color_tracking: t.color_mode.clamp(0, 2) as u32,
+        }
+    }
+
+    /// The agent ignores values outside these, so they're refused up front.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.level_tracking > 4 {
+            return Err(format!("level tracking is 0–4 (got {})", self.level_tracking));
+        }
+        if self.color_tracking > 2 {
+            return Err(format!("colour tracking is 0–2 (got {})", self.color_tracking));
+        }
+        if self.track_level > 100 {
+            return Err(format!("the tracked level is 0–100% (got {})", self.track_level));
+        }
+        Ok(())
+    }
+
+    pub fn apply(&self, m: &mut LightingMember) {
+        let color = m.tracking.and_then(|t| t.color);
+        m.flash = self.flash;
+        m.ignore_ramp = self.ignore_ramp;
+        m.tracking = Some(MemberTracking {
+            level_mode: self.level_tracking as i64,
+            level: self.track_level as i64,
+            color_mode: self.color_tracking as i64,
+            color,
+        });
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LightingScene {
     pub id: u32,
     pub name: String,
@@ -1004,6 +1300,17 @@ pub struct LightingScene {
     /// Runtime state, only meaningful in live reads.
     pub active: bool,
     pub members: Vec<LightingMember>,
+    /// Keypad LED colours; `None` when the agent stored none.
+    #[serde(default)]
+    pub leds: Option<SceneLeds>,
+    /// `track_mode`, as stored (see [`MemberTracking`] on what the codes mean).
+    #[serde(default)]
+    pub track_mode: Option<i64>,
+    /// How fast a held keypad button ramps the scene's lights up and down, ms.
+    #[serde(default)]
+    pub hold_rate_up_ms: Option<u32>,
+    #[serde(default)]
+    pub hold_rate_down_ms: Option<u32>,
 }
 
 impl LightingScene {
@@ -1016,6 +1323,33 @@ impl LightingScene {
         if let Some(t) = self.toggle_id {
             fields.push(("toggle scene".into(), format!("#{t}")));
         }
+        // Only what the agent stored: a scene predicted before it is read back has none of these.
+        for m in self.members.iter().filter(|m| m.tracking.is_some()) {
+            let o = MemberOptions::of(m);
+            let mut v = vec![format!("level tracking {} at {}%, colour tracking {}", o.level_tracking, o.track_level, o.color_tracking)];
+            if o.flash {
+                v.push("flash".into());
+            }
+            if o.ignore_ramp {
+                v.push("ignore ramp".into());
+            }
+            fields.push((format!("{} options", device_text(p, m.device)), v.join(", ")));
+        }
+        if let Some(t) = self.track_mode {
+            fields.push(("scene tracking".into(), if t != 0 { "on" } else { "off" }.into()));
+        }
+        if let (Some(up), Some(down)) = (self.hold_rate_up_ms, self.hold_rate_down_ms) {
+            fields.push(("hold rates".into(), format!("up {}, down {}", ms_text(up as i64), ms_text(down as i64))));
+        }
+        if let Some(l) = &self.leds {
+            fields.push((
+                "keypad LEDs".into(),
+                format!(
+                    "top {}/{}, bottom {}/{}, toggle {}/{} (active/inactive)",
+                    l.top_active, l.top_inactive, l.bottom_active, l.bottom_inactive, l.toggle_active, l.toggle_inactive
+                ),
+            ));
+        }
         Record { what: "lighting scene", id: self.id, name: self.name.clone(), fields }
     }
 }
@@ -1025,6 +1359,18 @@ fn scene_from_node(s: Node<'_, '_>) -> LightingScene {
         .descendants()
         .filter(|n| n.has_tag_name("AdvSceneMember"))
         .map(|m| LightingMember {
+            tracking: child(m, "track_level_tracking").map(|_| {
+                let xy = |t: &str| text(m, t).parse::<f64>().unwrap_or(0.0);
+                let (x, y) = (xy("track_color_x"), xy("track_color_y"));
+                MemberTracking {
+                    level_mode: int(m, "track_level_tracking"),
+                    level: int(m, "track_level"),
+                    color_mode: int(m, "track_color_tracking"),
+                    color: (x > 0.0 && y > 0.0).then(|| LightColor::from_xy(x, y, int(m, "track_color_mode"))),
+                }
+            }),
+            flash: flag(m, "flash"),
+            ignore_ramp: flag(m, "ignore_ramp"),
             device: int(m, "device_id") as u32,
             steps: m
                 .descendants()
@@ -1050,6 +1396,17 @@ fn scene_from_node(s: Node<'_, '_>) -> LightingScene {
             .then_some(toggle as u32),
         active: flag(s, "is_active"),
         members,
+        leds: child(s, "top_active_color").map(|_| SceneLeds {
+            top_active: text(s, "top_active_color"),
+            top_inactive: text(s, "top_inactive_color"),
+            bottom_active: text(s, "btm_active_color"),
+            bottom_inactive: text(s, "btm_inactive_color"),
+            toggle_active: text(s, "toggle_active_color"),
+            toggle_inactive: text(s, "toggle_inactive_color"),
+        }),
+        track_mode: child(s, "track_mode").map(|_| int(s, "track_mode")),
+        hold_rate_up_ms: child(s, "hold_rate_up").map(|_| int(s, "hold_rate_up").max(0) as u32),
+        hold_rate_down_ms: child(s, "hold_rate_down").map(|_| int(s, "hold_rate_down").max(0) as u32),
     }
 }
 
@@ -1896,6 +2253,188 @@ pub fn parse_timers(xml: &str) -> Vec<Timer> {
         .collect()
 }
 
+// ---- Macros ------------------------------------------------------------------------------------
+
+/// One macro as the Macros agent stores it: `<macro><id>3</id><name>Goodnight</name></macro>`
+/// under its `<state>` (`<agent_macro>`), and as `GET_MACROS` answers. Its steps are the
+/// programming under event `id` of the agent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Macro {
+    pub id: u32,
+    pub name: String,
+}
+
+impl Macro {
+    fn record(&self) -> Record {
+        Record { what: "macro", id: self.id, name: self.name.clone(), fields: vec![] }
+    }
+}
+
+/// Every `<macro>` with an id, from children or attributes.
+pub fn parse_macros(xml: &str) -> Vec<Macro> {
+    let Some(doc) = parse(xml) else { return vec![] };
+    doc.descendants()
+        .filter(|n| n.tag_name().name().eq_ignore_ascii_case("macro"))
+        .filter_map(|n| {
+            let pick = |tag: &str| n.attribute(tag).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or_else(|| text(n, tag));
+            let id = pick("id").parse().ok()?;
+            Some(Macro { id, name: pick("name") })
+        })
+        .collect()
+}
+
+/// The agent's `last_event_id`: the last id it handed out.
+pub fn parse_last_macro_id(xml: &str) -> u32 {
+    let Some(doc) = parse(xml) else { return 0 };
+    doc.descendants().find(|n| n.has_tag_name("last_event_id")).and_then(|n| n.text()).and_then(|t| t.trim().parse().ok()).unwrap_or(0)
+}
+
+// ---- Media Sessions ----------------------------------------------------------------------------
+
+/// The Media Sessions agent's stored settings: the upper volume threshold (and the range the
+/// agent allows for it) and its room groups.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MediaSessions {
+    /// `upper_volume_threshold`, a volume 0–100.
+    pub upper_volume: Option<u32>,
+    pub upper_volume_min: Option<u32>,
+    pub upper_volume_max: Option<u32>,
+    /// `<groups>` as stored (`GET_GROUPS` answers the same). ponytail: kept as a tree because
+    /// every project we can read has none; model it once a project with groups shows them.
+    pub groups: Option<crate::state_tree::StateNode>,
+}
+
+impl MediaSessions {
+    pub fn group_count(&self) -> usize {
+        self.groups.as_ref().map_or(0, |g| g.children.len())
+    }
+
+    fn record(&self) -> Record {
+        let pct = |v: Option<u32>| v.map(|v| format!("{v}%")).unwrap_or_else(|| "not set".into());
+        let range = match (self.upper_volume_min, self.upper_volume_max) {
+            (Some(lo), Some(hi)) => format!(" (allowed {lo}–{hi}%)"),
+            _ => String::new(),
+        };
+        let fields = vec![
+            ("upper volume threshold".to_string(), format!("{}{range}", pct(self.upper_volume))),
+            ("groups".to_string(), self.group_count().to_string()),
+        ];
+        Record { what: "media sessions", id: 0, name: "Media Sessions".into(), fields }
+    }
+}
+
+/// The agent's stored `<media_sessions_agent>`, or a `GET_AGENT_INFO` reply (its
+/// `<media_sessions_agent_info>` alone).
+pub fn parse_media_sessions(xml: &str) -> MediaSessions {
+    let Some(doc) = parse(xml) else { return MediaSessions::default() };
+    let info = doc.descendants().find(|n| n.has_tag_name("media_sessions_agent_info"));
+    let num = |tag: &str| -> Option<u32> { child_text(info?, tag)?.trim().parse().ok() };
+    MediaSessions {
+        upper_volume: num("upper_volume_threshold"),
+        upper_volume_min: num("min_upper_volume_threshold"),
+        upper_volume_max: num("max_upper_volume_threshold"),
+        groups: doc.descendants().find(|n| n.has_tag_name("groups")).and_then(|g| crate::state_tree::parse(&xml[g.range()])),
+    }
+}
+
+// ---- Media Scenes ------------------------------------------------------------------------------
+
+/// One Media Scene (the audio scenes agent): `<scene><sceneid>…<name>…<AlwaysActive>…`
+/// as stored and as `GET_SCENE_LIST` answers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MediaScene {
+    pub id: u32,
+    pub name: String,
+    pub always_active: bool,
+    pub discrete_volume: bool,
+    pub initial_volume: i64,
+    /// `<rooms>` as stored. ponytail: a tree until a scene with rooms shows their format.
+    pub rooms: Option<crate::state_tree::StateNode>,
+}
+
+impl MediaScene {
+    pub fn room_count(&self) -> usize {
+        self.rooms.as_ref().map_or(0, |r| r.children.len())
+    }
+
+    fn record(&self) -> Record {
+        let yes = |b: bool| if b { "yes" } else { "no" }.to_string();
+        let fields = vec![
+            ("always active".to_string(), yes(self.always_active)),
+            ("discrete volume".to_string(), yes(self.discrete_volume)),
+            ("initial volume".to_string(), self.initial_volume.to_string()),
+            ("rooms".to_string(), self.room_count().to_string()),
+        ];
+        Record { what: "media scene", id: self.id, name: self.name.clone(), fields }
+    }
+}
+
+/// Every `<scene>` in the agent's stored `<audio_scenes>` or a `GET_SCENE_LIST` reply.
+pub fn parse_media_scenes(xml: &str) -> Vec<MediaScene> {
+    let Some(doc) = parse(xml) else { return vec![] };
+    doc.descendants()
+        .filter(|n| n.has_tag_name("scene") && child(*n, "sceneid").is_some())
+        .map(|n| MediaScene {
+            id: int(n, "sceneid").max(0) as u32,
+            name: text(n, "name"),
+            always_active: flag(n, "AlwaysActive"),
+            discrete_volume: flag(n, "HasDiscreteVolume"),
+            initial_volume: int(n, "sceneInitialVolume"),
+            rooms: child(n, "rooms").and_then(|r| crate::state_tree::parse(&xml[r.range()])),
+        })
+        .collect()
+}
+
+// ---- Access ------------------------------------------------------------------------------------
+
+/// The Access agent's settings: which navigator features need the access code, and how the
+/// lock behaves. The code itself is never read out: only whether one is set.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AccessSettings {
+    /// Whether the agent stores a code at all (its value stays on the controller).
+    pub code_set: bool,
+    pub active: bool,
+    /// Show dots instead of digits while the code is typed.
+    pub hide_digits: bool,
+    /// `lock_timeout`, as stored.
+    pub lock_timeout: Option<i64>,
+    /// (feature as stored, locked), in the agent's order: `control4_home`, `settings`…
+    pub features: Vec<(String, bool)>,
+}
+
+impl AccessSettings {
+    fn record(&self) -> Record {
+        let locked: Vec<&str> = self.features.iter().filter(|(_, l)| *l).map(|(f, _)| f.as_str()).collect();
+        let fields = vec![
+            ("access code".to_string(), if self.code_set { "set" } else { "none" }.to_string()),
+            ("locked".to_string(), if locked.is_empty() { "nothing".to_string() } else { locked.join(", ") }),
+        ];
+        Record { what: "access", id: 0, name: "Access".into(), fields }
+    }
+}
+
+/// The agent's stored `<control4_agent_access>`. Every child holding `Locked`/`Unlocked` is a
+/// feature, so ones added by later versions show up too.
+pub fn parse_access(xml: &str) -> AccessSettings {
+    let Some(doc) = parse(xml) else { return AccessSettings::default() };
+    let Some(root) = doc.descendants().find(|n| n.has_tag_name("control4_agent_access")) else { return AccessSettings::default() };
+    let features = root
+        .children()
+        .filter(|c| c.is_element())
+        .filter_map(|c| {
+            let v = c.text().unwrap_or_default().trim();
+            (v == "Locked" || v == "Unlocked").then(|| (c.tag_name().name().to_string(), v == "Locked"))
+        })
+        .collect();
+    AccessSettings {
+        code_set: child_text(root, "code").is_some_and(|c| !c.trim().is_empty()),
+        active: flag(root, "is_active"),
+        hide_digits: flag(root, "hide_digits"),
+        lock_timeout: child(root, "lock_timeout").map(|_| int(root, "lock_timeout")),
+        features,
+    }
+}
+
 // ---- Screen Saver ------------------------------------------------------------------------------
 
 /// The touchscreens' photo screen saver (Composer's Screen Saver agent); read-only here.
@@ -2056,5 +2595,39 @@ mod tests {
         let back = parse_wake_sleep(&s.to_xml(3, 71, true)).remove(0);
         assert_eq!((back.id, back.room, &back.settings), (3, 71, &s));
         assert!(!s.to_xml(0, 71, false).contains("days_default"));
+    }
+
+    #[test]
+    fn reads_scene_leds_and_tracking() {
+        // As a 3.3.3 EA-1 stores a scene (values changed, shape kept).
+        let s = parse_scene("<AdvScene><name>Garage On</name><track_mode>0</track_mode><top_active_color>0000ff</top_active_color><top_inactive_color>000000</top_inactive_color><btm_active_color>000000</btm_active_color><btm_inactive_color>0000ff</btm_inactive_color><toggle_active_color>00ff00</toggle_active_color><toggle_inactive_color>000000</toggle_inactive_color><hold_rate_up>5000</hold_rate_up><hold_rate_down>4000</hold_rate_down><scene_id>0</scene_id><toggle_id>1</toggle_id><all_members><AdvSceneMember><device_id>1248</device_id><track_level_tracking>4</track_level_tracking><track_level>100</track_level><track_color_x>0</track_color_x><track_color_y>0</track_color_y><track_color_mode>0</track_color_mode><track_color_tracking>2</track_color_tracking><flash>True</flash><ignore_ramp>False</ignore_ramp><all_elements><element><delay>0</delay><levelEnabled>True</levelEnabled><levelRate>750</levelRate><level>100</level></element></all_elements></AdvSceneMember></all_members></AdvScene>").unwrap();
+        let leds = s.leds.clone().unwrap();
+        assert_eq!((leds.top_active.as_str(), leds.bottom_inactive.as_str(), leds.toggle_active.as_str()), ("0000ff", "0000ff", "00ff00"));
+        assert_eq!((s.track_mode, s.hold_rate_up_ms, s.hold_rate_down_ms, s.toggle_id), (Some(0), Some(5000), Some(4000), Some(1)));
+        let m = &s.members[0];
+        assert_eq!(m.tracking, Some(MemberTracking { level_mode: 4, level: 100, color_mode: 2, color: None }));
+        assert!(m.flash && !m.ignore_ramp);
+        // Older stored scenes without these read as unset.
+        let bare = parse_scene("<AdvScene><name>X</name><scene_id>3</scene_id></AdvScene>").unwrap();
+        assert_eq!((bare.leds, bare.track_mode, bare.hold_rate_up_ms), (None, None, None));
+    }
+
+    #[test]
+    fn reads_macros_media_sessions_and_masks_what_it_doesnt_model() {
+        let m = parse_macros("<agent_macro><macros><macro><id>1</id><name>Away</name></macro><macro id=\"3\" name=\"Goodnight\"/><macro><name>no id</name></macro></macros></agent_macro>");
+        assert_eq!(m, [Macro { id: 1, name: "Away".into() }, Macro { id: 3, name: "Goodnight".into() }]);
+        let ms = parse_media_sessions("<media_sessions_agent><media_sessions_agent_info><upper_volume_threshold>75</upper_volume_threshold><min_upper_volume_threshold>10</min_upper_volume_threshold><max_upper_volume_threshold>100</max_upper_volume_threshold></media_sessions_agent_info><groups/></media_sessions_agent>");
+        assert_eq!((ms.upper_volume, ms.upper_volume_min, ms.upper_volume_max, ms.group_count()), (Some(75), Some(10), Some(100), 0));
+        let Some(AgentData::Stored { tree: Some(t) }) = AgentData::parse(AgentKind::Identity, "<users><user name=\"Sam\"><pin>2468</pin></user></users>") else { panic!() };
+        assert!(!serde_json::to_string(&t).unwrap().contains("2468"));
+        let ac = parse_access("<control4_agent_access><code>4821</code><hide_digits>True</hide_digits><is_active>True</is_active><control4_home>Unlocked</control4_home><settings>Locked</settings><lock_timeout>1</lock_timeout></control4_agent_access>");
+        assert!(ac.code_set && ac.active && ac.hide_digits);
+        assert_eq!(ac.features, [("control4_home".to_string(), false), ("settings".to_string(), true)]);
+        assert!(!format!("{ac:?}").contains("4821"), "the code never leaves");
+        let sc = parse_media_scenes("<audio_scenes><sceneid>1</sceneid><scenes><scene><sceneid>1</sceneid><name>Party</name><AlwaysActive>False</AlwaysActive><HasDiscreteVolume>True</HasDiscreteVolume><sceneInitialVolume>30</sceneInitialVolume><rooms/></scene></scenes></audio_scenes>");
+        assert_eq!((sc.len(), sc[0].id, sc[0].name.as_str(), sc[0].discrete_volume, sc[0].initial_volume), (1, 1, "Party", true, 30));
+        assert_eq!(AgentKind::from_driver("control4_agent_macros.c4i"), Some(AgentKind::Macros));
+        assert_eq!(AgentKind::Macros.driver_file(), "control4_agent_macros.c4i");
+        assert!(AgentKind::ALL.iter().all(|k| AgentKind::from_driver(k.driver_file()) == Some(*k)));
     }
 }
