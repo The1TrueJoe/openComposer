@@ -412,6 +412,8 @@ async fn propose_with(
     c4::ops::check_new_line_refs(&ops, &base).map_err(AppError::Other)?;
     check_drivers(app, &session, &ops).await?;
     check_keypads(&session, &ops, &base).await?;
+    crate::agent_views::check_live(&session.director, &base, &ops).await.map_err(AppError::Other)?;
+    crate::navigators::resolve_button_menus(&session.director, &mut ops).await.map_err(AppError::Other)?;
     let names = catalog.names();
     let mut predicted = base.clone();
     let mut predicted_agents = before.agents.clone();
@@ -980,13 +982,17 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 .await
                 .map(|_| Applied { created: vec![], notes: vec![format!("sent {} to the Z-Wave agent", action.command())] })
                 .map_err(|e| e.to_string()),
-            Op::RefreshNavigators => match app.broker(session).await {
-                Ok(b) => b
-                    .refresh_navigators()
-                    .await
-                    .map(|_| Applied { created: vec![], notes: vec!["asked every navigator to load its configuration again".into()] })
-                    .map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
+            // Composer's own route first (c4soap PIP); the web API's if Director doesn't take it.
+            Op::RefreshNavigators => match session.director.send_calls(op.calls(None)).await {
+                Ok(_) => Ok(Applied { created: vec![], notes: vec!["asked every navigator to load its configuration again".into()] }),
+                Err(pip) => match app.broker(session).await {
+                    Ok(b) => b
+                        .refresh_navigators()
+                        .await
+                        .map(|_| Applied { created: vec![], notes: vec![format!("Director didn't take PIP ({pip}); asked every navigator through the web API instead")] })
+                        .map_err(|e| format!("Director didn't take PIP ({pip}) and the web API failed too: {e}")),
+                    Err(e) => Err(format!("Director didn't take PIP ({pip}) and the web API isn't reachable: {e}")),
+                },
             },
             // Updates for one agent in a row upload one by one, then go to the agent as one call,
             // so a Director restart one of them needs can't cut off the rest.
