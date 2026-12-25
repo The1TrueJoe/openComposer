@@ -29,7 +29,7 @@ pub async fn room_remote_info(app: &Arc<App>, a: RemoteInfoArgs) -> AppResult<Va
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
     let p = &snap.project;
-    room(p, a.room)?;
+    ensure_room(p, a.room)?;
     let mut remotes = vec![];
     for it in p.items.values().filter(|i| i.parent == Some(a.room)) {
         let Some(model) = it.driver.as_deref().and_then(Model::from_driver) else { continue };
@@ -117,7 +117,7 @@ pub async fn room_remote(app: &Arc<App>, a: RoomRemoteArgs, source: &str) -> App
     Ok(out)
 }
 
-fn room(p: &Project, id: u32) -> AppResult<()> {
+fn ensure_room(p: &Project, id: u32) -> AppResult<()> {
     match p.items.get(&id) {
         Some(i) if i.kind == ItemKind::Room => Ok(()),
         Some(i) => Err(AppError::Other(format!("#{id} ({}) isn't a room", i.name))),
@@ -128,7 +128,7 @@ fn room(p: &Project, id: u32) -> AppResult<()> {
 /// A room by id or by its name (case ignored); a name two rooms share is refused.
 fn find_room(p: &Project, room: &str) -> AppResult<u32> {
     if let Ok(id) = room.trim().parse::<u32>() {
-        room(p, id)?;
+        ensure_room(p, id)?;
         return Ok(id);
     }
     let hits: Vec<_> = p.items.values().filter(|i| i.kind == ItemKind::Room && i.name.trim().eq_ignore_ascii_case(room.trim())).collect();
