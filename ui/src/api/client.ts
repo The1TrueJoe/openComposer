@@ -2,7 +2,7 @@ import type {
   BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
-  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
+  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites,
   ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -184,6 +184,18 @@ export const api = {
   driverIcons: (filenames?: string[]) => action<{ icons: Record<string, string> }>("driver_icons", { filenames }),
   /** The driver's own web pages (its `<tabs>`), as URLs openComposer serves. */
   driverTabs: (device: number) => action<{ tabs: DriverTab[] }>("driver_tabs", { device }),
+  /** The installed driver's own documentation, with its pictures, and its GitHub pages when it
+   *  comes from Open C4 Drivers. */
+  driverDocs: (device: number) => action<DriverDocs>("driver_docs", { device, images: true }),
+  /** What the driver printed since openComposer connected; with `after`, only newer lines. */
+  luaOutput: (iddevice: number, after?: number) => action<LuaOutput>("lua_output", { iddevice, after }),
+  /** Run Lua in the driver (LUA_COMMANDS). On an Approve Director it waits for its approval card,
+   *  even from here; resolves with the outcome when it was declined or expired. The project
+   *  isn't re-read afterwards: see `refreshProject`. */
+  runLua: (device: number, code: string) =>
+    action<{ status: "sent"; reply: string[] } | Outcome>("send_command", { device, command: "LUA_COMMANDS", params: [{ name: "COMMANDS", type: "STRING", value: code }] }),
+  /** Re-read the project from Director (Lua runs don't); fires `project-changed`. */
+  refreshProject: () => action<{ project: string; items: number }>("refresh_project", {}),
   /** What Composer's own editor for a built-in agent shows (Scheduler, Advanced Lighting…). */
   agentView: (id: number) => action<AgentView>("agent_view", { id }),
   /** The built-in agents openComposer knows, with the item id of each the project has. */
@@ -198,6 +210,15 @@ export const api = {
   setRoomWallpaper: (room: number, wallpaper: string | null) => action<Outcome>("set_room_wallpaper", { room, wallpaper }),
   addWallpaper: (name: string, data: string, room?: number) => action<Outcome>("add_wallpaper", { name, data, room }),
   removeWallpaper: (name: string) => action<Outcome>("remove_wallpaper", { name }),
+  /** Copy a room's navigator menus to other rooms (rooms, floors… or the project), as one approval. */
+  copyRoomNavigator: (room: number, rooms: number[], lists: string[], order: boolean) =>
+    action<CopyOutcome>("copy_room_navigator", { room, rooms, lists, order }),
+  /** Have every navigator load its configuration again; approved like a change. */
+  refreshNavigators: () => action<Outcome>("refresh_navigators", {}),
+  /** The navigators' favorites in order, all rooms or one. */
+  favorites: (room?: number) => action<Favorites>("favorites", { room }),
+  /** The Custom Buttons agent and what openComposer can read of it. */
+  customButtons: () => action<CustomButtons>("custom_buttons", {}),
   /** A device's variables right now (power, level, input…). */
   deviceState: (device: number) => action<DeviceState>("device_state", { device }),
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */

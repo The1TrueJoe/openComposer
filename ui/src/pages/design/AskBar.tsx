@@ -17,6 +17,7 @@ import { cx, useBackendEvent } from "../../lib/ui";
 
 const TAB_LABEL: Record<InspectorTab, string> = {
   properties: "Properties", navigator: "Navigator", channels: "Channels", connections: "Connections", network: "Network", variables: "Variables", events: "Events",
+  documentation: "Documentation", lua: "Lua",
 };
 
 // The Design conversation, for as long as the app runs: every question asked from this bar

@@ -258,7 +258,8 @@ pub struct UiShowArgs {
     /// Select this item in the project tree (opens Design).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<u32>,
-    /// Inspector tab: properties, navigator (rooms), channels (tuners), connections, network, variables or events.
+    /// Inspector tab: properties, navigator (rooms), channels (tuners), connections, network, variables,
+    /// events, documentation (the driver's own) or lua (its output and console).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<String>,
     /// Open the approvals drawer.
@@ -563,8 +564,10 @@ pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Va
                 if let Value::Object(m) = &mut v {
                     m.insert("source".into(), json!("openc4drivers"));
                     m.insert("install_from".into(), json!(format!("registry:{}", d.id)));
-                    if let Some(u) = d.repo_url() {
-                        m.insert("repo_url".into(), json!(u));
+                    if let Some(l) = d.links() {
+                        m.insert("repo_url".into(), json!(l.repo_url));
+                        m.insert("issues_url".into(), json!(l.issues_url));
+                        m.insert("releases_url".into(), json!(l.releases_url));
                     }
                 }
                 merged.push(v);
@@ -594,8 +597,10 @@ pub async fn registry_driver(app: &Arc<App>, a: RegistryDriverArgs) -> AppResult
     let det = c4::registry::detail(&app.http, &a.id).await.map_err(|e| AppError::Other(e.to_string()))?;
     let mut v = serde_json::to_value(&det).unwrap_or_default();
     if let Value::Object(m) = &mut v {
-        if let Some(u) = det.repo_url() {
-            m.insert("repo_url".into(), json!(u));
+        if let Some(l) = det.links() {
+            m.insert("repo_url".into(), json!(l.repo_url));
+            m.insert("issues_url".into(), json!(l.issues_url));
+            m.insert("releases_url".into(), json!(l.releases_url));
         }
         m.insert("install_from".into(), json!(format!("registry:{}", det.id)));
     }
@@ -1303,6 +1308,9 @@ pub struct LuaOutputArgs {
     /// Only lines containing this text (any case).
     #[serde(default)]
     pub contains: Option<String>,
+    /// Only lines after this `seq` (the `last_seq` of an earlier answer), to follow the output.
+    #[serde(default)]
+    pub after: Option<u64>,
 }
 
 /// What a driver printed (the Lua tab in Composer): lines buffered since openComposer connected
@@ -1311,11 +1319,18 @@ pub async fn lua_output(app: &Arc<App>, a: LuaOutputArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     // Waiting is opt-in: a long default blocks the UI and outlasts some MCP clients' timeouts.
     let secs = a.seconds.unwrap_or(0).min(60);
-    let lines = s.director.lua_output(a.iddevice, std::time::Duration::from_secs(secs), a.contains.as_deref()).await;
+    // Marked before reading: a line that lands after the read is newer than this and than every
+    // line returned, so following with `after: last_seq` never skips it.
+    let before = s.director.lua.mark();
+    let mut lines = s.director.lua_output(a.iddevice, std::time::Duration::from_secs(secs), a.contains.as_deref()).await;
+    if let Some(after) = a.after {
+        lines.retain(|(l, _)| l.seq > after);
+    }
+    let last_seq = lines.iter().map(|(l, _)| l.seq).max().unwrap_or(0).max(before);
     let new = lines.iter().filter(|(_, n)| *n).count();
-    let out: Vec<Value> = lines.iter().map(|(l, n)| json!({ "time": l.time, "text": l.text, "new": n })).collect();
-    let mut r = json!({ "iddevice": a.iddevice, "waited_seconds": secs, "new_lines": new, "lines": out });
-    if out.is_empty() {
+    let out: Vec<Value> = lines.iter().map(|(l, n)| json!({ "seq": l.seq, "time": l.time, "text": l.text, "new": n })).collect();
+    let mut r = json!({ "iddevice": a.iddevice, "waited_seconds": secs, "new_lines": new, "last_seq": last_seq, "lines": out });
+    if out.is_empty() && a.after.is_none() {
         // The usual reason: most drivers only print with their debug property on.
         r["hint"] = json!("Nothing printed since openComposer connected. Most drivers only print with their Debug Mode \
             (or Debug Level) property turned on; set it, make the driver do something, then ask again.");
@@ -2378,28 +2393,42 @@ pub struct CommandArgs {
     pub watch_devices: Vec<u32>,
 }
 
-/// Send a command to a device right now (Composer's device control). It acts on real
-/// equipment: from the app's own controls it is sent at once; from an assistant it is an
-/// approval like any other change. Refused on read-only Directors either way.
+/// Send a command to a device right now (Composer's device control). Commands operate
+/// equipment, like a remote, and change nothing in the project, so they are sent at once from
+/// any source (the activity log records who sent what). The exception is `LUA_COMMANDS`, which
+/// runs code inside the driver: on an Approve Director it waits for an approval card, whoever
+/// sends it (the app's Lua console too); Auto and Bypass run it at once. Refused on read-only
+/// Directors either way.
 pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppResult<Value> {
     let saved = app.resolve_director(a.director.as_deref())?;
     app.ensure_writable(&saved)?;
-    // Commands operate equipment, like a remote; they change nothing in the project, so they
-    // run straight away from any source (the activity log records who sent what). A read-only
-    // Director still refuses them above.
-    let _ = source;
     let watch = std::time::Duration::from_secs(a.watch_seconds.unwrap_or(0).min(60));
     let mut devices = if a.watch_devices.is_empty() { vec![a.device] } else { a.watch_devices };
     devices.sort_unstable();
     devices.dedup();
+    let lua = is_lua(&a.command);
     let op = Op::SendCommand { device: a.device, command: a.command, params: a.params };
     let s = app.session(Some(&saved.id)).await?;
     // Marked before sending, so what the command sets off is told apart from what came before.
     let (lua_mark, variable_mark) = (s.director.lua.mark(), s.director.variables.mark());
-    let sent = std::time::Instant::now();
-    let r = op.apply(&s.director, None).await?;
-    let reply_ms = sent.elapsed().as_millis();
-    let mut out = json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4::director::reply_json(n)).collect::<Vec<_>>() });
+    let (mut out, sent, reply_ms) = if lua {
+        let r = approvals::propose_command(app, Some(&saved.id), op, Some("Run Lua in the driver".into()), source).await?;
+        if r.status != Status::Applied {
+            return Ok(outcome(&r));
+        }
+        let notes: Vec<Value> = r.applied.iter().flat_map(|x| x.notes.iter()).map(|n| c4::director::reply_json(n)).collect();
+        // The project isn't re-read after Lua (it would make every run take seconds); a run
+        // that called C4 setters can ask for that with refresh_project.
+        let out = json!({ "status": "sent", "reply": notes, "approval_id": r.id,
+            "note": "The project wasn't re-read. If this Lua changed it (C4:Set… and the like), call refresh_project." });
+        // Timed from the decision: the wait for a click isn't the driver's.
+        (out, std::time::Instant::now(), None)
+    } else {
+        let sent = std::time::Instant::now();
+        let r = op.apply(&s.director, None).await?;
+        let reply_ms = sent.elapsed().as_millis();
+        (json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4::director::reply_json(n)).collect::<Vec<_>>() }), sent, Some(reply_ms))
+    };
     if watch.is_zero() {
         return Ok(out);
     }
@@ -2418,7 +2447,9 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
         }
     }
     timeline.sort_by_key(|(at, _)| *at);
-    out["reply_ms"] = json!(reply_ms);
+    if let Some(ms) = reply_ms {
+        out["reply_ms"] = json!(ms);
+    }
     out["watched_seconds"] = json!(watch.as_secs());
     out["watched_devices"] = json!(devices);
     out["timeline"] = Value::Array(timeline.into_iter().map(|(_, e)| e).collect());
@@ -2428,6 +2459,22 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
             A proxy ignores a command or param name it doesn't know, without an error, so check the names too.");
     }
     Ok(out)
+}
+
+/// Whether a command runs Lua in the driver (Composer's Lua tab sends this).
+fn is_lua(command: &str) -> bool {
+    command.trim().eq_ignore_ascii_case("LUA_COMMANDS")
+}
+
+#[cfg(test)]
+mod lua_gate_tests {
+    #[test]
+    fn only_lua_commands_are_gated() {
+        assert!(super::is_lua("LUA_COMMANDS"));
+        assert!(super::is_lua(" lua_commands "));
+        assert!(!super::is_lua("ON"));
+        assert!(!super::is_lua("LUA_OUTPUT"));
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -2540,7 +2587,8 @@ pub async fn media_sources(app: &Arc<App>, a: MediaArgs) -> AppResult<Value> {
 }
 
 /// What a room's navigators show and hide, menu by menu (Watch, Listen, Lights, Comfort,
-/// Security, Cameras…), from the project. Change one with the `set_room_visibility` op.
+/// Security, Cameras…), from the project, each menu in the order navigators list it. Change one
+/// with the `set_room_visibility` op; `copy_room_navigator` copies a room's menus to others.
 pub async fn room_navigator(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
@@ -2743,15 +2791,6 @@ pub async fn room_live_menus(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     Ok(json!({ "room": a.id, "menus": c4_webapi::room_menus(&ui, a.id) }))
 }
 
-/// Saved favorites from the controller (a user's pinned stations/menus — e.g. TuneIn favorites).
-/// Each has a `path` that is a menu or a `/rooms/:r/items/:i` pin. Read-only.
-pub async fn favorites(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
-    let s = app.session(a.director.as_deref()).await?;
-    let b = app.broker(&s).await?;
-    let favs = b.favorites().await.map_err(|e| AppError::Other(e.to_string()))?;
-    Ok(json!({ "favorites": favs }))
-}
-
 /// A room's live state over the REST API — now-playing and the selected source (the variable
 /// bus `GET /api/v1/items/:id/variables`). Pass the room id. Read-only.
 pub async fn now_playing(app: &Arc<App>, a: MediaArgs) -> AppResult<Value> {
@@ -2777,6 +2816,16 @@ pub async fn agent_view(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     crate::agent_views::view(&s.director, &snap.project, &snap.agents, &cat, a.id).await
 }
 
+/// Re-read the project from Director now (after something outside openComposer may have
+/// changed it, such as Lua run in a driver) and tell the window. Read-only.
+pub async fn refresh_project(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    s.invalidate().await;
+    let snap = s.snapshot(true).await?;
+    app.emit("project-changed", json!({ "director": s.id }));
+    Ok(json!({ "project": snap.project.name, "items": snap.project.items.len() }))
+}
+
 /// Control4's built-in agents openComposer knows, and which of them the project has (`id`),
 /// for adding a missing one with `add_agent`.
 pub async fn agent_catalog(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
@@ -2799,6 +2848,67 @@ pub async fn agent_catalog(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
 /// The web tabs a device's driver declares, as URLs to open in the app (see `webui`).
 pub async fn driver_tabs(app: &Arc<App>, a: TabsArgs) -> AppResult<Value> {
     crate::webui::tabs(app, a.director.as_deref(), a.device).await
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DriverDocsArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The device whose driver to read; a proxy reads its device's driver.
+    pub device: u32,
+    /// Also return the pictures the page shows, as data URLs by package path, and a PDF page as
+    /// base64 in `pdf` (large; the app's Documentation tab asks for them).
+    #[serde(default)]
+    pub images: bool,
+}
+
+/// The installed driver's own documentation, read from its file (the controller's copy, else
+/// the driver library), plus its GitHub pages when it comes from Open C4 Drivers. HTML and
+/// Markdown come back as the driver wrote them; RTF as simple HTML.
+pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let mut item = snap.project.item(a.device).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.device)))?;
+    if item.kind == c4::model::ItemKind::Proxy {
+        if let Some(dev) = item.parent.and_then(|p| snap.project.item(p)) {
+            item = dev;
+        }
+    }
+    let file = item.driver.clone().filter(|f| !f.is_empty()).ok_or_else(|| AppError::Other(format!("{} has no driver file", item.name)))?;
+    let (device, name) = (item.id, item.name.clone());
+    // The registry lookup is a small static file; it runs beside the package download.
+    let (pkg, listing) = tokio::join!(crate::webui::driver_package(app, &s.id, &file), c4::registry::by_filename(&app.http, &file));
+    let mut out = json!({ "device": device, "name": name, "driver": file, "documentation": null });
+    if let Ok(Some(l)) = &listing {
+        let links = l.links();
+        out["registry"] = json!({
+            "id": l.id, "name": l.name, "owner": l.owner, "tag": l.tag,
+            "repo_url": links.as_ref().map(|x| &x.repo_url),
+            "issues_url": links.as_ref().map(|x| &x.issues_url),
+            "releases_url": links.as_ref().map(|x| &x.releases_url),
+        });
+    }
+    let Some(pkg) = pkg else {
+        out["hint"] = json!(format!("{file} couldn't be read: not on the controller's web API and not in the driver library. Import the file into the library to read its documentation."));
+        return Ok(out);
+    };
+    let Some(d) = c4::driver_docs::read(&file, &pkg, a.images) else {
+        out["hint"] = json!(format!("{file} has no documentation in it."));
+        return Ok(out);
+    };
+    let mut doc = serde_json::to_value(&d).map_err(|e| AppError::Other(e.to_string()))?;
+    if a.images {
+        use base64::Engine;
+        let b64 = &base64::engine::general_purpose::STANDARD;
+        let imgs: serde_json::Map<String, Value> =
+            d.images.iter().map(|i| (i.path.clone(), json!(format!("data:{};base64,{}", i.mime, b64.encode(&i.bytes))))).collect();
+        doc["images"] = Value::Object(imgs);
+        if let Some(pdf) = &d.pdf {
+            doc["pdf"] = json!(b64.encode(pdf));
+        }
+    }
+    out["documentation"] = doc;
+    Ok(out)
 }
 
 #[cfg(test)]

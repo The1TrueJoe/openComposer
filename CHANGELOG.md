@@ -21,6 +21,14 @@ What changed in each openComposer release. Every release gets a section here bef
 - Settings > Automation server exports the certificate and key for the server.
 - Assistants can check which of a controller's services answer over a VPN, tunnel or port forward to its site (Director, the web API and the system manager) before connecting, and get told what won't work if a port isn't forwarded.
 
+### Navigators
+- Apply a room's menus to other rooms: pick the menus and the rooms (or whole floors), and every device both rooms list is shown or hidden there as it is in this room, in one approval.
+- Refresh navigators from a room's Navigator tab, so touch screens, remotes, on-screen menus and apps pick up changes at once.
+- See the order each menu lists its devices in, and arrange it. openComposer can't save a new order yet, so make that change in Composer for now.
+- See each room's favorites (devices, menus, wake up and good night, lighting scenes) in order, and arrange, add and remove them. Saving them is not possible yet either.
+- Custom buttons: see whether the project has the Custom Buttons agent and draft a menu of up to six buttons for a room or every room. Adding, changing and removing menus waits on the same capture.
+- Assistants get copy_room_navigator, refresh_navigators and custom_buttons, and favorites now lists each favorite's name, room and device.
+
 ### Backups
 - Backups are now full backups: besides the project and driver files they hold the media database, the identity database, the controller's images (cover art) and announcement sounds, and your custom wallpapers. The databases and images are copied over SSH, so they need openComposer's key from taking over the controller (or, on OS 4.1 and older, the controller's own root login). The backup list shows what each one holds, and a backup that left something out says why.
 - Loading a backup puts your custom wallpapers back in the same approval. The media and identity databases, images and announcements stay in the file for now; the result lists them.
@@ -30,6 +38,10 @@ What changed in each openComposer release. Every release gets a section here bef
 - Settings > Driver updates can check on a schedule (every day, week or 30 days) and propose the updates; on a Director set to apply writes at once they are applied. Off unless you turn it on. The server takes `OC_DRIVER_UPDATES` (hours between checks).
 - Assistants can do the same with the new check_driver_updates and update_drivers tools.
 - Driver search labels results from the Open C4 Drivers registry as "registry" instead of "online", and adding one installs it from the registry. The count of matches is right again.
+- A device's new Documentation tab shows its driver's own documentation, read from the driver file (HTML, Markdown, RTF or PDF, with its pictures). For a driver from Open C4 Drivers it links the driver's code, issues page and releases.
+- A device's new Lua tab follows what its driver prints, live, with filter, pause, clear and copy, a switch for the driver's Debug Mode, and a console that runs Lua in the driver. A run doesn't re-read the project, so it answers at once; when the Lua may have changed the project, Refresh project re-reads it.
+- Running Lua now needs your approval on a controller in Approve mode, from the Lua tab or an assistant alike. Auto and Bypass run it at once. Other device commands still go straight through.
+- Assistants can read a driver's documentation with the new driver_docs tool, re-read the project after Lua with refresh_project, follow Lua output with `after`, and get each Open C4 Drivers result's repository, issues and releases links. They are told to look in Open C4 Drivers first, then Control4's database, and otherwise help write a driver, and where the DriverWorks documentation is.
 
 ### Programming
 - Change a line in place: a command's values, what an If or While tests, a delay's length or a comment's text. Press the pencil on the line, double-click it or press Enter. What's inside an If or While stays inside it.
