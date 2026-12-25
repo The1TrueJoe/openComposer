@@ -10,7 +10,7 @@ license-file = "LICENSE"
 
 # One pin for the c4soap library, so every crate shares its `Identity` type.
 [workspace.dependencies]
-control4-soap = { git = "https://github.com/The1TrueJoe/control4-soap", rev = "c815176" }
+control4-soap = { git = "https://github.com/The1TrueJoe/control4-soap", rev = "1be8182" }
 
 # Keep the build's disk footprint small (we don't debug the binary and don't need fast rebuilds):
 # no debug symbols in dev artifacts — which are the bulk of target/ — and no incremental-compile

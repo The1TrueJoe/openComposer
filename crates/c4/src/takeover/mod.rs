@@ -14,7 +14,7 @@
 //!     carries the version policy and the parts that are pure and testable offline.
 //!
 //! What this module is **not**: it does not itself write to a controller. The actual
-//! swap + reboot is a `crate::ops::Op` proposed through `app`'s approval flow, against a
+//! swap + reboot is an op the app proposes through its approval flow, against a
 //! controller the owner has explicitly OK'd — never automatically, and never against the
 //! read-only EA-1 unless the owner says so. Everything here is either a pure transform
 //! (chain merge, password derivation) or a transport the caller drives deliberately.

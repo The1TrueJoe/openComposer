@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 
-use crate::soap::web_tls_config_seen;
+use control4_soap::soap::web_tls_config_seen;
 
 /// Control4's fixed Composer application key for the account sign-in. Not a secret of the
 /// owner's — it identifies the client to the controller's auth endpoint.

@@ -167,8 +167,10 @@ pub fn section(xml: &str, tag: &str) -> Option<String> {
     Some(unescape(&xml[start..end]))
 }
 
+/// Entities decoded, numeric ones too (`&#60;`). Text that isn't valid escaped XML (a bare `&`)
+/// comes back as sent.
 fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    quick_xml::escape::unescape(s).map_or_else(|_| s.to_string(), |t| t.into_owned())
 }
 
 pub fn parse_memory(text: &str) -> Memory {
@@ -519,6 +521,8 @@ mod tests {
     fn sections_decode_entities() {
         assert_eq!(section("<sysinfo><procs>5 root 0 SW&lt; [k]</procs></sysinfo>", "procs").as_deref(), Some("5 root 0 SW< [k]"));
         assert_eq!(section("<a>x</a>", "b"), None);
+        assert_eq!(section("<a>&#60;b&#x3e; &amp;amp;</a>", "a").as_deref(), Some("<b> &amp;"));
+        assert_eq!(section("<a>a & b</a>", "a").as_deref(), Some("a & b"));
     }
 
     #[test]

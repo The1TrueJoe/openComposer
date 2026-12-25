@@ -663,6 +663,7 @@ name = "c4-mgmt-package"
 version = "0.3.13"
 dependencies = [
  "c4",
+ "control4-soap",
  "hex",
  "md-5",
  "reqwest",
@@ -677,6 +678,7 @@ name = "c4-sysman"
 version = "0.3.13"
 dependencies = [
  "control4-soap",
+ "quick-xml",
  "rustls",
  "schemars 1.2.3",
  "serde",
@@ -684,6 +686,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "tokio-stream",
+ "tokio-util",
 ]
 
 [[package]]
@@ -951,7 +955,7 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 [[package]]
 name = "control4-soap"
 version = "0.1.0"
-source = "git+https://github.com/The1TrueJoe/control4-soap?rev=c815176#c8151765b3445d2d73a58e3ad06ffdb622c0c727"
+source = "git+https://github.com/The1TrueJoe/control4-soap?rev=1be8182#1be8182d3af47feed0d74868b98c200bc9eedb63"
 dependencies = [
  "hex",
  "rand_core 0.6.4",
