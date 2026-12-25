@@ -618,7 +618,7 @@ impl Op {
                 format!("Add to {} programming: “{}”", n(*device), crate::program::render(&shown, variable.device, p))
             }
             Op::MoveCode { device, event, id, .. } => format!("Move “{}” in {} programming", code_text(p, *device, *event, *id), n(*device)),
-            Op::EditCode { device, event, id, line } => {
+            Op::EditCode { device, event, id, line, .. } => {
                 let (_, target, display, _) = line.parts();
                 format!("Change “{}” to “{}” in {} programming", code_text(p, *device, *event, *id), crate::program::render(&display, target, p), n(*device))
             }
