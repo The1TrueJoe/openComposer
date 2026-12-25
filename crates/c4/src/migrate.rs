@@ -450,9 +450,17 @@ pub fn swap_basis(p: &Project, old: u32, new: u32, old_model: &ModelDef, new_mod
     let mut cat = Catalog::default();
     let info = |id: u32, m: &ModelDef, conns: Vec<ConnectionDef>| DeviceInfo { id, connections: conns, driver_name: m.name.clone(), ..Default::default() };
     cat.devices.insert(old, info(old, old_model, old_model.connections.clone()));
-    let av: Vec<ConnectionDef> = old_model.connections.iter().filter(|c| matches!(c.conn_type, 5..=7)).cloned().collect();
-    for proxy in controller_proxies(p, old) {
-        cat.devices.insert(proxy, info(proxy, old_model, av.clone()));
+    let av = |m: &ModelDef| -> Vec<ConnectionDef> { m.connections.iter().filter(|c| matches!(c.conn_type, 5..=7)).cloned().collect() };
+    // The new device gets its own controller proxies, as Director adds them, so a connection
+    // repeated on device and proxy matches on both sides.
+    for (i, proxy) in controller_proxies(p, old).into_iter().enumerate() {
+        cat.devices.insert(proxy, info(proxy, old_model, av(old_model)));
+        let np = new + 1 + i as u32;
+        q.items.insert(np, Item { id: np, name: p.name_of(proxy), kind: ItemKind::Proxy, parent: Some(new), children: vec![], driver: Some(CONTROLLER_PROXY.into()), properties: Default::default() });
+        if let Some(n) = q.items.get_mut(&new) {
+            n.children.push(np);
+        }
+        cat.devices.insert(np, info(np, new_model, av(new_model)));
     }
     cat.devices.insert(new, info(new, new_model, new_model.connections.clone()));
     (q, cat)
@@ -476,9 +484,7 @@ pub fn swap_overrides(p: &Project, old: u32, new: u32, ports: &BTreeMap<u32, Opt
 
 /// Turn a swap plan into the person's port list.
 pub fn port_moves(plan: &swap::SwapPlan, new_model: &ModelDef) -> Vec<PortMove> {
-    plan.mappings
-        .iter()
-        .map(|m| {
+    let all = plan.mappings.iter().map(|m| {
             let def = ConnectionDef { id: m.from.id, name: m.from.name.clone(), consumer: m.from.consumer, conn_type: m.from.conn_type, classes: m.from.classes.clone() };
             let kind = port_kind(&def);
             let options: Vec<PortOption> = new_model
@@ -508,8 +514,21 @@ pub fn port_moves(plan: &swap::SwapPlan, new_model: &ModelDef) -> Vec<PortMove> 
                 suggestion,
                 options,
             }
-        })
-        .collect()
+        });
+    // A port repeated on the device and its proxy is one row: a choice applies to both.
+    let mut out: Vec<PortMove> = Vec::new();
+    for m in all {
+        match out.iter_mut().find(|o| o.from_id == m.from_id) {
+            Some(o) => {
+                o.links.extend(m.links);
+                if o.to_id.is_none() && m.to_id.is_some() {
+                    (o.to_id, o.to_name, o.status, o.reason, o.suggestion) = (m.to_id, m.to_name, m.status, m.reason, m.suggestion);
+                }
+            }
+            None => out.push(m),
+        }
+    }
+    out
 }
 
 /// Plan the move. Never fails: what stops it goes in `refused`.
