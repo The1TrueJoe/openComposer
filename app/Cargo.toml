@@ -27,6 +27,8 @@ base64 = "0.23.1"
 c4 = { version = "0.3.13", path = "../crates/c4" }
 chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["serde"] }
+# Report tables as CSV (reports/doc.rs).
+csv = "1.4"
 directories = "6.0.0"
 futures-util = "0.3.34"
 # Sidecar detection enumerates this machine's network interfaces to spot Composer's

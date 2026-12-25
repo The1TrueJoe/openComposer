@@ -3,7 +3,7 @@ import type {
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
-  ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
+  Report, ReportKind, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 
@@ -198,6 +198,17 @@ export const api = {
    *  only ever resolves in the browser fixture. */
   installUpdate: () => call<void>("install_update"),
   setAutoUpdate: (enabled: boolean) => call<void>("set_auto_update", { enabled }),
+  /** A report as data, to render and print. */
+  report: (kind: ReportKind) => action<{ report: Report }>("project_report", { kind, format: "json" }).then((r) => r.report),
+  /** Save one of a report's tables as CSV at `path`. */
+  saveReportCsv: (kind: ReportKind, table: string, path: string) =>
+    action<{ rows: number; path: string }>("project_report", { kind, format: "csv", table, path }),
+  /** Save a report as Markdown at `path`. */
+  saveReportMarkdown: (kind: ReportKind, path: string) => action<{ path: string }>("project_report", { kind, format: "markdown", path }),
+  setReportBranding: (dealer: string, contact: string, logoPath: string | null, clearLogo = false) =>
+    call<void>("set_report_branding", { dealer, contact, logoPath, clearLogo }),
+  /** The system print dialog for the window (it offers Save as PDF). */
+  printWindow: () => (isMock ? Promise.resolve(window.print()) : call<void>("print_window")),
   /** Stop offering this version at launch; `null` offers every version again. */
   skipUpdate: (version: string | null) => call<void>("skip_update", { version }),
   /** The notes since the version that ran last, once after an update (until dismissed). */

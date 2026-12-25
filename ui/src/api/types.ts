@@ -26,6 +26,55 @@ export interface Config {
   mcp: { port: number; lan: boolean; token: string };
   agent: { provider: Provider; claude_path: string | null; codex_path: string | null; model: string | null };
   updates: { auto_check: boolean; skipped?: string | null };
+  /** The header on reports (absent in configs from before reports). */
+  reports?: ReportBranding;
+}
+
+// ---- reports (app/src/reports) --------------------------------------------------------------
+
+export interface ReportBranding {
+  dealer: string;
+  contact: string;
+  /** A data: URL. */
+  logo: string | null;
+}
+
+export type ReportKind = "connections" | "programming" | "lighting" | "system";
+
+export interface ReportFact { label: string; value: string }
+
+export interface ReportTable {
+  id: string;
+  title: string;
+  columns: { name: string; color?: boolean }[];
+  rows: string[][];
+  /** Rows sharing this column's value are shown under it as a heading. */
+  group_by?: number;
+  empty: string;
+}
+
+export interface ReportScript {
+  title: string;
+  subtitle?: string;
+  lines: { depth: number; text: string; enabled: boolean }[];
+}
+
+export type ReportBlock =
+  | ({ type: "table" } & ReportTable)
+  | ({ type: "script" } & ReportScript)
+  | { type: "facts"; facts: ReportFact[] };
+
+export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[] }
+
+export interface Report {
+  kind: ReportKind;
+  title: string;
+  subject: string;
+  generated: string;
+  branding: { dealer: string | null; contact: string | null; logo: string | null };
+  facts: ReportFact[];
+  sections: ReportSection[];
+  notes: string[];
 }
 
 // ---- self-update (app/src/updates.rs) -------------------------------------------------------

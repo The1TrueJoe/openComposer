@@ -306,6 +306,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "os_updates" => actions::os_updates(app, self::args(a)?).await,
         "start_os_update" => actions::start_os_update(app, req(a)?, UI_SOURCE).await,
         "log_level" => actions::log_level(app, self::args(a)?, UI_SOURCE).await,
+        "project_report" => crate::reports::project_report(app, req(a)?).await,
         "controller_system" => crate::system::controller_system(app, self::args(a)?).await,
         "controller_action" => crate::system::controller_action(app, req(a)?, UI_SOURCE).await,
         "controller_net_test" => crate::system::controller_net_test(app, self::args(a)?).await,
@@ -569,6 +570,56 @@ pub async fn install_update(handle: tauri::AppHandle) -> R<()> {
 #[tauri::command]
 pub async fn set_auto_update(app: S<'_>, enabled: bool) -> R<()> {
     app.update_config(|c| c.updates.auto_check = enabled).map(|_| ()).map_err(err)
+}
+
+/// The header on reports: dealer name, a contact line and a logo. `logo_path` replaces the logo
+/// with that image file; `clear_logo` removes it.
+#[tauri::command]
+pub async fn set_report_branding(app: S<'_>, dealer: String, contact: String, logo_path: Option<String>, clear_logo: bool) -> R<()> {
+    let logo = match logo_path {
+        Some(path) => Some(logo_data_url(&path)?),
+        None => None,
+    };
+    app.update_config(|c| {
+        c.reports.dealer = dealer.trim().into();
+        c.reports.contact = contact.trim().into();
+        if clear_logo {
+            c.reports.logo = None;
+        }
+        if logo.is_some() {
+            c.reports.logo = logo;
+        }
+    })
+    .map(|_| ())
+    .map_err(err)
+}
+
+/// A logo kept in the config as a `data:` URL, so a report renders and prints with no file.
+fn logo_data_url(path: &str) -> R<String> {
+    const MAX: u64 = 512 * 1024;
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => return Err("Use a PNG, JPEG, SVG, WebP or GIF image for the logo.".into()),
+    };
+    let size = std::fs::metadata(path).map_err(|e| format!("couldn't read {path}: {e}"))?.len();
+    if size > MAX {
+        return Err(format!("That image is {} KB; use one under {} KB.", size / 1024, MAX / 1024));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("couldn't read {path}: {e}"))?;
+    use base64::Engine;
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// Print the window (the Reports page lays itself out for paper). The system print dialog
+/// offers Save as PDF; WebKit on macOS ignores `window.print()`, so it goes through Tauri.
+#[tauri::command]
+pub async fn print_window(window: tauri::WebviewWindow) -> R<()> {
+    window.print().map_err(err)
 }
 
 /// Don't offer this version at launch again (`None` offers everything again). Settings still

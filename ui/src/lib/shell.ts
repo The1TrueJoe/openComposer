@@ -2,7 +2,7 @@
 
 import type { AddDriverArgs, AppStatus, Approval, DirectorInfo, KindLabel, Op, Outcome, SavedDirector } from "../api";
 
-export type View = "design" | "network" | "system" | "programming" | "agent" | "backups" | "activity" | "settings";
+export type View = "design" | "network" | "system" | "programming" | "agent" | "backups" | "reports" | "activity" | "settings";
 
 export const INSPECTOR_TABS = ["properties", "navigator", "connections", "network", "variables", "events"] as const;
 export type InspectorTab = (typeof INSPECTOR_TABS)[number];
