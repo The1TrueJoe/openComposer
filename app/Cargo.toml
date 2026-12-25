@@ -23,6 +23,8 @@ keyring = "4.2.0"
 md5 = "0.8.1"
 p12-keystore = "0.4.1"
 rand = "0.10.3"
+# Taking names, addresses and keys out of bug reports (bugreport.rs).
+regex = "1.13.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.6.0", features = ["server", "transport-streamable-http-server", "macros", "schemars"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
