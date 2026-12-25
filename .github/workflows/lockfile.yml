@@ -1,0 +1,33 @@
+# Refresh a lockfile after a dependency edit, on a runner: no npm install on the
+# maintainer's machine. Run it on the branch; it commits the new lockfile there.
+name: refresh lockfile
+
+on:
+  workflow_dispatch:
+    inputs:
+      dir:
+        description: Folder with the package.json (ui or site)
+        default: ui
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve
+        working-directory: ${{ inputs.dir }}
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit
+        run: |
+          git diff --quiet && { echo "lockfile already current"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Refresh ${{ inputs.dir }}/package-lock.json"
+          git push
