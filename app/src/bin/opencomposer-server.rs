@@ -4,6 +4,8 @@
 //!   opencomposer-server            serve (the default)
 //!   opencomposer-server check      read the identity and sites file, print the sites, exit
 //!   opencomposer-server health     exit 0 if the MCP port answers (for a container healthcheck)
+//!   opencomposer-server relay-init <public host[:port]>
+//!                                  set up openComposer's own relay in OC_RELAY_DIR, exit
 //!   opencomposer-server version
 //!
 //! Environment (each secret also takes a `_FILE` form, for Docker/Kubernetes secrets):
@@ -18,6 +20,7 @@
 //!   OC_DRIVER_UPDATES   hours between scheduled driver update checks (applied on bypass and
 //!                       auto sites, proposed on approve ones); "off" or 0 turns them off
 //!                       (the default)
+//!   OC_RELAY_DIR        openComposer's relay folder (default $OPENCOMPOSER_DATA/relay)
 //!
 //! See site/src/pages/docs/server.md for setup.
 
@@ -142,6 +145,21 @@ async fn health() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `relay-init <public host[:port]>`: write openComposer's relay folder (CA, server keys,
+/// server.conf) for the relay container to mount. Local files only.
+fn relay_init() -> anyhow::Result<()> {
+    let Some(host) = std::env::args().nth(2) else {
+        bail!("usage: opencomposer-server relay-init <public host or address>[:port]  (where controllers will dial the relay)");
+    };
+    let endpoint = c4::relay::Endpoint::parse(&host)?;
+    let paths = config::Paths::resolve()?;
+    let dir = opencomposer::relay::dir_for(&paths);
+    let out = opencomposer::relay::init(&dir, &endpoint).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    println!("{}", out["note"].as_str().unwrap_or_default());
+    println!("relay folder: {}", dir.display());
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "serve".into());
@@ -151,8 +169,9 @@ async fn main() -> anyhow::Result<()> {
             return Ok(());
         }
         "health" => return health().await,
+        "relay-init" => return relay_init(),
         "serve" | "check" => {}
-        other => bail!("unknown command \"{other}\": use serve, check, health or version"),
+        other => bail!("unknown command \"{other}\": use serve, check, health, relay-init or version"),
     }
 
     let paths = config::Paths::resolve()?;

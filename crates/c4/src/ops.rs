@@ -448,6 +448,14 @@ pub enum Op {
     /// starts at boot, set the clock or zone, or restart the controller (see
     /// [`c4_sysman::SysmanAction`]). Changes no project data, so it takes no restore point.
     ControllerAction { action: c4_sysman::SysmanAction },
+    /// Enrol the controller in openComposer's own relay at `relay` (`host:port`, see
+    /// [`crate::relay`]): install a separate OpenVPN client on it, over the takeover SSH login,
+    /// that keeps a tunnel open to the dealer's relay. Never touches Control4's remote access.
+    /// Changes no project data.
+    RelayEnrol { relay: String },
+    /// Take the controller out of openComposer's relay: remove its OpenVPN client and shut its
+    /// certificate out at the relay. Changes no project data.
+    RelayUnenrol,
     /// Manage the Zigbee mesh (permit-join, remove a node, flash an access point). Changes
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`c4_zigbee::control`].
@@ -620,6 +628,8 @@ impl Op {
                 | Op::CancelOsUpdate { .. }
                 | Op::SetLogLevel { .. }
                 | Op::ControllerAction { .. }
+                | Op::RelayEnrol { .. }
+                | Op::RelayUnenrol
                 | Op::RemoveDriverFile { .. }
                 | Op::AddWallpaper { .. }
                 | Op::RemoveWallpaper { .. }
@@ -826,6 +836,10 @@ impl Op {
             Op::LoadProject { label, .. } => format!("Replace the whole project with {label}"),
             Op::SetLogLevel { logger, level } => format!("Set the controller's {logger} log level to {level}"),
             Op::ControllerAction { action } => action.describe(),
+            Op::RelayEnrol { relay } => {
+                format!("Enrol the controller in openComposer's relay at {relay}: it keeps its own tunnel open to it")
+            }
+            Op::RelayUnenrol => "Take the controller out of openComposer's relay".to_string(),
         }
     }
 
@@ -1278,6 +1292,10 @@ impl Op {
                 c4_sysman::check_logger(logger).and_then(|_| c4_sysman::check_level(level)).map_err(|e| OpError::BadAgentChange(e.to_string()))?
             }
             Op::ControllerAction { action } => action.validate().map_err(OpError::BadAgentChange)?,
+            Op::RelayEnrol { relay } => {
+                crate::relay::Endpoint::parse(relay).map_err(|e| OpError::BadAgentChange(e.to_string()))?;
+            }
+            Op::RelayUnenrol => {}
             Op::AddWallpaper { name, .. } | Op::RemoveWallpaper { name } => {
                 if !is_wallpaper_name(name) {
                     return Err(OpError::BadWallpaper(name.clone()));
@@ -1535,6 +1553,8 @@ impl Op {
             Op::StartOsUpdate { .. } => vec![],
             // Not Director's: the app sends it to the controller's system manager.
             Op::SetLogLevel { .. } | Op::ControllerAction { .. } => vec![],
+            // Not Director's: the app installs or removes the controller side over SSH.
+            Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
             Op::LoadProject { xml, .. } => {
                 let body = xml.trim_start();
                 let body = match body.strip_prefix("<?xml") {
