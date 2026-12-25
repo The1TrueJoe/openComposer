@@ -207,8 +207,9 @@ export const api = {
   saveReportMarkdown: (kind: ReportKind, path: string) => action<{ path: string }>("project_report", { kind, format: "markdown", path }),
   setReportBranding: (dealer: string, contact: string, logoPath: string | null, clearLogo = false) =>
     call<void>("set_report_branding", { dealer, contact, logoPath, clearLogo }),
-  /** The system print dialog for the window (it offers Save as PDF). */
-  printWindow: () => (isMock ? Promise.resolve(window.print()) : call<void>("print_window")),
+  /** The system print dialog for the window (it offers Save as PDF). macOS's webview ignores
+   *  `window.print()`, so there it goes through Tauri; the other webviews print it themselves. */
+  printWindow: () => (inTauri && /Mac/.test(navigator.userAgent) ? call<void>("print_window") : Promise.resolve(window.print())),
   /** Stop offering this version at launch; `null` offers every version again. */
   skipUpdate: (version: string | null) => call<void>("skip_update", { version }),
   /** The notes since the version that ran last, once after an update (until dismissed). */

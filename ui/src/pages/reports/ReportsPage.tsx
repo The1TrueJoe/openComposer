@@ -4,7 +4,6 @@
 
 import { Cable, Code2, FileDown, FileText, Lightbulb, Printer, RefreshCw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { api, errText, type ReportKind, type ReportTable } from "../../api";
 import { Tip } from "../../components/Dialogs";
@@ -14,7 +13,9 @@ import { Failure, Loading } from "../../components/shell";
 import { baseName, pickFiles, pickSavePath } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
-import { ReportView } from "./ReportView";
+import { FlowLegend, FlowSvg } from "../../components/FlowSvg";
+import { SHOWN, build, layout, owners, places } from "../../lib/flow";
+import { PrintCopy, ReportView } from "./ReportView";
 
 const KINDS: { id: ReportKind; label: string; about: string; icon: typeof Cable }[] = [
   { id: "connections", label: "Connections", about: "Every device's inputs and outputs and what each is wired to, by room, with network addresses.", icon: Cable },
@@ -28,8 +29,26 @@ const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "_").trim();
 export function ReportsPage({ shell }: { shell: Shell }) {
   const [kind, setKind] = useState<ReportKind>("connections");
   const [roomPages, setRoomPages] = useState(false);
-  const r = useLoad(() => api.report(kind), [kind, shell.rev, shell.status.config.reports]);
-  const report = r.data?.kind === kind ? r.data : null;
+  const r = useLoad(() => api.report(kind), [kind, shell.rev]);
+  // The header follows the settings as they are edited, without building the report again.
+  const b = shell.status.config.reports;
+  const report = r.data?.kind === kind
+    ? { ...r.data, branding: { dealer: b?.dealer || null, contact: b?.contact || null, logo: b?.logo ?? null } }
+    : null;
+  // The whole-house flowchart, from the same connection list and tree the Connections graph uses.
+  const chart = useLoad(async () => {
+    if (kind !== "connections") return null;
+    const [rows, tree] = await Promise.all([api.connections(), api.tree()]);
+    const g = build(rows.connections, owners(tree.tree), [], true, SHOWN);
+    return { ...g, placed: await layout(g.boxes, g.wires, places(tree.tree)) };
+  }, [kind, shell.rev]);
+  const lead = kind === "connections" && chart.data ? {
+    title: "Connection diagram",
+    intro: "Every device wired by video, audio or control, in its room, sources on the left.",
+    node: chart.data.boxes.length
+      ? <div className="r-diagram"><FlowSvg boxes={chart.data.boxes} wires={chart.data.wires} placed={chart.data.placed} label="Connection diagram" /><FlowLegend wires={chart.data.wires} /></div>
+      : <p className="r-empty">Nothing is wired by video, audio or control.</p>,
+  } : undefined;
 
   const saveCsv = async (t: ReportTable) => {
     if (!report) return;
@@ -100,15 +119,14 @@ export function ReportsPage({ shell }: { shell: Shell }) {
             {r.error && !report && <div className="pad"><Failure error={r.error} retry={r.reload} /></div>}
             {!report && !r.error && <Loading what="Building the report" />}
             {report && (
-              <div className="report-sheet">
-                <ReportView report={report} onCsv={saveCsv} roomPages={roomPages} />
+              <div className="report-sheet paper-tones">
+                <ReportView report={report} lead={lead} onCsv={saveCsv} roomPages={roomPages} />
               </div>
             )}
           </div>
         </div>
       </MainPane>
-      {/* The copy the print dialog sees: outside the app's scrolling panes, which would cut it to one page. */}
-      {report && createPortal(<div className="report-print"><ReportView report={report} roomPages={roomPages} /></div>, document.body)}
+      {report && <PrintCopy><ReportView report={report} lead={lead} roomPages={roomPages} /></PrintCopy>}
     </Panes>
   );
 }

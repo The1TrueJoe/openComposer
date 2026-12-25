@@ -6,6 +6,18 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Reports
+- A new Reports page with four reports, each laid out for paper: Connections (every device's inputs and outputs and what each is wired to, by room, with network addresses), Programming (every programmed event with its script), Lighting (loads, keypad buttons with their names and LED colours, scenes) and System (controllers, OS version, devices and drivers with versions, Zigbee and agents).
+- The Connections report opens with a flowchart of the whole house: every device wired by video, audio or control, in its room and floor, coloured by connector.
+- Print any report or save it as PDF. Each section starts on a new page, table headings repeat on every page, rows never split across pages, and you can start each room on its own page.
+- Export any table as CSV, including the keycap engraving list from the Lighting report for ordering engraved buttons, or save a whole report as Markdown.
+- Put your company name, a contact line and your logo at the top of every report. Printed pages carry a small openComposer mark in a corner.
+- Assistants can produce the same reports with the new `project_report` tool, as Markdown or CSV.
+
+### Design
+- The Connections graph's whole-project view groups devices into their rooms, and floors when there is more than one.
+- Print the Connections graph or save it as PDF from its toolbar.
+
 ### Automation
 - openComposer runs as a server too: a container image (`ghcr.io/the1truejoe/opencomposer-server`, amd64 and arm64) with the MCP server and no window, set up from a sites file and environment variables, for agents and ticketing systems to drive. The setup guide is on the website.
 - A new Bypass access mode applies every change without an approval, including undo, driver swaps and scene imports, for unattended automation. Every tool call and change is logged.

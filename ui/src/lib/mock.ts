@@ -2150,9 +2150,6 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       };
       emit("config", config);
       return null;
-    case "print_window":
-      window.print();
-      return null;
     case "get_logs":
       return [
         "2026-12-02T20:00:00.000Z  INFO openComposer: openComposer starting version=0.3.1",

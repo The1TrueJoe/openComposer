@@ -3,13 +3,14 @@
 
 import { FileDown } from "lucide-react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Report, ReportBlock, ReportFact, ReportScript, ReportTable } from "../../api";
 import { cx } from "../../lib/ui";
 
 export interface ReportViewProps {
   report: Report;
   /** A section of the UI's own before the backend's (the connection diagram). */
-  lead?: { title: string; intro?: string; node: ReactNode };
+  lead?: { title?: string; intro?: string; node: ReactNode };
   /** A CSV button beside each table title; absent in print. */
   onCsv?: (table: ReportTable) => void;
   /** Start each room (each group of a grouped table) on a new page. */
@@ -38,7 +39,7 @@ export function ReportView({ report, lead, onCsv, roomPages }: ReportViewProps) 
       {report.facts.length > 0 && <Facts facts={report.facts} />}
       {lead && (
         <section className="r-section first">
-          <h2>{lead.title}</h2>
+          {lead.title && <h2>{lead.title}</h2>}
           {lead.intro && <p className="r-intro">{lead.intro}</p>}
           {lead.node}
         </section>
@@ -149,4 +150,10 @@ export function Watermark() {
       <span>open<b>Composer</b></span>
     </div>
   );
+}
+
+/** What the print dialog sees: a copy at the top of the document, outside the app's scrolling
+ *  panes (which would cut it to one page), hidden on screen. See styles/reports.css. */
+export function PrintCopy({ children }: { children: ReactNode }) {
+  return createPortal(<div className="report-print paper-tones">{children}</div>, document.body);
 }

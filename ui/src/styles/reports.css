@@ -78,18 +78,32 @@
   font: 8pt/1 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: var(--paper-ink); opacity: .32; pointer-events: none; }
 .r-watermark b { font-weight: 650; }
 
-/* The diagram in a report: SVG, so it stays sharp at any print size. */
+/* The connection flowchart (components/FlowSvg.tsx): SVG, so it stays sharp at any print size. */
 .r-diagram { margin: 8px 0 0; }
-.r-diagram svg { display: block; width: 100%; height: auto; }
+.flow-svg { display: block; width: 100%; height: auto; max-height: 230mm; font-family: ui-sans-serif, -apple-system, "Segoe UI", sans-serif; }
+.flow-svg-area rect { fill: var(--paper-band); stroke: var(--paper-rule); }
+.flow-svg-area.floor rect { fill: none; stroke-dasharray: 6 4; }
+.flow-svg-area text { font-size: 12px; font-weight: 600; fill: var(--paper-dim); }
+.flow-svg-area.floor text { font-size: 13px; fill: var(--paper-ink); }
+.flow-svg-wire { fill: none; stroke-width: 1.6; }
+.flow-svg-box rect { fill: var(--paper); stroke: color-mix(in srgb, var(--paper-ink) 35%, transparent); }
+.flow-svg-head { stroke: var(--paper-rule); }
+.flow-svg-name { font-size: 12.5px; font-weight: 600; fill: var(--paper-ink); }
+.flow-svg-room, .flow-svg-port { font-size: 10.5px; fill: var(--paper-dim); }
+.flow-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 10px 0 0; padding: 0; font-size: 9pt; color: var(--paper-dim); }
+.flow-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.flow-legend span { width: 14px; height: 3px; border-radius: 2px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.flow-svg, .flow-svg * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
 /* ---- print ---- */
 .report-print { display: none; }
 
 @media print {
   @page { size: auto; margin: 14mm 12mm 16mm; }
-  html, body { background: var(--paper) !important; color: var(--paper-ink); height: auto !important; overflow: visible !important; }
-  /* Only the print copy: the app's panes would clip it to one page. */
-  body > *:not(.report-print) { display: none !important; }
+  /* With a print copy in the page, only it prints: the app's panes would clip it to one page. */
+  body:has(> .report-print) { background: var(--paper) !important; color: var(--paper-ink); height: auto !important; overflow: visible !important; }
+  html:has(> body > .report-print) { background: var(--paper) !important; height: auto !important; overflow: visible !important; }
+  body:has(> .report-print) > *:not(.report-print) { display: none !important; }
   .report-print { display: block; color-scheme: light; }
   .report { font-size: 10pt; }
   .r-table-tools, .r-csv { display: none !important; }
