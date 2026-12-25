@@ -330,6 +330,10 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "room_navigator" => actions::room_navigator(app, req(a)?).await,
         "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,
         "room_live_menus" => actions::room_live_menus(app, req(a)?).await,
+        "copy_room_navigator" => crate::navigators::copy_room_navigator(app, req(a)?, UI_SOURCE).await,
+        "refresh_navigators" => crate::navigators::refresh_navigators(app, self::args(a)?, UI_SOURCE).await,
+        "favorites" => crate::navigators::favorites(app, self::args(a)?).await,
+        "custom_buttons" => crate::navigators::custom_buttons(app, self::args(a)?).await,
         "wallpapers" => actions::wallpapers(app, req(a)?).await,
         "wallpaper_image" => actions::wallpaper_image(app, req(a)?).await,
         "set_room_wallpaper" => actions::set_room_wallpaper(app, req(a)?, UI_SOURCE).await,
@@ -344,7 +348,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)

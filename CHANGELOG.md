@@ -25,6 +25,14 @@ What changed in each openComposer release. Every release gets a section here bef
 - Settings > Automation server exports the certificate and key for the server.
 - Assistants can check which of a controller's services answer over a VPN, tunnel or port forward to its site (Director, the web API and the system manager) before connecting, and get told what won't work if a port isn't forwarded.
 
+### Navigators
+- Apply a room's menus to other rooms: pick the menus and the rooms (or whole floors), and every device both rooms list is shown or hidden there as it is in this room, in one approval.
+- Refresh navigators from a room's Navigator tab, so touch screens, remotes, on-screen menus and apps pick up changes at once.
+- See the order each menu lists its devices in, and arrange it. openComposer can't save a new order yet, so make that change in Composer for now.
+- See each room's favorites (devices, menus, wake up and good night, lighting scenes) in order, and arrange, add and remove them. Saving them is not possible yet either.
+- Custom buttons: see whether the project has the Custom Buttons agent and draft a menu of up to six buttons for a room or every room. Adding, changing and removing menus waits on the same capture.
+- Assistants get copy_room_navigator, refresh_navigators and custom_buttons, and favorites now lists each favorite's name, room and device.
+
 ### Backups
 - Backups are now full backups: besides the project and driver files they hold the media database, the identity database, the controller's images (cover art) and announcement sounds, and your custom wallpapers. The databases and images are copied over SSH, so they need openComposer's key from taking over the controller (or, on OS 4.1 and older, the controller's own root login). The backup list shows what each one holds, and a backup that left something out says why.
 - Loading a backup puts your custom wallpapers back in the same approval. The media and identity databases, images and announcements stay in the file for now; the result lists them.
