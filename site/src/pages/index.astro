@@ -1,0 +1,121 @@
+---
+import Shot from "../components/Shot.astro";
+import Base from "../layouts/Base.astro";
+import { RELEASES, latest } from "../lib/release";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const release = await latest();
+const repo = "https://github.com/The1TrueJoe/openComposer";
+
+const tour = [
+  {
+    shot: "approvals", alt: "The approvals drawer with a diff of pending changes",
+    title: "Read every change before it happens",
+    text: "Edit a binding, load a backup, or let an assistant write some programming: it all lands in one queue as a diff in plain words, and nothing reaches the controller until you approve it. You can see who asked for each change and undo it afterwards.",
+  },
+  {
+    shot: "programming", alt: "Programming: events on the left, the code under the selected event on the right",
+    title: "Programming you can follow",
+    text: "Every event in the project and the code under it. Add commands, if/else and while on devices and variables, delays and variable math. Move lines around and switch them off while you test. Keypad taps and timers are in there too.",
+  },
+  {
+    shot: "system", alt: "The System page with memory, load, storage and the busiest processes",
+    title: "How the controller is doing",
+    text: "Memory, load and CPU as they change, storage and mounted shares, every process and service, and who the controller is talking to. Follow any of its log files live, change log levels, restart a service, or check whether it can reach a host.",
+  },
+  {
+    shot: "agent", alt: "The agent chat answering a question about the project",
+    title: "An assistant that knows the project",
+    text: "Ask why a scene misbehaves or have it add the programming you describe. The built-in agent works with Claude Code or Codex, and any MCP client can connect. They use the same tools you do and their changes wait in the same queue. Every call is on the Activity page.",
+  },
+  {
+    shot: "network", alt: "The Network page listing IP devices and their addresses",
+    title: "Network and Zigbee",
+    text: "IP devices with their addresses and bindings, devices announcing themselves on the network, and the Zigbee mesh.",
+  },
+];
+
+const more = [
+  ["Project tree", "Rooms, devices, drivers, properties and driver actions, searchable."],
+  ["Connections", "Make and break bindings, with checks for ones Director would quietly ignore."],
+  ["Driver swaps", "Move a device onto a different driver, keeping its connections, settings and name."],
+  ["Backups", "Back up the project and its driver files to your computer, and load them again."],
+  ["Navigator", "Room wallpapers and favorites on touch screens and TVs."],
+  ["Updates", "The app updates itself from GitHub releases. No account, no telemetry."],
+];
+
+const faq = [
+  { q: "Is this made by Control4?", a: "No. It's an independent project, not affiliated with or endorsed by Control4 or Snap One. It ships none of their software." },
+  { q: "What do I need?", a: "A Control4 controller you own or are allowed to manage, on the same network as your computer, and a client certificate the controller trusts. The connect screen walks you through it." },
+  { q: "Can it break my system?", a: "Every change is shown first and only applied when you approve it, and you can take a backup before you start. That said, it's a tool for changing your system, so take a backup." },
+  { q: "Which controllers work?", a: "It's used day to day on OS 3.3 and 3.4 controllers, and OS 4 works for most things. Where something depends on the OS, the app says so." },
+  { q: "Does it cost anything?", a: "Free for homeowners. Small dealers and integrators can usually use it free as well, just email first. Larger companies need permission for commercial use." },
+];
+
+const jsonld = [
+  {
+    "@context": "https://schema.org", "@type": "SoftwareApplication", name: "openComposer",
+    applicationCategory: "UtilitiesApplication", operatingSystem: "macOS, Windows, Linux",
+    description: "A desktop app for browsing, programming, backing up and debugging Control4 projects, with an MCP server and agent chat. Every change waits for approval.",
+    url: new URL(`${base}/`, Astro.site).href, downloadUrl: `${RELEASES}/latest`, softwareVersion: release?.tag?.replace(/^v/, ""),
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, author: { "@type": "Person", name: "Joseph Telaak" },
+    image: new URL(`${base}/shots/social.png`, Astro.site).href, license: "https://polyformproject.org/licenses/noncommercial/1.0.0",
+  },
+  { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
+];
+---
+<Base jsonld={jsonld}>
+  <section class="hero">
+    <div class="wrap hero-in">
+      <h1>openComposer</h1>
+      <p class="lede">A desktop app for your Control4 system. Browse and program the project, keep an eye on the controller, back it up, and get help from AI assistants. Every change waits for your approval.</p>
+      <div class="ctas">
+        <a class="btn primary" href={`${base}/download/`}>Download</a>
+        <a class="btn" href={repo}>Source on GitHub</a>
+      </div>
+      <p class="sub">Free for homeowners. macOS, Windows and Linux.{release && <> Latest: <a href={release.url}>{release.tag}</a>.</>}</p>
+    </div>
+    <div class="hero-shot"><Shot name="design" alt="openComposer showing a project's rooms and devices, with a TV's driver properties open" eager /></div>
+  </section>
+
+  <section class="band" id="tour">
+    <div class="wrap">
+      {tour.map((t, i) => (
+        <div class:list={["feature", i % 2 === 1 && "flip"]}>
+          <div class="copy"><h2>{t.title}</h2><p>{t.text}</p></div>
+          <Shot name={t.shot} alt={t.alt} />
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="band alt" id="features">
+    <div class="wrap">
+      <h2>Also in there</h2>
+      <dl class="more">
+        {more.map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+    </div>
+  </section>
+
+  <section class="band" id="start">
+    <div class="wrap narrow">
+      <h2>Getting started</h2>
+      <ol class="start">
+        <li><a href={`${base}/download/`}>Download</a> the installer for your computer. After that it keeps itself up to date.</li>
+        <li>Open it. It looks for controllers on your network. Pick yours and give it a certificate the controller trusts.</li>
+        <li>Take a backup from the Backups page before you change anything.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band alt" id="faq">
+    <div class="wrap narrow">
+      <h2>Questions</h2>
+      <div class="faq">
+        {faq.map((f) => <details><summary>{f.q}</summary><p>{f.a}</p></details>)}
+      </div>
+      <p class="sub left">Something else? <a href={`${repo}/issues/new/choose`}>Open an issue</a>.</p>
+    </div>
+  </section>
+</Base>

@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in openComposer doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The fastest way is **Help → Report a bug** in the app: it fills in the version and system details and saves a diagnostics file with names, addresses and keys taken out, for you to attach below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Programming
+        2. Pick the Kitchen Pendants' Pressed event
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: openComposer version
+      description: Settings → Updates, or the title of the release you installed.
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Your computer
+      placeholder: "macOS 15.2 (Apple silicon)"
+  - type: input
+    id: controller
+    attributes:
+      label: Controller
+      description: Model and OS version, if it's about a controller.
+      placeholder: "EA-3, OS 3.3.3"
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Drag the diagnostics file from Help → Report a bug here, or paste anything from the Activity page or logs. Check it first; it shouldn't hold anything you'd rather not share.

@@ -1,0 +1,57 @@
+name: screenshots
+
+# Framed screenshots of the UI on its built-in fixture data, in light and dark.
+#   pull request    -> an artifact, to look at before merging
+#   called by release (a v* tag) -> also uploaded to that release, where the README and the
+#                     site take them from (releases/latest/download/<name>.png)
+#   Run workflow    -> same as release, for the tag you give
+on:
+  pull_request:
+    paths: ["ui/**", ".github/scripts/screenshots.mjs", ".github/workflows/screenshots.yml"]
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release tag to attach the screenshots to", type: string, required: true }
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    # macOS, so the app's -apple-system text renders as it does on a Mac.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the UI (browser build = fixture data)
+        run: |
+          npm ci --prefix ui
+          npm --prefix ui run build
+      - name: Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@^1.49
+          npx playwright install chromium
+          # ES modules resolve packages next to the script, so it runs from there.
+          cp "$GITHUB_WORKSPACE/.github/scripts/screenshots.mjs" .
+      - name: Take them
+        run: |
+          (cd ui && npx vite preview --port 4173 --strictPort) &
+          for i in $(seq 60); do curl -sf http://localhost:4173/ >/dev/null && break; sleep 1; done
+          node "$RUNNER_TEMP/pw/screenshots.mjs" http://localhost:4173/ "$GITHUB_WORKSPACE/shots"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/*.png
+      - name: Attach to the release
+        if: inputs.tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ inputs.tag }}" shots/*.png --clobber -R "$GITHUB_REPOSITORY"
