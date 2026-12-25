@@ -1620,7 +1620,7 @@ async function act(name: string, a: Args): Promise<unknown> {
       const r = mockReport(a.kind as ReportKind, {
         project, roomOf, connections: connectionRows(null),
         events: ((await act("get_programming", {})) as { events: ReportCtx["events"] }).events,
-        scenes: (view?.data as unknown as { scenes?: ReportCtx["scenes"] } | undefined)?.scenes ?? [],
+        scenes: (view as unknown as { data?: { scenes?: ReportCtx["scenes"] } } | null)?.data?.scenes ?? [],
         zigbee: zigbeeOverview(),
         branding: { dealer: config.reports?.dealer || null, contact: config.reports?.contact || null, logo: config.reports?.logo ?? null },
       });
