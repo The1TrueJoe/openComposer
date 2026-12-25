@@ -17,6 +17,7 @@ pub mod drivers;
 pub mod keypad;
 pub mod lua_output;
 pub mod model;
+pub mod navigator;
 pub mod ops;
 pub mod program;
 pub mod registry;

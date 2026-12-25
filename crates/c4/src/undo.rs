@@ -94,6 +94,26 @@ fn inverse(
                 u.ops.push(Op::SetRoomVisibility { room: *room, list: k.clone(), device: *device, hidden });
             }
         }
+        Op::SetRoomMenuOrder { room, list, .. } => {
+            if gone(*room) {
+                return;
+            }
+            // The order navigators showed; hand-set numbers come back as plain positions.
+            match bp.rooms.get(room).and_then(|r| r.lists.get(list)) {
+                Some(es) => u.ops.push(Op::SetRoomMenuOrder {
+                    room: *room,
+                    list: list.clone(),
+                    devices: crate::navigator::display_order(es, |d| bp.name_of(d)),
+                }),
+                None => skip(format!("the order of “{}”'s {} menu (it had none)", name(*room), crate::model::room_menu_label(list))),
+            }
+        }
+        Op::RefreshNavigators => skip("refreshing the navigators (nothing to put back)".into()),
+        Op::AddButtonMenu { agent, menu } => u.ops.push(Op::RemoveButtonMenu { agent: *agent, room: menu.room, name: menu.name.clone() }),
+        Op::ModifyButtonMenu { name, .. } | Op::RemoveButtonMenu { name, .. } => {
+            skip(format!("Custom Buttons menu “{name}” (what it was isn't read yet)"))
+        }
+        Op::SetFavorites { favorites, before } => u.ops.push(Op::SetFavorites { favorites: before.clone(), before: favorites.clone() }),
         Op::RenameItem { id, .. } => {
             if let Some(it) = bp.item(*id) {
                 u.ops.push(Op::RenameItem { id: *id, name: it.name.clone() });

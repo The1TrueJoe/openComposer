@@ -806,6 +806,16 @@ export type Op =
   | { op: "set_property"; device: number; name: string; value: string }
   /** Show or hide a device in one of a room's navigator menus (`list` as stored, or "ALL"). */
   | { op: "set_room_visibility"; room: number; list: string; device: number; hidden: boolean }
+  /** Put a room's menu in this order: every device it lists, first shown first. Refused until captured. */
+  | { op: "set_room_menu_order"; room: number; list: string; devices: number[] }
+  /** Have every navigator load its configuration again (Composer's File > Refresh Navigators). */
+  | { op: "refresh_navigators" }
+  /** Custom Buttons menus on the Custom Buttons agent. Refused until captured. */
+  | { op: "add_button_menu"; agent: number; menu: ButtonMenu }
+  | { op: "modify_button_menu"; agent: number; room: number | null; name: string; menu: ButtonMenu }
+  | { op: "remove_button_menu"; agent: number; room: number | null; name: string }
+  /** Replace the navigators' favorites, in order (`before` as read, for undo). Refused until captured. */
+  | { op: "set_favorites"; favorites: FavoriteRef[]; before: FavoriteRef[] }
   | { op: "add_wallpaper"; name: string }
   | { op: "remove_wallpaper"; name: string }
   | { op: "set_room_wallpaper"; room: number; agent: number; wallpaper: string | null; before?: string | null }
@@ -1281,6 +1291,8 @@ export interface NavigatorEntry {
   room: string | null;
   room_id: number | null;
   hidden: boolean;
+  /** Its place in the menu when set by hand; null when never ordered. */
+  order: number | null;
 }
 
 export interface NavigatorMenu {
@@ -1312,6 +1324,30 @@ export interface RoomNavigator {
   stored: boolean;
   menus: NavigatorMenu[];
 }
+
+/** One of the navigators' favorites as an op carries it (crates/c4/src/navigator.rs `Favorite`). */
+export interface FavoriteRef { path: string; name: string }
+/** A favorite as `favorites` reads it: a pin names the room and item it opens. */
+export interface Favorite extends FavoriteRef {
+  room: { id: number; name: string } | null;
+  item: { id: number; name: string } | null;
+}
+export interface Favorites { favorites: Favorite[]; raw: unknown }
+
+/** A Custom Buttons menu: a named screen of up to six buttons, in one room or every room (`room: null`). */
+export interface ButtonMenu { room: number | null; name: string; buttons: string[] }
+/** The Custom Buttons agent (`custom_buttons`). Its stored menus aren't read yet (`readable: false`). */
+export interface CustomButtons {
+  agent: { id: number; name: string } | null;
+  menus: ButtonMenu[];
+  readable: boolean;
+  /** The agent's stored data as Director keeps it. */
+  stored: string | null;
+  limits: { menus: number; buttons: number };
+}
+
+/** What `copy_room_navigator` answers: an outcome, plus rooms with no stored menus to copy onto. */
+export type CopyOutcome = Outcome & { skipped?: { id: number; name: string }[] };
 
 // ---- the controller itself (crates/c4/src/sysinfo.rs, app/src/system.rs) ------------------------
 

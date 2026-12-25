@@ -11,6 +11,14 @@ What changed in each openComposer release. Every release gets a section here bef
 - A new Bypass access mode applies every change without an approval, including undo, driver swaps and scene imports, for unattended automation. Every tool call and change is logged.
 - Settings > Automation server exports the certificate and key for the server.
 
+### Navigators
+- Apply a room's menus to other rooms: pick the menus and the rooms (or whole floors), and every device both rooms list is shown or hidden there as it is in this room, in one approval.
+- Refresh navigators from a room's Navigator tab, so touch screens, remotes, on-screen menus and apps pick up changes at once.
+- See the order each menu lists its devices in, and arrange it. openComposer can't save a new order yet, so make that change in Composer for now.
+- See the favorites navigators pin, in order, and arrange, add and remove them. Saving them is not possible yet either.
+- Custom buttons: see whether the project has the Custom Buttons agent and draft a menu of up to six buttons for a room or every room. Adding, changing and removing menus waits on the same capture.
+- Assistants get copy_room_navigator, refresh_navigators and custom_buttons, and favorites now lists each favorite's name, room and device.
+
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
 

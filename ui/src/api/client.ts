@@ -2,7 +2,7 @@ import type {
   BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
-  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
+  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites,
   ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -186,6 +186,15 @@ export const api = {
   setRoomWallpaper: (room: number, wallpaper: string | null) => action<Outcome>("set_room_wallpaper", { room, wallpaper }),
   addWallpaper: (name: string, data: string, room?: number) => action<Outcome>("add_wallpaper", { name, data, room }),
   removeWallpaper: (name: string) => action<Outcome>("remove_wallpaper", { name }),
+  /** Copy a room's navigator menus to other rooms (rooms, floors… or the project), as one approval. */
+  copyRoomNavigator: (room: number, rooms: number[], lists: string[], order: boolean) =>
+    action<CopyOutcome>("copy_room_navigator", { room, rooms, lists, order }),
+  /** Have every navigator load its configuration again; approved like a change. */
+  refreshNavigators: () => action<Outcome>("refresh_navigators", {}),
+  /** The navigators' favorites, in order. */
+  favorites: () => action<Favorites>("favorites", {}),
+  /** The Custom Buttons agent and what openComposer can read of it. */
+  customButtons: () => action<CustomButtons>("custom_buttons", {}),
   /** A device's variables right now (power, level, input…). */
   deviceState: (device: number) => action<DeviceState>("device_state", { device }),
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */

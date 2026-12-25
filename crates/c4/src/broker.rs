@@ -208,6 +208,24 @@ impl Broker {
         self.get_json("/api/v1/agents/ui_configuration", "navigator configuration").await
     }
 
+    /// Have every navigator load its configuration again (`POST /api/v1/refresh_navigators`, no
+    /// body), Composer's File > Refresh Navigators. Changes nothing stored. Approval required.
+    pub async fn refresh_navigators(&self) -> Result<()> {
+        let r = self
+            .http
+            .post(format!("{}/api/v1/refresh_navigators", self.base))
+            .bearer_auth(&self.token)
+            .header("accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| self.http_err(e))?;
+        if r.status().is_success() {
+            Ok(())
+        } else {
+            Err(BrokerError::Status { what: "refreshing the navigators".into(), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) })
+        }
+    }
+
     /// A file the controller serves (a wallpaper image): its content type and bytes.
     pub async fn get_file(&self, path: &str, what: &str) -> Result<(Option<String>, Vec<u8>)> {
         let r = self.http.get(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await.map_err(|e| self.http_err(e))?;
