@@ -5,7 +5,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  Blinds, Cctv, ChevronLeft, ChevronRight, Disc3, EyeOff, Film, Headphones, Image as ImageIcon, ImagePlus, Info, LayoutGrid, Lightbulb, MonitorPlay, Radio, Search,
+  ArrowDownUp, Blinds, Cctv, ChevronLeft, ChevronRight, Disc3, EyeOff, Film, Headphones, Image as ImageIcon, ImagePlus, Info, LayoutGrid, Lightbulb, MonitorPlay, Radio, Search,
   ShieldCheck, Sparkles, Thermometer, ToggleRight, Trash2, Tv, Waves, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -16,6 +16,7 @@ import { Failure, Loading } from "../../components/shell";
 import { roomSources } from "../../lib/control";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+import { MenuOrderDialog, NavigatorTools } from "./NavigatorTools";
 
 export const MENU_ICON: Record<string, LucideIcon> = {
   OrderedWatchList: MonitorPlay, OrderedListenList: Headphones, OrderedLightList: Lightbulb, OrderedLightSceneList: Sparkles,
@@ -426,6 +427,7 @@ export function RoomNavigatorTab({ d, shell, onSelect }: { d: ItemDetail; shell:
   const [preview, setPreview] = useState<string | null>(null);
   const [showStranded, setShowStranded] = useState(false);
   const [wpOpen, setWpOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
   const w = shell.writable;
 
   // Once the project shows a change, the real value takes over.
@@ -548,6 +550,7 @@ export function RoomNavigatorTab({ d, shell, onSelect }: { d: ItemDetail; shell:
               })}
             </div>
           )}
+          <NavigatorTools room={d} nav={data} shell={shell} />
         </div>
         <section className="navtab-list">
           {!current ? <p className="dim small pad">No menu in {d.name} lists any devices yet.</p> : (
@@ -557,6 +560,11 @@ export function RoomNavigatorTab({ d, shell, onSelect }: { d: ItemDetail; shell:
                 <b>{current.label}</b>
                 <span className="dim small">{countShown(current.list, current.entries)} of {current.entries.length} shown</span>
                 <span className="grow" />
+                {current.entries.length > 1 && (
+                  <button type="button" className="act small" onClick={() => setOrderOpen(true)} title={`The order navigators list ${current.label} in`}>
+                    <ArrowDownUp size={12} strokeWidth={2} />Order…
+                  </button>
+                )}
                 {current.entries.length > 6 && (
                   <label className="navset-search"><Search size={12} strokeWidth={2} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find" aria-label={`Find in ${current.label}`} /></label>
                 )}
@@ -575,6 +583,7 @@ export function RoomNavigatorTab({ d, shell, onSelect }: { d: ItemDetail; shell:
         </section>
       </div>
       <WallpaperDialog room={d} shell={shell} menus={screen} open={wpOpen} onOpenChange={setWpOpen} />
+      {current && <MenuOrderDialog room={d} menu={current} shell={shell} open={orderOpen} onOpenChange={setOrderOpen} />}
     </div>
   );
 }

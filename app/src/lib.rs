@@ -19,6 +19,7 @@ pub mod keypad_leds;
 pub mod library;
 pub mod light_leds;
 pub mod mcp;
+pub mod navigators;
 pub mod oauth;
 pub mod proc;
 pub mod reports;

@@ -272,6 +272,9 @@ const MENU_LABELS: [string, string][] = [
 ];
 /** `room:list:device` → hidden, once someone changes it. */
 const menuOverrides = new Map<string, boolean>();
+/** `room:list` → device ids in the order set by hand (none in the fixture: the backend refuses
+ *  a new order until it is captured, so this stays as Director would have it). */
+const menuOrders = new Map<string, number[]>();
 
 function navigatorOf(room: number): RoomNavigator {
   const r = item(room);
@@ -284,9 +287,11 @@ function navigatorOf(room: number): RoomNavigator {
         const home = roomOf(p.id);
         // Like Director's defaults: a room offers its own devices and hides everyone else's.
         const hidden = menuOverrides.get(`${room}:${list}:${p.id}`) ?? home?.id !== room;
-        return { id: p.id, name: p.name, kind: p.kind, driver: p.driver, room: home?.name ?? null, room_id: home?.id ?? null, hidden };
+        const order = menuOrders.get(`${room}:${list}`)?.indexOf(p.id) ?? -1;
+        return { id: p.id, name: p.name, kind: p.kind, driver: p.driver, room: home?.name ?? null, room_id: home?.id ?? null, hidden, order: order < 0 ? null : order };
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      // Hand-ordered first, the rest by name, as navigators list them.
+      .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name));
     return { list, label, entries };
   });
   return { room, name: r.name, hidden: false, stored: true, menus };
@@ -471,6 +476,18 @@ function describe(op: Op): string {
       return `Copy ${one ? `“${one}”` : `${op.ids.length} lines`} into ${n(op.device)} programming`;
     }
     case "load_project": return `Replace the whole project with ${op.label}`;
+    case "set_room_menu_order": {
+      const label = MENU_LABELS.find(([k]) => k === op.list)?.[1] ?? op.list;
+      return `Reorder the ${label} menu of ${n(op.room)}: ${op.devices.slice(0, 3).map(n).join(", ")}${op.devices.length > 3 ? ", …" : ""}`;
+    }
+    case "refresh_navigators": return "Refresh every navigator (touch screens, remotes, on-screen menus and apps)";
+    case "add_button_menu": {
+      const k = op.menu.buttons.filter((b) => b.trim()).length;
+      return `Add Custom Buttons menu “${op.menu.name.trim()}” to ${op.menu.room == null ? "every room" : n(op.menu.room)} (${k} button${k === 1 ? "" : "s"})`;
+    }
+    case "modify_button_menu": return `Change Custom Buttons menu “${op.name.trim()}”${op.menu.name.trim() !== op.name.trim() ? `, now “${op.menu.name.trim()}”` : ""}`;
+    case "remove_button_menu": return `Remove Custom Buttons menu “${op.name.trim()}” from ${op.room == null ? "every room" : n(op.room)}`;
+    case "set_favorites": return `Set the favorites of ${n(op.room)}: ${op.favorites.length} (was ${op.before.length})`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
     case "remove_schedule_entry": return describeSchedule(op, item(op.agent).name);
@@ -1300,8 +1317,19 @@ function mockSwapPlan(old: number, next: number, overrides: SwapOverride[]): Swa
   };
 }
 
+/** Mirrors `Op::not_captured`: ops openComposer models but can't send until Composer's calls are seen. */
+const NOT_CAPTURED: Partial<Record<Op["op"], string>> = {
+  set_room_menu_order: "how Composer stores the order of a navigator menu",
+  add_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
+  modify_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
+  remove_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
+  set_favorites: "how Composer changes the navigators' favorites",
+};
+
 function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string, review = false): Promise<Outcome> {
   if (!ops.length) throw "no changes were given";
+  const uncaptured = ops.map((o) => NOT_CAPTURED[o.op]).find(Boolean);
+  if (uncaptured) throw `openComposer can't send this yet: ${uncaptured} hasn't been captured from Composer, so nothing was sent. Make this change in Composer for now.`;
   const d = config.directors.find((x) => x.id === config.active_director);
   if (!d) throw "no Director is set up — add one in Directors";
   if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to allow changes`;
@@ -1932,6 +1960,53 @@ async function act(name: string, a: Args): Promise<unknown> {
       })).filter((m) => m.sources.length);
       return { room: nav.room, menus };
     }
+    case "copy_room_navigator": {
+      await sleep(120);
+      const from = navigatorOf(Number(a.room));
+      const lists = (a.lists as string[] | undefined) ?? [];
+      const rooms = [...new Set((a.rooms as number[]).flatMap((id) => item(id).kind === "room" ? [id] : subtree(id).filter((x) => item(x).kind === "room")))]
+        .filter((r) => r !== from.room);
+      if (!rooms.length) throw "give at least one other room to copy to";
+      const ops: Op[] = [];
+      for (const r of rooms) {
+        const to = navigatorOf(r);
+        for (const m of from.menus.filter((x) => !lists.length || lists.includes(x.list))) {
+          const dst = to.menus.find((x) => x.list === m.list)?.entries ?? [];
+          for (const d of dst) {
+            const src = m.entries.find((x) => x.id === d.id);
+            if (src && src.hidden !== d.hidden) ops.push({ op: "set_room_visibility", room: r, list: m.list, device: d.id, hidden: src.hidden });
+          }
+          const rank = (id: number) => { const i = m.entries.findIndex((x) => x.id === id); return i < 0 ? Infinity : i; };
+          const next = [...dst].sort((x, y) => rank(x.id) - rank(y.id)).map((x) => x.id);
+          if (a.order && next.some((id, i) => id !== dst[i].id)) ops.push({ op: "set_room_menu_order", room: r, list: m.list, devices: next });
+        }
+      }
+      if (!ops.length) return { status: "unchanged", message: `Those rooms' menus already match “${from.name}”.`, skipped: [] };
+      return { ...(await propose(ops, `Copy “${from.name}”'s navigator menus to ${rooms.length} room${rooms.length === 1 ? "" : "s"}`, "You (openComposer)")), skipped: [] };
+    }
+    case "refresh_navigators":
+      return propose([{ op: "refresh_navigators" }], null, "You (openComposer)");
+    case "favorites": {
+      await sleep(140);
+      // As the controller lists them: per room, a device, a menu or wake up.
+      const raw = [
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e01", path: "/v1/rooms/10/items/21", menu: "watch", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e02", path: "/v1/rooms/10/items/25", menu: "watch", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e03", path: "/v1/rooms/10/listen", menu: "listen", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e04", path: "/v1/rooms/11/items/31", locationId: 11 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e05", path: "/v1/rooms/13/wakeup", locationId: 13 },
+      ];
+      const words: Record<string, string> = { wakeup: "Wake up", goodnight: "Good night", scenes: "Lighting scene" };
+      const favorites = raw.filter((f) => a.room == null || f.locationId === Number(a.room)).map((f) => {
+        const m = /\/items\/(\d+)$/.exec(f.path), pin = m ? Number(m[1]) : null, last = f.path.split("/").pop()!;
+        const name = pin != null ? item(pin).name : words[last] ?? last.charAt(0).toUpperCase() + last.slice(1);
+        return { id: f.id, room: f.locationId, path: f.path, ...(f.menu ? { menu: f.menu } : {}), name, room_name: item(f.locationId).name, item: pin };
+      });
+      return { favorites };
+    }
+    case "custom_buttons":
+      await sleep(120);
+      return { agent: null, menus: [], readable: false, stored: null, limits: { menus: 4, buttons: 6 } };
     case "room_wallpaper": {
       await sleep(260);
       const id = Number(a.id), current = roomWallpapers.get(id) ?? null;
