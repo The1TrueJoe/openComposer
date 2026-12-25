@@ -171,37 +171,39 @@ async fn page(
     Err(StatusCode::NOT_FOUND)
 }
 
-/// A file from a driver package's www folder, downloading the package once per launch.
+/// A file from a driver package's www folder.
 async fn from_package(app: &Arc<App>, director: &str, stem: &str, path: &str) -> Option<(String, Bytes)> {
-    use std::collections::HashMap;
-    static CACHE: OnceLock<tokio::sync::Mutex<HashMap<String, Arc<Vec<u8>>>>> = OnceLock::new();
-    let key = format!("{director}/{stem}");
-    let cache = CACHE.get_or_init(Default::default);
-    // Looked up on its own line: a guard in the match scrutinee would live through the
-    // arms, and the miss arm locks the cache again.
-    let cached = cache.lock().await.get(&key).cloned();
-    let pkg = match cached {
-        Some(p) => p,
-        None => {
-            let file = format!("{stem}.c4z");
-            // The controller's own copy, else the driver library (a Virtual Director loads
-            // drivers from Composer's folder, which its web API doesn't serve).
-            let mut bytes = None;
-            if let Ok(s) = app.session(Some(director)).await {
-                if let Ok(b) = app.broker(&s).await {
-                    bytes = b.download_driver(&file).await.ok().flatten();
-                }
-            }
-            let bytes = Arc::new(bytes.or_else(|| crate::library::find(app, &file).map(|(b, _)| b))?);
-            cache.lock().await.insert(key, bytes.clone());
-            bytes
-        }
-    };
+    let pkg = driver_package(app, director, &format!("{stem}.c4z")).await?;
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(pkg.as_slice())).ok()?;
     let mut f = z.by_name(&format!("www/{path}")).ok()?;
     let mut out = Vec::new();
     std::io::Read::read_to_end(&mut f, &mut out).ok()?;
     Some((mime_for(path).to_string(), Bytes::from(out)))
+}
+
+/// A driver file's bytes, fetched once per launch: the controller's own copy, else the driver
+/// library (a Virtual Director loads drivers from Composer's folder, which its web API doesn't
+/// serve). Also what the Documentation tab reads.
+pub async fn driver_package(app: &Arc<App>, director: &str, file: &str) -> Option<Arc<Vec<u8>>> {
+    use std::collections::HashMap;
+    static CACHE: OnceLock<tokio::sync::Mutex<HashMap<String, Arc<Vec<u8>>>>> = OnceLock::new();
+    let key = format!("{director}/{}", file.to_ascii_lowercase());
+    let cache = CACHE.get_or_init(Default::default);
+    // Looked up on its own line: a guard in the match scrutinee would live through the
+    // arms, and the miss arm locks the cache again.
+    let cached = cache.lock().await.get(&key).cloned();
+    if cached.is_some() {
+        return cached;
+    }
+    let mut bytes = None;
+    if let Ok(s) = app.session(Some(director)).await {
+        if let Ok(b) = app.broker(&s).await {
+            bytes = b.download_driver(file).await.ok().flatten();
+        }
+    }
+    let bytes = Arc::new(bytes.or_else(|| crate::library::find(app, file).map(|(b, _)| b))?);
+    cache.lock().await.insert(key, bytes.clone());
+    Some(bytes)
 }
 
 fn mime_for(path: &str) -> &'static str {

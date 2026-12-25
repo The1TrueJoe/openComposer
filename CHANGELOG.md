@@ -30,6 +30,10 @@ What changed in each openComposer release. Every release gets a section here bef
 - Settings > Driver updates can check on a schedule (every day, week or 30 days) and propose the updates; on a Director set to apply writes at once they are applied. Off unless you turn it on. The server takes `OC_DRIVER_UPDATES` (hours between checks).
 - Assistants can do the same with the new check_driver_updates and update_drivers tools.
 - Driver search labels results from the Open C4 Drivers registry as "registry" instead of "online", and adding one installs it from the registry. The count of matches is right again.
+- A device's new Documentation tab shows its driver's own documentation, read from the driver file (HTML, Markdown, RTF or PDF, with its pictures). For a driver from Open C4 Drivers it links the driver's code, issues page and releases.
+- A device's new Lua tab follows what its driver prints, live, with filter, pause, clear and copy, a switch for the driver's Debug Mode, and a console that runs Lua in the driver. A run doesn't re-read the project, so it answers at once; when the Lua may have changed the project, Refresh project re-reads it.
+- Running Lua now needs your approval on a controller in Approve mode, from the Lua tab or an assistant alike. Auto and Bypass run it at once. Other device commands still go straight through.
+- Assistants can read a driver's documentation with the new driver_docs tool, re-read the project after Lua with refresh_project, follow Lua output with `after`, and get each Open C4 Drivers result's repository, issues and releases links. They are told to look in Open C4 Drivers first, then Control4's database, and otherwise help write a driver, and where the DriverWorks documentation is.
 
 ### Programming
 - Change a line in place: a command's values, what an If or While tests, a delay's length or a comment's text. Press the pencil on the line, double-click it or press Enter. What's inside an If or While stays inside it.
