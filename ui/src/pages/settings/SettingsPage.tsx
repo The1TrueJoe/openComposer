@@ -6,6 +6,7 @@ import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
 import { UpdatesCard } from "../../components/UpdateWindows";
+import { BugReportDialog } from "../../components/BugReport";
 import { useProviders } from "../../lib/providers";
 import type { Shell } from "../../lib/shell";
 import { ago, cx, dateTime, useLoad } from "../../lib/ui";
@@ -17,7 +18,26 @@ export function SettingsPage({ shell }: { shell: Shell }) {
       <Mcp shell={shell} />
       <Agent shell={shell} />
       <UpdatesCard shell={shell} />
+      <Help />
     </div>
+  );
+}
+
+// ---- Help ----------------------------------------------------------------------------------
+
+function Help() {
+  const [bug, setBug] = useState(false);
+  return (
+    <section className="card" id="help">
+      <h3>Help</h3>
+      <p className="hint flush">Something not working? Report it on GitHub with diagnostics that have names, addresses and keys taken out.</p>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="act primary" onClick={() => setBug(true)}>Report a bug…</button>
+        <button className="act" onClick={() => void api.openLogsDir().catch((e) => toast.error(errText(e)))}>Open the log folder</button>
+        <button className="act" onClick={() => void api.openUrl("https://github.com/The1TrueJoe/openComposer/issues/new?template=feature_request.yml").catch((e) => toast.error(errText(e)))}>Suggest a feature</button>
+      </div>
+      <BugReportDialog open={bug} onOpenChange={setBug} />
+    </section>
   );
 }
 

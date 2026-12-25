@@ -1,5 +1,5 @@
 import type {
-  LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
@@ -210,6 +210,10 @@ export const api = {
   getLogs: () => call<string>("get_logs"),
   /** Open the folder holding the log files in the OS file manager. */
   openLogsDir: () => call<void>("open_logs_dir"),
+  /** Diagnostics for a bug report, anonymized. */
+  bugReport: (includeLog: boolean) => call<BugReport>("bug_report", { includeLog }),
+  /** Save a bug report where the person picks; the path, or null if they cancelled. */
+  saveBugReport: (text: string) => call<string | null>("save_bug_report", { text }),
 
   /** Tell the backend what the window shows (for the agent's `ui_context`). */
   setUiContext: (context: UiContext) => call<void>("set_ui_context", { context }),

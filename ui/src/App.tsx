@@ -3,6 +3,7 @@ import { PageBoundary } from "./components/PageBoundary";
 import { Toaster, toast } from "sonner";
 import { api, errText, type AddDriverArgs, type AppStatus, type Approval, type DirectorInfo, type Op, type Outcome, type UiContext } from "./api";
 import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
+import { BugButton, BugReportDialog } from "./components/BugReport";
 import { Dialogs } from "./components/Dialogs";
 import { ConnectScreen } from "./components/connect";
 import { McpAuthPrompt } from "./components/McpAuth";
@@ -45,6 +46,7 @@ export default function App() {
   const [info, setInfo] = useState<Map<string, DirectorInfo>>(new Map());
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [drawer, setDrawer] = useState(false);
+  const [bug, setBug] = useState(false);
   const [rev, setRev] = useState(0);
   // Every launch starts at the connect screen, like Composer's "Connect to Director".
   const [entered, setEntered] = useState(false);
@@ -211,6 +213,7 @@ export default function App() {
           ))}
           <span className="grow" />
           {entered && <DirectorPicker status={shell.status} info={info} onManage={() => setView("settings")} onSwitch={() => setEntered(false)} />}
+          <BugButton onClick={() => setBug(true)} />
           <ApprovalsBell pending={pending} onClick={() => setDrawer(true)} />
         </div>
 
@@ -239,7 +242,8 @@ export default function App() {
         <McpAuthPrompt />
         <UpdateToasts skipped={shell.status.config.updates?.skipped ?? null} />
         {whatsNew.news && <Suspense fallback={null}><WhatsNewDialog news={whatsNew.news} onClose={whatsNew.dismiss} /></Suspense>}
-        <Toaster theme="system" richColors position="bottom-right" closeButton />
+          <BugReportDialog open={bug} onOpenChange={setBug} />
+          <Toaster theme="system" richColors position="bottom-right" closeButton />
       </div>
     </Dialogs>
   );

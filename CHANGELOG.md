@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Help
+- Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
+
 ### System
 - A new System page shows how the controller itself is doing: memory, load and CPU with live charts, storage, the busiest processes, its network and who it's talking to, installed software and the kernel's messages.
 - See every process with its memory, CPU, user, state and command line, updated every few seconds.
