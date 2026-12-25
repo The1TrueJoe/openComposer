@@ -14,6 +14,8 @@ const W = 1440, H = 900;
  *  this build (a tab that doesn't exist yet) is skipped, not failed. */
 const SHOTS = [
   { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
+  { name: "connections", go: (p) => connections(p, "Table") },
+  { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
@@ -21,6 +23,14 @@ const SHOTS = [
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
 ];
+
+/** The receiver sits in the middle of the living room's AV, so its connections fill both views. */
+async function connections(p, view) {
+  await tab(p, "Design");
+  await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
+  await p.getByRole("tab", { name: /^Connections$/ }).first().click();
+  await p.getByRole("tab", { name: new RegExp(`^${view}$`) }).first().click();
+}
 
 async function tab(p, label) {
   const b = p.locator(".tabs > button", { hasText: new RegExp(`^${label}$`) });
