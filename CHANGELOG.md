@@ -74,7 +74,18 @@ What changed in each openComposer release. Every release gets a section here bef
 - Change a line in place: a command's values, what an If or While tests, a delay's length or a comment's text. Press the pencil on the line, double-click it or press Enter. What's inside an If or While stays inside it.
 - Copy and paste lines, with what's inside them, within an event or into any other device's event. Copy a line (or the whole event when none is picked) with the Copy button or ⌘C, then Paste or ⌘V where the marker is. The paste is one change to approve.
 - Assistants can do the same with the new edit_code and copy_code changes.
-- AND/OR parts of an If or While made in Composer now show in the script, under the line they belong to. openComposer leaves them as they are: such a line can't be changed, copied or moved here yet.
+- A changed line keeps its place and number, and stays disabled if it was. An Else has nothing to change, and a line keeps its kind: an If stays an If, a command a command.
+- Join more tests on to an If with AND or OR: press the AND/OR button on the If, then pick a conditional in Actions. Each part shows under its If, where you can flip AND and OR, change the test or take the part out.
+- Lines with AND/OR parts can now be changed, copied, moved and removed like any other, and copies bring their parts. Removing a line takes its parts out first, in the same change, so nothing is left behind. New parts go on an If, not a While.
+- Undo puts a removed programming line back where it was, with what was inside it, its Else and its AND/OR parts.
+- Assistants can add and remove AND/OR parts too (add_condition_part, remove_condition_part), and undo puts them back.
+
+### Appearance
+- Settings > Appearance: choose light or dark mode, or keep following the system.
+- Pick an accent colour from the presets or any colour you like. Hover, selection and text shades are made from it, and openComposer uses a lighter or darker shade where the colour itself would be hard to read, and tells you when it does.
+- Compact density fits more rows on screen, and the text size can be smaller or larger.
+- Recolour each kind of connection (HDMI, IR, Zigbee and the rest) in the connections table and graph, with a warning for a colour that is hard to see, and reset them to the defaults in one click.
+- Changes show as you make them, with no restart. They are saved with your other settings, and the app opens in your chosen mode without a flash of the other one.
 
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.

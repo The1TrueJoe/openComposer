@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import App from "./App";
 import { api, errText } from "./api";
+import { startAppearance } from "./lib/appearance";
 
 // Base first — everything after it overrides. Each of the rest belongs to one area of the app.
 import "./styles/base.css";
@@ -38,6 +39,9 @@ document.addEventListener("click", (e) => {
     void api.openUrl(a.href).catch((err) => toast.error("Couldn't open the link", { description: errText(err) }));
   }
 });
+
+// The saved mode, accent and density, before anything renders.
+startAppearance();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

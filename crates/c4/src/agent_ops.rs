@@ -925,7 +925,9 @@ pub(crate) fn check_timer_line(agents: &AgentState, target: u32, params: &[crate
 /// stop or test it (sent to the agent with the timer's id as `id`).
 fn timer_uses(p: &Project, agent: u32, timer: u32) -> Vec<String> {
     fn names_it(lines: &[crate::model::CodeItem], agent: u32, timer: u32) -> bool {
-        lines.iter().any(|l| (l.device == agent && line_id(&l.cmdcond) == Some(timer)) || names_it(&l.children, agent, timer))
+        lines.iter().any(|l| {
+            (l.device == agent && line_id(&l.cmdcond) == Some(timer)) || names_it(&l.expression, agent, timer) || names_it(&l.children, agent, timer)
+        })
     }
     let own: Vec<u32> = agents::TimerEvent::ALL.iter().map(|e| e.id(timer)).collect();
     p.programming
@@ -1441,7 +1443,7 @@ mod tests {
     }
 
     fn code(id: u32, device: u32, cmdcond: &str) -> crate::model::CodeItem {
-        crate::model::CodeItem { id, kind: 1, device, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![] }
+        crate::model::CodeItem { id, kind: 1, device, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![], expression: vec![] }
     }
 
     #[test]
