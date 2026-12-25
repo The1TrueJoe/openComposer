@@ -1,11 +1,13 @@
 //! Control4 Director client: protocol, project model, semantic diff, `.c4p` backups,
 //! SDDP discovery, the online driver database and the OS update catalog.
 //!
+//! The system manager (`c4-sysman`), the web API (`c4-webapi`), Zigbee mesh reading
+//! (`c4-zigbee`) and the remote-support relay finder (`c4-director`) are crates of their own.
+//!
 //! Nothing here knows about the desktop app or MCP; `app/` builds on it.
 
 pub mod agent_ops;
 pub mod agents;
-pub mod broker;
 pub mod c4p;
 pub mod camera;
 pub mod devicecommand;
@@ -22,12 +24,11 @@ pub mod program;
 pub mod registry;
 pub mod scenes;
 pub mod sddp;
-pub mod sidecar;
 pub mod swap;
-pub mod sysinfo;
-pub mod sysman;
 // The c4soap protocol and its XML helpers come from the shared `control4-soap` crate.
 pub use control4_soap::{soap, xml};
+// Crate-internal name for code that still says `crate::sysman::…` (ops.rs); not exported.
+use c4_sysman as sysman;
 
 /// How openComposer identifies itself to a controller's HTTP services (the web API broker and
 /// driver web tabs): the honest product name and version. It deliberately does not impersonate
