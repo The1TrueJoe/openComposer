@@ -100,6 +100,22 @@ pub struct Config {
     /// Scheduled driver updates (off unless turned on).
     #[serde(default)]
     pub driver_updates: DriverUpdatesConfig,
+    /// The header on printed and exported reports.
+    #[serde(default)]
+    pub reports: ReportsConfig,
+}
+
+/// Who prepared a report: shown in its header.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ReportsConfig {
+    #[serde(default)]
+    pub dealer: String,
+    /// Phone, email or website, under the name.
+    #[serde(default)]
+    pub contact: String,
+    /// A `data:` URL of the logo image, so reports need no file to render.
+    #[serde(default)]
+    pub logo: Option<String>,
 }
 
 /// Check every Director's drivers for updates on a schedule and propose them in one approval
@@ -149,6 +165,7 @@ impl Default for Config {
             agent: AgentConfig { provider: Provider::Claude, claude_path: None, codex_path: None, model: None },
             updates: UpdatesConfig::default(),
             last_seen_version: None,
+            reports: ReportsConfig::default(),
             driver_updates: DriverUpdatesConfig::default(),
         }
     }

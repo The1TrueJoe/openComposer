@@ -3,7 +3,7 @@ import type {
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
-  ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
+  Report, ReportKind, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 
@@ -229,6 +229,18 @@ export const api = {
    *  only ever resolves in the browser fixture. */
   installUpdate: () => call<void>("install_update"),
   setAutoUpdate: (enabled: boolean) => call<void>("set_auto_update", { enabled }),
+  /** A report as data, to render and print. */
+  report: (kind: ReportKind) => action<{ report: Report }>("project_report", { kind, format: "json" }).then((r) => r.report),
+  /** Save one of a report's tables as CSV at `path`. */
+  saveReportCsv: (kind: ReportKind, table: string, path: string) =>
+    action<{ rows: number; path: string }>("project_report", { kind, format: "csv", table, path }),
+  /** Save a report as Markdown at `path`. */
+  saveReportMarkdown: (kind: ReportKind, path: string) => action<{ path: string }>("project_report", { kind, format: "markdown", path }),
+  setReportBranding: (dealer: string, contact: string, logoPath: string | null, clearLogo = false) =>
+    call<void>("set_report_branding", { dealer, contact, logoPath, clearLogo }),
+  /** The system print dialog for the window (it offers Save as PDF). macOS's webview ignores
+   *  `window.print()`, so there it goes through Tauri; the other webviews print it themselves. */
+  printWindow: () => (inTauri && /Mac/.test(navigator.userAgent) ? call<void>("print_window") : Promise.resolve(window.print())),
   setDriverAutoUpdate: (enabled: boolean, every_hours?: number) => call<void>("set_driver_auto_update", { enabled, everyHours: every_hours ?? null }),
   /** Stop offering this version at launch; `null` offers every version again. */
   skipUpdate: (version: string | null) => call<void>("skip_update", { version }),

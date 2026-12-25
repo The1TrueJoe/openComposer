@@ -94,6 +94,23 @@ pub struct SddpArgs {
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct RelayInitArgs {
+    /// Where enrolled controllers will dial the relay: its public host name or address, with
+    /// `:port` if not 1194 (TCP).
+    pub public_host: String,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct RelayDirectorArgs {
+    /// Director id, name or host. Omit for the active Director.
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Why, shown on the approval card.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ReachArgs {
     /// An address to check, `host` or `host:port` as a Director's address is written (5021 when
     /// no port is given). Omit to check a saved Director instead.
@@ -252,7 +269,7 @@ pub struct ImportDriverArgs {
 
 #[derive(Debug, Default, Deserialize, JsonSchema, serde::Serialize)]
 pub struct UiShowArgs {
-    /// design, network, system, programming, agent, backups, activity or settings.
+    /// design, network, system, programming, agent, backups, reports, activity or settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// Select this item in the project tree (opens Design).
@@ -477,6 +494,40 @@ pub async fn detect_sidecar() -> AppResult<Value> {
     Ok(json!({ "detected": !sessions.is_empty(), "any_reachable": any_reachable, "sessions": sessions, "note": note }))
 }
 
+/// Set up openComposer's own relay in the relay folder: its CA, the server's keys and config.
+/// Local files only; nothing is sent anywhere. See `crate::relay`.
+pub fn relay_init(app: &Arc<App>, a: RelayInitArgs) -> AppResult<Value> {
+    let endpoint = c4::relay::Endpoint::parse(&a.public_host).map_err(|e| AppError::Other(e.to_string()))?;
+    crate::relay::init(&crate::relay::dir(app), &endpoint)
+}
+
+/// openComposer's relay: where it is, which Directors are enrolled, who is connected and at
+/// what tunnel address. Reads the relay folder only.
+pub fn relay_status(app: &Arc<App>) -> AppResult<Value> {
+    crate::relay::status(app)
+}
+
+/// Propose enrolling a controller in openComposer's relay (one approval): a separate OpenVPN
+/// client installed over openComposer's SSH key, dialing the dealer's relay. Never Control4's
+/// remote access.
+pub async fn relay_enrol(app: &Arc<App>, a: RelayDirectorArgs, source: &str) -> AppResult<Value> {
+    let endpoint = crate::relay::endpoint(app)?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::RelayEnrol { relay: endpoint.to_string() }], a.reason, source).await?;
+    let mut out = outcome(&r);
+    out["notes"] = json!(r.applied.iter().flat_map(|x| x.notes.clone()).collect::<Vec<_>>());
+    Ok(out)
+}
+
+/// Propose taking a controller out of openComposer's relay (one approval).
+pub async fn relay_unenrol(app: &Arc<App>, a: RelayDirectorArgs, source: &str) -> AppResult<Value> {
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::RelayUnenrol], a.reason, source).await?;
+    let mut out = outcome(&r);
+    out["notes"] = json!(r.applied.iter().flat_map(|x| x.notes.clone()).collect::<Vec<_>>());
+    Ok(out)
+}
+
 /// Which of a controller's services answer from this computer over the current network path:
 /// Director, the web API and the system manager. For a controller reached over a path to its
 /// site (site VPN, WireGuard or Tailscale route, SSH or port forward, Composer remote session),
@@ -513,7 +564,13 @@ pub async fn zigbee(app: &Arc<App>, a: ZigbeeArgs) -> AppResult<Value> {
 pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
-    let servers = match a.server {
+    let overview = zigbee_overview_of(&s, &snap.project, a.server).await;
+    Ok(serde_json::to_value(overview).map_err(|e| AppError::Other(e.to_string()))?)
+}
+
+/// The meshes of every Zigbee server (or just `server`), with the project's devices named.
+pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: Option<u32>) -> c4::zigbee_status::Overview {
+    let servers = match server {
         Some(id) => vec![id],
         None => s.director.zigbee_servers().await,
     };
@@ -524,7 +581,7 @@ pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult
     for id in servers {
         meshes.push(s.director.zigbee_mesh(id, now).await);
     }
-    Ok(serde_json::to_value(c4::zigbee_status::overview(meshes, &snap.project)).map_err(|e| AppError::Other(e.to_string()))?)
+    c4::zigbee_status::overview(meshes, p)
 }
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {
@@ -1477,6 +1534,9 @@ pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<
     }
     if a.ops.iter().any(|o| matches!(o, Op::AddWallpaper { .. })) {
         return Err(AppError::Other("use add_wallpaper to put a wallpaper image on a controller".into()));
+    }
+    if a.ops.iter().any(|o| matches!(o, Op::RelayEnrol { .. } | Op::RelayUnenrol)) {
+        return Err(AppError::Other("use relay_enrol or relay_unenrol to change a controller's relay enrolment".into()));
     }
     if a.ops.iter().any(|o| matches!(o, Op::StartOsUpdate { .. })) {
         return Err(AppError::Other("use start_os_update to update controllers and touch screens".into()));
