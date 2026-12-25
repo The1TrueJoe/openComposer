@@ -478,7 +478,9 @@ export function useRoomMenus(room: ItemDetail, o: { watching: number; listening:
     return ends.length ? `Nothing feeds ${ends.map((e) => e.name).join(", ")} through the AV connections, so Listen isn't shown.` : "No audio end-point: connect the room's Audio End-Point in Connections.";
   };
   const hints = [hint("watch"), hint("listen")].filter((h): h is string => !!h);
-  return { menus, error, hints, nameOf, loaded: !!sources || !!error };
+  // Everything the menus come from has answered (or failed).
+  const loaded = (!!sources || !!error) && !nav.loading && !live.loading;
+  return { menus, error, hints, nameOf, loaded };
 }
 
 /** A room as a remote, drawn as its navigators draw it: the room's wallpaper, a tile per menu

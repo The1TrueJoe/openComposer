@@ -189,7 +189,9 @@
 .rm-facts span { color: var(--dim); }
 .rm-facts b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rm-settings { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 6px 10px; align-items: center; font-size: 12px; }
-.rm-settings > label { color: var(--dim); }
+.rm-settings > label { margin: 0; color: var(--dim); font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+/* Headings in sentence case, as Settings has them. */
+.dlg.control.remote .control-card-head { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--text-2); }
 .rm-settings > p { grid-column: 1 / -1; }
 .rm-settings .select-trigger { width: 100%; }
 .rm-num-set { display: flex; gap: 6px; min-width: 0; }

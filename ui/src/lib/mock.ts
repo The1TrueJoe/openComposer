@@ -1270,6 +1270,11 @@ const CAPS = new Map<number, Record<string, string>>();
     );
     vars(10, { CURRENT_SELECTED_DEVICE: "25", CURRENT_AUDIO_DEVICE: "0", CURRENT_VIDEO_DEVICE: "25", POWER_STATE: "1", CURRENT_VOLUME: "32",
       HAS_DISCRETE_VOLUME: "1", HAS_DISCRETE_MUTE: "1", IS_MUTED: "0", LAST_DEVICE_GROUP: "watch" });
+    // The SR-260's own variables (1000-1007, in this order on a remote).
+    if (project.items.has(26)) {
+      vars(26, { BATTERY_LEVEL: "84", DISPLAY_BACKLIGHT_LEVEL: "60", KEY_BACKLIGHT_LEVEL: "40", WAKE_ON_MOTION: "2", AWAKE_TIME: "10",
+        RECHARGE_STATION_ENABLE: "1", CHECKING_INTERVAL_TIME: "30", LIGHT_SENSOR_ENABLED: "1" });
+    }
   }
 
   // A DVR camera, shaped after a Luma DVR Stream's: snapshot and MJPEG, no H.264.
@@ -1316,8 +1321,18 @@ function showcaseCommand(d: number, cmd: string, p: (n: string) => string): bool
 /** Each room's last Watch and Listen source (`room:video`), for SELECT_LAST_WATCH/LISTEN. */
 const lastSource = new Map<string, string>();
 
+/** What an SR remote's settings commands change (seen on the Virtual Director). */
+const REMOTE_SETTING: Record<string, [string, string]> = {
+  SET_BACKLIGHT_LEVEL: ["DISPLAY_BACKLIGHT_LEVEL", "LEVEL"], SET_LIST_TIMEOUT: ["AWAKE_TIME", "TIMEOUT"],
+  SET_WAKE_ON_MOTION: ["WAKE_ON_MOTION", "level"], SET_CHECK_IN_INTERVAL_TIMEOUT: ["CHECKING_INTERVAL_TIME", "TIMEOUT"],
+};
+
 function command(target: number, cmd: string, params: CommandParam[]): string[] {
   const d = owner(target);
+  if (REMOTE_SETTING[cmd] && getVar(target, REMOTE_SETTING[cmd][0]) != null) {
+    setVar(target, REMOTE_SETTING[cmd][0], params.find((x) => x.name === REMOTE_SETTING[cmd][1])?.value ?? "");
+    return [];
+  }
   const p = (n: string) => params.find((x) => x.name === n)?.value ?? "";
   if (showcaseCommand(d, cmd, p)) return [];
   if (timerCommand(item(target).driver, cmd, p("id"))) return [];

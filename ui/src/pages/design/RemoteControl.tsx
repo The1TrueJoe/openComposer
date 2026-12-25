@@ -198,8 +198,10 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
     hold({ kind, id: s.id });
     void send({ target: room.id, targetName: room.name, role: "room", def, evidence: null }, [{ name: "deviceid", type: "INTEGER", value: String(s.id) }]);
   };
-  const { menus, error: menuError, hints, nameOf } = useRoomMenus(room, { watching, listening, why, pick: pickSource });
+  const { menus, error: menuError, hints, nameOf: listedName, loaded } = useRoomMenus(room, { watching, listening, why, pick: pickSource });
   const shown = menus.filter((m) => m.items.length > 0);
+  // The source's own name once it's read, even before the room's lists are.
+  const nameOf = (id: number) => (source?.id === id ? source.name : listedName(id));
   const playing = !on ? null : watching ? nameOf(watching) : listening ? nameOf(listening) : null;
   const status = on == null ? "State not reported" : !on ? "Off" : playing ? `${watching ? "Watching" : "Listening to"} ${playing}` : "On";
 
@@ -216,7 +218,8 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
 
   // SR screens: home, the list of menus, or one menu's items; the d-pad works the list while it's open.
   const [sr, setSr] = useState<SrScreen>(null);
-  const srMenu = sr?.list ? shown.find((m) => m.list === sr.list) ?? null : null;
+  // A menu opened before the room's lists are read shows empty until they are.
+  const srMenu: ScreenMenu | null = sr?.list ? shown.find((m) => m.list === sr.list) ?? menus.find((m) => m.list === sr.list) ?? { list: sr.list, label: sr.list === "OrderedListenList" ? "Listen" : "Watch", items: [] } : null;
   const srRows = sr == null ? [] : srMenu
     ? srMenu.items.map((it, i) => ({ key: `${it.id}`, label: it.name, on: !!it.on, i }))
     : shown.map((m, i) => ({ key: m.list, label: m.label, on: false, i }));
@@ -261,7 +264,7 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
       if (behavior === "NoAction") { say(`${KEYS[k].label} does nothing on this remote`); return; }
       if (behavior === "ShowDeviceList") {
         const m = shown.find((x) => x.list === list);
-        if (m) { srOpen(list, Math.max(0, m.items.findIndex((x) => x.on))); return; }
+        if (m || !loaded) { srOpen(list, m ? Math.max(0, m.items.findIndex((x) => x.on)) : 0); return; }
         say(`Nothing to ${avKind(k)} in ${room.name}`);
         return;
       }
@@ -389,7 +392,7 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
     <SrDisplay color={model === "sr260"} room={room.name} status={status} clock={clock} note={note}
       heading={sr ? (srMenu ? srMenu.label : "Menus") : null}
       rows={srRows}
-      at={sr?.at ?? 0} onRow={(i) => srPick(i)}
+      at={sr?.at ?? 0} onRow={(i) => srPick(i)} reading={!loaded}
       volume={model === "sr260" && own?.settings.discrete_volume_bar !== false && truthy(v("HAS_DISCRETE_VOLUME")) && volume != null && volume >= 0 ? volume : null}
       muted={muted} />
   );
@@ -401,7 +404,7 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
         <span className="insp-ic"><RemoteIcon size={22} /></span>
         <div className="control-title">
           <Dialog.Title className="dlg-title">{room.name} remote</Dialog.Title>
-          <span className="dim small">{[room.path, own ? `${own.name} is this room's ${modelInfo(model).title}` : null].filter(Boolean).join(" · ")}</span>
+          <span className="dim small">{[room.path, own?.name].filter(Boolean).join(" · ")}</span>
         </div>
         <span className="grow" />
         <Tip text="Read the state now">
@@ -427,7 +430,7 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
           </div>
           <aside className="rc-side">
             <section className="control-card">
-              <div className="control-card-head"><span>{room.name}</span><span className="spread dim small">{stateError ? "" : `every ${POLL_MS / 1000}s`}</span></div>
+              <div className="control-card-head"><span>{room.name}</span><span className="spread dim small">{stateError ? "" : `every ${POLL_MS / 1000} s`}</span></div>
               {stateError ? <p className="err small flush-p">{stateError}</p> : (
                 <div className="rm-facts">
                   <span>Power</span><b>{on == null ? "not reported" : on ? "On" : "Off"}</b>
@@ -468,8 +471,8 @@ function useClock(): string {
 
 // ---- the SR remotes' text screen -----------------------------------------------------------------
 
-function SrDisplay({ color, room, status, clock, note, heading, rows, at, onRow, volume, muted }: {
-  color: boolean; room: string; status: string; clock: string; note: string | null; heading: string | null;
+function SrDisplay({ color, room, status, clock, note, heading, rows, at, onRow, volume, muted, reading }: {
+  color: boolean; room: string; status: string; clock: string; note: string | null; heading: string | null; reading: boolean;
   rows: { key: string; label: string; on: boolean; i: number }[]; at: number; onRow: (i: number) => void; volume: number | null; muted: boolean;
 }) {
   // Four lines, as the remotes have: the highlighted row stays in view.
@@ -482,7 +485,7 @@ function SrDisplay({ color, room, status, clock, note, heading, rows, at, onRow,
           {rows.slice(first, first + 4).map((r) => (
             <li key={r.key} className={cx(r.i === at && "at", r.on && "on")} onClick={() => onRow(r.i)}>{r.label}</li>
           ))}
-          {!rows.length && <li className="none">Nothing here</li>}
+          {!rows.length && <li className="none">{reading ? "Reading…" : "Nothing here"}</li>}
         </ul>
       ) : (
         <div className="rm-display-home">
@@ -680,9 +683,11 @@ const BEHAVIOR = [
 ] as const;
 
 function SrSettings({ r, room, shell }: { r: BoundRemote; room: ItemDetail; shell: Shell }) {
-  const vars = useLoad(() => api.deviceState(r.id).then((s) => parseVariables(s.variables, r.id)).catch(() => [] as LiveVar[]), [r.id, shell.rev]);
+  const vars = useLoad(() => api.deviceState(r.id).then((s) => parseVariables(s.variables, r.id)).catch(() => null), [r.id, shell.rev]);
   const tree = useLoad(() => api.tree().catch(() => null), [shell.rev]);
   const v = (n: string) => stateOf(vars.data ?? [], n);
+  // Blank while reading; "unknown" only when the remote doesn't have the variable.
+  const unknown = vars.data === undefined ? "Reading…" : vars.data === null ? "couldn't read" : "unknown";
   const w = shell.writable;
   const sr260 = r.model === "sr260";
   const cmd = (command: string, params: CommandParam[], what: string) =>
@@ -711,17 +716,17 @@ function SrSettings({ r, room, shell }: { r: BoundRemote; room: ItemDetail; shel
           onValueChange={(x) => cmd("SET_DISPLAY_VOLUME_BAR", [{ name: "enabled", type: "STRING", value: x }], `volume bar ${x === "True" ? "shown" : "hidden"}`)} />
       </>}
       <label>Wake on motion</label>
-      <Select value={v("WAKE_ON_MOTION") ?? ""} placeholder="Not read" disabled={!w} label="Wake on motion" options={motion}
+      <Select value={v("WAKE_ON_MOTION") ?? ""} placeholder={unknown} disabled={!w} label="Wake on motion" options={motion}
         onValueChange={(x) => cmd("SET_WAKE_ON_MOTION", [{ name: "level", type: "INTEGER", value: x }], `wake on motion ${motion.find((m) => m.value === x)?.label.toLowerCase()}`)} />
-      <NumSetting label="Display backlight" value={v("DISPLAY_BACKLIGHT_LEVEL")} disabled={!w} onSet={(x) => cmd("SET_BACKLIGHT_LEVEL", [{ name: "LEVEL", type: "INTEGER", value: x }], `display backlight ${x}`)} />
-      <NumSetting label="Awake time (s)" value={v("AWAKE_TIME")} disabled={!w} onSet={(x) => cmd("SET_LIST_TIMEOUT", [{ name: "TIMEOUT", type: "INTEGER", value: x }], `awake time ${x} s`)} />
-      <NumSetting label="Check-in interval" value={v("CHECKING_INTERVAL_TIME")} disabled={!w} onSet={(x) => cmd("SET_CHECK_IN_INTERVAL_TIMEOUT", [{ name: "TIMEOUT", type: "INTEGER", value: x }], `check-in interval ${x}`)} />
+      <NumSetting label="Display backlight" value={v("DISPLAY_BACKLIGHT_LEVEL")} placeholder={unknown} disabled={!w} onSet={(x) => cmd("SET_BACKLIGHT_LEVEL", [{ name: "LEVEL", type: "INTEGER", value: x }], `display backlight ${x}`)} />
+      <NumSetting label="Awake time (s)" value={v("AWAKE_TIME")} placeholder={unknown} disabled={!w} onSet={(x) => cmd("SET_LIST_TIMEOUT", [{ name: "TIMEOUT", type: "INTEGER", value: x }], `awake time ${x} s`)} />
+      <NumSetting label="Check-in interval" value={v("CHECKING_INTERVAL_TIME")} placeholder={unknown} disabled={!w} onSet={(x) => cmd("SET_CHECK_IN_INTERVAL_TIMEOUT", [{ name: "TIMEOUT", type: "INTEGER", value: x }], `check-in interval ${x}`)} />
       {v("BATTERY_LEVEL") != null && <><label>Battery</label><span className="small">{v("BATTERY_LEVEL")}%</span></>}
     </div>
   );
 }
 
-function NumSetting({ label, value, disabled, onSet }: { label: string; value: string | null; disabled: boolean; onSet: (v: string) => void }) {
+function NumSetting({ label, value, placeholder, disabled, onSet }: { label: string; value: string | null; placeholder: string; disabled: boolean; onSet: (v: string) => void }) {
   const [text, setText] = useState(value ?? "");
   useEffect(() => setText(value ?? ""), [value]);
   const ok = /^\d+$/.test(text.trim()) && text.trim() !== (value ?? "");
@@ -729,7 +734,7 @@ function NumSetting({ label, value, disabled, onSet }: { label: string; value: s
     <>
       <label>{label}</label>
       <span className="rm-num-set">
-        <input type="number" min={0} value={text} placeholder="Not read" disabled={disabled} aria-label={label} onChange={(e) => setText(e.target.value)}
+        <input type="number" min={0} value={text} placeholder={placeholder} disabled={disabled} aria-label={label} onChange={(e) => setText(e.target.value)}
                onKeyDown={(e) => { if (e.key === "Enter" && ok) onSet(text.trim()); }} />
         <button className="act small" disabled={disabled || !ok} onClick={() => onSet(text.trim())}>Set</button>
       </span>
