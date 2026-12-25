@@ -22,6 +22,8 @@ pub mod mcp;
 pub mod navigators;
 pub mod oauth;
 pub mod proc;
+pub mod relay;
+pub mod reports;
 pub mod state;
 pub mod system;
 pub mod takeover;
@@ -152,6 +154,8 @@ pub fn run() {
             commands::check_for_update,
             commands::install_update,
             commands::set_auto_update,
+            commands::set_report_branding,
+            commands::print_window,
             commands::set_driver_auto_update,
             commands::skip_update,
             commands::whats_new,

@@ -429,6 +429,31 @@ impl OpenComposerMcp {
         self.run("log_level", s, actions::log_level(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "openComposer's own relay (an OpenVPN server the dealer runs, not Control4's remote access): \
+        where controllers dial it, which Directors are enrolled, whether each is connected, and its tunnel address, \
+        which is what to connect to. Reads the relay folder only.", annotations(read_only_hint = true))]
+    async fn relay_status(&self) -> Result<CallToolResult, McpError> {
+        let app = self.app.clone();
+        self.run("relay_status", String::new(), async move { actions::relay_status(&app) }).await
+    }
+
+    #[tool(description = "Enrol a controller in openComposer's relay (needs approval): installs a separate OpenVPN \
+        client on it, over openComposer's SSH key from Set up access, that keeps a tunnel open to the dealer's relay, so \
+        the controller is reachable from the relay's side with no port forward. Leaves Control4's remote access alone. \
+        Run it while the controller is reachable (on its LAN or another path); then relay_status gives its address.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn relay_enrol(&self, Parameters(a): Parameters<RelayDirectorArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.director.clone().unwrap_or_default();
+        self.run("relay_enrol", s, actions::relay_enrol(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Take a controller out of openComposer's relay (needs approval): removes its OpenVPN client \
+        and has the relay refuse its certificate.", annotations(read_only_hint = false, destructive_hint = true))]
+    async fn relay_unenrol(&self, Parameters(a): Parameters<RelayDirectorArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.director.clone().unwrap_or_default();
+        self.run("relay_unenrol", s, actions::relay_unenrol(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "How the controller itself is doing, from its system manager: `overview` (default: model, \
         OS version, clock, load, memory, disks, services and the busiest processes), `live` (load, memory, every \
         process with its memory and CPU), `about`, `services` (each service and whether it starts at boot), \
@@ -539,6 +564,17 @@ impl OpenComposerMcp {
     async fn driver_instances(&self, Parameters(a): Parameters<actions::InstancesArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} file(s)", a.filenames.len());
         self.run("driver_instances", s, actions::driver_instances(&self.app, a)).await
+    }
+
+    #[tool(description = "A printable report of the project, as Composer Pro's Reports: kind = connections (every \
+        device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every \
+        programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap \
+        engraving list, scenes) or system (controllers, OS version, devices and drivers with versions, Zigbee, agents). \
+        format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). \
+        Reads only.", annotations(read_only_hint = true))]
+    async fn project_report(&self, Parameters(a): Parameters<crate::reports::ReportArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{:?} {:?}", a.kind, a.format);
+        self.run("project_report", s, crate::reports::project_report(&self.app, a)).await
     }
 
     #[tool(description = "Set a driver property to a secret (a token, a password) read from a private file \

@@ -129,6 +129,32 @@ fn stored_ssh_key(app: &App) -> AppResult<Option<(String, String)>> {
     }
 }
 
+/// A root SSH login to a controller with openComposer's own key only, which takeover installed
+/// ("Set up access"): never a password. For controller-side setup that isn't a takeover, such
+/// as enrolling in openComposer's relay ([`crate::relay`]).
+pub(crate) async fn key_login(app: &App, host: &str) -> AppResult<ssh::Ssh> {
+    let Some((pem, _)) = stored_ssh_key(app)? else {
+        return Err(AppError::Other(
+            "openComposer has no SSH key yet: set up access to this controller first (Connect → Set up access)".into(),
+        ));
+    };
+    let host = host.to_string();
+    let shown = host.clone();
+    tokio::task::spawn_blocking(move || {
+        let s = ssh::Ssh::new(host, "root", ssh::Auth::KeyPem(pem));
+        s.ok().then_some(s)
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(|| {
+        AppError::Other(format!(
+            "couldn't log in to {shown} over SSH with openComposer's key: set up access to this controller first, \
+             and check that SSH (port 22) is reachable from here"
+        ))
+    })
+}
+
 /// Root SSH for reads such as a full backup: the key a takeover from this computer installed,
 /// else (OS 4.1 and older, where password SSH is on) the stock logins the takeover tries, from
 /// the controller's MAC. Never the Control4 account. Says why when nothing logs in.
