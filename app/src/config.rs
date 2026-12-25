@@ -15,6 +15,10 @@ pub enum AccessMode {
     Approve,
     /// Writes apply at once, no approval card — for a controller you own and trust.
     Auto,
+    /// Every write applies at once, including the undo, driver-swap and scene-import batches
+    /// `Auto` still shows a card for. For unattended automation (the container server), where
+    /// nobody is there to click and the ticket is the owner's OK. Still logged.
+    Bypass,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

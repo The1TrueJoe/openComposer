@@ -19,6 +19,7 @@ export function SettingsPage({ shell }: { shell: Shell }) {
       <Agent shell={shell} />
       <UpdatesCard shell={shell} />
       <Help />
+      <Server />
     </div>
   );
 }
@@ -37,6 +38,23 @@ function Help() {
         <button className="act" onClick={() => void api.openUrl("https://github.com/The1TrueJoe/openComposer/issues/new?template=feature_request.yml").catch((e) => toast.error(errText(e)))}>Suggest a feature</button>
       </div>
       <BugReportDialog open={bug} onOpenChange={setBug} />
+    </section>
+  );
+}
+
+// ---- Server --------------------------------------------------------------------------------
+
+function Server() {
+  const exportId = () =>
+    void api.exportIdentity().then((dir) => dir && toast.success(`Saved client.pem and client.key in ${dir}`)).catch((e) => toast.error(errText(e)));
+  return (
+    <section className="card" id="server">
+      <h3>Automation server</h3>
+      <p className="hint flush">openComposer also runs without a window, in a container, for agents and ticketing systems to drive. It needs this certificate. Keep the key file private.</p>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="act" onClick={exportId}>Export certificate for the server…</button>
+        <button className="act" onClick={() => void api.openUrl("https://the1truejoe.github.io/openComposer/docs/server/").catch((e) => toast.error(errText(e)))}>Setup guide</button>
+      </div>
     </section>
   );
 }

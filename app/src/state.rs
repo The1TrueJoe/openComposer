@@ -343,7 +343,7 @@ impl App {
     pub fn ensure_writable(&self, saved: &SavedDirector) -> AppResult<()> {
         match saved.mode {
             AccessMode::ReadOnly => Err(AppError::ReadOnly(saved.name.clone())),
-            AccessMode::Approve | AccessMode::Auto => Ok(()),
+            AccessMode::Approve | AccessMode::Auto | AccessMode::Bypass => Ok(()),
         }
     }
 
@@ -363,6 +363,8 @@ impl App {
             log.pop_front();
         }
         drop(log);
+        // Also to the log, so a headless server's output is the audit trail.
+        tracing::info!(target: "opencomposer::activity", source = %a.source, tool = %a.tool, ok = a.ok, ms = a.ms, "{}", a.summary);
         self.emit("activity", &a);
     }
 

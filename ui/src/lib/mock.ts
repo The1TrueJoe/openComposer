@@ -1193,7 +1193,7 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
   approvals.unshift(a);
   // The user's own UI actions apply straight away (as a trusted "auto" Director does); only an
   // agent's change, or a reviewed batch (undo, driver swap, scene import), waits for its card.
-  const auto = (d.mode === "auto" || source === "You (openComposer)") && !review;
+  const auto = d.mode === "bypass" || ((d.mode === "auto" || source === "You (openComposer)") && !review);
   if (auto) {
     const done = new Promise<Outcome>((resolve) => waiting.set(a.id, resolve));
     void decide(a.id, true, null);
@@ -1971,6 +1971,8 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     }
     case "save_bug_report":
       return "/Users/you/Downloads/openComposer-diagnostics.txt";
+    case "export_identity":
+      return "/Users/you/opencomposer-server/secrets";
     case "controller_log_start":
       return logStart(String(a.file), (e) => emit("controller-log", e));
     case "controller_log_stop":

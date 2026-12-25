@@ -108,7 +108,7 @@ export default function App() {
     if (a.status === "pending" && a.source === UI_SOURCE) {
       ours.current.add(a.id);
       const dir = status?.config.directors.find((d) => d.id === a.director_id);
-      if (dir?.mode !== "auto") setDrawer(true);
+      if (dir?.mode !== "auto" && dir?.mode !== "bypass") setDrawer(true);
     }
   });
   useBackendEvent("attention", (n) => {
@@ -162,7 +162,7 @@ export default function App() {
       status, director,
       info: director ? info.get(director.id) ?? null : null,
       connected: !!director && status.connected.includes(director.id),
-      writable: director?.mode === "approve" || director?.mode === "auto",
+      writable: director?.mode === "approve" || director?.mode === "auto" || director?.mode === "bypass",
       rev, approvals, propose, addDriver, settle, refreshStatus,
       openApprovals: () => setDrawer(true),
       go: setView,
