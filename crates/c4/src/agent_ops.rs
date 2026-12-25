@@ -1249,7 +1249,7 @@ mod tests {
         let bad_led = Op::SetSceneSettings { agent: 3, scene: 0, settings: agents::SceneSettings { leds: agents::SceneLeds { top_active: "red".into(), ..st.leds.clone() }, ..st } };
         assert!(apply(&mut p.clone(), &mut ag.clone(), bad_led).is_err());
 
-        let o = agents::MemberOptions { flash: true, ignore_ramp: false, level_tracking: 1, track_level: 80, color_tracking: 0 };
+        let o = agents::MemberOptions { flash: true, ignore_ramp: false, level_tracking: 1, track_level: 80, color_tracking: 0, track_color: None };
         let set = Op::SetSceneMemberOptions { agent: 3, scene: 0, light: 900, options: o };
         assert_eq!(set.calls(None).iter().filter(|c| c.encode(false).contains("EDIT_MEMBER")).count(), 5);
         apply(&mut p, &mut ag, set).unwrap();
@@ -1299,6 +1299,71 @@ mod tests {
         let del = Op::RemoveIntercomGroup { agent: 10, id: 4 };
         assert!(del.calls(None)[0].encode(false).contains("groupId"));
         apply(&mut p, &mut ag, del).unwrap();
+    }
+
+    #[test]
+    fn intercom_members_rename_ring_type_and_timeout() {
+        use crate::intercom::RingType;
+        let mut p = project();
+        let mut ag = AgentState::default();
+        p.items.insert(10, crate::model::Item { id: 10, name: "Communication".into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_videointercom.c4i".into()), properties: Default::default() });
+        ag.agent_data.insert(10, AgentData::parse(AgentKind::Communication, "<intercom_agent><groups/><nextGroupId>4</nextGroupId></intercom_agent>").unwrap());
+        apply(&mut p, &mut ag, Op::AddIntercomGroup { agent: 10, name: "Upstairs".into() }).unwrap();
+        let members = Op::SetIntercomGroupMembers { agent: 10, group: "upstairs".into(), devices: vec![536, 540] };
+        let x = members.calls(None)[0].encode(false);
+        assert!(x.contains("SET_GROUP_DEVICES") && x.contains("deviceId") && x.contains("536"), "{x}");
+        apply(&mut p, &mut ag, members).unwrap();
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::SetIntercomGroupMembers { agent: 10, group: "Nope".into(), devices: vec![] }).is_err(), "by an existing group's name");
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::SetIntercomGroupMembers { agent: 10, group: "Upstairs".into(), devices: vec![536, 536] }).is_err());
+        let ring = Op::SetIntercomRingType { agent: 10, group: "Upstairs".into(), ring_type: RingType::Hunt };
+        assert!(ring.calls(None)[0].encode(false).contains("SET_GROUP_RING_TYPE"));
+        apply(&mut p, &mut ag, ring).unwrap();
+        apply(&mut p, &mut ag, Op::RenameIntercomGroup { agent: 10, id: 4, name: "Up".into() }).unwrap();
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::RenameIntercomGroup { agent: 10, id: 4, name: "".into() }).is_err());
+        let Some(AgentData::Intercom(i)) = ag.agent_data.get(&10) else { panic!() };
+        assert_eq!((i.groups[0].name.as_str(), i.groups[0].ring_type, i.groups[0].members.clone()), ("Up", Some(RingType::Hunt), Some(vec![536, 540])));
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::SetIntercomTimeout { agent: 10, seconds: 5, before: None }).is_err());
+        let t = Op::SetIntercomTimeout { agent: 10, seconds: 60, before: Some(40) };
+        assert!(t.calls(None)[0].encode(false).contains("SET_TIMEOUT"));
+        apply(&mut p, &mut ag, t).unwrap();
+    }
+
+    #[test]
+    fn media_scenes_access_and_touch_screens() {
+        use crate::user_access::{AccessChange, FeatureMode, TouchScreenSetting};
+        let mut p = project();
+        let mut ag = AgentState::default();
+        let mut add = |id: u32, name: &str, driver: &str| {
+            p.items.insert(id, crate::model::Item { id, name: name.into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some(driver.into()), properties: Default::default() });
+        };
+        add(12, "Media Scenes", "control4_agent_audioscenes.c4i");
+        add(13, "Access", "control4_agent_access.c4i");
+        let room = *p.items.values().find(|i| i.kind == ItemKind::Room).map(|i| &i.id).unwrap();
+        let a = Op::AddMediaScene { agent: 12, name: "Party".into() };
+        assert!(a.calls(None)[0].encode(false).contains("ADD_SCENE"));
+        apply(&mut p, &mut ag, a).unwrap();
+        let spec = agents::MediaSceneSpec { name: "Party".into(), rooms: vec![agents::MediaSceneRoom { room, volume: 30, ..Default::default() }] };
+        let m = Op::ModifyMediaScene { agent: 12, id: 1, scene: spec.clone() };
+        assert!(m.calls(None)[0].encode(false).contains("MODIFY_SCENE"));
+        apply(&mut p, &mut ag, m).unwrap();
+        let bad_room = agents::MediaSceneSpec { rooms: vec![agents::MediaSceneRoom { room: 900, ..Default::default() }], ..spec };
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::ModifyMediaScene { agent: 12, id: 1, scene: bad_room }).is_err(), "rooms only");
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddMediaScene { agent: 12, name: "party".into() }).is_err());
+        apply(&mut p, &mut ag, Op::RemoveMediaScene { agent: 12, id: 1 }).unwrap();
+
+        let feature = Op::SetAccess { agent: 13, user: "primaryuser".into(), change: AccessChange::Feature { feature: "back_button".into(), mode: FeatureMode::Locked } };
+        apply(&mut p, &mut ag, feature).unwrap();
+        let Some(AgentData::Access(acc)) = ag.agent_data.get(&13) else { panic!() };
+        assert!(acc.features.iter().any(|(f, m)| f == "back_button" && m == "Locked"));
+        let code = Op::SetAccess { agent: 13, user: "primaryuser".into(), change: AccessChange::Code { code: "1234".into() } };
+        assert!(!serde_json::to_string(&code).unwrap().contains("1234"), "the code is never shown back");
+
+        let tui = Op::SetTouchScreenUi { device: 901, setting: TouchScreenSetting::ReturnHomeTimeout { seconds: 300 } };
+        apply(&mut p, &mut ag, tui.clone()).unwrap();
+        assert!(tui.calls(None)[0].encode(false).contains("SET_RETURN_HOME_TIMEOUT"));
+        let parent = Op::SetTouchScreenUi { device: 902, setting: TouchScreenSetting::ReturnHomeTimeout { seconds: 300 } };
+        assert!(matches!(apply(&mut p.clone(), &mut ag.clone(), parent), Err(e) if e.to_string().contains("#901")), "points at its navigator");
+        assert!(apply(&mut p, &mut ag, Op::SetTouchScreenUi { device: 901, setting: TouchScreenSetting::ReturnHomeTimeout { seconds: 7 } }).is_err());
     }
 
     #[test]
