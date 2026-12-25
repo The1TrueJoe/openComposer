@@ -23,13 +23,34 @@ use serde_json::{Value, json};
 use crate::actions::{self, *};
 use crate::state::{App, AppResult};
 
-const INSTRUCTIONS: &str = "openComposer gives you a Control4 system the way Composer Pro sees it. \
+/// How to find, fix and write drivers: in the MCP instructions and the in-app agent's prompt.
+/// The DriverWorks SDK is linked, never copied or summarised here.
+macro_rules! driver_guidance {
+    () => {
+        "Drivers: to support a device, look in Open C4 Drivers first (search_drivers results with \
+source openc4drivers; registry_driver for its docs and versions). Each has repo_url, issues_url and \
+releases_url on GitHub: send the user there to report a problem, and offer a fix as a pull request to \
+that repository. If it isn't there, use Control4's database (source control4). If neither has one, \
+help the user write a driver. An installed driver's own documentation is driver_docs. To debug a \
+driver: turn its Debug Mode property on (propose_changes op set_property), then read lua_output, follow variables with \
+watch_variables, and send_command with watch_seconds to see what a command sets off. send_command \
+LUA_COMMANDS with a COMMANDS param runs Lua inside the driver; on an Approve controller the user \
+approves each run, and the project isn't re-read afterwards (refresh_project if the Lua changed it). For the DriverWorks API, read and link Control4's SDK documentation at \
+https://snap-one.github.io/docs-driverworks/ rather than guessing."
+    };
+}
+pub(crate) use driver_guidance;
+
+const INSTRUCTIONS: &str = concat!(
+    "openComposer gives you a Control4 system the way Composer Pro sees it. \
 Start with project_overview, then get_item for detail (properties, connections, events). \
 Connections are bindings between a provider output and a consumer input of the same class. \
 To change anything call propose_changes with a list of ops; the user reviews a project diff \
 and approves or declines, and the result tells you what happened. Never assume a change \
 was applied until the result says status=applied. Discovered network devices map to drivers \
-through their SDDP search type (search_drivers with search_type).";
+through their SDDP search type (search_drivers with search_type). ",
+    driver_guidance!()
+);
 
 #[derive(Clone)]
 pub struct OpenComposerMcp {
@@ -176,7 +197,7 @@ impl OpenComposerMcp {
         registry (Open C4 Drivers) at once, by text; or by SDDP search type (Control4 only). Returns `drivers` \
         with each result's `source` (control4 | openc4drivers) and `install_from` token to pass to \
         install_driver/add_driver (`online` for Control4, `registry:<id>` for the registry), plus file names, \
-        proxies, and for registry drivers the GitHub `repo_url` and star count. For a registry driver's full \
+        proxies, and for registry drivers the GitHub `repo_url`, `issues_url`, `releases_url` and star count. For a registry driver's full \
         details, version history and bundled docs, call registry_driver with its id.", annotations(read_only_hint = true))]
     async fn search_drivers(&self, Parameters(a): Parameters<DriverSearchArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("“{}” {:?}", a.text, a.search_type);
@@ -185,7 +206,7 @@ impl OpenComposerMcp {
 
     #[tool(description = "Full record of one Open C4 Drivers registry driver, by its id (from a search_drivers \
         result): version history (each with release notes and a download), what it works with and requires, the \
-        bundled documentation (HTML/text), and the GitHub repository it comes from. Install it with \
+        bundled documentation (HTML/text), and its GitHub `repo_url`, `issues_url` and `releases_url`. Install it with \
         install_driver/add_driver using from `registry:<id>` (or `registry:<id>@<tag>` for a specific release).",
         annotations(read_only_hint = true))]
     async fn registry_driver(&self, Parameters(a): Parameters<RegistryDriverArgs>) -> Result<CallToolResult, McpError> {
@@ -321,11 +342,31 @@ impl OpenComposerMcp {
 
     #[tool(description = "What a driver printed (the Lua output Composer shows) for a device id: lines buffered since \
         openComposer connected (up to 500 per device). Answers at once; pass `seconds` (max 60) to also wait for new \
-        lines, which come back with new=true. Optional `contains` filter (any case). Most drivers only print with \
-        their Debug Mode property on.", annotations(read_only_hint = true))]
+        lines, which come back with new=true. Optional `contains` filter (any case); pass `after` = an earlier \
+        answer's `last_seq` to get only what came since. Most drivers only print with their Debug Mode property on.",
+        annotations(read_only_hint = true))]
     async fn lua_output(&self, Parameters(a): Parameters<LuaOutputArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("#{}", a.iddevice);
         self.run("lua_output", s, actions::lua_output(&self.app, a)).await
+    }
+
+    #[tool(description = "Re-read the project from Director now. openComposer doesn't re-read it after Lua run with \
+        send_command LUA_COMMANDS; call this when that Lua may have changed the project (C4:Set… calls and the like) \
+        before reading items, properties or programming again.", annotations(read_only_hint = true))]
+    async fn refresh_project(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        let s = a.director.clone().unwrap_or_default();
+        self.run("refresh_project", s, actions::refresh_project(&self.app, a)).await
+    }
+
+    #[tool(description = "An installed driver's own documentation, read from its file (the controller's copy, else \
+        the driver library): `documentation` {path, format html | markdown | text | pdf, content (empty for a PDF)} as the driver wrote it \
+        (RTF comes back as simple HTML), or null with a `hint` when it has none. A proxy reads its device's driver. \
+        For a driver from Open C4 Drivers, `registry` has its GitHub repo_url, issues_url and releases_url.",
+        annotations(read_only_hint = true))]
+    async fn driver_docs(&self, Parameters(mut a): Parameters<DriverDocsArgs>) -> Result<CallToolResult, McpError> {
+        a.images = false; // data URLs are for the app's Documentation tab, not a model's context
+        let s = format!("#{}", a.device);
+        self.run("driver_docs", s, actions::driver_docs(&self.app, a)).await
     }
 
     #[tool(description = "Variable changes in the order Director reported them, for devices you name (device, \
@@ -573,8 +614,10 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "What a room's navigators (touch screens, on-screen, the app) show and hide, menu by menu: \
-        Watch, Listen, Lights, Lighting scenes, Comfort, Security, Cameras, Shades… Each entry is a device with `hidden`. \
-        To show or hide one, propose the `set_room_visibility` op with the menu's `list` (or ALL). Pass the room id.",
+        Watch, Listen, Lights, Lighting scenes, Comfort, Security, Cameras, Shades… Each menu lists its devices in the order \
+        navigators show them; each entry has `hidden` and `order` (null when never ordered by hand). To show or hide one, \
+        propose the `set_room_visibility` op with the menu's `list` (or ALL). The `set_room_menu_order` op models a new order \
+        but is refused until Composer's way of storing it is captured. Pass the room id.",
         annotations(read_only_hint = true))]
     async fn room_navigator(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("room #{}", a.id);
@@ -628,10 +671,40 @@ impl OpenComposerMcp {
         self.run("media_sources", format!("room #{}", a.room), actions::media_sources(&self.app, a)).await
     }
 
-    #[tool(description = "Saved favorites on the controller — a user's pinned stations and menus (e.g. TuneIn favorites). \
-        Each favorite's path is a menu or a /rooms/:r/items/:i pin.", annotations(read_only_hint = true))]
-    async fn favorites(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
-        self.run("favorites", String::new(), actions::favorites(&self.app, a)).await
+    #[tool(description = "The navigators' favorites, room by room in order: what each room's touch screens and apps pin \
+        (a device, a room menu like watch or lights, wake up / good night, or a lighting scene). Each has the controller's \
+        id, its room, path, menu and a name. Pass `room` for one room. The `set_favorites` op models an edit of one room's \
+        list (add, remove, reorder; pass `before` as read here) but is refused until Composer's way of changing favorites \
+        is captured.", annotations(read_only_hint = true))]
+    async fn favorites(&self, Parameters(a): Parameters<crate::navigators::FavoritesArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.room.map(|r| format!("room #{r}")).unwrap_or_default();
+        self.run("favorites", s, crate::navigators::favorites(&self.app, a)).await
+    }
+
+    #[tool(description = "Copy one room's navigator menus to other rooms in one approval, as Composer's Apply To does: each \
+        device both rooms list takes the room's shown/hidden setting. `rooms` may name floors, buildings or the project for \
+        every room in them; `lists` picks menus (empty: all). `order` copies the display order too, which is refused until \
+        Composer's way of storing a menu's order is captured. Rooms Director has stored no menus for are skipped and listed.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn copy_room_navigator(&self, Parameters(a): Parameters<crate::navigators::CopyNavigatorArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("room #{} to {:?}", a.room, a.rooms);
+        self.run("copy_room_navigator", s, crate::navigators::copy_room_navigator(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Have every navigator (touch screens, remotes, on-screen menus, apps) load its configuration again, \
+        as Composer's File > Refresh Navigators does, so menu and favorites changes show at once. Needs approval; changes \
+        no project data.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn refresh_navigators(&self, Parameters(a): Parameters<crate::navigators::RefreshArgs>) -> Result<CallToolResult, McpError> {
+        self.run("refresh_navigators", String::new(), crate::navigators::refresh_navigators(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "The Custom Buttons agent (custom screens of up to six buttons on navigators, per room or for every \
+        room): its id, the menus openComposer can read and its stored data as Director keeps it. Menus aren't read yet, \
+        and the add_button_menu, modify_button_menu and remove_button_menu ops are refused until Composer's calls are \
+        captured. `agent` is null when the project has no Custom Buttons agent.", annotations(read_only_hint = true))]
+    async fn custom_buttons(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        self.run("custom_buttons", String::new(), crate::navigators::custom_buttons(&self.app, a)).await
     }
 
     #[tool(description = "A room's live now-playing and selected-source state from the controller's REST variable bus. \
@@ -661,8 +734,11 @@ impl OpenComposerMcp {
         For GET_*/IS_* reads (media browse, current state) use device_read instead. With watch_seconds it then \
         watches watch_devices (default the device) and returns a `timeline` of the variable changes and Lua output \
         that followed, each with `ms` after sending, to see what a command set off and in what order. \
-        To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its device with the code \
-        in a COMMANDS param; set watch_seconds to get what it prints.",
+        Commands are sent at once. To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its \
+        device with the code in a COMMANDS param; set watch_seconds to get what it prints. Lua can do anything in the \
+        driver, so on an Approve controller it waits for the user's approval (a denied or expired run returns that \
+        status and nothing is sent); on Auto or Bypass it runs at once. The project isn't re-read after Lua: call \
+        refresh_project if it may have changed it.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);

@@ -189,6 +189,53 @@ export interface DriverTab {
   url: string;
 }
 
+/** A driver from Open C4 Drivers: where its code, issues and releases are. */
+export interface RegistryLinks {
+  id: string;
+  name: string;
+  owner: string;
+  tag: string;
+  repo_url: string | null;
+  issues_url: string | null;
+  releases_url: string | null;
+}
+
+/** An installed driver's own documentation (`driver_docs`). HTML and Markdown are as the driver
+ *  wrote them: sanitise before showing. */
+export interface DriverDocs {
+  device: number;
+  name: string;
+  driver: string;
+  documentation: {
+    path: string;
+    /** A PDF has no `content`: it comes in `pdf`. */
+    format: "html" | "markdown" | "text" | "pdf";
+    from_rtf: boolean;
+    content: string;
+    /** Pictures by their path in the package, as data URLs. */
+    images?: Record<string, string>;
+    /** A PDF page, base64. */
+    pdf?: string;
+  } | null;
+  registry?: RegistryLinks;
+  hint?: string;
+}
+
+export interface LuaLine {
+  seq: number;
+  /** Director's timestamp (seconds since 1970), 0 when it gave none. */
+  time: number;
+  text: string;
+  new: boolean;
+}
+
+export interface LuaOutput {
+  iddevice: number;
+  last_seq: number;
+  lines: LuaLine[];
+  hint?: string;
+}
+
 export interface AppStatus {
   version: string;
   config: Config;
@@ -898,6 +945,16 @@ export type Op =
   | { op: "set_property"; device: number; name: string; value: string }
   /** Show or hide a device in one of a room's navigator menus (`list` as stored, or "ALL"). */
   | { op: "set_room_visibility"; room: number; list: string; device: number; hidden: boolean }
+  /** Put a room's menu in this order: every device it lists, first shown first. Refused until captured. */
+  | { op: "set_room_menu_order"; room: number; list: string; devices: number[] }
+  /** Have every navigator load its configuration again (Composer's File > Refresh Navigators). */
+  | { op: "refresh_navigators" }
+  /** Custom Buttons menus on the Custom Buttons agent. Refused until captured. */
+  | { op: "add_button_menu"; agent: number; menu: ButtonMenu }
+  | { op: "modify_button_menu"; agent: number; room: number | null; name: string; menu: ButtonMenu }
+  | { op: "remove_button_menu"; agent: number; room: number | null; name: string }
+  /** Replace a room's favorites, in order (`before` as read, for undo). Refused until captured. */
+  | { op: "set_favorites"; room: number; favorites: FavoriteRef[]; before: FavoriteRef[] }
   | { op: "add_wallpaper"; name: string }
   | { op: "remove_wallpaper"; name: string }
   | { op: "set_room_wallpaper"; room: number; agent: number; wallpaper: string | null; before?: string | null }
@@ -1440,6 +1497,8 @@ export interface NavigatorEntry {
   room: string | null;
   room_id: number | null;
   hidden: boolean;
+  /** Its place in the menu when set by hand; null when never ordered. */
+  order: number | null;
 }
 
 export interface NavigatorMenu {
@@ -1471,6 +1530,28 @@ export interface RoomNavigator {
   stored: boolean;
   menus: NavigatorMenu[];
 }
+
+/** One of a room's favorites as the controller keeps it and an op carries it
+ *  (crates/c4/src/navigator.rs `Favorite`). `id` is empty for one not stored yet. */
+export interface FavoriteRef { id: string; room: number; path: string; menu?: string | null }
+/** A favorite as `favorites` reads it: a name (the device's, or what it opens), its room's name and the device a pin opens. */
+export interface Favorite extends FavoriteRef { name: string; room_name: string; item: number | null }
+export interface Favorites { favorites: Favorite[] }
+
+/** A Custom Buttons menu: a named screen of up to six buttons, in one room or every room (`room: null`). */
+export interface ButtonMenu { room: number | null; name: string; buttons: string[] }
+/** The Custom Buttons agent (`custom_buttons`). Its stored menus aren't read yet (`readable: false`). */
+export interface CustomButtons {
+  agent: { id: number; name: string } | null;
+  menus: ButtonMenu[];
+  readable: boolean;
+  /** The agent's stored data as Director keeps it. */
+  stored: string | null;
+  limits: { menus: number; buttons: number };
+}
+
+/** What `copy_room_navigator` answers: an outcome, plus rooms with no stored menus to copy onto. */
+export type CopyOutcome = Outcome & { skipped?: { id: number; name: string }[] };
 
 // ---- the controller itself (crates/c4/src/sysinfo.rs, app/src/system.rs) ------------------------
 

@@ -102,6 +102,37 @@ pub enum Op {
     /// Show or hide a device in one of a room's navigator menus (`list` as the room stores it:
     /// `OrderedWatchList`, `OrderedListenList`, `OrderedLightList`…), or in all of them (`ALL`).
     SetRoomVisibility { room: u32, list: String, device: u32, hidden: bool },
+    /// Put one of a room's navigator menus in this order: `devices` is every device the menu
+    /// lists (room_navigator), first shown first. Not sent yet: see [`Op::not_captured`].
+    SetRoomMenuOrder { room: u32, list: String, devices: Vec<u32> },
+    /// Have every navigator (touch screens, remotes, on-screen menus, apps) load its
+    /// configuration again, as Composer's File > Refresh Navigators does. Changes no project data.
+    RefreshNavigators,
+    /// Add a Custom Buttons menu to the Custom Buttons agent (`agent`). Not sent yet.
+    AddButtonMenu { agent: u32, menu: crate::navigator::ButtonMenu },
+    /// Change the Custom Buttons menu named `name` in `room` (none: the all-rooms one). Not sent yet.
+    ModifyButtonMenu {
+        agent: u32,
+        #[serde(default)]
+        room: Option<u32>,
+        name: String,
+        menu: crate::navigator::ButtonMenu,
+    },
+    /// Remove the Custom Buttons menu named `name` in `room` (none: the all-rooms one). Not sent yet.
+    RemoveButtonMenu {
+        agent: u32,
+        #[serde(default)]
+        room: Option<u32>,
+        name: String,
+    },
+    /// Replace a room's navigator favorites with `favorites`, in order (`before` is what the
+    /// favorites list read for the room, for undo). Not sent yet.
+    SetFavorites {
+        room: u32,
+        favorites: Vec<crate::navigator::Favorite>,
+        #[serde(default)]
+        before: Vec<crate::navigator::Favorite>,
+    },
     /// Add a programming line that sends `command` to `target` when `device`'s `event`
     /// fires. `parent` 0 = top level; `before` 0 = at the end.
     AddCode {
@@ -547,6 +578,11 @@ pub enum OpError {
     NoSuchVariable(u32),
     #[error("{0}")]
     BadVariable(String),
+    /// A navigator setting it can't take (crate::navigator's rules).
+    #[error("{0}")]
+    Navigator(String),
+    #[error("#{id} “{name}” isn't the Custom Buttons agent ({file})")]
+    NotButtonAgent { id: u32, name: String, file: &'static str },
 }
 
 /// A name a dealer wallpaper can have: a plain .jpg/.png file name (it becomes part of a path).
@@ -595,7 +631,24 @@ impl Op {
                 | Op::SetRoomWallpaper { .. }
                 // Kept in the proxy's state, which a snapshot doesn't model; undo uses `before`.
                 | Op::SetCameraSetting { .. }
+                | Op::RefreshNavigators
+                // Kept by the controller's web API, not the project; undo uses `before`.
+                | Op::SetFavorites { .. }
         )
+    }
+
+    /// What hasn't been seen from Composer yet, for an op openComposer can model and check but
+    /// not send. Approvals refuse these up front, so nothing half-guessed reaches a Director.
+    /// Each needs its calls captured on the Virtual Director before it can be sent.
+    pub fn not_captured(&self) -> Option<&'static str> {
+        match self {
+            Op::SetRoomMenuOrder { .. } => Some("how Composer stores the order of a navigator menu"),
+            Op::AddButtonMenu { .. } | Op::ModifyButtonMenu { .. } | Op::RemoveButtonMenu { .. } => {
+                Some("how Composer adds, changes and removes Custom Buttons menus")
+            }
+            Op::SetFavorites { .. } => Some("how Composer changes the navigators' favorites"),
+            _ => None,
+        }
     }
 
     /// Fill in what the op's calls need from the project it is about to be predicted on and
@@ -645,7 +698,34 @@ impl Op {
                     format!("{verb} {} {prep} the {} menu of {}", n(*device), crate::model::room_menu_label(list), n(*room))
                 }
             }
+            Op::SetRoomMenuOrder { room, list, devices } => {
+                let first: Vec<String> = devices.iter().take(3).map(|d| n(*d)).collect();
+                let more = if devices.len() > 3 { ", …" } else { "" };
+                format!("Reorder the {} menu of {}: {}{more}", crate::model::room_menu_label(list), n(*room), first.join(", "))
+            }
+            Op::RefreshNavigators => "Refresh every navigator (touch screens, remotes, on-screen menus and apps)".to_string(),
+            Op::AddButtonMenu { menu, .. } => {
+                let buttons = menu.buttons.iter().filter(|b| !b.trim().is_empty()).count();
+                let room = menu.room.map_or_else(|| "every room".to_string(), |r| n(r));
+                format!("Add Custom Buttons menu “{}” to {room} ({buttons} button{})", menu.name.trim(), if buttons == 1 { "" } else { "s" })
+            }
+            Op::ModifyButtonMenu { name, menu, .. } => {
+                let renamed = if menu.name.trim() != name.trim() { format!(", now “{}”", menu.name.trim()) } else { String::new() };
+                format!("Change Custom Buttons menu “{}”{renamed}", name.trim())
+            }
+            Op::RemoveButtonMenu { name, room, .. } => {
+                let room = room.map_or_else(|| "every room".to_string(), |r| n(r));
+                format!("Remove Custom Buttons menu “{}” from {room}", name.trim())
+            }
+            Op::SetFavorites { room, favorites, before } => {
+                format!("Set the favorites of {}: {} (was {})", n(*room), favorites.len(), before.len())
+            }
             Op::RunAction { device, command } => format!("Run action “{command}” on {}", n(*device)),
+            // Lua is shown whole: the card is where the code gets read before it runs.
+            Op::SendCommand { device, command, params } if command.trim().eq_ignore_ascii_case("LUA_COMMANDS") => {
+                let code = params.iter().find(|p| p.name.eq_ignore_ascii_case("COMMANDS")).map(|p| p.value.as_str()).unwrap_or("");
+                format!("Run Lua in {}: {code}", n(*device))
+            }
             Op::SendCommand { device, command, params } => {
                 let ps: Vec<String> = params.iter().map(|p| format!("{}={}", p.name, p.value)).collect();
                 let ps = if ps.is_empty() { String::new() } else { format!(" ({})", ps.join(", ")) };
@@ -1012,6 +1092,36 @@ impl Op {
                     }
                 }
             }
+            Op::SetRoomMenuOrder { room, list, devices } => {
+                let r = p.item(*room).ok_or(OpError::NoSuchItem(*room))?;
+                if r.kind != ItemKind::Room {
+                    return Err(OpError::WrongParent { what: "A menu order", expected: "room", id: r.id, name: r.name.clone(), actual: r.kind.label().into() });
+                }
+                let name = r.name.clone();
+                let entries = p.rooms.get_mut(room).and_then(|l| l.lists.get_mut(list)).filter(|es| !es.is_empty()).ok_or_else(|| {
+                    OpError::Navigator(format!("“{name}” has no {} menu with devices in it to order", crate::model::room_menu_label(list)))
+                })?;
+                crate::navigator::set_order(entries, devices).map_err(OpError::Navigator)?;
+            }
+            // Acts on the navigators only.
+            Op::RefreshNavigators => {}
+            // The agent's stored menus aren't read yet (see `not_captured`), so these check
+            // what they can and leave the model as it is.
+            Op::AddButtonMenu { agent, menu } | Op::ModifyButtonMenu { agent, menu, .. } => {
+                expect_button_agent(p, *agent)?;
+                menu.validate().map_err(OpError::Navigator)?;
+                if let Some(room) = menu.room {
+                    expect_kind(p, room, &[ItemKind::Room], "a Custom Buttons menu", "room")?;
+                }
+            }
+            Op::RemoveButtonMenu { agent, name, .. } => {
+                expect_button_agent(p, *agent)?;
+                non_empty(name)?;
+            }
+            Op::SetFavorites { room, favorites, .. } => {
+                expect_kind(p, *room, &[ItemKind::Room], "Favorites", "room")?;
+                crate::navigator::check_favorites(*room, favorites).map_err(OpError::Navigator)?;
+            }
             Op::RemoveCode { device, event, id } => {
                 let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 part_guard(code, *id, "remove it with remove_condition_part")?;
@@ -1338,6 +1448,10 @@ impl Op {
                 );
                 vec![Call::new("SendToDevice").num("iddevice", *room).xml("data", cmd)]
             }
+            // Sent by the app over the controller's web API.
+            Op::RefreshNavigators => vec![],
+            // Not captured yet (`not_captured`); approvals refuse them before this is reached.
+            Op::SetRoomMenuOrder { .. } | Op::AddButtonMenu { .. } | Op::ModifyButtonMenu { .. } | Op::RemoveButtonMenu { .. } | Op::SetFavorites { .. } => vec![],
             Op::SendCommand { device, command, params } => {
                 let e = crate::xml::escape;
                 let ps: String = params
@@ -1520,6 +1634,16 @@ fn expect_kind(p: &Project, id: u32, kinds: &[ItemKind], what: &'static str, exp
         Ok(())
     } else {
         Err(OpError::WrongParent { what, expected, id, name: it.name.clone(), actual: with_article(it.kind.label()) })
+    }
+}
+
+/// `agent` is the project's Custom Buttons agent, or why not.
+fn expect_button_agent(p: &Project, agent: u32) -> Result<(), OpError> {
+    let it = p.item(agent).ok_or(OpError::NoSuchItem(agent))?;
+    if it.driver.as_deref().is_some_and(crate::navigator::is_button_agent) {
+        Ok(())
+    } else {
+        Err(OpError::NotButtonAgent { id: agent, name: it.name.clone(), file: crate::navigator::BUTTON_AGENT })
     }
 }
 
@@ -2432,6 +2556,44 @@ mod tests {
         // Only rooms keep menus.
         let bad = Op::SetRoomVisibility { room: 20, list: "OrderedWatchList".into(), device: 21, hidden: true };
         assert!(matches!(bad.predict(&mut p, &mut AgentState::default()), Err(OpError::WrongParent { .. })));
+    }
+
+    #[test]
+    fn a_menu_order_names_every_device_and_waits_for_a_capture() {
+        let mut p = sample();
+        let op = Op::SetRoomMenuOrder { room: 10, list: "OrderedWatchList".into(), devices: vec![21, 22] };
+        op.predict(&mut p, &mut AgentState::default()).unwrap();
+        let watch = &p.rooms[&10].lists["OrderedWatchList"];
+        assert_eq!(watch.iter().map(|e| (e.device, e.order)).collect::<Vec<_>>(), [(22, 1), (21, 0)]);
+        assert!(op.describe(&p, &AgentState::default()).starts_with("Reorder the Watch menu of “Living”: “Receiver”"));
+        let short = Op::SetRoomMenuOrder { room: 10, list: "OrderedWatchList".into(), devices: vec![21] };
+        assert!(matches!(short.predict(&mut p, &mut AgentState::default()), Err(OpError::Navigator(m)) if m.contains("#22")));
+        let empty = Op::SetRoomMenuOrder { room: 10, list: "OrderedLightList".into(), devices: vec![] };
+        assert!(matches!(empty.predict(&mut sample(), &mut AgentState::default()), Err(OpError::Navigator(_))), "nothing to order");
+        // Modelled, but not sent until Composer's calls are seen.
+        assert!(op.not_captured().is_some() && op.calls(None).is_empty());
+        assert!(op.changes_project());
+    }
+
+    #[test]
+    fn refreshing_navigators_changes_no_project_data() {
+        let op = Op::RefreshNavigators;
+        op.predict(&mut sample(), &mut AgentState::default()).unwrap();
+        assert!(op.not_captured().is_none() && !op.changes_project());
+        assert_eq!(serde_json::to_value(&op).unwrap(), serde_json::json!({ "op": "refresh_navigators" }));
+        assert_eq!(serde_json::from_value::<Op>(serde_json::json!({ "op": "refresh_navigators" })).unwrap(), op);
+    }
+
+    #[test]
+    fn custom_buttons_and_favorites_are_checked_but_not_sent() {
+        let menu = crate::navigator::ButtonMenu { room: Some(10), name: "Driveway".into(), buttons: vec!["Heat on".into(), "Heat off".into()] };
+        let add = Op::AddButtonMenu { agent: 10, menu };
+        assert!(matches!(add.predict(&mut sample(), &mut AgentState::default()), Err(OpError::NotButtonAgent { .. })), "not the agent");
+        assert!(add.not_captured().is_some());
+        let fav = |path: &str| crate::navigator::Favorite { id: String::new(), room: 10, path: path.into(), menu: None };
+        let set = Op::SetFavorites { room: 10, favorites: vec![fav("/v1/rooms/10/items/22"), fav("/v1/rooms/10/items/22")], before: vec![] };
+        assert!(matches!(set.predict(&mut sample(), &mut AgentState::default()), Err(OpError::Navigator(_))), "a favorite twice");
+        assert!(set.not_captured().is_some() && !set.changes_project());
     }
 
     #[test]
