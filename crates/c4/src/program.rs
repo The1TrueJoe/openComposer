@@ -1327,6 +1327,11 @@ pub fn devices_in(lines: &[CodeItem], out: &mut Vec<u32>) {
 /// from their event, numbered as Director is predicted to number them where they go), and
 /// what removing an AND/OR part takes with it.
 pub fn prepare(op: &mut Op, p: &Project) {
+    // The AND/OR parts of a line being removed and of what goes with it, removed first.
+    if let Op::RemoveCode { device, event, id, parts } = op {
+        let code = p.programming.get(&crate::model::event_key(*device, *event)).map(Vec::as_slice).unwrap_or_default();
+        *parts = removed_parts(code, *id);
+    }
     // The parts that go with the one removed, as they are now.
     if let Op::RemoveConditionPart { device, event, id, ids } = op {
         let code = p.programming.get(&crate::model::event_key(*device, *event));
@@ -1492,6 +1497,29 @@ pub fn remove_part(code: &mut [CodeItem], id: u32) -> Result<Vec<u32>, String> {
     let pair = part_pair(&owner.expression, at);
     owner.expression.retain(|x| !pair.contains(&x.id));
     Ok(pair)
+}
+
+/// The AND/OR parts that go when line `id` is removed: its own, those of the lines inside it,
+/// and for an If those of its Else's lines, in script order.
+pub fn removed_parts(code: &[CodeItem], id: u32) -> Vec<u32> {
+    fn all(lines: &[CodeItem], out: &mut Vec<u32>) {
+        for l in lines {
+            out.extend(l.expression.iter().map(|x| x.id));
+            all(&l.children, out);
+        }
+    }
+    fn at(code: &[CodeItem], id: u32) -> Option<&[CodeItem]> {
+        if let Some(i) = code.iter().position(|c| c.id == id) {
+            let with_else = code[i].kind == kind::CONDITIONAL && code.get(i + 1).is_some_and(|c| c.kind == kind::ELSE);
+            return Some(&code[i..if with_else { i + 2 } else { i + 1 }]);
+        }
+        code.iter().find_map(|c| at(&c.children, id))
+    }
+    let mut out = Vec::new();
+    if let Some(gone) = at(code, id) {
+        all(gone, &mut out);
+    }
+    out
 }
 
 /// The highest line or part id in a script (0 for none).

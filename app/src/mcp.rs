@@ -274,7 +274,7 @@ impl OpenComposerMcp {
         AND/OR: an If's `parts` (get_programming) go AND or OR, then a test, and so on, after its own test. add_condition_part {device, event, id (the If), before (an AND/OR part's id, 0 = the end), \
         operator: and | or, condition (as add_conditional's)} joins a test on; remove_condition_part {device, event, id} takes a test out with the AND/OR before it \
         (or an AND/OR with the test after it); edit_code with a part's id changes its test ({op: add_conditional, condition}) or flips it ({op: operator, operator: and | or}). \
-        Parts go on an If, not a While (Director can't remove a While with parts cleanly). The user sees a \
+        Parts go on an If, not a While; remove_code takes a line's parts out first. The user sees a \
         project diff and approves or declines; this call waits for that and returns what happened, including new item ids.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn propose_changes(&self, Parameters(a): Parameters<ProposeArgs>) -> Result<CallToolResult, McpError> {

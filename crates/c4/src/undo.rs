@@ -195,10 +195,31 @@ fn inverse(
                 new_tops(code, &old, &mut new);
             }
             for id in new.into_iter().rev() {
-                u.ops.push(Op::RemoveCode { device: *device, event: *event, id });
+                u.ops.push(Op::RemoveCode { device: *device, event: *event, id, parts: vec![] });
             }
         }
-        Op::RemoveCode { device, .. } => skip(format!("a programming line removed from “{}”", name(*device))),
+        // Put back as a copy of what was there (Director gives it new ids), parts and all.
+        Op::RemoveCode { device, event, id, .. } => {
+            if gone(*device) {
+                return;
+            }
+            let key = event_key(*device, *event);
+            let was = bp.programming.get(&key).map(Vec::as_slice).unwrap_or_default();
+            let now = a.project.programming.get(&key).map(Vec::as_slice).unwrap_or_default();
+            match (restore_place(was, now, *id), crate::program::copy_lines(was, &[*id])) {
+                (Some((parent, before)), Ok(lines)) => u.ops.push(Op::CopyCode {
+                    device: *device,
+                    event: *event,
+                    parent,
+                    before,
+                    from_device: *device,
+                    from_event: *event,
+                    ids: vec![*id],
+                    lines,
+                }),
+                _ => skip(format!("a programming line removed from “{}” (what it was inside is gone too)", name(*device))),
+            }
+        }
         // A line changed in place keeps its id, so it is changed back to what it was.
         Op::EditCode { device, event, id, .. } => {
             if gone(*device) {
@@ -610,6 +631,27 @@ fn place(code: &[CodeItem], parent: u32, id: u32) -> Option<(u32, u32)> {
     code.iter().find_map(|c| place(&c.children, c.id, id))
 }
 
+/// Where removed line `id` goes back: under its old parent, before the first line that followed
+/// it (past an If's Else) and is still there. None when its parent is gone too.
+fn restore_place(was: &[CodeItem], now: &[CodeItem], id: u32) -> Option<(u32, u32)> {
+    fn siblings(code: &[CodeItem], parent: u32, id: u32) -> Option<(u32, &[CodeItem], usize)> {
+        if let Some(i) = code.iter().position(|c| c.id == id) {
+            return Some((parent, code, i));
+        }
+        code.iter().find_map(|c| siblings(&c.children, c.id, id))
+    }
+    let (parent, sib, i) = siblings(was, 0, id)?;
+    if parent != 0 && crate::program::find(now, parent).is_none() {
+        return None;
+    }
+    let mut next = i + 1;
+    if sib[i].kind == crate::program::kind::CONDITIONAL && sib.get(next).is_some_and(|c| c.kind == crate::program::kind::ELSE) {
+        next += 1;
+    }
+    let before = sib[next.min(sib.len())..].iter().map(|c| c.id).find(|x| crate::program::find(now, *x).is_some()).unwrap_or(0);
+    Some((parent, before))
+}
+
 fn has_code(p: &Project, agent: u32, events: &[u32]) -> bool {
     events.iter().any(|e| p.programming.get(&event_key(agent, *e)).is_some_and(|c| !c.is_empty()))
 }
@@ -877,6 +919,43 @@ mod tests {
         );
         let parts = |p: &Project| p.programming["20:1"][1].expression.iter().map(|x| (x.kind, x.device, x.display.clone(), x.cmdcond.clone())).collect::<Vec<_>>();
         assert_eq!(parts(&p), parts(&p0));
+    }
+
+    /// A removed line comes back as a copy, with what was inside it, its Else and its AND/OR
+    /// parts, where it was (with new ids).
+    #[test]
+    fn removed_lines_go_back() {
+        use crate::program::{Condition, Control, Joiner};
+        let on = Condition::Device { target: 21, name: "LOAD_ON".into(), logic: None, params: vec![] };
+        let (mut p0, a0) = (project(), agents());
+        run(&mut p0, &mut a0.clone(), &[
+            Op::AddConditional { device: 20, event: 1, parent: 0, before: 1, r#loop: false, condition: on.clone(), display: "If NAME is on".into() },
+            Op::AddConditionPart { device: 20, event: 1, id: 3, before: 0, operator: Joiner::Or, condition: on.clone(), display: "NAME is on".into() },
+            Op::AddControl { device: 20, event: 1, parent: 3, before: 0, control: Control::Delay { ms: 1000 } },
+            Op::AddElse { device: 20, event: 1, parent: 0, before: 1 },
+            Op::AddControl { device: 20, event: 1, parent: 7, before: 0, control: Control::Stop },
+            Op::SetCodeEnabled { device: 20, event: 1, id: 6, enabled: false },
+        ]);
+        let shape = |p: &Project| {
+            fn walk(code: &[CodeItem], p: &Project, out: &mut Vec<String>) {
+                for c in code {
+                    out.push(format!("{} {} {}", c.kind, crate::program::code_text(c, p), c.enabled));
+                    walk(&c.children, p, out);
+                }
+            }
+            let mut out = Vec::new();
+            walk(&p.programming["20:1"], p, &mut out);
+            out
+        };
+        let ops = [Op::RemoveCode { device: 20, event: 1, id: 3, parts: vec![] }];
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        run(&mut p, &mut a, &ops);
+        let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+        assert!(u.not_undone.is_empty(), "{:?}", u.not_undone);
+        assert!(matches!(&u.ops[..], [Op::CopyCode { parent: 0, before: 1, .. }]), "{:?}", u.ops);
+        run(&mut p, &mut a, &u.ops);
+        assert_eq!(shape(&p), shape(&p0));
+        assert_eq!(shape(&p)[0], "2 If Receiver is on OR Receiver is on true");
     }
 
     #[test]

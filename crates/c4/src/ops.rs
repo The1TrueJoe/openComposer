@@ -150,7 +150,16 @@ pub enum Op {
         display: String,
     },
     /// Remove a programming line (and anything nested under it; an If takes its Else along).
-    RemoveCode { device: u32, event: u32, id: u32 },
+    /// Its AND/OR parts, and those of the lines it takes along, are removed first.
+    RemoveCode {
+        device: u32,
+        event: u32,
+        id: u32,
+        /// The AND/OR parts that go first, read when the change is proposed.
+        #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(skip)]
+        parts: Vec<u32>,
+    },
     /// Add an If (or, with `loop`, a While) testing `condition`. Lines inside it are added
     /// with `parent` set to its id, once Director has given it one (a later change).
     /// `display` is filled in from the conditional when left empty.
@@ -734,7 +743,7 @@ impl Op {
             Op::AddCode { device, target, display, .. } => {
                 format!("Add to {} programming: “{}”", n(*device), display.replace("NAME", &p.name_of(*target)))
             }
-            Op::RemoveCode { device, event, id } => format!("Remove “{}” from {} programming", code_text(p, *device, *event, *id), n(*device)),
+            Op::RemoveCode { device, event, id, .. } => format!("Remove “{}” from {} programming", code_text(p, *device, *event, *id), n(*device)),
             Op::AddConditional { device, r#loop, condition, display, .. } => {
                 let shown = if display.is_empty() { condition.display(if *r#loop { "While" } else { "If" }, None) } else { display.clone() };
                 format!("Add to {} programming: “{}”", n(*device), crate::program::render(&shown, condition.device(), p))
@@ -1122,15 +1131,10 @@ impl Op {
                 expect_kind(p, *room, &[ItemKind::Room], "Favorites", "room")?;
                 crate::navigator::check_favorites(*room, favorites).map_err(OpError::Navigator)?;
             }
-            Op::RemoveCode { device, event, id } => {
+            Op::RemoveCode { device, event, id, .. } => {
                 let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 part_guard(code, *id, "remove it with remove_condition_part")?;
-                // Seen on the Virtual Director: removing a While with parts leaves its first part
-                // behind as a line of its own.
-                if crate::program::find(code, *id).is_some_and(|l| l.kind == crate::program::kind::LOOP && !l.expression.is_empty()) {
-                    return Err(OpError::Code("that While has AND/OR parts, which Director leaves behind when it's removed; remove them first (remove_condition_part)".into()));
-                }
-                // Director removes an If's Else with it.
+                // Director removes an If's Else with it; the parts go first (see `calls`).
                 crate::program::detach(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
             }
             Op::AddConditional { device, event, parent, before, r#loop, condition, display } => {
@@ -1461,9 +1465,13 @@ impl Op {
                 let cmd = format!(r#"<devicecommand owneridtype="" owneriditem="-1"><command>{}</command><params>{ps}</params></devicecommand>"#, e(command));
                 vec![Call::new("SendToDevice").num("iddevice", *device).xml("data", cmd)]
             }
-            Op::RemoveCode { device, event, id } => vec![
-                Call::new("RemoveCodeItem").num("iddevice", *device).num("idevent", *event).num("idcodeitem", *id),
-            ],
+            // Parts first: removing a While with parts left its first part behind as a line of
+            // its own on the Virtual Director.
+            Op::RemoveCode { device, event, id, parts } => parts
+                .iter()
+                .chain(std::iter::once(id))
+                .map(|x| Call::new("RemoveCodeItem").num("iddevice", *device).num("idevent", *event).num("idcodeitem", *x))
+                .collect(),
             Op::AddConditional { device, event, parent, before, r#loop, condition, display } => {
                 let kind = if *r#loop { crate::program::kind::LOOP } else { crate::program::kind::CONDITIONAL };
                 let display = if display.is_empty() { condition.display(if *r#loop { "While" } else { "If" }, None) } else { display.clone() };
@@ -1853,15 +1861,18 @@ fn line_refs(op: &Op) -> Vec<(u32, u32, u32)> {
         | Op::AddElse { device, event, parent, before }
         | Op::AddControl { device, event, parent, before, .. }
         | Op::AddVariableCommand { device, event, parent, before, .. } => out.extend([(*device, *event, *parent), (*device, *event, *before)]),
-        Op::RemoveCode { device, event, id }
+        Op::RemoveCode { device, event, id, .. }
         | Op::SetCodeEnabled { device, event, id, .. }
         | Op::EditCode { device, event, id, .. }
         | Op::RemoveConditionPart { device, event, id, .. } => out.push((*device, *event, *id)),
         Op::MoveCode { device, event, id, parent, before } => out.extend([(*device, *event, *id), (*device, *event, *parent), (*device, *event, *before)]),
         Op::AddConditionPart { device, event, id, before, .. } => out.extend([(*device, *event, *id), (*device, *event, *before)]),
-        Op::CopyCode { device, event, parent, before, from_device, from_event, ids, .. } => {
+        Op::CopyCode { device, event, parent, before, from_device, from_event, ids, lines } => {
             out.extend([(*device, *event, *parent), (*device, *event, *before)]);
-            out.extend(ids.iter().map(|id| (*from_device, *from_event, *id)));
+            // Undo hands the lines over itself; `ids` then names lines that are gone.
+            if lines.is_empty() {
+                out.extend(ids.iter().map(|id| (*from_device, *from_event, *id)));
+            }
         }
         _ => {}
     }
@@ -2255,9 +2266,9 @@ mod tests {
             device: 20, event: 1, parent: 1, before: 0, target: 21, command: "INPUT".into(), params: vec![], display: "x".into(),
         };
         assert!(matches!(under_command.predict(&mut after.clone(), &mut AgentState::default()), Err(OpError::Code(_))));
-        Op::RemoveCode { device: 20, event: 1, id: 1 }.predict(&mut after, &mut AgentState::default()).unwrap();
+        Op::RemoveCode { device: 20, event: 1, id: 1, parts: vec![] }.predict(&mut after, &mut AgentState::default()).unwrap();
         assert_eq!(after.programming["20:1"].len(), 1, "the TV line went with the line nested under it");
-        assert!(matches!(Op::RemoveCode { device: 20, event: 1, id: 99 }.predict(&mut after, &mut AgentState::default()), Err(OpError::NoSuchCode { .. })));
+        assert!(matches!(Op::RemoveCode { device: 20, event: 1, id: 99, parts: vec![] }.predict(&mut after, &mut AgentState::default()), Err(OpError::NoSuchCode { .. })));
     }
 
     /// An If with a line inside, its Else, a While, a disabled line and a move — the
@@ -2300,7 +2311,7 @@ mod tests {
         Op::MoveCode { device: 20, event: 2, id: 2, parent: 4, before: 0 }.predict(&mut p, &mut AgentState::default()).unwrap();
         assert_eq!(p.programming["20:2"][0].children.len(), 1);
         // Removing the If removes its Else.
-        Op::RemoveCode { device: 20, event: 2, id: 1 }.predict(&mut p, &mut AgentState::default()).unwrap();
+        Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![] }.predict(&mut p, &mut AgentState::default()).unwrap();
         assert_eq!(p.programming["20:2"].len(), 1);
 
         let en = Op::SetCodeEnabled { device: 20, event: 2, id: 2, enabled: true }.calls(None)[0].encode(false);
@@ -2861,7 +2872,7 @@ mod tests {
         assert_eq!(q.programming["20:2"][0].children.iter().map(|c| c.id).collect::<Vec<_>>(), [5, 2]);
         let fails = |op: Op| assert!(op.predict(&mut p.clone(), &mut AgentState::default()).is_err(), "{op:?}");
         fails(Op::AddControl { device: 20, event: 2, parent: 4, before: 0, control: crate::program::Control::Stop });
-        fails(Op::RemoveCode { device: 20, event: 2, id: 3 });
+        fails(Op::RemoveCode { device: 20, event: 2, id: 3, parts: vec![] });
         fails(Op::MoveCode { device: 20, event: 2, id: 4, parent: 0, before: 0 });
         fails(Op::SetCodeEnabled { device: 20, event: 2, id: 4, enabled: false });
         fails(Op::CopyCode { device: 20, event: 1, parent: 0, before: 0, from_device: 20, from_event: 2, ids: vec![3], lines: vec![] });
@@ -2960,7 +2971,7 @@ mod tests {
             .predict(&mut q, none)
             .unwrap();
         assert_eq!(crate::program::code_text(&q.programming["20:2"][1], &q), "If Receiver is off AND TV is off");
-        Op::RemoveCode { device: 20, event: 2, id: 1 }.predict(&mut q.clone(), none).unwrap();
+        Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![] }.predict(&mut q.clone(), none).unwrap();
 
         let mut copy = Op::CopyCode { device: 20, event: 1, parent: 0, before: 0, from_device: 20, from_event: 2, ids: vec![1], lines: vec![] };
         copy.prepare(&p, none);
@@ -2979,6 +2990,43 @@ mod tests {
         assert!(steps[2].call(20, 1, &real).encode(false).contains(r#"<param name="idexpressioncodeitem" type="number">900</param>"#));
     }
 
+    /// A line with parts, and one that takes lines with parts along, loses the parts first in
+    /// the same change: removing a While with parts left its first part behind on the Virtual
+    /// Director.
+    #[test]
+    fn removing_a_line_removes_its_parts_first() {
+        use crate::program::kind;
+        let none = &mut AgentState::default();
+        let mut w = compound();
+        w.programming.get_mut("20:2").unwrap()[0].kind = kind::LOOP;
+        let mut rm = Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![] };
+        rm.prepare(&w, none);
+        assert_eq!(rm, Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![3, 4] });
+        let calls: Vec<String> = rm.calls(None).iter().map(|c| c.encode(false)).collect();
+        let gone: Vec<&str> = calls.iter().map(|c| c.split(r#"name="idcodeitem" type="number">"#).nth(1).unwrap().split('<').next().unwrap()).collect();
+        assert_eq!(gone, ["3", "4", "1"]);
+        rm.predict(&mut w, none).unwrap();
+        assert!(w.programming["20:2"].is_empty());
+
+        // An If whose Else holds an If with parts: those go first too.
+        let mut p = compound();
+        let mut inner = p.programming["20:2"][0].clone();
+        inner.id = 6;
+        for (x, id) in inner.expression.iter_mut().zip([7, 8]) {
+            x.id = id;
+        }
+        inner.children.clear();
+        let code = p.programming.get_mut("20:2").unwrap();
+        code[0].expression.clear();
+        code.push(crate::model::CodeItem { id: 5, kind: kind::ELSE, device: 100000, display: "Else".into(), enabled: true, cmdcond: String::new(), children: vec![inner], expression: vec![] });
+        let mut rm = Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![] };
+        rm.prepare(&p, none);
+        assert_eq!(rm, Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![7, 8] });
+        let mut lone = Op::RemoveCode { device: 20, event: 2, id: 2, parts: vec![] };
+        lone.prepare(&p, none);
+        assert_eq!(lone.calls(None).len(), 1, "a line with no parts is one call");
+    }
+
     /// A line or part added in a change can't be named later in it: its id is only predicted,
     /// and a call Director refuses still uses one up.
     #[test]
@@ -2992,7 +3040,7 @@ mod tests {
         assert!(err.contains("change 2") && err.contains("#5"), "{err}");
         assert!(check_new_line_refs(&[new_if.clone(), Op::AddControl { device: 20, event: 2, parent: 5, before: 0, control: crate::program::Control::Stop }], &p).is_err());
         assert!(check_new_line_refs(&[part_on(1), Op::RemoveConditionPart { device: 20, event: 2, id: 6, ids: vec![] }], &p).is_err());
-        assert!(check_new_line_refs(&[Op::RemoveCode { device: 20, event: 2, id: 1 }, Op::SetCodeEnabled { device: 20, event: 2, id: 2, enabled: false }], &p).is_err());
+        assert!(check_new_line_refs(&[Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![] }, Op::SetCodeEnabled { device: 20, event: 2, id: 2, enabled: false }], &p).is_err());
         // Lines that were there before are fine, however many ops name them.
         assert!(check_new_line_refs(&[new_if, part_on(1), Op::MoveCode { device: 20, event: 2, id: 1, parent: 0, before: 0 }], &p).is_ok());
     }

@@ -49,7 +49,8 @@ What changed in each openComposer release. Every release gets a section here bef
 - Assistants can do the same with the new edit_code and copy_code changes.
 - A changed line keeps its place and number, and stays disabled if it was. An Else has nothing to change, and a line keeps its kind: an If stays an If, a command a command.
 - Join more tests on to an If with AND or OR: press the AND/OR button on the If, then pick a conditional in Actions. Each part shows under its If, where you can flip AND and OR, change the test or take the part out.
-- Lines with AND/OR parts can now be changed, copied, moved and removed like any other, and copies bring their parts. Parts go on an If, not a While: Director doesn't remove a While with parts cleanly.
+- Lines with AND/OR parts can now be changed, copied, moved and removed like any other, and copies bring their parts. Removing a line takes its parts out first, in the same change, so nothing is left behind. New parts go on an If, not a While.
+- Undo puts a removed programming line back where it was, with what was inside it, its Else and its AND/OR parts.
 - Assistants can add and remove AND/OR parts too (add_condition_part, remove_condition_part), and undo puts them back.
 
 ### Help

@@ -105,8 +105,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `program::check_parts` does. A failed add still uses up an id (naming a part as the If
   returns no id), so lines and parts added in a change can't be named later in the same
   change (`ops::check_new_line_refs`); re-read instead. A While takes parts too, but removing
-  one left its first part behind as a line, so parts go on an If only and a While with parts
-  isn't removed. `EnableCodeItem` on a part replies success and changes nothing, so it's
+  one left its first part behind as a line, so new parts go on an If only, and `remove_code`
+  removes the parts of the line and of everything it takes along first, in the same change
+  (`RemoveCode.parts`, filled in `program::prepare`). Undo re-adds a removed line as a
+  `copy_code` of what was there (new ids). `EnableCodeItem` on a part replies success and changes nothing, so it's
   refused. Moving an If keeps its parts; a copy adds the If, then its parts on the new id.
   Not done: enabling a whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
   Control4's built-in proxies (light_v2 IS_BRIGHTNESS_CURRENT, id-only TV ones): listed but

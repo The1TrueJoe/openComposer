@@ -787,7 +787,7 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
     // A line being removed, moved or switched on or off is described by its text, which can
     // name such variables too.
     for op in ops {
-        let (Op::RemoveCode { device, event, id }
+        let (Op::RemoveCode { device, event, id, .. }
         | Op::MoveCode { device, event, id, .. }
         | Op::SetCodeEnabled { device, event, id, .. }
         | Op::EditCode { device, event, id, .. }
