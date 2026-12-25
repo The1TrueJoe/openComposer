@@ -80,6 +80,19 @@ What changed in each openComposer release. Every release gets a section here bef
 - Undo puts a removed programming line back where it was, with what was inside it, its Else and its AND/OR parts.
 - Assistants can add and remove AND/OR parts too (add_condition_part, remove_condition_part), and undo puts them back.
 
+### Z-Wave
+- Network › Z-Wave shows the Z-Wave agent's controllers (status, whether Z-Wave is on, the mesh id and node count) and the devices bound to Z-Wave nodes.
+- Add and remove Z-Wave devices, cancel add or remove mode, enter an S2 device's PIN when asked (it's never shown or logged), remove a failed node, ask a node to update its neighbours, and save the controller's Z-Wave memory. Each is one approval, and openComposer makes Composer's checks first.
+- Assistants get the zwave, zwave_control and zwave_bind tools; zwave_bind ties a joined node to its project device.
+- All of Z-Wave is untested: none of our controllers has a Z-Wave module.
+
+### Network and Zigbee
+- Leave a device out of Composer's diagnostics pages, or put it back, from Network › In the project. The list is the same one Composer uses (tested on the Virtual Director). Assistants use diagnostics_ignore, and network_status and zigbee_overview show the list.
+- Reset a Zigbee mesh's node health counters (reboots and route failures) from the Zigbee page, as Composer's Zigbee Health page does. Untested on a controller.
+
+### Backups
+- Back up now can have the controller save its Z-Wave memory first, as Composer's full backup does (the Z-Wave switch, one approval). The memory stays on the controller. Untested.
+
 ### Media
 - Tuners (AM, FM, cable, satellite and UHF/VHF) get a Channels tab: see every station or channel the controller keeps for that tuner, and add, change or delete them. Each change is one approval and can be undone. A name and number the tuner already has is refused, as Composer does.
 - openComposer refuses to send any media-database request that is missing something it needs, so a half-filled request can't stop Director.
