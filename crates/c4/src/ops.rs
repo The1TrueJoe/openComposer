@@ -218,6 +218,38 @@ pub enum Op {
     /// Enable or disable a line (Composer's Enable/Disable). A disabled If, While or Else
     /// skips everything inside it.
     SetCodeEnabled { device: u32, event: u32, id: u32, enabled: bool },
+    /// Change line `id` in place: a command's parameters, an If or While's test, a Delay's
+    /// length, a comment's text. `line` is what it becomes, as the add op for it takes it.
+    /// What's inside an If or While stays inside it.
+    EditCode {
+        device: u32,
+        event: u32,
+        id: u32,
+        line: crate::program::LineSpec,
+        /// The line as it is and where, read when the change is proposed.
+        #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+        #[schemars(skip)]
+        was: Option<crate::program::EditBasis>,
+    },
+    /// Copy lines `ids` of `from_device`'s `from_event` (each with what's nested under it; an
+    /// If brings its Else) to `before` under `parent` in `device`'s `event`, which may be the
+    /// same event or another device's. The copies are new lines, added one by one.
+    CopyCode {
+        device: u32,
+        event: u32,
+        #[serde(default)]
+        parent: u32,
+        #[serde(default)]
+        before: u32,
+        from_device: u32,
+        from_event: u32,
+        ids: Vec<u32>,
+        /// The copies, numbered as they are predicted to be added; filled in when proposed (or
+        /// by an undo), never taken from outside.
+        #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(skip)]
+        lines: Vec<crate::model::CodeItem>,
+    },
     /// Send a command to a device now (Composer's device control). Changes no project data.
     SendCommand {
         device: u32,
@@ -607,6 +639,7 @@ impl Op {
     /// Approvals call this for every op, in order, on the predicted project.
     pub fn prepare(&mut self, p: &Project, agents: &AgentState) {
         crate::agent_ops::prepare(self, p, agents);
+        crate::program::prepare(self, p);
     }
 
     /// One line for an approval card, in the project's own names.
@@ -691,6 +724,21 @@ impl Op {
                 format!("Add to {} programming: “{}”", n(*device), crate::program::render(&shown, variable.device, p))
             }
             Op::MoveCode { device, event, id, .. } => format!("Move “{}” in {} programming", code_text(p, *device, *event, *id), n(*device)),
+            Op::EditCode { device, event, id, line, .. } => {
+                let (_, target, display, _) = line.parts();
+                format!("Change “{}” to “{}” in {} programming", code_text(p, *device, *event, *id), crate::program::render(&display, target, p), n(*device))
+            }
+            Op::CopyCode { device, event, from_device, from_event, ids, lines, .. } => {
+                let mut all = Vec::new();
+                crate::program::ids(lines, &mut all);
+                let count = if all.is_empty() { ids.len() } else { all.len() };
+                let what = match lines.first() {
+                    Some(l) if count == 1 => format!("“{}”", crate::program::code_text(l, p)),
+                    _ => format!("{count} lines"),
+                };
+                let from = if (from_device, from_event) == (device, event) { String::new() } else { format!(" from {}", event_label(p, *from_device, *from_event)) };
+                format!("Copy {what}{from} into {}", event_label(p, *device, *event))
+            }
             Op::SetCodeEnabled { device, event, id, enabled } => format!(
                 "{} “{}” in {} programming",
                 if *enabled { "Enable" } else { "Disable" },
@@ -1027,6 +1075,7 @@ impl Op {
             }
             Op::RemoveCode { device, event, id } => {
                 let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                operator_guard(code, *id)?;
                 // Director removes an If's Else with it.
                 crate::program::detach(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
             }
@@ -1057,6 +1106,7 @@ impl Op {
                 if it.kind == crate::program::kind::ELSE {
                     return Err(OpError::Code("an Else moves with its If; move the If instead".into()));
                 }
+                operator_guard(code, *id)?;
                 let moving = crate::program::detach(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
                 let mut inside = Vec::new();
                 crate::program::ids(&moving, &mut inside);
@@ -1069,8 +1119,34 @@ impl Op {
                     siblings.insert(pos + k, m);
                 }
             }
+            Op::EditCode { device, event, id, line, .. } => {
+                let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                let basis = crate::program::edit_basis(code, *id, line).map_err(OpError::Code)?;
+                crate::program::apply_edit(code, &basis, line).map_err(OpError::Code)?;
+            }
+            Op::CopyCode { device, event, parent, before, from_device, from_event, ids, lines } => {
+                event_owner(p, *device, *event)?;
+                let mut copies = if lines.is_empty() {
+                    let from = p.programming.get(&crate::model::event_key(*from_device, *from_event)).map(Vec::as_slice).unwrap_or_default();
+                    crate::program::copy_lines(from, ids).map_err(OpError::Code)?
+                } else {
+                    lines.clone()
+                };
+                let mut used = Vec::new();
+                crate::program::devices_in(&copies, &mut used);
+                if let Some(d) = used.into_iter().find(|d| *d != crate::program::SYSTEM_DEVICE && *d != crate::program::VARIABLES_AGENT && p.item(*d).is_none()) {
+                    return Err(OpError::NoSuchItem(d));
+                }
+                let code = p.programming.entry(crate::model::event_key(*device, *event)).or_default();
+                let mut next = max_code_id(code) + 1;
+                crate::program::renumber(&mut copies, &mut next);
+                for line in copies {
+                    place(code, *parent, *before, line)?;
+                }
+            }
             Op::SetCodeEnabled { device, event, id, enabled } => {
                 let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                operator_guard(code, *id)?;
                 let it = crate::program::find_mut(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
                 if it.kind == crate::program::kind::COMMENT {
                     return Err(OpError::Code("comments can't be disabled (Composer doesn't offer it either)".into()));
@@ -1352,6 +1428,11 @@ impl Op {
             Op::SetCodeEnabled { device, event, id, enabled } => vec![
                 Call::new("EnableCodeItem").num("iddevice", *device).num("idevent", *event).num("idcodeitem", *id).bool("enable", *enabled),
             ],
+            // Lines added here are named by their predicted ids; `apply` swaps in Director's.
+            Op::CopyCode { device, event, .. } | Op::EditCode { device, event, .. } => {
+                let real = std::collections::HashMap::new();
+                self.code_steps().unwrap_or_default().iter().map(|s| s.call(*device, *event, &real)).collect()
+            }
             Op::RunAction { device, command } => {
                 let cmd = format!(
                     r#"<devicecommand owneridtype="" owneriditem="-1"><command>LUA_ACTION</command><params><param><name>ACTION</name><value type="STRING"><static>{}</static></value></param></params></devicecommand>"#,
@@ -1543,6 +1624,14 @@ fn add_code_item(device: u32, event: u32, parent: u32, before: u32, kind: u32, t
         .xml("cmdcond", cmdcond)
 }
 
+/// AND/OR parts live in their If's `<expression>`; only Composer changes them for now.
+fn operator_guard(code: &[crate::model::CodeItem], id: u32) -> Result<(), OpError> {
+    match crate::program::find(code, id) {
+        Some(l) if l.kind == crate::program::kind::OPERATOR => Err(OpError::Code("that's an AND/OR part of a test; change it in Composer".into())),
+        _ => Ok(()),
+    }
+}
+
 /// A line's text for an approval card, or its number when it can't be found.
 fn code_text(p: &Project, device: u32, event: u32, id: u32) -> String {
     p.programming
@@ -1569,7 +1658,8 @@ fn project_variables_of(op: &Op) -> Vec<u32> {
         | Op::AddControl { device, event, .. }
         | Op::RemoveCode { device, event, .. }
         | Op::MoveCode { device, event, .. }
-        | Op::SetCodeEnabled { device, event, .. } => out.extend((*device == VARIABLES_AGENT).then_some(*event)),
+        | Op::SetCodeEnabled { device, event, .. }
+        | Op::CopyCode { device, event, .. } => out.extend((*device == VARIABLES_AGENT).then_some(*event)),
         Op::AddConditional { device, event, condition, .. } => {
             out.extend((*device == VARIABLES_AGENT).then_some(*event));
             if let Condition::Variable { variable, other, .. } = condition {
@@ -1583,6 +1673,10 @@ fn project_variables_of(op: &Op) -> Vec<u32> {
             if let VarAction::Copy { from } = action {
                 out.extend(own(from));
             }
+        }
+        Op::EditCode { device, event, line, .. } => {
+            out.extend((*device == VARIABLES_AGENT).then_some(*event));
+            out.extend(project_variables_of(&line.to_op(*device, *event)));
         }
         Op::RemoveVariable { id } => out.push(*id),
         _ => {}
@@ -1635,7 +1729,7 @@ fn owner_name(p: &Project, id: u32) -> String {
 }
 
 /// A device command line's `cmdcond`.
-fn line_command(command: &str, params: &[CodeParam]) -> String {
+pub(crate) fn line_command(command: &str, params: &[CodeParam]) -> String {
     let e = crate::xml::escape;
     let ps: String = params
         .iter()
@@ -1728,10 +1822,129 @@ impl Op {
                 kind.item_kind().label()
             )));
         }
+        if let (Some(steps), Some((device, event))) = (self.code_steps(), self.code_event()) {
+            return run_code_steps(director, device, event, &steps).await;
+        }
         // Every location has its own tag; one copied from the template would be shared.
         let fresh = room_template.map(with_fresh_tag);
         director.send_calls(self.calls(fresh.as_deref())).await
     }
+
+    /// The device and event whose programming this op changes, for the ops that change one.
+    pub fn code_event(&self) -> Option<(u32, u32)> {
+        match self {
+            Op::AddCode { device, event, .. }
+            | Op::RemoveCode { device, event, .. }
+            | Op::AddConditional { device, event, .. }
+            | Op::AddElse { device, event, .. }
+            | Op::AddControl { device, event, .. }
+            | Op::AddVariableCommand { device, event, .. }
+            | Op::MoveCode { device, event, .. }
+            | Op::SetCodeEnabled { device, event, .. }
+            | Op::EditCode { device, event, .. }
+            | Op::CopyCode { device, event, .. } => Some((*device, *event)),
+            _ => None,
+        }
+    }
+
+    /// The Director calls of a programming change that takes several, where a later call
+    /// names a line an earlier one adds (`None` for every other op).
+    fn code_steps(&self) -> Option<Vec<CodeStep>> {
+        match self {
+            Op::CopyCode { parent, before, lines, .. } => {
+                let mut out = Vec::new();
+                copy_steps(*parent, *before, lines, &mut out);
+                Some(out)
+            }
+            Op::EditCode { line, was, .. } => Some(edit_steps(line, was.as_ref()?)),
+            _ => None,
+        }
+    }
+}
+
+/// One call of a multi-call programming change. A line added in it is named by the id it is
+/// predicted to get, so later steps can refer to it before Director has given it one.
+#[derive(Clone, Debug, PartialEq)]
+enum CodeStep {
+    /// Add `line` (its own fields, not its children) to `before` under `parent`.
+    Add { parent: u32, before: u32, line: crate::model::CodeItem },
+    /// Move line `id` (with what's inside it) to the end of `parent`.
+    Move { id: u32, parent: u32 },
+    Remove { id: u32 },
+    Enable { id: u32, enabled: bool },
+}
+
+impl CodeStep {
+    /// The call, with the ids Director gave lines added earlier in place of their predicted ones.
+    fn call(&self, device: u32, event: u32, real: &std::collections::HashMap<u32, u32>) -> Call {
+        let id = |x: &u32| *real.get(x).unwrap_or(x);
+        match self {
+            CodeStep::Add { parent, before, line } => {
+                add_code_item(device, event, id(parent), id(before), line.kind, line.device, &line.display, &line.cmdcond)
+            }
+            CodeStep::Move { id: line, parent } => Op::MoveCode { device, event, id: id(line), parent: id(parent), before: 0 }.calls(None).remove(0),
+            CodeStep::Remove { id: line } => Op::RemoveCode { device, event, id: id(line) }.calls(None).remove(0),
+            CodeStep::Enable { id: line, enabled } => {
+                Call::new("EnableCodeItem").num("iddevice", device).num("idevent", event).num("idcodeitem", id(line)).bool("enable", *enabled)
+            }
+        }
+    }
+}
+
+/// Changing a line as Composer does: the new line goes in just above the old one, what was
+/// inside the old one moves into it (an If's Else is rebuilt the same way), then the old one
+/// is removed. Every call here is one Director was seen to take; the line gets a new id.
+fn edit_steps(spec: &crate::program::LineSpec, was: &crate::program::EditBasis) -> Vec<CodeStep> {
+    let (kind, target, display, cmdcond) = spec.parts();
+    let old = &was.line;
+    let new = crate::model::CodeItem { id: was.next, kind, device: target, display, enabled: true, cmdcond, children: vec![] };
+    let mut out = vec![CodeStep::Add { parent: was.parent, before: old.id, line: new }];
+    // What was inside `from` goes into `into`, and `into` is switched off if `from` was (a
+    // comment can't be).
+    let inside = |from: &crate::model::CodeItem, into: u32, off: bool, out: &mut Vec<CodeStep>| {
+        for c in &from.children {
+            out.push(CodeStep::Move { id: c.id, parent: into });
+        }
+        if off {
+            out.push(CodeStep::Enable { id: into, enabled: false });
+        }
+    };
+    inside(old, was.next, !old.enabled && kind != crate::program::kind::COMMENT, &mut out);
+    if let Some(e) = &was.else_line {
+        let line = crate::model::CodeItem { id: was.next + 1, children: vec![], ..e.clone() };
+        out.push(CodeStep::Add { parent: was.parent, before: old.id, line });
+        inside(e, was.next + 1, !e.enabled, &mut out);
+    }
+    out.push(CodeStep::Remove { id: old.id });
+    out
+}
+
+/// Adding copies of `lines` one by one: each line, then what's inside it (parented on its
+/// predicted id), then switching it off if the original was off.
+fn copy_steps(parent: u32, before: u32, lines: &[crate::model::CodeItem], out: &mut Vec<CodeStep>) {
+    for l in lines {
+        out.push(CodeStep::Add { parent, before, line: crate::model::CodeItem { children: vec![], ..l.clone() } });
+        copy_steps(l.id, 0, &l.children, out);
+        if !l.enabled && l.kind != crate::program::kind::COMMENT {
+            out.push(CodeStep::Enable { id: l.id, enabled: false });
+        }
+    }
+}
+
+/// Send `steps` one at a time, keeping the id Director gives each added line so later steps
+/// name it rather than its predicted id.
+async fn run_code_steps(director: &Director, device: u32, event: u32, steps: &[CodeStep]) -> Result<Applied, DirectorError> {
+    let mut real = std::collections::HashMap::new();
+    let mut applied = Applied::default();
+    for step in steps {
+        let a = director.send_calls(vec![step.call(device, event, &real)]).await?;
+        if let (CodeStep::Add { line, .. }, Some(got)) = (step, a.created.last()) {
+            real.insert(line.id, *got);
+        }
+        applied.created.extend(a.created);
+        applied.notes.extend(a.notes);
+    }
+    Ok(applied)
 }
 
 #[cfg(test)]
@@ -2336,5 +2549,121 @@ mod tests {
         // A Zigbee identify (type 3) or a manual IP with no SDDP search type is left alone.
         let zig = Op::AddNetworkBinding { device: 20, binding: 6001, address_type: 3, address: "10.0.0.5".into(), search_type: String::new() };
         assert!(zig.predict(&mut sample(), &mut AgentState::default()).is_ok());
+    }
+
+    /// Copies are added one by one: each line, then what's inside it under the id the line is
+    /// predicted to get, then switched off if the original was off.
+    #[test]
+    fn copies_paste_into_another_event() {
+        use crate::program::{Condition, Control, kind};
+        let mut p = sample();
+        let add = |op: Op, p: &mut Project| op.predict(p, &mut AgentState::default()).unwrap();
+        let lamp_on = Condition::Device { target: 21, name: "LOAD_ON".into(), logic: None, params: vec![] };
+        add(Op::AddConditional { device: 20, event: 2, parent: 0, before: 0, r#loop: false, condition: lamp_on, display: "If NAME is on".into() }, &mut p);
+        add(Op::AddControl { device: 20, event: 2, parent: 1, before: 0, control: Control::Delay { ms: 5000 } }, &mut p);
+        add(Op::SetCodeEnabled { device: 20, event: 2, id: 2, enabled: false }, &mut p);
+        add(Op::AddElse { device: 20, event: 2, parent: 0, before: 0 }, &mut p);
+        add(Op::AddControl { device: 20, event: 2, parent: 3, before: 0, control: Control::Stop }, &mut p);
+
+        let mut copy = Op::CopyCode { device: 20, event: 1, parent: 0, before: 1, from_device: 20, from_event: 2, ids: vec![1], lines: vec![] };
+        copy.prepare(&p, &AgentState::default());
+        let before = max_code_id(&p.programming["20:1"]);
+        add(copy.clone(), &mut p);
+        let code = &p.programming["20:1"];
+        let shape: Vec<(u32, u32, usize)> = code.iter().map(|c| (c.id, c.kind, c.children.len())).collect();
+        assert_eq!(shape[..2], [(before + 1, kind::CONDITIONAL, 1), (before + 3, kind::ELSE, 1)], "pasted above the old first line");
+        assert!(!code[0].children[0].enabled, "the copy of a disabled line is disabled");
+        assert_eq!(p.programming["20:2"].len(), 2, "the original stays");
+
+        let calls: Vec<String> = copy.calls(None).iter().map(|c| c.encode(false)).collect();
+        assert_eq!(calls.len(), 5, "{calls:#?}");
+        let has = |i: usize, s: &str| assert!(calls[i].contains(s), "call {i}: {}", calls[i]);
+        has(0, r#"<param name="type" type="number">2</param>"#);
+        has(0, r#"<param name="idbeforecodeitem" type="number">1</param>"#);
+        has(1, &format!(r#"<param name="idparentcodeitem" type="number">{}</param>"#, before + 1));
+        has(2, "EnableCodeItem");
+        has(2, &format!(r#"<param name="idcodeitem" type="number">{}</param>"#, before + 2));
+        has(3, r#"<param name="type" type="number">4</param>"#);
+        has(4, &format!(r#"<param name="idparentcodeitem" type="number">{}</param>"#, before + 3));
+
+        // Later steps name a line by the id Director really gave it.
+        let steps = copy.code_steps().unwrap();
+        let real = std::collections::HashMap::from([(before + 1, 900)]);
+        assert!(steps[1].call(20, 1, &real).encode(false).contains(r#"<param name="idparentcodeitem" type="number">900</param>"#));
+        assert!(Op::CopyCode { device: 20, event: 1, parent: 0, before: 0, from_device: 20, from_event: 2, ids: vec![3], lines: vec![] }
+            .predict(&mut p.clone(), &mut AgentState::default())
+            .is_err(), "an Else on its own");
+    }
+
+    /// A line changed in place: an If gets its new test and keeps what's inside it and its
+    /// Else; the calls add the new line above the old, move the insides over, rebuild the Else
+    /// and remove the old line, as Composer does.
+    #[test]
+    fn edits_keep_what_is_inside() {
+        use crate::program::{Condition, Control, LineSpec, kind};
+        let mut p = sample();
+        let add = |op: Op, p: &mut Project| op.predict(p, &mut AgentState::default()).unwrap();
+        let on = Condition::Device { target: 21, name: "LOAD_ON".into(), logic: None, params: vec![] };
+        let off = Condition::Device { target: 21, name: "LOAD_OFF".into(), logic: None, params: vec![] };
+        add(Op::AddConditional { device: 20, event: 2, parent: 0, before: 0, r#loop: false, condition: on, display: "If NAME is on".into() }, &mut p);
+        add(Op::AddControl { device: 20, event: 2, parent: 1, before: 0, control: Control::Delay { ms: 5000 } }, &mut p);
+        add(Op::AddElse { device: 20, event: 2, parent: 0, before: 0 }, &mut p);
+        add(Op::AddControl { device: 20, event: 2, parent: 3, before: 0, control: Control::Stop }, &mut p);
+        add(Op::SetCodeEnabled { device: 20, event: 2, id: 1, enabled: false }, &mut p);
+
+        let line = LineSpec::AddConditional { r#loop: false, condition: off, display: "If NAME is off".into() };
+        let mut edit = Op::EditCode { device: 20, event: 2, id: 1, line, was: None };
+        edit.prepare(&p, &AgentState::default());
+        add(edit.clone(), &mut p);
+        let code = &p.programming["20:2"];
+        let shape: Vec<(u32, u32, Vec<u32>, bool)> = code.iter().map(|c| (c.id, c.kind, c.children.iter().map(|x| x.id).collect(), c.enabled)).collect();
+        assert_eq!(shape, [(5, kind::CONDITIONAL, vec![2], false), (6, kind::ELSE, vec![4], true)]);
+        assert_eq!(crate::program::code_text(&code[0], &p), "If Receiver is off");
+
+        let calls: Vec<String> = edit.calls(None).iter().map(|c| c.encode(false)).collect();
+        let methods: Vec<&str> = calls.iter().map(|c| c.split('"').nth(1).unwrap()).collect();
+        assert_eq!(methods, ["AddCodeItem", "MoveCodeItem", "EnableCodeItem", "AddCodeItem", "MoveCodeItem", "RemoveCodeItem"]);
+        assert!(calls[0].contains("<name>LOAD_OFF</name>") && calls[0].contains(r#"<param name="idbeforecodeitem" type="number">1</param>"#), "{}", calls[0]);
+        assert!(calls[1].contains(r#"<param name="idcodeitem" type="number">2</param>"#) && calls[1].contains(r#"name="idnewparentcodeitem" type="number">5<"#));
+        assert!(calls[3].contains(r#"<param name="type" type="number">4</param>"#));
+        assert!(calls[5].contains(r#"<param name="idcodeitem" type="number">1</param>"#));
+
+        // A command stays a line; an Else or a line that isn't a block can't become an If.
+        let delay = LineSpec::AddControl { control: Control::Delay { ms: 1000 } };
+        assert!(Op::EditCode { device: 20, event: 2, id: 5, line: delay.clone(), was: None }.predict(&mut p.clone(), &mut AgentState::default()).is_err());
+        assert!(Op::EditCode { device: 20, event: 2, id: 6, line: delay.clone(), was: None }.predict(&mut p.clone(), &mut AgentState::default()).is_err());
+        add(Op::EditCode { device: 20, event: 2, id: 2, line: delay, was: None }, &mut p);
+        assert_eq!(p.programming["20:2"][0].children[0].display, "delay 1 second");
+    }
+
+    /// AND/OR parts as Director stores them (seen on the 3.3.3 Virtual Director): type-6 items
+    /// in the If's `<expression>`. They're read as the If's first lines, and kept out of edits,
+    /// copies and moves, which can't rebuild them yet.
+    #[test]
+    fn compound_parts_are_read_and_left_alone() {
+        use crate::program::kind;
+        let xml = include_str!("../tests/fixtures/sample-project.xml").replacen(
+            "<event_mgr>",
+            r#"<event_mgr><event><deviceid>20</deviceid><eventid>2</eventid><codeitem><id>0</id><device>0</device><type>1</type><display></display><cmdcond/><subitems><codeitem><id>1</id><device>21</device><type>2</type><display>If NAME is on</display><cmdcond><deviceconditional owneridtype="" owneriditem="-1"><name>ON</name></deviceconditional></cmdcond><expression><codeitem><id>3</id><device>21</device><type>6</type><display>OR NAME is off</display><cmdcond><deviceconditional owneridtype="" owneriditem="-1"><name>OFF</name></deviceconditional></cmdcond><subitems/><enabled>True</enabled></codeitem></expression><subitems><codeitem><id>2</id><device>100000</device><type>5</type><display>inside</display><cmdcond/><subitems/><enabled>True</enabled></codeitem></subitems><enabled>True</enabled></codeitem></subitems><enabled>True</enabled></codeitem></event>"#,
+            1,
+        );
+        let p = Project::parse(&xml).unwrap();
+        let kids: Vec<(u32, u32)> = p.programming["20:2"][0].children.iter().map(|c| (c.id, c.kind)).collect();
+        assert_eq!(kids, [(3, kind::OPERATOR), (2, kind::COMMENT)]);
+        let fails = |op: Op| assert!(op.predict(&mut p.clone(), &mut AgentState::default()).is_err(), "{op:?}");
+        let comment = crate::program::LineSpec::AddControl { control: crate::program::Control::Comment { text: "x".into() } };
+        let test = crate::program::LineSpec::AddConditional { r#loop: false, condition: crate::program::Condition::Device { target: 21, name: "OFF".into(), logic: None, params: vec![] }, display: String::new() };
+        fails(Op::EditCode { device: 20, event: 2, id: 1, line: test, was: None });
+        fails(Op::EditCode { device: 20, event: 2, id: 3, line: comment.clone(), was: None });
+        fails(Op::CopyCode { device: 20, event: 1, parent: 0, before: 0, from_device: 20, from_event: 2, ids: vec![1], lines: vec![] });
+        fails(Op::RemoveCode { device: 20, event: 2, id: 3 });
+        fails(Op::MoveCode { device: 20, event: 2, id: 3, parent: 0, before: 0 });
+        fails(Op::AddControl { device: 20, event: 2, parent: 1, before: 3, control: crate::program::Control::Stop });
+        // The line inside can still change, and new lines go after the parts.
+        let mut q = p.clone();
+        Op::EditCode { device: 20, event: 2, id: 2, line: comment, was: None }.predict(&mut q, &mut AgentState::default()).unwrap();
+        Op::AddControl { device: 20, event: 2, parent: 1, before: 0, control: crate::program::Control::Stop }.predict(&mut q, &mut AgentState::default()).unwrap();
+        let kids: Vec<u32> = q.programming["20:2"][0].children.iter().map(|c| c.kind).collect();
+        assert_eq!(kids, [kind::OPERATOR, kind::COMMENT, kind::COMMAND]);
     }
 }

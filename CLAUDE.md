@@ -92,9 +92,17 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   light_v2 LOAD_ON/OFF and a Boolean variable, Else, Delay, Stop, comments, toggle, moves (an
   If takes its Else), enable/disable; variable set/copy/math/random are built
   but weren't sent. Lines inside a new If need its Director-assigned id, so they go in a
-  later change. Not done: compound conditions (AND/OR,
-  `AddCodeItemToExpression`), editing a line in place (`UpdateCodeItemCommand`), enabling a
-  whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
+  later change, except in `copy_code`, whose calls run one at a time and name new lines by the
+  ids Director returns. `edit_code` rebuilds a line as Composer's calls allow: the new line
+  above the old, the insides moved in (`MoveCodeItem`), an If's Else rebuilt, the old removed;
+  the new line and Else get the next two ids (checked on the Virtual Director, as is a pasted
+  If with its Else and insides). `UpdateCodeItemCommand` (`iddevice`, `idevent`, `idcodeitem`,
+  `display`, `cmdcond`) changes a line in place keeping its id and insides, but sets the line's
+  device to 0 and no device parameter name was found, so it isn't used. AND/OR parts are type-6
+  items in the If's `<expression>` (read as its first children); `AddCodeItemToExpression`
+  needs `type` (0-6, else "Invalid type") and once put a type-6 item there, but the parameter
+  naming the If wasn't pinned down, so adding parts isn't done and lines with parts are left
+  alone. Not done: enabling a whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
   Control4's built-in proxies (light_v2 IS_BRIGHTNESS_CURRENT, id-only TV ones): listed but
   refused. Typed DriverWorks conditionals use `LOGIC`/`VALUE` per the SDK docs, unverified
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
@@ -207,6 +215,15 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Verified: the probe reaches a real Director through a host:port loopback relay, and detection
   classification by unit test; untestable here — live detection of an actual 10.123 adapter (no
   Composer remote session was available).
+- Remote sites (`crates/c4/src/reach.rs`, `check_reach` tool): openComposer does not open Control4's
+  own remote-access relay. Control4's my.control4.com terms forbid reaching its services "by
+  means other than through the interface that is provided by Control4", and its dealer policies
+  treat remote-access use as computer access under 18 U.S.C. § 1030. A controller off this LAN is
+  reached through an open Composer session (sidecar) or the dealer's own path to the site (site
+  VPN, a WireGuard or Tailscale subnet route, an SSH or port forward); a Director at a
+  `host:port` and `web_api_addr` already work over any of these. `check_reach` reports which of
+  Director (5021), the web API (443) and sysmand (5810) answer over the path, with plain TCP
+  connects and no TLS. Verified by unit test (localhost listener) only; no real site path yet.
 - Transport parity: the SOAP side already matches a standard client (`category="composer"`,
   mutual TLS with legacy RSA keys, pinned self-signed cert, NUL-terminated XML — unchanged). For
   the HTTP side, the broker and driver-web-tab clients and `App::http` all send

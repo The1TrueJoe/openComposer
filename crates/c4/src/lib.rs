@@ -24,6 +24,7 @@ pub mod model;
 pub mod navigator;
 pub mod ops;
 pub mod program;
+pub mod reach;
 pub mod registry;
 pub mod scenes;
 pub mod sddp;

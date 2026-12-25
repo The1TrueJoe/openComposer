@@ -629,7 +629,9 @@ fn code_event(op: &Op) -> Option<(&u32, &u32)> {
         | Op::AddConditional { device, event, .. }
         | Op::AddElse { device, event, .. }
         | Op::AddControl { device, event, .. }
-        | Op::AddVariableCommand { device, event, .. } => Some((device, event)),
+        | Op::AddVariableCommand { device, event, .. }
+        | Op::EditCode { device, event, .. }
+        | Op::CopyCode { device, event, .. } => Some((device, event)),
         _ => None,
     }
 }
@@ -656,7 +658,7 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
                 )));
             }
         }
-        let Op::AddCode { target, command, .. } = op else { continue };
+        let (Op::AddCode { target, command, .. } | Op::EditCode { line: c4::program::LineSpec::AddCode { target, command, .. }, .. }) = op else { continue };
         if let Some(t) = cat.devices.get(target) {
             if !t.commands.is_empty() && !t.commands.iter().any(|c| c.name == *command) {
                 let have: Vec<&str> = t.commands.iter().map(|c| c.name.as_str()).collect();
@@ -695,12 +697,22 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
     // A line being removed, moved or switched on or off is described by its text, which can
     // name such variables too.
     for op in ops {
-        let (Op::RemoveCode { device, event, id } | Op::MoveCode { device, event, id, .. } | Op::SetCodeEnabled { device, event, id, .. }) = op
+        let (Op::RemoveCode { device, event, id }
+        | Op::MoveCode { device, event, id, .. }
+        | Op::SetCodeEnabled { device, event, id, .. }
+        | Op::EditCode { device, event, id, .. }) = op
         else {
             continue;
         };
         if let Some(line) = p.programming.get(&c4::model::event_key(*device, *event)).and_then(|c| c4::program::find(c, *id)) {
             devices.extend(c4::program::variable_devices_in(std::slice::from_ref(line)));
+        }
+    }
+    // Copied lines name the same variables as the ones they copy.
+    for op in ops {
+        let Op::CopyCode { from_device, from_event, ids, .. } = op else { continue };
+        if let Some(code) = p.programming.get(&c4::model::event_key(*from_device, *from_event)) {
+            devices.extend(c4::program::variable_devices_in(&c4::program::copy_lines(code, ids).unwrap_or_default()));
         }
     }
     devices.sort_unstable();
