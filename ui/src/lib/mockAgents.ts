@@ -117,6 +117,9 @@ const MACROS = 97;
 let macroNext = 3;
 const macros: { id: number; name: string }[] = [{ id: 1, name: "Goodnight" }, { id: 2, name: "Movie time" }];
 const mediaSessions = { upper_volume: 75, min: 10, max: 100 };
+let groupNext = 2, intercomNext = 2;
+const roomGroups: { id: number; name: string; rooms: number[] }[] = [{ id: 1, name: "Downstairs", rooms: [10, 11] }];
+const intercomGroups: { id: number; name: string }[] = [{ id: 1, name: "Kitchen and bedroom" }];
 const ACCESS_FEATURES = ["control4_home", "experience_menu", "back_button", "favorites", "room_selector", "all_option", "media_sharing", "session_icon",
   "intercom", "settings", "edit_lighting_scenes", "thermostat_schedule", "thermostat_presets", "lock_screen"];
 const label = (f: string) => f.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -129,7 +132,7 @@ const CATALOG: [AgentKind, string, string][] = [
   ["screen_saver", "Screen Saver", "control4_agent_screensaver.c4i"], ["timer", "Timer", "control4_agent_timer.c4i"],
   ["macros", "Macros", "control4_agent_macros.c4i"], ["media_scenes", "Media Scenes", "control4_agent_audioscenes.c4i"],
   ["media_sessions", "Media Sessions", "control4_agent_media_sessions.c4i"], ["access", "Access", "control4_agent_access.c4i"],
-  ["identity", "Identity", "control4_agent_identity.c4i"],
+  ["identity", "Identity", "control4_agent_identity.c4i"], ["communication", "Communication", "control4_agent_videointercom.c4i"],
 ];
 export const agentDriver = (kind: AgentKind) => CATALOG.find(([k]) => k === kind)?.[2] ?? "";
 export const agentCatalog = (has: (driver: string) => number | null): { agents: AgentCatalogEntry[] } =>
@@ -262,7 +265,13 @@ export function agentView(id: number, driver: string | null, name: string, ctx: 
     return { id, view: "macros", title: "Macros", agent, data: { macros: macros.map((m) => ({ ...m, steps: ctx.programming(id, m.id) })) } };
   }
   if (d.includes("media_sessions")) {
-    return { id, view: "media_sessions", title: "Media Sessions", agent, data: { ...mediaSessions, group_count: 0, groups: { name: "groups" } } };
+    return { id, view: "media_sessions", title: "Media Sessions", agent, data: { ...mediaSessions,
+      groups: roomGroups.map((g) => ({ id: g.id, name: g.name, rooms: g.rooms.map((r) => ctx.ref(r)) })), rooms: [10, 11, 12, 13].map((r) => ctx.ref(r)) } };
+  }
+  if (d.includes("videointercom")) {
+    return { id, view: "communication", title: "Communication", agent, data: { groups: intercomGroups.map((g) => ({ ...g })),
+      devices: { name: "devices", children: [{ name: "device", children: [{ name: "name", text: "Kitchen Touchscreen" }, { name: "sip_password", text: "••••" }] }] },
+      live_groups: null, timeout: { name: "popup_timeout", text: "30" }, stored: null } };
   }
   if (d.includes("audioscenes")) {
     return { id, view: "media_scenes", title: "Media Scenes", agent, data: { scenes: [
@@ -287,12 +296,14 @@ type OtherAgentOp = Extract<Op, { op:
   | "add_push_notification" | "modify_push_notification" | "remove_push_notification"
   | "add_email_template" | "modify_email_template" | "remove_email_template"
   | "add_timer" | "modify_timer" | "remove_timer"
-  | "set_scene_settings" | "set_scene_member_options" | "add_macro" | "remove_macro" | "set_media_session_volume" }>;
+  | "set_scene_settings" | "set_scene_member_options" | "add_macro" | "remove_macro" | "set_media_session_volume"
+  | "add_room_group" | "modify_room_group" | "remove_room_group" | "add_intercom_group" | "remove_intercom_group" }>;
 
 const OTHER = new Set<string>(["add_lighting_scene", "rename_lighting_scene", "remove_lighting_scene", "set_scene_light", "remove_scene_light",
   "add_announcement", "modify_announcement", "remove_announcement", "add_wake_sleep_room", "modify_wake_sleep_room", "remove_wake_sleep_room",
   "add_push_notification", "modify_push_notification", "remove_push_notification", "add_email_template", "modify_email_template", "remove_email_template",
-  "add_timer", "modify_timer", "remove_timer", "set_scene_settings", "set_scene_member_options", "add_macro", "remove_macro", "set_media_session_volume"]);
+  "add_timer", "modify_timer", "remove_timer", "set_scene_settings", "set_scene_member_options", "add_macro", "remove_macro", "set_media_session_volume",
+  "add_room_group", "modify_room_group", "remove_room_group", "add_intercom_group", "remove_intercom_group"]);
 export const isOtherAgentOp = (op: Op): op is OtherAgentOp => OTHER.has(op.op);
 
 const sceneOf = (id: number) => {
@@ -338,6 +349,11 @@ export function describeAgentOp(op: OtherAgentOp, ctx: Ctx): string {
     case "add_macro": return `Add macro “${op.name.trim()}”`;
     case "remove_macro": return `Remove macro “${byId(macros, op.id, "macro").name}” and its steps`;
     case "set_media_session_volume": return `Set the Media Sessions upper volume threshold to ${op.upper_volume}%`;
+    case "add_room_group": return `Add room group “${op.name.trim()}”: ${op.rooms.map(n).join(", ")}`;
+    case "modify_room_group": return `Change room group “${byId(roomGroups, op.id, "room group").name}” to “${op.name.trim()}”: ${op.rooms.map(n).join(", ")}`;
+    case "remove_room_group": return `Remove room group “${byId(roomGroups, op.id, "room group").name}”`;
+    case "add_intercom_group": return `Add intercom group “${op.name.trim()}”`;
+    case "remove_intercom_group": return `Remove intercom group “${byId(intercomGroups, op.id, "intercom group").name}”`;
   }
 }
 
@@ -423,6 +439,19 @@ export function predictAgentOp(op: OtherAgentOp, ctx: Ctx): Change[] {
     case "set_media_session_volume":
       if (op.upper_volume < mediaSessions.min || op.upper_volume > mediaSessions.max) throw `the upper volume threshold is ${mediaSessions.min}–${mediaSessions.max}%`;
       return [changed("media sessions", 0, "media sessions", "upper volume threshold", `${mediaSessions.upper_volume}%`, `${op.upper_volume}%`)];
+    case "add_room_group":
+      uniqueName(roomGroups.map((g) => g.name), op.name, "a room group");
+      return [added("room group", groupNext, op.name.trim())];
+    case "modify_room_group": {
+      const g = byId(roomGroups, op.id, "room group");
+      const names = (ids: number[]) => ids.map((r) => ctx.ref(r).name).join(", ");
+      return [changed("room group", g.id, op.name.trim(), "rooms", names(g.rooms), names(op.rooms))];
+    }
+    case "remove_room_group": { const g = byId(roomGroups, op.id, "room group"); return [removed("room group", g.id, g.name)]; }
+    case "add_intercom_group":
+      uniqueName(intercomGroups.map((g) => g.name), op.name, "an intercom group");
+      return [added("intercom group", intercomNext, op.name.trim())];
+    case "remove_intercom_group": { const g = byId(intercomGroups, op.id, "intercom group"); return [removed("intercom group", g.id, g.name)]; }
   }
 }
 
@@ -464,6 +493,11 @@ export function applyAgentOp(op: OtherAgentOp, ctx: Ctx): void {
     case "add_macro": macros.push({ id: macroNext++, name: op.name.trim() }); return;
     case "remove_macro": drop(macros, op.id); ctx.dropProgramming(MACROS, op.id); return;
     case "set_media_session_volume": mediaSessions.upper_volume = op.upper_volume; return;
+    case "add_room_group": roomGroups.push({ id: groupNext++, name: op.name.trim(), rooms: [...op.rooms] }); return;
+    case "modify_room_group": Object.assign(byId(roomGroups, op.id, "room group"), { name: op.name.trim(), rooms: [...op.rooms] }); return;
+    case "remove_room_group": drop(roomGroups, op.id); return;
+    case "add_intercom_group": intercomGroups.push({ id: intercomNext++, name: op.name.trim() }); return;
+    case "remove_intercom_group": drop(intercomGroups, op.id); return;
   }
 }
 

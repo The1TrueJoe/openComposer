@@ -105,6 +105,7 @@ const ROWS: Row[] = [
   [97, "Macros", "agent", 1, "control4_agent_macros.c4i"],
   [98, "Media Sessions", "agent", 1, "control4_agent_media_sessions.c4i"],
   [99, "Access", "agent", 1, "control4_agent_access.c4i"],
+  [89, "Communication", "agent", 1, "control4_agent_videointercom.c4i"],
 ];
 
 const hdmiIn = (id: number, name: string) => ({ id, name, consumer: true, classes: ["HDMI"] });

@@ -37,14 +37,16 @@ pub enum AgentKind {
     MediaSessions,
     Access,
     Identity,
+    Communication,
 }
 
 impl AgentKind {
     /// Every kind, in the order the "Add agent" list shows them.
-    pub const ALL: [AgentKind; 13] = [
+    pub const ALL: [AgentKind; 14] = [
         Self::Access,
         Self::AdvancedLighting,
         Self::Announcements,
+        Self::Communication,
         Self::EmailNotification,
         Self::Identity,
         Self::Macros,
@@ -75,6 +77,8 @@ impl AgentKind {
             // Composer calls the audio scenes agent Media Scenes.
             "control4_agent_audioscenes" => Self::MediaScenes,
             "control4_agent_access" => Self::Access,
+            // Composer's Communication agent (intercom).
+            "control4_agent_videointercom" => Self::Communication,
             _ => return None,
         })
     }
@@ -95,11 +99,13 @@ impl AgentKind {
             Self::MediaSessions => "Media Sessions",
             Self::Access => "Access",
             Self::Identity => "Identity",
+            Self::Communication => "Communication",
         }
     }
 
     /// The agent's driver file, as its item's `config_data_file` names it: from projects, and
-    /// for Macros, Media Scenes and Access from adding them to the 3.3.3 Virtual Director.
+    /// for Macros, Media Scenes, Access and Communication from adding them to the 3.3.3 Virtual
+    /// Director.
     pub fn driver_file(self) -> &'static str {
         match self {
             Self::Scheduler => "control4_agent_scheduler.c4i",
@@ -115,6 +121,7 @@ impl AgentKind {
             Self::Identity => "control4_agent_identity.c4i",
             Self::MediaScenes => "control4_agent_audioscenes.c4i",
             Self::Access => "control4_agent_access.c4i",
+            Self::Communication => "control4_agent_videointercom.c4i",
         }
     }
 }
@@ -607,6 +614,7 @@ pub enum AgentData {
     MediaSessions(MediaSessions),
     MediaScenes { scenes: Vec<MediaScene> },
     Access(AccessSettings),
+    Intercom(Intercom),
     /// What an agent openComposer doesn't model keeps (Identity: its `<state>` is empty on the
     /// controllers we can read; users live elsewhere), secrets masked.
     Stored { tree: Option<crate::state_tree::StateNode> },
@@ -627,6 +635,7 @@ impl AgentData {
             AgentKind::MediaSessions => Self::MediaSessions(MediaSessions::default()),
             AgentKind::MediaScenes => Self::MediaScenes { scenes: vec![] },
             AgentKind::Access => Self::Access(AccessSettings::default()),
+            AgentKind::Communication => Self::Intercom(Intercom::default()),
             AgentKind::Identity => Self::Stored { tree: None },
             AgentKind::Scheduler => return None,
         })
@@ -650,6 +659,7 @@ impl AgentData {
             AgentKind::MediaSessions => Self::MediaSessions(parse_media_sessions(state)),
             AgentKind::MediaScenes => Self::MediaScenes { scenes: parse_media_scenes(state) },
             AgentKind::Access => Self::Access(parse_access(state)),
+            AgentKind::Communication => Self::Intercom(parse_intercom(state)),
             AgentKind::Identity => Self::Stored { tree: crate::state_tree::parse(state) },
             AgentKind::Scheduler => return None,
         })
@@ -686,7 +696,7 @@ impl AgentData {
             // A macro is an event: its steps are the programming under its id (the agent's state
             // counts them as `last_event_id`), and EXECUTE_MACRO fires it.
             Self::Macros { macros, .. } => macros.iter().map(|m| (m.id, m.name.clone())).collect(),
-            Self::WakeSleep { .. } | Self::ScreenSaver(_) | Self::MediaSessions(_) | Self::MediaScenes { .. } | Self::Access(_) | Self::Stored { .. } => vec![],
+            Self::WakeSleep { .. } | Self::ScreenSaver(_) | Self::MediaSessions(_) | Self::MediaScenes { .. } | Self::Access(_) | Self::Intercom(_) | Self::Stored { .. } => vec![],
         }
     }
 
@@ -735,7 +745,8 @@ impl AgentData {
             Self::ScreenSaver(s) => vec![s.record(p)],
             Self::Timers { timers } => timers.iter().map(Timer::record).collect(),
             Self::Macros { macros, .. } => macros.iter().map(Macro::record).collect(),
-            Self::MediaSessions(m) => vec![m.record()],
+            Self::MediaSessions(m) => std::iter::once(m.record()).chain(m.groups.iter().map(MediaGroup::record)).collect(),
+            Self::Intercom(i) => i.groups.iter().map(IntercomGroup::record).collect(),
             Self::MediaScenes { scenes } => scenes.iter().map(MediaScene::record).collect(),
             Self::Access(a) => vec![a.record()],
             Self::Stored { .. } => vec![],
@@ -2299,14 +2310,48 @@ pub struct MediaSessions {
     pub upper_volume: Option<u32>,
     pub upper_volume_min: Option<u32>,
     pub upper_volume_max: Option<u32>,
-    /// `<groups>` as stored (`GET_GROUPS` answers the same). ponytail: kept as a tree because
-    /// every project we can read has none; model it once a project with groups shows them.
-    pub groups: Option<crate::state_tree::StateNode>,
+    /// Room groups (Composer's Media Sessions "groups"), as stored and as `GET_GROUPS` answers.
+    #[serde(default)]
+    pub groups: Vec<MediaGroup>,
+}
+
+/// A room group: rooms that share media sessions. `<group><group_id>3</group_id><name>…</name>
+/// <rooms>14,71</rooms></group>`, as the 3.3.3 Virtual Director answers `CREATE_GROUP`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MediaGroup {
+    pub id: u32,
+    pub name: String,
+    pub rooms: Vec<u32>,
+}
+
+impl MediaGroup {
+    fn record(&self) -> Record {
+        let rooms: Vec<String> = self.rooms.iter().map(|r| format!("#{r}")).collect();
+        Record { what: "room group", id: self.id, name: self.name.clone(), fields: vec![("rooms".into(), rooms.join(", "))] }
+    }
+}
+
+/// Every `<group>` with a `group_id`, from the agent's state or a `GET_GROUPS`/`GET_GROUP` reply.
+pub fn parse_media_groups(xml: &str) -> Vec<MediaGroup> {
+    let Some(doc) = parse(xml) else { return vec![] };
+    doc.descendants()
+        .filter(|n| n.has_tag_name("group") && child(*n, "group_id").is_some())
+        .map(|n| MediaGroup {
+            id: int(n, "group_id").max(0) as u32,
+            name: text(n, "name"),
+            rooms: text(n, "rooms").split(',').filter_map(|r| r.trim().parse().ok()).collect(),
+        })
+        .collect()
+}
+
+/// Rooms as the agent's `rooms` param takes them: `14,71`.
+pub fn rooms_param(rooms: &[u32]) -> String {
+    rooms.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
 }
 
 impl MediaSessions {
     pub fn group_count(&self) -> usize {
-        self.groups.as_ref().map_or(0, |g| g.children.len())
+        self.groups.len()
     }
 
     fn record(&self) -> Record {
@@ -2317,7 +2362,6 @@ impl MediaSessions {
         };
         let fields = vec![
             ("upper volume threshold".to_string(), format!("{}{range}", pct(self.upper_volume))),
-            ("groups".to_string(), self.group_count().to_string()),
         ];
         Record { what: "media sessions", id: 0, name: "Media Sessions".into(), fields }
     }
@@ -2333,7 +2377,7 @@ pub fn parse_media_sessions(xml: &str) -> MediaSessions {
         upper_volume: num("upper_volume_threshold"),
         upper_volume_min: num("min_upper_volume_threshold"),
         upper_volume_max: num("max_upper_volume_threshold"),
-        groups: doc.descendants().find(|n| n.has_tag_name("groups")).and_then(|g| crate::state_tree::parse(&xml[g.range()])),
+        groups: parse_media_groups(xml),
     }
 }
 
@@ -2433,6 +2477,55 @@ pub fn parse_access(xml: &str) -> AccessSettings {
         lock_timeout: child(root, "lock_timeout").map(|_| int(root, "lock_timeout")),
         features,
     }
+}
+
+// ---- Communication (intercom) -------------------------------------------------------------------
+
+/// The Communication agent (`control4_agent_videointercom.c4i`): its intercom groups, and the
+/// rest of what it keeps as a tree. Device entries carry SIP passwords; [`crate::state_tree`]
+/// masks them, and nothing here keeps them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Intercom {
+    pub groups: Vec<IntercomGroup>,
+    /// `nextGroupId`: the id the agent gives the next group.
+    pub next_group_id: Option<u32>,
+    /// The whole `<intercom_agent>`, secrets masked.
+    pub tree: Option<crate::state_tree::StateNode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IntercomGroup {
+    pub id: u32,
+    pub name: String,
+}
+
+impl IntercomGroup {
+    fn record(&self) -> Record {
+        Record { what: "intercom group", id: self.id, name: self.name.clone(), fields: vec![] }
+    }
+}
+
+/// The id a group element carries: `groupId`, `group_id`, `id` (child or attribute).
+fn group_id(n: Node<'_, '_>) -> Option<u32> {
+    ["groupId", "group_id", "id"].iter().find_map(|k| n.attribute(*k).map(str::to_string).or_else(|| child_text(n, k).map(str::to_string))).and_then(|v| v.trim().parse().ok())
+}
+
+/// The agent's stored `<intercom_agent>`. ponytail: the group element's exact shape wasn't
+/// captured, so any child of `<groups>` with an id is one; the implicit "All" (id 0) isn't kept.
+pub fn parse_intercom(xml: &str) -> Intercom {
+    let Some(doc) = parse(xml) else { return Intercom::default() };
+    let groups = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("groups"))
+        .flat_map(|g| g.children().filter(|c| c.is_element()))
+        .filter_map(|g| {
+            let id = group_id(g)?;
+            let name = g.attribute("name").map(str::to_string).unwrap_or_else(|| text(g, "name"));
+            (id != 0).then_some(IntercomGroup { id, name })
+        })
+        .collect();
+    let next = doc.descendants().find(|n| n.has_tag_name("nextGroupId")).and_then(|n| n.text()).and_then(|t| t.trim().parse().ok());
+    Intercom { groups, next_group_id: next, tree: crate::state_tree::parse(xml) }
 }
 
 // ---- Screen Saver ------------------------------------------------------------------------------
@@ -2618,6 +2711,12 @@ mod tests {
         assert_eq!(m, [Macro { id: 1, name: "Away".into() }, Macro { id: 3, name: "Goodnight".into() }]);
         let ms = parse_media_sessions("<media_sessions_agent><media_sessions_agent_info><upper_volume_threshold>75</upper_volume_threshold><min_upper_volume_threshold>10</min_upper_volume_threshold><max_upper_volume_threshold>100</max_upper_volume_threshold></media_sessions_agent_info><groups/></media_sessions_agent>");
         assert_eq!((ms.upper_volume, ms.upper_volume_min, ms.upper_volume_max, ms.group_count()), (Some(75), Some(10), Some(100), 0));
+        let g = parse_media_groups("<group><group_id>2</group_id><name/><rooms>14,71</rooms></group>");
+        assert_eq!(g, [MediaGroup { id: 2, name: String::new(), rooms: vec![14, 71] }]);
+        assert_eq!(rooms_param(&g[0].rooms), "14,71");
+        let ic = parse_intercom("<intercom_agent><popup_timeout>30</popup_timeout><devices><device><id>5</id><sip_password>s3cret</sip_password></device></devices><groups><group><groupId>1</groupId><name>Upstairs</name></group></groups><nextGroupId>2</nextGroupId></intercom_agent>");
+        assert_eq!((ic.groups, ic.next_group_id), (vec![IntercomGroup { id: 1, name: "Upstairs".into() }], Some(2)));
+        assert!(!serde_json::to_string(&ic.tree).unwrap().contains("s3cret"), "SIP passwords are masked");
         let Some(AgentData::Stored { tree: Some(t) }) = AgentData::parse(AgentKind::Identity, "<users><user name=\"Sam\"><pin>2468</pin></user></users>") else { panic!() };
         assert!(!serde_json::to_string(&t).unwrap().contains("2468"));
         let ac = parse_access("<control4_agent_access><code>4821</code><hide_digits>True</hide_digits><is_active>True</is_active><control4_home>Unlocked</control4_home><settings>Locked</settings><lock_timeout>1</lock_timeout></control4_agent_access>");

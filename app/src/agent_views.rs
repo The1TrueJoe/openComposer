@@ -56,7 +56,8 @@ pub async fn view(d: &Director, p: &Project, ag: &AgentState, _cat: &Catalog, id
         AgentKind::ScreenSaver => screen_saver(p, ag, id),
         AgentKind::Timer => timers(d, p, id).await?,
         AgentKind::Macros => macros(d, p, ag, id).await,
-        AgentKind::MediaSessions => media_sessions(d, ag, id).await,
+        AgentKind::MediaSessions => media_sessions(d, p, ag, id).await,
+        AgentKind::Communication => communication(d, ag, id).await,
         AgentKind::MediaScenes => media_scenes(d, ag, id).await,
         AgentKind::Access => access(ag, id),
         AgentKind::Identity => identity(d, ag, id).await,
@@ -313,7 +314,7 @@ async fn macros(d: &Director, p: &Project, ag: &AgentState, id: u32) -> Value {
     json!({ "macros": rows })
 }
 
-async fn media_sessions(d: &Director, ag: &AgentState, id: u32) -> Value {
+async fn media_sessions(d: &Director, p: &Project, ag: &AgentState, id: u32) -> Value {
     let mut m = match agent_data(ag, id) {
         Some(agents::AgentData::MediaSessions(m)) => m.clone(),
         _ => agents::MediaSessions::default(),
@@ -324,8 +325,31 @@ async fn media_sessions(d: &Director, ag: &AgentState, id: u32) -> Value {
             m = agents::MediaSessions { groups: m.groups, ..live };
         }
     }
+    // The groups as the agent has them now: a change can land differently than asked.
+    if let Ok(x) = d.agent_read(id, "GET_GROUPS", &[]).await {
+        if x.contains("<groups") {
+            m.groups = agents::parse_media_groups(&x);
+        }
+    }
+    let groups: Vec<Value> = m
+        .groups
+        .iter()
+        .map(|g| json!({ "id": g.id, "name": g.name, "rooms": g.rooms.iter().map(|r| named(p, *r)).collect::<Vec<_>>() }))
+        .collect();
     json!({ "upper_volume": m.upper_volume, "min": m.upper_volume_min.unwrap_or(10), "max": m.upper_volume_max.unwrap_or(100),
-        "group_count": m.group_count(), "groups": m.groups })
+        "groups": groups, "rooms": rooms(p) })
+}
+
+/// The Communication agent: its groups and devices as it lists them, SIP passwords masked.
+async fn communication(d: &Director, ag: &AgentState, id: u32) -> Value {
+    let stored = match agent_data(ag, id) {
+        Some(agents::AgentData::Intercom(i)) => i.clone(),
+        _ => agents::Intercom::default(),
+    };
+    let read = |cmd: &'static str| async move { d.agent_read(id, cmd, &[]).await.ok().and_then(|x| c4::state_tree::parse(&x)) };
+    let groups: Vec<Value> = stored.groups.iter().map(|g| json!({ "id": g.id, "name": g.name })).collect();
+    json!({ "groups": groups, "devices": read("GET_DEVICE_LIST").await, "live_groups": read("GET_GROUPS").await,
+        "timeout": read("GET_TIMEOUT").await, "stored": stored.tree })
 }
 
 async fn media_scenes(d: &Director, ag: &AgentState, id: u32) -> Value {

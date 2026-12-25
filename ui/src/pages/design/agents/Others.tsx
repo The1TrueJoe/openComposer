@@ -1,18 +1,22 @@
 /** The smaller built-in agents' tabs: Macros (a list of named programming scripts), Media
  *  Sessions, Media Scenes, Access and Identity. Macros are added and removed, and the Media
- *  Sessions threshold set, as approvals; the rest is shown as the controller has it. Codes and
+ *  Sessions threshold and room groups and Communication groups changed, as approvals; the rest
+ *  is shown as the controller has it. Codes and
  *  PINs never reach the UI: the backend masks them before anything is sent here. */
 
 import { createColumnHelper } from "@tanstack/react-table";
-import { ListVideo, Lock, Play, Plus, Workflow } from "lucide-react";
+import { Layers, ListVideo, Lock, Play, Plus, Workflow } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type AccessData, type IdentityData, type MacroView, type MediaSceneView, type MediaSessionsData, type StateNode } from "../../../api";
+import {
+  api, errText, type AccessData, type CommunicationData, type IdentityData, type MacroView, type MediaSceneView, type MediaSessionsData, type NamedRef, type RoomGroupView,
+  type StateNode,
+} from "../../../api";
 import { DataTable } from "../../../components/DataTable";
 import { Tip, useDialog } from "../../../components/Dialogs";
 import type { Shell } from "../../../lib/shell";
 import { cx, plural } from "../../../lib/ui";
-import { AgentSplit, DetailPane, IconAct, ProgramLink, RemoveIcon, useWrites } from "./common";
+import { AgentSplit, DetailPane, EditIcon, EditorCard, IconAct, MultiPick, ProgramLink, RemoveIcon, useWrites } from "./common";
 
 type AgentRef = { id: number; name: string };
 const macroCol = createColumnHelper<MacroView>();
@@ -90,9 +94,22 @@ export function MacrosView({ agent, macros, shell, reload }: { agent: AgentRef; 
 }
 
 export function MediaSessionsView({ agent, data, shell, reload }: { agent: AgentRef; data: MediaSessionsData; shell: Shell; reload: () => void }) {
+  const dialog = useDialog();
   const w = useWrites(shell, reload);
   const [value, setValue] = useState(data.upper_volume ?? 75);
+  const [editing, setEditing] = useState<RoomGroupView | "new" | null>(null);
   const problem = value < data.min || value > data.max ? `Use ${data.min} to ${data.max}%.` : null;
+  const save = async (name: string, rooms: number[]) => {
+    const ok = editing === "new"
+      ? await w.propose([{ op: "add_room_group", agent: agent.id, name, rooms }], `Add the room group “${name}”.`)
+      : editing && await w.propose([{ op: "modify_room_group", agent: agent.id, id: editing.id, name, rooms }], `Change the room group “${editing.name}”.`);
+    if (ok) setEditing(null);
+  };
+  const remove = async (g: RoomGroupView) => {
+    if (await dialog.confirm({ title: `Remove the room group “${g.name}”?`, confirmLabel: "Remove", danger: true })) {
+      await w.propose([{ op: "remove_room_group", agent: agent.id, id: g.id }], `Remove the room group “${g.name}”.`);
+    }
+  };
   return (
     <div className="ag ag-scroll">
       <dl className="ag-dl ag-card">
@@ -106,9 +123,89 @@ export function MediaSessionsView({ agent, data, shell, reload }: { agent: Agent
               onClick={() => void w.propose([{ op: "set_media_session_volume", agent: agent.id, upper_volume: value }], `Set the Media Sessions upper volume threshold to ${value}%.`)}>Save</button></span>
           </Tip>
         </dd>
-        <dt>Groups</dt><dd>{data.group_count ? plural(data.group_count, "group") : <span className="dim">none</span>}</dd>
       </dl>
-      {data.group_count > 0 && data.groups && <StateTree node={data.groups} />}
+      <div className="ag-row ag-pad">
+        <h4 className="ag-h">Room groups</h4>
+        <span className="spread" />
+        <Tip text={w.why ?? "Group rooms that share media sessions"}>
+          <span><button className="act small" disabled={!w.can} onClick={() => setEditing("new")}><Plus size={13} strokeWidth={2} />Add group</button></span>
+        </Tip>
+      </div>
+      {editing && (
+        <GroupEditor key={editing === "new" ? "new" : editing.id} group={editing === "new" ? null : editing} rooms={data.rooms} busy={w.busy}
+          taken={data.groups.filter((g) => editing === "new" || g.id !== editing.id).map((g) => g.name.trim().toLowerCase())}
+          onCancel={() => setEditing(null)} onSave={save} />
+      )}
+      <dl className="ag-dl">
+        {data.groups.length ? data.groups.map((g) => [
+          <dt key={`${g.id}t`}>{g.name || <span className="dim">unnamed</span>}</dt>,
+          <dd key={g.id} className="ag-row">
+            <span className="ellip">{g.rooms.map((r) => r.name).join(", ") || <span className="dim">no rooms</span>}</span>
+            <span className="spread" />
+            <IconAct label="Edit" why={w.why} disabled={w.busy} onClick={() => setEditing(g)}><EditIcon /></IconAct>
+            <IconAct label="Remove" why={w.why} disabled={w.busy} danger onClick={() => remove(g)}><RemoveIcon /></IconAct>
+          </dd>,
+        ]) : [<dt key="none" className="dim">None</dt>, <dd key="none-d" />]}
+      </dl>
+      <p className="ag-note ag-pad dim small">Groups are read back from the agent, so this shows the rooms it actually kept.</p>
+    </div>
+  );
+}
+
+function GroupEditor({ group, rooms, taken, busy, onCancel, onSave }: {
+  group: RoomGroupView | null; rooms: NamedRef[]; taken: string[]; busy: boolean; onCancel: () => void; onSave: (name: string, rooms: number[]) => void;
+}) {
+  const [name, setName] = useState(group?.name ?? "");
+  const [picked, setPicked] = useState<number[]>(group?.rooms.map((r) => r.id) ?? []);
+  const problem = !name.trim() ? "Give it a name." : taken.includes(name.trim().toLowerCase()) ? "Another group has that name." : !picked.length ? "Pick at least one room." : null;
+  return (
+    <EditorCard icon={<Layers size={15} strokeWidth={1.8} />} title={group ? `Edit “${group.name}”` : "New room group"} problem={problem} busy={busy}
+      saveLabel={group ? "Save changes" : "Add group"} onCancel={onCancel} onSave={() => onSave(name.trim(), picked)}>
+      <label>Name</label>
+      <input autoFocus value={name} placeholder="e.g. Downstairs" onChange={(e) => setName(e.target.value)} />
+      <label>Rooms</label>
+      <MultiPick options={rooms} value={picked} onChange={setPicked} empty="The project has no rooms." />
+    </EditorCard>
+  );
+}
+
+export function CommunicationView({ agent, data, shell, reload }: { agent: AgentRef; data: CommunicationData; shell: Shell; reload: () => void }) {
+  const dialog = useDialog();
+  const w = useWrites(shell, reload);
+  const add = async () => {
+    const name = await dialog.ask({ title: "New intercom group", placeholder: "e.g. Upstairs", confirmLabel: "Create" });
+    if (!name) return;
+    if (name.toLowerCase() === "all" || data.groups.some((g) => g.name.trim().toLowerCase() === name.toLowerCase())) { toast.error(`There is already a group named “${name}”.`); return; }
+    await w.propose([{ op: "add_intercom_group", agent: agent.id, name }], `Add the intercom group “${name}”.`);
+  };
+  const remove = async (g: { id: number; name: string }) => {
+    if (await dialog.confirm({ title: `Remove the intercom group “${g.name}”?`, confirmLabel: "Remove", danger: true })) {
+      await w.propose([{ op: "remove_intercom_group", agent: agent.id, id: g.id }], `Remove the intercom group “${g.name}”.`);
+    }
+  };
+  return (
+    <div className="ag ag-scroll">
+      <div className="ag-row ag-pad">
+        <h4 className="ag-h">Groups</h4>
+        <span className="spread" />
+        <Tip text={w.why ?? "Add an empty group; choose its devices in Composer"}>
+          <span><button className="act small" disabled={!w.can} onClick={add}><Plus size={13} strokeWidth={2} />Add group</button></span>
+        </Tip>
+      </div>
+      <dl className="ag-dl">
+        <dt>All</dt><dd className="dim">Every intercom device (the agent's own group)</dd>
+        {data.groups.map((g) => [
+          <dt key={`${g.id}t`}>{g.name}</dt>,
+          <dd key={g.id} className="ag-row">
+            <span className="dim mono small">#{g.id}</span>
+            <span className="spread" />
+            <IconAct label="Remove" why={w.why} disabled={w.busy} danger onClick={() => remove(g)}><RemoveIcon /></IconAct>
+          </dd>,
+        ])}
+      </dl>
+      {data.devices && <><h4 className="ag-h ag-pad">Devices</h4><StateTree node={data.devices} /></>}
+      {data.timeout && <><h4 className="ag-h ag-pad">Popup timeout</h4><StateTree node={data.timeout} /></>}
+      <p className="ag-note ag-pad dim small">SIP passwords are masked. Group members, the timeout, do not disturb, monitor mode and the Communication Server are changed in Composer.</p>
     </div>
   );
 }

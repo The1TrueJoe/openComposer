@@ -190,6 +190,11 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
         _ => None,
     }
     .unwrap_or_else(|| format!("#{id}"));
+    let group_name = |agent: u32, id: u32| match data_ref(agents, agent) {
+        Some(AgentData::MediaSessions(m)) => m.groups.iter().find(|g| g.id == id).map(|g| format!("“{}”", g.name)),
+        _ => None,
+    }
+    .unwrap_or_else(|| format!("#{id}"));
     let runs = |t: &agents::TimerSpec| format!("{}{}", agents::interval_text(t.interval_ms), if t.repeating { ", repeating" } else { "" });
     Some(match op {
         Op::AddLightingScene { name, .. } => format!("Add Advanced Lighting scene “{name}”"),
@@ -248,6 +253,19 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
             format!("Remove macro {} and its steps", name.unwrap_or_else(|| format!("#{id}")))
         }
         Op::SetMediaSessionVolume { upper_volume, .. } => format!("Set the Media Sessions upper volume threshold to {upper_volume}%"),
+        Op::AddRoomGroup { name, rooms, .. } => format!("Add room group “{}”: {}", name.trim(), rooms.iter().map(|r| n(*r)).collect::<Vec<_>>().join(", ")),
+        Op::ModifyRoomGroup { agent, id, name, rooms } => {
+            format!("Change room group {} to “{}”: {}", group_name(*agent, *id), name.trim(), rooms.iter().map(|r| n(*r)).collect::<Vec<_>>().join(", "))
+        }
+        Op::RemoveRoomGroup { agent, id } => format!("Remove room group {}", group_name(*agent, *id)),
+        Op::AddIntercomGroup { name, .. } => format!("Add intercom group “{}”", name.trim()),
+        Op::RemoveIntercomGroup { agent, id } => {
+            let name = match data_ref(agents, *agent) {
+                Some(AgentData::Intercom(i)) => i.groups.iter().find(|g| g.id == *id).map(|g| format!("“{}”", g.name)),
+                _ => None,
+            };
+            format!("Remove intercom group {}", name.unwrap_or_else(|| format!("#{id}")))
+        }
         _ => return None,
     })
 }
@@ -269,6 +287,8 @@ pub fn predict(op: &Op, p: &mut Project, agents: &mut AgentState) -> Option<Resu
         Op::SetSceneSettings { .. } | Op::SetSceneMemberOptions { .. } => scene_options(op, p, agents),
         Op::AddMacro { .. } | Op::RemoveMacro { .. } => macros(op, p, agents),
         Op::SetMediaSessionVolume { agent, upper_volume } => media_sessions(p, agents, *agent, *upper_volume),
+        Op::AddRoomGroup { .. } | Op::ModifyRoomGroup { .. } | Op::RemoveRoomGroup { .. } => room_groups(op, p, agents),
+        Op::AddIntercomGroup { .. } | Op::RemoveIntercomGroup { .. } => intercom(op, p, agents),
         _ => return None,
     })
 }
@@ -643,6 +663,79 @@ fn media_sessions(p: &mut Project, agents: &mut AgentState, agent: u32, upper: u
     Ok(())
 }
 
+fn room_groups(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
+    let agent = match op {
+        Op::AddRoomGroup { agent, rooms, .. } | Op::ModifyRoomGroup { agent, rooms, .. } => {
+            if rooms.is_empty() {
+                return Err(bad("a room group needs at least one room"));
+            }
+            for r in rooms {
+                let it = p.item(*r).ok_or(OpError::NoSuchItem(*r))?;
+                if it.kind != ItemKind::Room {
+                    return Err(bad(format!("#{r} “{}” isn't a room", it.name)));
+                }
+            }
+            *agent
+        }
+        Op::RemoveRoomGroup { agent, .. } => *agent,
+        _ => unreachable!(),
+    };
+    let AgentData::MediaSessions(m) = data_of(p, agents, agent, AgentKind::MediaSessions)? else { unreachable!() };
+    let names: Vec<(u32, String)> = m.groups.iter().map(|g| (g.id, g.name.clone())).collect();
+    let no_such = |id: u32| bad(format!("there is no room group #{id}"));
+    // Each room once, in the order given.
+    let sorted = |rooms: &[u32]| rooms.iter().fold(Vec::new(), |mut v: Vec<u32>, r| {
+        if !v.contains(r) {
+            v.push(*r);
+        }
+        v
+    });
+    match op {
+        Op::AddRoomGroup { name, rooms, .. } => {
+            unique(name, names.into_iter(), None, "a room group")?;
+            let id = m.groups.iter().map(|g| g.id).max().map_or(1, |x| x + 1);
+            m.groups.push(agents::MediaGroup { id, name: name.trim().into(), rooms: sorted(rooms) });
+        }
+        Op::ModifyRoomGroup { id, name, rooms, .. } => {
+            unique(name, names.into_iter(), Some(*id), "a room group")?;
+            let g = m.groups.iter_mut().find(|g| g.id == *id).ok_or_else(|| no_such(*id))?;
+            g.name = name.trim().into();
+            g.rooms = sorted(rooms);
+        }
+        Op::RemoveRoomGroup { id, .. } => {
+            let pos = m.groups.iter().position(|g| g.id == *id).ok_or_else(|| no_such(*id))?;
+            m.groups.remove(pos);
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+fn intercom(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
+    let agent = match op {
+        Op::AddIntercomGroup { agent, .. } | Op::RemoveIntercomGroup { agent, .. } => *agent,
+        _ => unreachable!(),
+    };
+    let AgentData::Intercom(i) = data_of(p, agents, agent, AgentKind::Communication)? else { unreachable!() };
+    match op {
+        Op::AddIntercomGroup { name, .. } => {
+            if name.trim().eq_ignore_ascii_case("all") {
+                return Err(bad("“All” is the agent's own group of every device"));
+            }
+            unique(name, i.groups.iter().map(|g| (g.id, g.name.clone())), None, "an intercom group")?;
+            let id = i.next_group_id.unwrap_or_else(|| i.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1);
+            i.next_group_id = Some(id + 1);
+            i.groups.push(agents::IntercomGroup { id, name: name.trim().into() });
+        }
+        Op::RemoveIntercomGroup { id, .. } => {
+            let pos = i.groups.iter().position(|g| g.id == *id).ok_or_else(|| bad(format!("there is no intercom group #{id}")))?;
+            i.groups.remove(pos);
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
 /// A line sent to the Timer agent names a timer it has: a new timer can take a removed one's id,
 /// and a line left naming that id would then run the wrong one.
 pub(crate) fn check_timer_line(agents: &AgentState, target: u32, params: &[crate::ops::CodeParam]) -> Result<(), OpError> {
@@ -778,6 +871,18 @@ pub fn calls(op: &Op) -> Option<Vec<Call>> {
         Op::SetMediaSessionVolume { agent, upper_volume } => {
             vec![send(*agent, "SET_UPPER_VOLUME_THRESHOLD", &[("upper_volume_threshold", "INTEGER", &int(*upper_volume))])]
         }
+        // Room groups and intercom groups as the 3.3.3 Virtual Director took them.
+        Op::AddRoomGroup { agent, name, rooms } => {
+            vec![send(*agent, "CREATE_GROUP", &[("name", "STRING", name.trim()), ("rooms", "STRING", &agents::rooms_param(rooms))])]
+        }
+        Op::ModifyRoomGroup { agent, id, name, rooms } => vec![send(
+            *agent,
+            "MODIFY_GROUP",
+            &[("group_id", "INTEGER", &int(*id)), ("name", "STRING", name.trim()), ("rooms", "STRING", &agents::rooms_param(rooms))],
+        )],
+        Op::RemoveRoomGroup { agent, id } => vec![send(*agent, "DELETE_GROUP", &[("group_id", "INTEGER", &int(*id))])],
+        Op::AddIntercomGroup { agent, name } => vec![send(*agent, "CREATE_GROUP", &[("name", "STRING", name.trim())])],
+        Op::RemoveIntercomGroup { agent, id } => vec![send(*agent, "DELETE_GROUP", &[("groupId", "INTEGER", &int(*id))])],
         _ => return None,
     })
 }
@@ -946,6 +1051,37 @@ mod tests {
         apply(&mut p, &mut ag, Op::RemoveMacro { agent: 9, id: 2 }).unwrap();
         assert!(!p.programming.contains_key(&crate::model::event_key(9, 2)), "its steps go with it");
         assert!(Op::AddMacro { agent: 9, name: "x".into() }.calls(None)[0].encode(false).contains("ADD_MACRO"));
+    }
+
+    #[test]
+    fn room_groups_and_intercom_groups() {
+        let mut p = project();
+        let mut ag = AgentState::default();
+        let mut add = |id: u32, name: &str, driver: &str| {
+            p.items.insert(id, crate::model::Item { id, name: name.into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some(driver.into()), properties: Default::default() });
+        };
+        add(9, "Media Sessions", "control4_agent_media_sessions.c4i");
+        add(10, "Communication", "control4_agent_videointercom.c4i");
+        let room = *p.items.values().find(|i| i.kind == ItemKind::Room).map(|i| &i.id).unwrap();
+        let create = Op::AddRoomGroup { agent: 9, name: "Down".into(), rooms: vec![room, room] };
+        let call = create.calls(None)[0].encode(false);
+        assert!(call.contains("CREATE_GROUP") && call.contains(&format!("{room},{room}")), "{call}");
+        apply(&mut p, &mut ag, create).unwrap();
+        let Some(AgentData::MediaSessions(m)) = ag.agent_data.get(&9) else { panic!() };
+        assert_eq!((m.groups[0].id, m.groups[0].rooms.clone()), (1, vec![room]), "each room once");
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddRoomGroup { agent: 9, name: "Lamp".into(), rooms: vec![900] }).is_err(), "rooms only");
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddRoomGroup { agent: 9, name: "Empty".into(), rooms: vec![] }).is_err());
+        assert!(Op::ModifyRoomGroup { agent: 9, id: 1, name: "Down".into(), rooms: vec![room] }.calls(None)[0].encode(false).contains("MODIFY_GROUP"));
+        apply(&mut p, &mut ag, Op::RemoveRoomGroup { agent: 9, id: 1 }).unwrap();
+
+        ag.agent_data.insert(10, AgentData::parse(AgentKind::Communication, "<intercom_agent><groups/><nextGroupId>4</nextGroupId></intercom_agent>").unwrap());
+        apply(&mut p, &mut ag, Op::AddIntercomGroup { agent: 10, name: "Upstairs".into() }).unwrap();
+        let Some(AgentData::Intercom(i)) = ag.agent_data.get(&10) else { panic!() };
+        assert_eq!((i.groups[0].id, i.next_group_id), (4, Some(5)));
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddIntercomGroup { agent: 10, name: "All".into() }).is_err());
+        let del = Op::RemoveIntercomGroup { agent: 10, id: 4 };
+        assert!(del.calls(None)[0].encode(false).contains("groupId"));
+        apply(&mut p, &mut ag, del).unwrap();
     }
 
     #[test]

@@ -859,6 +859,13 @@ export type Op =
   | { op: "add_macro"; agent: number; name: string }
   | { op: "remove_macro"; agent: number; id: number }
   | { op: "set_media_session_volume"; agent: number; upper_volume: number }
+  /** Media Sessions room groups; the result notes say if the agent kept different rooms. */
+  | { op: "add_room_group"; agent: number; name: string; rooms: number[] }
+  | { op: "modify_room_group"; agent: number; id: number; name: string; rooms: number[] }
+  | { op: "remove_room_group"; agent: number; id: number }
+  /** Communication agent groups, added empty; members are set in Composer. */
+  | { op: "add_intercom_group"; agent: number; name: string }
+  | { op: "remove_intercom_group"; agent: number; id: number }
   /** One of each built-in agent per project; `agent_catalog` lists them. */
   | { op: "add_agent"; kind: AgentKind; name: string }
   /** Manage the Zigbee mesh (no project change; acts on live hardware, approved like a write). */
@@ -1235,11 +1242,16 @@ export interface StateNode { name: string; attrs?: [string, string][]; text?: st
 
 export type AgentKind =
   | "scheduler" | "advanced_lighting" | "announcements" | "wake_sleep" | "push_notification" | "email_notification"
-  | "screen_saver" | "timer" | "macros" | "media_scenes" | "media_sessions" | "access" | "identity";
+  | "screen_saver" | "timer" | "macros" | "media_scenes" | "media_sessions" | "access" | "identity" | "communication";
 export interface AgentCatalogEntry { kind: AgentKind; title: string; driver: string; id: number | null }
 
 export interface MacroView { id: number; name: string; steps: CodeLineView[] }
-export interface MediaSessionsData { upper_volume: number | null; min: number; max: number; group_count: number; groups: StateNode | null }
+export interface RoomGroupView { id: number; name: string; rooms: NamedRef[] }
+export interface MediaSessionsData { upper_volume: number | null; min: number; max: number; groups: RoomGroupView[]; rooms: NamedRef[] }
+/** SIP passwords arrive masked. */
+export interface CommunicationData {
+  groups: { id: number; name: string }[]; devices: StateNode | null; live_groups: StateNode | null; timeout: StateNode | null; stored: StateNode | null;
+}
 export interface MediaSceneView {
   id: number; name: string; always_active: boolean; discrete_volume: boolean; initial_volume: number; room_count: number; rooms: StateNode | null;
 }
@@ -1266,7 +1278,8 @@ export type AgentView =
   | (AgentViewBase & { view: "media_sessions"; data: MediaSessionsData })
   | (AgentViewBase & { view: "media_scenes"; data: { scenes: MediaSceneView[] } })
   | (AgentViewBase & { view: "access"; data: AccessData })
-  | (AgentViewBase & { view: "identity"; data: IdentityData });
+  | (AgentViewBase & { view: "identity"; data: IdentityData })
+  | (AgentViewBase & { view: "communication"; data: CommunicationData });
 
 // Controller takeover (SSH + cert swap). Params fields keep the Rust snake_case names
 // serde reads; the UI gates the call behind a confirmation.

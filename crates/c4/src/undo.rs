@@ -294,6 +294,33 @@ fn inverse(
             }
             _ => skip(format!("macro #{id}")),
         },
+        Op::AddRoomGroup { agent, name: group, .. } => match new_record(b, a, *agent, group) {
+            Some(id) => u.ops.push(Op::RemoveRoomGroup { agent: *agent, id }),
+            None => skip(format!("the room group “{}”", group.trim())),
+        },
+        Op::ModifyRoomGroup { agent, id, .. } | Op::RemoveRoomGroup { agent, id } => {
+            let was = match b.agents.agent_data.get(agent) {
+                Some(AgentData::MediaSessions(m)) => m.groups.iter().find(|g| g.id == *id),
+                _ => None,
+            };
+            match (was, op) {
+                (Some(g), Op::ModifyRoomGroup { .. }) => u.ops.push(Op::ModifyRoomGroup { agent: *agent, id: *id, name: g.name.clone(), rooms: g.rooms.clone() }),
+                (Some(g), _) => u.ops.push(Op::AddRoomGroup { agent: *agent, name: g.name.clone(), rooms: g.rooms.clone() }),
+                (None, _) => skip(format!("room group #{id}")),
+            }
+        }
+        Op::AddIntercomGroup { agent, name: group } => match new_record(b, a, *agent, group) {
+            Some(id) => u.ops.push(Op::RemoveIntercomGroup { agent: *agent, id }),
+            None => skip(format!("the intercom group “{}”", group.trim())),
+        },
+        Op::RemoveIntercomGroup { agent, id } => match b.agents.agent_data.get(agent) {
+            Some(AgentData::Intercom(i)) if i.groups.iter().any(|g| g.id == *id) => {
+                let g = &i.groups[i.groups.iter().position(|g| g.id == *id).unwrap_or_default()];
+                u.ops.push(Op::AddIntercomGroup { agent: *agent, name: g.name.clone() });
+                skip(format!("the members of the intercom group “{}” (it comes back empty)", g.name));
+            }
+            _ => skip(format!("intercom group #{id}")),
+        },
         Op::SetMediaSessionVolume { agent, .. } => match b.agents.agent_data.get(agent) {
             Some(AgentData::MediaSessions(crate::agents::MediaSessions { upper_volume: Some(v), .. })) => {
                 u.ops.push(Op::SetMediaSessionVolume { agent: *agent, upper_volume: *v })
@@ -514,6 +541,8 @@ fn new_record(b: &State<'_>, a: &State<'_>, agent: u32, name: &str) -> Option<u3
             Some(AgentData::Email { templates }) => templates.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
             Some(AgentData::Timers { timers }) => timers.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
             Some(AgentData::Macros { macros, .. }) => macros.iter().map(|x| (x.id, x.name.clone())).collect(),
+            Some(AgentData::MediaSessions(m)) => m.groups.iter().map(|x| (x.id, x.name.clone())).collect(),
+            Some(AgentData::Intercom(i)) => i.groups.iter().map(|x| (x.id, x.name.clone())).collect(),
             _ => vec![],
         }
     };

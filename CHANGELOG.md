@@ -9,7 +9,9 @@ What changed in each openComposer release. Every release gets a section here bef
 ### Agents
 - A new Macros tab lists the project's macros: add and remove them, run one now, and open a macro's steps in Programming. Programming can run a macro too.
 - Advanced Lighting scenes have settings: keypad LED colours while active and inactive, hold rates, the toggle scene and scene tracking. Each light in a scene can flash, ignore the ramp and set its tracking.
-- New tabs for Media Sessions (set the upper volume threshold), Media Scenes, Access and Identity show what those agents keep. Access codes and PINs are never shown or sent to assistants.
+- New tabs for Media Sessions (set the upper volume threshold and make room groups), Media Scenes, Access and Identity show what those agents keep. Access codes and PINs are never shown or sent to assistants.
+- Room groups are read back after every change, and openComposer tells you if the controller kept different rooms than you asked for.
+- A new Communication tab shows the intercom agent's groups and devices, and adds or removes groups. SIP passwords are never shown.
 - Add a missing agent to a project from the project's right-click menu: Add agent.
 - Bug reports also take out codes and PINs that agents store.
 

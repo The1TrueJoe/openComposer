@@ -156,6 +156,13 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `SET_UPPER_VOLUME_THRESHOLD {upper_volume_threshold}` (raised to the minimum). Media Scenes is
   `control4_agent_audioscenes.c4i` (`GET_SCENE_LIST`); Access keeps its code as `<code>` in
   `<state>` (masked at parse, `state_tree.rs`); Identity: `GET_USERS`, `GET_USER_PREFERENCES`.
+  Media Sessions room groups: `GET_GROUPS`, `CREATE_GROUP {name, rooms "14,71"}` → `<group>`,
+  `MODIFY_GROUP {group_id, name, rooms}`, `DELETE_GROUP {group_id}`, errors as
+  `<media_groups_error>`; one `MODIFY_GROUP` dropped a room, so approvals read the group back
+  (`room_group_landed`). Communication (`control4_agent_videointercom.c4i`): `GET_DEVICES`,
+  `GET_DEVICE_LIST`, `GET_GROUPS`, `GET_TIMEOUT`, `CREATE_GROUP {name}`, `DELETE_GROUP {groupId}`;
+  device entries hold SIP passwords (masked). `SET_GROUP_DEVICES` crashed the Virtual Director:
+  never send it.
   Not done: renaming a macro (no command found), what the tracking codes mean, Media Scenes /
   Access / Identity writes, announcement audio file list (SMB only), notification variable
   encoding (`[Device:Var]`).

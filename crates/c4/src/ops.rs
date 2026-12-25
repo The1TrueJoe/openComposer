@@ -57,6 +57,11 @@ macro_rules! agent_op {
             | Op::AddMacro { .. }
             | Op::RemoveMacro { .. }
             | Op::SetMediaSessionVolume { .. }
+            | Op::AddRoomGroup { .. }
+            | Op::ModifyRoomGroup { .. }
+            | Op::RemoveRoomGroup { .. }
+            | Op::AddIntercomGroup { .. }
+            | Op::RemoveIntercomGroup { .. }
     };
 }
 
@@ -295,6 +300,14 @@ pub enum Op {
     /// The Media Sessions agent's upper volume threshold (the agent raises a value below its
     /// minimum to the minimum).
     SetMediaSessionVolume { agent: u32, upper_volume: u32 },
+    /// Add a room group (Media Sessions agent): rooms that share media sessions.
+    AddRoomGroup { agent: u32, name: String, rooms: Vec<u32> },
+    /// Replace a room group's name and rooms. Read it back after: the agent has dropped a room.
+    ModifyRoomGroup { agent: u32, id: u32, name: String, rooms: Vec<u32> },
+    RemoveRoomGroup { agent: u32, id: u32 },
+    /// Add an empty intercom group (Communication agent). Its members are set in Composer.
+    AddIntercomGroup { agent: u32, name: String },
+    RemoveIntercomGroup { agent: u32, id: u32 },
     /// Add one of Control4's built-in agents to the project (Composer's Agents › Add). The
     /// project may have one of each.
     AddAgent {
