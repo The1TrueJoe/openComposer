@@ -333,7 +333,8 @@ fn collect_code(lines: &[crate::model::CodeItem], fam: &[u32], on_old: bool, key
 
 /// The best new connection for an old one, with how sure and why.
 fn best(c: &Conn, cands: &[Conn]) -> Option<(Confidence, Conn, String)> {
-    let same_id = cands.iter().find(|n| n.id == c.id);
+    // A connection repeated on device and proxy belongs to the proxy, listed after the device.
+    let same_id = cands.iter().rev().find(|n| n.id == c.id);
     let named: Vec<&Conn> = cands.iter().filter(|n| similar(&n.name, &c.name)).collect();
     if let Some(n) = same_id {
         if similar(&n.name, &c.name) {
@@ -343,10 +344,9 @@ fn best(c: &Conn, cands: &[Conn]) -> Option<(Confidence, Conn, String)> {
             return Some((Confidence::Same, n.clone(), "same id, and the only one of its kind".into()));
         }
     }
-    // A combo driver repeats a connection on device and proxy: one id is one match, and the
-    // first owner listed (the device) takes it while it's free.
+    // The same repeat is one match, not two.
     if !named.is_empty() && named.iter().all(|n| n.id == named[0].id) {
-        let n = named[0];
+        let n = named[named.len() - 1];
         let why = if n.id == c.id { "same name".to_string() } else { format!("same name (id {} on the new driver)", n.id) };
         return Some((Confidence::Name, n.clone(), why));
     }

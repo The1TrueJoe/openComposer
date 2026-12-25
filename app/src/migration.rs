@@ -476,6 +476,36 @@ pub async fn apply_migration(app: &Arc<App>, a: MigrationArgs, source: &str) -> 
     Ok(finish(&run, &plan))
 }
 
+/// Wiring onto a connection the new controller repeats on its proxy goes to the proxy, which
+/// owns it (the binding check refuses the device's copy).
+fn onto_owners(ops: Vec<Op>, p: &Project, cat: &Catalog) -> Vec<Op> {
+    let owner = |dev: u32, binding: u32, class: &str| -> u32 {
+        cat.devices
+            .get(&dev)
+            .and_then(|d| d.connections.iter().find(|c| c.id == binding))
+            .and_then(|c| crate::views::proxy_connection_owner(p, cat, dev, c, class))
+            .unwrap_or(dev)
+    };
+    let mut out: Vec<Op> = Vec::new();
+    for op in ops {
+        let op = match op {
+            Op::AddConnection { consumer_device, consumer_binding, provider_device, provider_binding, class, consumer_name } => Op::AddConnection {
+                consumer_device: owner(consumer_device, consumer_binding, &class),
+                consumer_binding,
+                provider_device: owner(provider_device, provider_binding, &class),
+                provider_binding,
+                class,
+                consumer_name,
+            },
+            other => other,
+        };
+        if !out.contains(&op) {
+            out.push(op);
+        }
+    }
+    out
+}
+
 /// The move's steps, in order; a step that doesn't apply stops the run and returns `Ok`.
 async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan, target: &str, run: &mut Run<'_>, source: &str) -> AppResult<()> {
     // 1. A full backup of the target, whatever is on it: "Undo the move" loads it.
@@ -545,6 +575,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
         let cat = s.catalog(true).await?;
         match migrate::swap_ops(&snap.project, &cat, c.device, new, &a.ports, &plan.target) {
             Ok((ops, sp)) => {
+                let ops = onto_owners(ops, &snap.project, &cat);
                 let left = c4::swap::left_behind(&sp).count();
                 let r = approvals::propose_preapproved(app, Some(target), ops, Some(format!("Project move: move the wiring and identity onto the {}", c.to_model)), source).await?;
                 if let Some(why) = not_applied(&r) {
