@@ -1,7 +1,7 @@
 {
   "name": "opencomposer-ui",
   "private": true,
-  "version": "0.3.12",
+  "version": "0.3.13",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
