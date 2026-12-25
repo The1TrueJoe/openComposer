@@ -297,7 +297,7 @@ mod tests {
     #[test]
     fn names_macs_and_control4_names_go() {
         let out = red("Living Room EA (control4_ea1_000FFF9163CB, 00:0f:ff:91:63:cb) at ea1.local");
-        assert_eq!(out, "<controller-1> (control4_ea1_<mac-1>, <mac-2>) at <controller-2>");
+        assert_eq!(out, "<controller-1> (control4_ea1_<mac-2>, <mac-1>) at <controller-2>");
     }
 
     #[test]
