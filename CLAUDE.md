@@ -167,8 +167,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   server the dealer runs, with its own CA (`Ca::issue_leaf`, server-only/client-only EKUs, never
   the takeover CA). Enrol (`Op::RelayEnrol`, approved) logs in with openComposer's SSH key only
   (`takeover::key_login`) and pipes `relay::install_script` to `sh -s`: a separate client under
-  `/etc/opencomposer-relay` started by `/etc/init.d/opencomposer-relay` + `S99` links, using the
-  controller's own `openvpn`. It never touches `/etc/openvpn`, the `openvpn` service, `raproxyd`
+  `/etc/opencomposer-relay` started by `/etc/init.d/opencomposer-relay`, linked as
+  `/etc/rc.d/99opencomposer-relay` (Control4's rcS runs `/etc/rc.d/* start`; `S99` runlevel links
+  elsewhere), using the controller's own `openvpn` (`/control4/bin/openvpn`, 2.0, on OS 3.3.3).
+  Controller `sh` is busybox without `command`: use `which`. It never touches `/etc/openvpn`, the `openvpn` service, `raproxyd`
   or sysmand `setupvpnhost`, and uses no Control4 cert, key or service (Control4's terms forbid
   reaching its relay outside its own interface). Unenrol removes it and writes `ccd/<cn>` =
   `disable`. Server: net30, ffdhe2048, CBC fallback, TLS 1.0 floor, because controllers may run

@@ -32,7 +32,8 @@ pub const NETMASK: &str = "255.255.0.0";
 
 /// Where the controller side lives on an enrolled controller.
 pub const CONTROLLER_DIR: &str = "/etc/opencomposer-relay";
-/// Its init script, linked as `S99opencomposer-relay` into each runlevel folder present.
+/// Its init script. Linked as `/etc/rc.d/99opencomposer-relay` where the boot script runs that
+/// folder (Control4 controllers), else as `S99opencomposer-relay` in each runlevel folder present.
 pub const CONTROLLER_INIT: &str = "/etc/init.d/opencomposer-relay";
 
 /// Prefix of every client certificate's common name; the rest is the Director's id and a
@@ -203,7 +204,7 @@ esac
 /// Removes everything [`install_script`] adds; safe to run twice. Shared by both scripts.
 const UNDO: &str = r#"undo() {
     [ -x /etc/init.d/opencomposer-relay ] && /etc/init.d/opencomposer-relay stop
-    rm -f /etc/rc?.d/S99opencomposer-relay /etc/init.d/opencomposer-relay
+    rm -f /etc/rc.d/99opencomposer-relay /etc/rc?.d/S99opencomposer-relay /etc/init.d/opencomposer-relay
     rm -rf /etc/opencomposer-relay
     rm -f /var/run/opencomposer-relay.pid /var/log/opencomposer-relay.log
 }
@@ -212,7 +213,7 @@ const UNDO: &str = r#"undo() {
 /// The script that installs the controller side, fed to `sh -s` over SSH so the key never
 /// appears on a command line. It finds the controller's `openvpn`, writes [`CONTROLLER_DIR`]
 /// (mode 0700), adds the init script and its runlevel links, and starts it. Any failure undoes
-/// what it did. It prints `OCRELAY_OK openvpn=<version> rc=<folders>` or `OCRELAY_FAIL <why>`
+/// what it did. It prints `OCRELAY_OK openvpn=<version> rc=<boot links>` or `OCRELAY_FAIL <why>`
 /// and exits 0 either way.
 pub fn install_script(endpoint: &Endpoint, ca_pem: &str, cert_pem: &str, key_pem: &str) -> String {
     // Everything to stdout and exit 0 either way: the SSH layer keeps only one stream, and the
@@ -221,15 +222,19 @@ pub fn install_script(endpoint: &Endpoint, ca_pem: &str, cert_pem: &str, key_pem
     s.push_str(UNDO);
     s.push_str(
         r#"fail() { echo "OCRELAY_FAIL $*"; undo; exit 0; }
-OVPN=$(command -v openvpn 2>/dev/null)
-for p in /usr/sbin/openvpn /sbin/openvpn /usr/bin/openvpn /usr/local/sbin/openvpn; do
+OVPN=$(which openvpn 2>/dev/null)
+for p in /control4/bin/openvpn /usr/sbin/openvpn /sbin/openvpn /usr/bin/openvpn /usr/local/sbin/openvpn; do
     [ -z "$OVPN" ] && [ -x "$p" ] && OVPN=$p
 done
 [ -n "$OVPN" ] || { echo "OCRELAY_FAIL this controller has no openvpn program"; exit 0; }
 VER=$("$OVPN" --version 2>/dev/null | head -n 1 | awk '{print $2}')
-RC=""
-for r in /etc/rc2.d /etc/rc3.d /etc/rc4.d /etc/rc5.d; do [ -d "$r" ] && RC="$RC $r"; done
-[ -n "$RC" ] || { echo "OCRELAY_FAIL no runlevel folders (/etc/rcN.d) to start the relay at boot"; exit 0; }
+# Control4's rcS runs `/etc/rc.d/* start`; elsewhere use SysV runlevel links.
+if [ -d /etc/rc.d ]; then LINKS=/etc/rc.d/99opencomposer-relay
+else
+    LINKS=""
+    for r in /etc/rc2.d /etc/rc3.d /etc/rc4.d /etc/rc5.d; do [ -d "$r" ] && LINKS="$LINKS $r/S99opencomposer-relay"; done
+fi
+[ -n "$LINKS" ] || { echo "OCRELAY_FAIL no boot folder (/etc/rc.d or /etc/rcN.d) to start the relay from"; exit 0; }
 undo
 umask 077
 mkdir -p /etc/opencomposer-relay || fail "couldn't create /etc/opencomposer-relay"
@@ -251,9 +256,9 @@ cat > /etc/init.d/opencomposer-relay <<'OCRELAY_EOF' || fail "couldn't write the
 OCRELAY_EOF
 sed -i "s|@OPENVPN@|$OVPN|" /etc/init.d/opencomposer-relay || fail "couldn't finish the init script"
 chmod 755 /etc/init.d/opencomposer-relay
-for r in $RC; do ln -sf ../init.d/opencomposer-relay "$r/S99opencomposer-relay" || fail "couldn't link $r"; done
+for l in $LINKS; do ln -sf /etc/init.d/opencomposer-relay "$l" || fail "couldn't link $l"; done
 /etc/init.d/opencomposer-relay start || fail "openvpn didn't start (see /var/log/opencomposer-relay.log)"
-echo "OCRELAY_OK openvpn=$VER rc=$(echo $RC | tr ' ' ',')"
+echo "OCRELAY_OK openvpn=$VER rc=$(echo $LINKS | tr ' ' ',')"
 "#,
     );
     s
@@ -269,7 +274,7 @@ pub fn uninstall_script() -> String {
 pub struct InstallReport {
     /// The controller's OpenVPN version, as `openvpn --version` gives it.
     pub openvpn: String,
-    /// The runlevel folders the init script was linked into.
+    /// The boot links made to the init script.
     pub runlevels: Vec<String>,
 }
 
@@ -388,7 +393,10 @@ mod tests {
         assert_eq!(s.matches("\nOCRELAY_EOF\n").count(), 5);
         assert!(s.contains("umask 077"));
         assert!(s.contains("ns-cert-type server"));
+        assert!(s.contains("LINKS=/etc/rc.d/99opencomposer-relay"));
         assert!(s.contains("S99opencomposer-relay"));
+        assert!(s.contains("/control4/bin/openvpn"));
+        assert!(!s.contains("command -v"), "busybox sh on controllers has no `command`");
         assert!(s.contains("echo \"OCRELAY_OK openvpn=$VER"));
         // Never Control4's own VPN files or service.
         assert!(!s.contains("/etc/openvpn"));
@@ -399,7 +407,7 @@ mod tests {
     #[test]
     fn uninstall_removes_what_install_adds() {
         let u = uninstall_script();
-        for path in ["/etc/opencomposer-relay", "/etc/init.d/opencomposer-relay", "/etc/rc?.d/S99opencomposer-relay", "/var/run/opencomposer-relay.pid"] {
+        for path in ["/etc/opencomposer-relay", "/etc/init.d/opencomposer-relay", "/etc/rc.d/99opencomposer-relay", "/etc/rc?.d/S99opencomposer-relay", "/var/run/opencomposer-relay.pid"] {
             assert!(u.contains(path), "{path}");
         }
         assert!(u.trim_end().ends_with("echo OCRELAY_REMOVED"));
@@ -408,8 +416,8 @@ mod tests {
 
     #[test]
     fn install_output_is_read() {
-        let ok = parse_install("noise\nOCRELAY_OK openvpn=2.0.9 rc=/etc/rc3.d,/etc/rc5.d\n").unwrap();
-        assert_eq!(ok, InstallReport { openvpn: "2.0.9".into(), runlevels: vec!["/etc/rc3.d".into(), "/etc/rc5.d".into()] });
+        let ok = parse_install("noise\nOCRELAY_OK openvpn=2.0 rc=/etc/rc.d/99opencomposer-relay\n").unwrap();
+        assert_eq!(ok, InstallReport { openvpn: "2.0".into(), runlevels: vec!["/etc/rc.d/99opencomposer-relay".into()] });
         assert_eq!(parse_install("OCRELAY_FAIL this controller has no openvpn program").unwrap_err(), "this controller has no openvpn program");
         assert!(parse_install("bash: sh: not found").unwrap_err().contains("didn't report back"));
     }
