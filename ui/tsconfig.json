@@ -12,6 +12,7 @@
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,
+    "resolveJsonModule": true,
     // `diff.ts` is also run directly by `npm run check` under node, which needs real
     // extensions on relative imports. Nothing is emitted, and vite resolves them the same way.
     "allowImportingTsExtensions": true

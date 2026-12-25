@@ -13,7 +13,7 @@ const W = 1440, H = 900;
 /** Each page to capture: how to get there from the open project. A shot whose page isn't in
  *  this build (a tab that doesn't exist yet) is skipped, not failed. */
 const SHOTS = [
-  { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); } },
+  { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
@@ -38,7 +38,7 @@ async function settle(p, ms = 1200) {
 
 const CALM = `
   *, *::before, *::after { transition: none !important; animation-duration: 0s !important; caret-color: transparent !important; }
-  [data-sonner-toaster] { display: none !important; }
+  [data-sonner-toaster], [data-mock-notice] { display: none !important; }
 `;
 
 async function frame(browser, png, dark, title = "openComposer") {
@@ -72,7 +72,7 @@ async function social(browser, framed) {
         <div style="font-size:64px;font-weight:800;letter-spacing:-.03em">openComposer</div>
         <div style="font-size:28px;line-height:1.35;margin-top:18px;color:#c8cdd8">A desktop app for your Control4 system, on macOS, Windows and Linux.</div>
       </div>
-      <img src="data:image/png;base64,${framed.toString("base64")}" style="position:absolute;left:560px;top:70px;width:900px">
+      <img src="data:image/png;base64,${framed.toString("base64")}" style="position:absolute;left:548px;top:96px;width:720px">
     </div></body></html>`);
   await page.waitForLoadState("load");
   const shot = await page.screenshot({ type: "png" });
@@ -102,6 +102,7 @@ for (const scheme of ["light", "dark"]) {
   try {
     await page.getByRole("button", { name: /On your network/ }).first().click({ timeout: 30_000 });
     await page.getByRole("button", { name: /^Open$/ }).first().waitFor({ timeout: 30_000 });
+    await page.getByText(/Looking for controllers/).waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {});
   } catch (e) {
     await page.screenshot({ path: join(out, `stuck-${scheme}.png`) });
     throw e;
