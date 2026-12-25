@@ -690,7 +690,7 @@ function SrSettings({ r, room, shell }: { r: BoundRemote; room: ItemDetail; shel
   const rooms = useMemo(() => {
     const out: { value: string; label: string }[] = [];
     const walk = (n: TreeNode) => { if (n.kind === "room") out.push({ value: String(n.id), label: n.name }); n.children.forEach(walk); };
-    if (tree.data) walk(tree.data.tree);
+    if (tree.data?.tree) walk(tree.data.tree);
     return out;
   }, [tree.data]);
   const motion = sr260
