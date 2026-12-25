@@ -8,6 +8,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use control4_soap::devicecommand::DeviceCommand;
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct UiMessage {
     /// Counts messages seen since openComposer connected; lets a caller tell new from old.
@@ -111,45 +113,12 @@ pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, Stri
         params.insert("xml".into(), raw[u.range()].to_string());
         return Some((device, status, params));
     }
-    let cmd = doc
-        .descendants()
-        .find(|n| n.has_tag_name("devicecommand"))?;
-    let command = cmd
-        .children()
-        .find(|c| c.has_tag_name("command"))?
-        .text()?
-        .trim()
-        .to_string();
-    if command == "LUA_OUTPUT" {
+    let cmd = doc.descendants().find(|n| n.has_tag_name("devicecommand")).and_then(DeviceCommand::from_node)?;
+    if cmd.command == "LUA_OUTPUT" {
         return None;
     }
-    let mut params = BTreeMap::new();
-    if let Some(list) = cmd.children().find(|c| c.has_tag_name("params")) {
-        for p in list.children().filter(|c| c.has_tag_name("param")) {
-            let Some(name) = p
-                .children()
-                .find(|c| c.has_tag_name("name"))
-                .and_then(|n| n.text())
-            else {
-                continue;
-            };
-            // A value is `<value><static>…</static></value>` or the text of `<value>` itself.
-            let value = p
-                .children()
-                .find(|c| c.has_tag_name("value"))
-                .map(|v| {
-                    v.descendants()
-                        .find(|n| n.has_tag_name("static"))
-                        .and_then(|n| n.text())
-                        .or_else(|| v.text())
-                        .unwrap_or_default()
-                        .to_string()
-                })
-                .unwrap_or_default();
-            params.insert(name.to_string(), value);
-        }
-    }
-    Some((device, command, params))
+    let params = cmd.params.into_iter().map(|p| (p.name, p.value)).collect();
+    Some((device, cmd.command, params))
 }
 
 #[cfg(test)]

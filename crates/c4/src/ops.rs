@@ -411,16 +411,16 @@ pub enum Op {
     /// but gets a restore point: Composer saves a backup before an update too.
     StartOsUpdate { agent: u32, release: String, catalog: String, changes: Vec<String> },
     /// Set a controller logger's level, as Composer's controller Logging tab does (see
-    /// [`crate::sysman`]). Changes no project data, so it takes no restore point.
+    /// [`c4_sysman`]). Changes no project data, so it takes no restore point.
     SetLogLevel { logger: String, level: String },
     /// Have the controller's system manager start, stop or restart a service, change what
     /// starts at boot, set the clock or zone, or restart the controller (see
-    /// [`crate::sysman::SysmanAction`]). Changes no project data, so it takes no restore point.
-    ControllerAction { action: crate::sysman::SysmanAction },
+    /// [`c4_sysman::SysmanAction`]). Changes no project data, so it takes no restore point.
+    ControllerAction { action: c4_sysman::SysmanAction },
     /// Manage the Zigbee mesh (permit-join, remove a node, flash an access point). Changes
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
-    /// the controller's Zigbee server (the Director's device id). See [`crate::zigbee`].
-    ZigbeeControl { iddevice: u32, action: crate::zigbee::ZigbeeAction },
+    /// the controller's Zigbee server (the Director's device id). See [`c4_zigbee::control`].
+    ZigbeeControl { iddevice: u32, action: c4_zigbee::control::ZigbeeAction },
     /// Add, change or remove a keypad button (Composer's keypad Properties). `keypad` is the
     /// keypad's proxy (get_item → children). See [`crate::keypad`].
     KeypadButton { keypad: u32, change: crate::keypad::KeypadChange },
@@ -1140,7 +1140,7 @@ impl Op {
             }
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::StartOsUpdate { .. } => {}
             Op::SetLogLevel { logger, level } => {
-                crate::sysman::check_logger(logger).and_then(|_| crate::sysman::check_level(level)).map_err(|e| OpError::BadAgentChange(e.to_string()))?
+                c4_sysman::check_logger(logger).and_then(|_| c4_sysman::check_level(level)).map_err(|e| OpError::BadAgentChange(e.to_string()))?
             }
             Op::ControllerAction { action } => action.validate().map_err(OpError::BadAgentChange)?,
             Op::AddWallpaper { name, .. } | Op::RemoveWallpaper { name } => {
