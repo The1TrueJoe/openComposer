@@ -27,6 +27,10 @@ What changed in each openComposer release. Every release gets a section here bef
 - Add a missing agent to a project from the project's right-click menu: Add agent.
 - Bug reports also take out codes and PINs that agents store.
 
+### Relay (preview)
+- Run your own relay next to the openComposer server: enrolled controllers dial out to it, so the server reaches them with no port forward and no box at the site. Enrolling and unenrolling a controller are changes you approve. See the new Relay guide.
+- The relay is plain OpenVPN with keys openComposer makes for you, and it leaves Control4's own remote access alone.
+
 ### Automation
 - openComposer runs as a server too: a container image (`ghcr.io/the1truejoe/opencomposer-server`, amd64 and arm64) with the MCP server and no window, set up from a sites file and environment variables, for agents and ticketing systems to drive. The setup guide is on the website.
 - A new Bypass access mode applies every change without an approval, including undo, driver swaps and scene imports, for unattended automation. Every tool call and change is logged.

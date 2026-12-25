@@ -224,6 +224,25 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `host:port` and `web_api_addr` already work over any of these. `check_reach` reports which of
   Director (5021), the web API (443) and sysmand (5810) answer over the path, with plain TCP
   connects and no TLS. Verified by unit test (localhost listener) only; no real site path yet.
+- Own relay (`crates/c4/src/relay.rs`, `app/src/relay.rs`, `server/compose.relay.yaml`, tools
+  `relay_status`/`relay_enrol`/`relay_unenrol`, `opencomposer-server relay-init`, harness
+  `app/examples/relay_live.rs`): an OpenVPN server the dealer runs, with its own CA
+  (`Ca::issue_leaf`, server-only/client-only EKUs, never the takeover CA). Enrol (`Op::RelayEnrol`,
+  approved) logs in with openComposer's SSH key only (`takeover::key_login`) and pipes
+  `relay::install_script` to `sh -s`: a separate client under `/etc/opencomposer-relay` started by
+  `/etc/init.d/opencomposer-relay`, linked as `/etc/rc.d/99opencomposer-relay` (Control4's rcS
+  runs `/etc/rc.d/* start`; `S99` runlevel links elsewhere), using the controller's own `openvpn`
+  (`/control4/bin/openvpn`, 2.0, on OS 3.3.3). Controller `sh` is busybox without `command`: use
+  `which`. It never touches `/etc/openvpn`, the `openvpn` service, `raproxyd` or sysmand
+  `setupvpnhost`, and uses no Control4 cert, key or service. Unenrol removes it and writes
+  `ccd/<cn>` = `disable` (the relay answers AUTH_FAILED and the client exits). The server's
+  cipher/TLS lines are pinned for OpenVPN 2.0 clients; see `server_conf` and the relay docs page.
+  The client runs in the foreground under a supervisor loop in the init script, as
+  `/etc/opencomposer-relay/ocrelay-openvpn` (a link to the controller's openvpn): on the EA-1
+  something early in boot SIGTERMs a process named `openvpn` (not Control4's `openvpn stop`), so a
+  plain `--daemon` client died at every boot. Verified live on the EA-1 (2026-12-25): install,
+  tunnel, Director/sysman/web API/SSH over it, revoke, relay restart, a plain reboot (tunnel back
+  by itself ~40 s after boot), uninstall back to the backup. Not yet: an OS update.
 - Transport parity: the SOAP side already matches a standard client (`category="composer"`,
   mutual TLS with legacy RSA keys, pinned self-signed cert, NUL-terminated XML — unchanged). For
   the HTTP side, the broker and driver-web-tab clients and `App::http` all send
