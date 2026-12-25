@@ -471,8 +471,9 @@ pub enum Op {
     /// the app. Changes no project data. Untested on a controller.
     ResetZigbeeCounters { server: u32 },
     /// The devices Composer's diagnostics pages leave out (its Network and Zigbee Health
-    /// pages): a JSON list of device ids in the Variables agent's hidden variable
+    /// pages): a JSON list of device ids in the Variables agent's variable
     /// `CP-DiagnosticsIgnoredDevices`. `variable` is that variable's id; none creates it.
+    /// Verified on the Virtual Director (AddVariable, then ModifyVariable).
     SetDiagnosticsIgnored {
         devices: Vec<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -480,12 +481,13 @@ pub enum Op {
     },
 }
 
-/// The hidden variable Composer keeps its diagnostics ignore list in (Variables agent).
+/// The variable Composer keeps its diagnostics ignore list in (Variables agent). A project
+/// can hold more than one (Director takes duplicates); the first is the one read and changed.
 pub const DIAGNOSTICS_IGNORED: &str = "CP-DiagnosticsIgnoredDevices";
 
 /// The devices in Composer's diagnostics ignore list, as the project holds it now.
 pub fn diagnostics_ignored(p: &Project) -> (Option<u32>, Vec<u32>) {
-    match p.variables.iter().find(|v| v.device == crate::program::VARIABLES_AGENT && v.name == DIAGNOSTICS_IGNORED) {
+    match p.variables.iter().filter(|v| v.device == crate::program::VARIABLES_AGENT && v.name == DIAGNOSTICS_IGNORED).min_by_key(|v| v.id) {
         Some(v) => (Some(v.id), serde_json::from_str::<Vec<u32>>(v.value.trim()).unwrap_or_default()),
         None => (None, vec![]),
     }
@@ -1336,7 +1338,8 @@ impl Op {
                     return Err(OpError::NoSuchItem(*d));
                 }
                 let value = diagnostics_value(devices);
-                match (variable, p.variables.iter_mut().find(|v| v.device == agent && v.name == DIAGNOSTICS_IGNORED)) {
+                let first = diagnostics_ignored(p).0;
+                match (variable, p.variables.iter_mut().find(|v| v.device == agent && v.name == DIAGNOSTICS_IGNORED && Some(v.id) == first)) {
                     (Some(id), Some(v)) if v.id == *id => v.value = value,
                     (Some(id), _) => return Err(OpError::NoSuchVariable(*id)),
                     (None, Some(_)) => return Err(OpError::BadVariable(format!("the project already has {DIAGNOSTICS_IGNORED}; change it by its id"))),
@@ -1348,7 +1351,8 @@ impl Op {
                             name: DIAGNOSTICS_IGNORED.into(),
                             var_type: 1,
                             readonly: false,
-                            hidden: true,
+                            // Asked for hidden, as Composer does; the Virtual Director keeps it visible.
+                            hidden: false,
                             description: DIAGNOSTICS_DESCRIPTION.into(),
                             value,
                         });
@@ -2234,7 +2238,7 @@ mod tests {
         want.sort_unstable();
         assert_eq!(list, want);
         let v = p.variables.iter().find(|v| v.name == DIAGNOSTICS_IGNORED).unwrap();
-        assert!(v.hidden && v.device == crate::program::VARIABLES_AGENT);
+        assert!(!v.hidden && v.device == crate::program::VARIABLES_AGENT);
         let call = make.calls(None)[0].encode(false);
         assert!(call.contains(r#"name="AddVariable""#) && call.contains(&format!("[{},{}]", want[0], want[1])), "{call}");
         assert!(call.contains(r#"<param name="hidden" type="number">1</param>"#) && call.contains("Used for Composer Pro Diagnostics"), "{call}");

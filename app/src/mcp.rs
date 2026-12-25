@@ -262,7 +262,7 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Leave devices out of Composer's diagnostics pages (Network, Zigbee Health), or put them back \
-        (ignore false). The list is Composer's own hidden project variable CP-DiagnosticsIgnoredDevices; network_status and \
+        (ignore false). The list is Composer's own project variable CP-DiagnosticsIgnoredDevices; network_status and \
         zigbee_overview show it. One approval.", annotations(read_only_hint = false, destructive_hint = false))]
     async fn diagnostics_ignore(&self, Parameters(a): Parameters<DiagnosticsIgnoreArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{:?} {}", a.devices, a.ignore);

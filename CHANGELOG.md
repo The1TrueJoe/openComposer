@@ -56,7 +56,7 @@ What changed in each openComposer release. Every release gets a section here bef
 - All of Z-Wave is untested: none of our controllers has a Z-Wave module.
 
 ### Network and Zigbee
-- Leave a device out of Composer's diagnostics pages, or put it back, from Network › In the project. The list is the same one Composer uses. Assistants use diagnostics_ignore, and network_status and zigbee_overview show the list.
+- Leave a device out of Composer's diagnostics pages, or put it back, from Network › In the project. The list is the same one Composer uses (tested on the Virtual Director). Assistants use diagnostics_ignore, and network_status and zigbee_overview show the list.
 - Reset a Zigbee mesh's node health counters (reboots and route failures) from the Zigbee page, as Composer's Zigbee Health page does. Untested on a controller.
 
 ### Backups

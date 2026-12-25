@@ -1699,7 +1699,7 @@ pub struct DiagnosticsIgnoreArgs {
 }
 
 /// Leave devices out of Composer's diagnostics pages (Network and Zigbee Health), or put them
-/// back: the list Composer keeps in a hidden project variable. One approval.
+/// back: the list Composer keeps in a project variable. One approval.
 pub async fn diagnostics_ignore(app: &Arc<App>, a: DiagnosticsIgnoreArgs, source: &str) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
