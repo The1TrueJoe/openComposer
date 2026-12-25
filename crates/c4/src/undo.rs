@@ -521,6 +521,8 @@ fn inverse(
         Op::RelayEnrol { .. } => skip("the relay enrolment (unenrol the controller instead)".to_string()),
         Op::RelayUnenrol => skip("taking the controller out of the relay (enrol it again instead)".to_string()),
         Op::LoadProject { label, .. } => skip(format!("loading {label} (load the restore point instead)")),
+        Op::ClearProject => skip("clearing the project (load the restore point instead)".to_string()),
+        Op::CopyChannels { device, .. } => skip(format!("the channels added to “{}” (remove them on its Channels page)", name(*device))),
     }
 }
 

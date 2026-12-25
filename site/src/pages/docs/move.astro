@@ -1,0 +1,55 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="Moving a project to another controller" description="Move a Control4 project onto a new controller for an upgrade or a replacement, with the whole plan shown before anything is written.">
+  <div class="page wrap">
+    <h1>Moving a project to another controller</h1>
+    <p class="lede" style="margin:0 0 12px;text-align:left">For an upgrade, say an HC-800 to an EA-5 or a CORE, or for a controller that died. openComposer shows the whole plan first, then one approval covers the move.</p>
+
+    <div class="prose">
+      <h2>What you need</h2>
+      <ul>
+        <li>The new controller added in Directors (Network lists the controllers found on the network), set to approve each write.</li>
+        <li>The project: the connected controller, or a backup in the library. Moving from the live controller also copies the tuners' channel lists and the custom driver files.</li>
+        <li>The new controller on the same OS version as the project, or newer. A project can't go onto an older OS, so openComposer refuses.</li>
+      </ul>
+
+      <h2>The plan</h2>
+      <p>Backups, Move to a controller. Pick the project and the new controller, and openComposer reads both. Nothing is written yet.</p>
+      <ul>
+        <li><b>OS.</b> On an upgrade, it says what changes. Touch screens and remotes, for one, need OS 4 firmware to talk to an OS 4 controller.</li>
+        <li><b>Ports.</b> Every IR, serial, relay, contact, audio and HDMI connection, with where it goes on the new controller. A port with the same number and name moves as it is. A port the new controller lacks is marked, with a suggestion; pick another or leave it on the old controller device.</li>
+        <li><b>Identity.</b> The controller's network identity moves to the new device. Bindings and settings that hold the old controller's MAC or IP address are listed so you can check them.</li>
+        <li><b>Custom drivers.</b> Driver files the new controller doesn't have are uploaded before the project loads. Without them, devices using those drivers lose their connections.</li>
+        <li><b>Still to do by hand.</b> What a move can't do by itself (below).</li>
+      </ul>
+      <p>If the new controller already has a project, you type its name to replace it.</p>
+
+      <h2>The move</h2>
+      <ol>
+        <li>Back up the new controller: project, driver files and databases.</li>
+        <li>Upload the custom drivers.</li>
+        <li>Clear the project and load this one.</li>
+        <li>Add the new controller device, and move the wiring and identity onto it. The old controller device stays in the project, for anything that didn't move.</li>
+        <li>Copy the channel lists, then refresh navigators.</li>
+      </ol>
+      <p>Each step shows as it runs. The move stops at the first step that fails. <b>Undo the move</b> loads the backup from step 1 onto the new controller. The summary prints, or saves as PDF, in the same layout as Reports.</p>
+
+      <h2>What doesn't move</h2>
+      <ul>
+        <li><b>Zigbee.</b> The mesh lives in the controller. Devices rejoin the new controller, unless you move the mesh with Control4's mesh migration tool before switching the old one off.</li>
+        <li><b>Z-Wave.</b> The network lives in the controller too. openComposer doesn't move it yet.</li>
+        <li><b>Media.</b> Channel lists are copied. Stored music, movies, cover art and playlists are scanned again on the new controller.</li>
+        <li><b>Driver licences</b> tied to the old controller's MAC address. Move them in each vendor's portal.</li>
+        <li><b>4Sight, account registration and remote access.</b> Register the new controller to the customer's account, then turn remote access on again.</li>
+        <li><b>Touch screens and remotes.</b> Check each one finds the new controller after the refresh.</li>
+      </ul>
+
+      <h2>Assistants</h2>
+      <p><code>plan_migration</code> returns the plan and changes nothing. <code>apply_migration</code> runs the move, with the same approval and the same name check.</p>
+
+      <h2>Tested so far</h2>
+      <p>A 3.3.3 project moved onto a 4.3.0 Virtual Director, with the controller swap, port moves, identity and channel lists. Uploading drivers and refreshing navigators haven't been tried on a real controller yet, and nor have touch screens or Z-Wave after a move.</p>
+    </div>
+  </div>
+</Base>

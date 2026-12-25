@@ -463,6 +463,12 @@ pub enum Op {
     /// Add, change or remove a keypad button (Composer's keypad Properties). `keypad` is the
     /// keypad's proxy (get_item → children). See [`crate::keypad`].
     KeypadButton { keypad: u32, change: crate::keypad::KeypadChange },
+    /// Empty the project (Composer's Clear Project): every room, device, connection and line of
+    /// programming goes. A restore point is taken first.
+    ClearProject,
+    /// Add stations or channels to a tuner's list in Director's media database (what the
+    /// device's Channels page keeps). Not project data. Only produced by the project move.
+    CopyChannels { device: u32, channels: Vec<crate::migrate::Channel> },
     /// Replace the whole project (Composer's "Load Project"). `xml` is a `<currentstate>`.
     LoadProject {
         label: String,
@@ -548,6 +554,8 @@ pub enum OpError {
     BadScheduleEntry(String),
     #[error("project to load does not parse: {0}")]
     BadProject(String),
+    #[error("{0}")]
+    BadChannels(String),
     #[error("#{id} “{name}” is not the {want} agent")]
     WrongAgent { id: u32, name: String, want: &'static str },
     #[error("{0}")]
@@ -625,6 +633,8 @@ impl Op {
                 // Kept in the proxy's state, which a snapshot doesn't model; undo uses `before`.
                 | Op::SetCameraSetting { .. }
                 | Op::RefreshNavigators
+                // Director's media database, not the project.
+                | Op::CopyChannels { .. }
                 // Kept by the controller's web API, not the project; undo uses `before`.
                 | Op::SetFavorites { .. }
         )
@@ -819,6 +829,10 @@ impl Op {
                 format!("Update {} to OS {release}; they restart", if changes.is_empty() { "devices".to_string() } else { changes.join(", ") })
             }
             Op::LoadProject { label, .. } => format!("Replace the whole project with {label}"),
+            Op::ClearProject => "Clear the whole project: every room, device, connection and line of programming".into(),
+            Op::CopyChannels { device, channels } => {
+                format!("Add {} channel{} to the channel list of {}", channels.len(), if channels.len() == 1 { "" } else { "s" }, n(*device))
+            }
             Op::SetLogLevel { logger, level } => format!("Set the controller's {logger} log level to {level}"),
             Op::ControllerAction { action } => action.describe(),
             Op::RelayEnrol { relay } => {
@@ -1305,6 +1319,31 @@ impl Op {
             Op::LoadProject { xml, .. } => {
                 *p = Project::parse(xml).map_err(|e| OpError::BadProject(e.to_string()))?;
             }
+            // Director keeps the root and its built-in agents.
+            Op::ClearProject => {
+                let root = p.root;
+                p.items.retain(|id, i| Some(*id) == root || i.kind == ItemKind::Agent);
+                let kept: std::collections::BTreeSet<u32> = p.items.keys().copied().collect();
+                for i in p.items.values_mut() {
+                    i.children.retain(|c| kept.contains(c));
+                }
+                p.bindings.clear();
+                p.network_bindings.clear();
+                p.programming.clear();
+                p.variables.retain(|v| kept.contains(&v.device) && v.device != crate::program::VARIABLES_AGENT);
+                p.rooms.clear();
+            }
+            // Director answers a media call missing a parameter by crashing, so every one is
+            // checked here: the tuner, and each channel's name and number.
+            Op::CopyChannels { device, channels } => {
+                p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
+                if channels.is_empty() {
+                    return Err(OpError::BadChannels("no channels to add".into()));
+                }
+                if let Some(c) = channels.iter().find(|c| c.name.trim().is_empty() || c.location.trim().is_empty()) {
+                    return Err(OpError::BadChannels(format!("a channel needs a name and a number (got “{}” at “{}”)", c.name, c.location)));
+                }
+            }
         }
         Ok(())
     }
@@ -1525,6 +1564,13 @@ impl Op {
             Op::SetLogLevel { .. } | Op::ControllerAction { .. } => vec![],
             // Not Director's: the app installs or removes the controller side over SSH.
             Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
+            // What Composer's Clear Project sends; Director answers once the project is empty.
+            Op::ClearProject => vec![Call::new("New").timeout(std::time::Duration::from_secs(120))],
+            // As Composer's Channels page adds one (verified on the 3.3.3 and 4.3.0 Virtual Directors).
+            Op::CopyChannels { device, channels } => channels
+                .iter()
+                .map(|c| Call::new("AddMediaInfo").num("iddevice", *device).str("type", c.kind.media_type()).str("location", c.location.trim()).xml("info", c.info_xml()))
+                .collect(),
             Op::LoadProject { xml, .. } => {
                 let body = xml.trim_start();
                 let body = match body.strip_prefix("<?xml") {
@@ -2690,5 +2736,38 @@ mod tests {
         Op::AddControl { device: 20, event: 2, parent: 1, before: 0, control: crate::program::Control::Stop }.predict(&mut q, &mut AgentState::default()).unwrap();
         let kids: Vec<u32> = q.programming["20:2"][0].children.iter().map(|c| c.kind).collect();
         assert_eq!(kids, [kind::OPERATOR, kind::COMMENT, kind::COMMAND]);
+    }
+
+    #[test]
+    fn clear_project_keeps_the_root_and_agents() {
+        let p = sample();
+        let mut q = p.clone();
+        Op::ClearProject.predict(&mut q, &mut AgentState::default()).unwrap();
+        assert!(q.items.values().all(|i| Some(i.id) == p.root || i.kind == ItemKind::Agent));
+        assert!(q.bindings.is_empty() && q.network_bindings.is_empty() && q.programming.is_empty());
+        let x = Op::ClearProject.calls(None)[0].encode(false);
+        assert!(x.contains(r#"name="New""#) && !x.contains("<param"), "{x}");
+    }
+
+    #[test]
+    fn copy_channels_checks_every_parameter() {
+        use crate::migrate::{Channel, ChannelKind};
+        let p = sample();
+        let tuner = p.items.values().find(|i| i.kind == ItemKind::Device).unwrap().id;
+        let ch = |name: &str, location: &str| Channel { kind: ChannelKind::Audio, name: name.into(), location: location.into(), genre: String::new(), description: String::new() };
+        let ok = Op::CopyChannels { device: tuner, channels: vec![ch("KXYZ", "101.1")] };
+        ok.predict(&mut p.clone(), &mut AgentState::default()).unwrap();
+        let x = ok.calls(None)[0].encode(false);
+        assert!(x.contains(r#"<param name="iddevice" type="number">"#) && x.contains(r#"<param name="type" type="string">BROADCAST_AUDIO</param>"#), "{x}");
+        assert!(x.contains(r#"<param name="location" type="string">101.1</param>"#) && x.contains("<broadcast><name>KXYZ</name>"), "{x}");
+        for bad in [
+            Op::CopyChannels { device: tuner, channels: vec![] },
+            Op::CopyChannels { device: tuner, channels: vec![ch("", "7.1")] },
+            Op::CopyChannels { device: tuner, channels: vec![ch("KXYZ", " ")] },
+            Op::CopyChannels { device: 999_999, channels: vec![ch("KXYZ", "101.1")] },
+        ] {
+            assert!(bad.predict(&mut p.clone(), &mut AgentState::default()).is_err(), "{bad:?}");
+        }
+        assert!(!ok.changes_project());
     }
 }

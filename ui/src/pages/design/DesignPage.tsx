@@ -105,6 +105,23 @@ export function DesignPage({ shell }: { shell: Shell }) {
     }
   };
 
+  // Composer's Clear Project: on an approval card, with a restore point.
+  const clearProject = async () => {
+    const ok = await confirm({
+      title: `Clear the whole project on ${shell.director?.name ?? "the Director"}?`,
+      description: "Every room, device, connection and line of programming goes; the agents stay, empty. You'll review it on an approval card first, and a restore point is saved before anything is written.",
+      confirmLabel: "Propose", danger: true,
+    });
+    if (!ok) return;
+    try {
+      const o = await api.clearProject();
+      if (o.status === "applied") toast.success("Project cleared");
+      else toast.message(o.message);
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  };
+
   const menuItems = (n: TreeNode): MenuItem[] => {
     const w = shell.writable;
     const items: MenuItem[] = [];
@@ -120,6 +137,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
       if (parentKindFor(n.kind)) items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(n.id, n.name, n.kind) });
     }
     items.push({ divider: true }, { label: `Copy id (#${n.id})`, icon: <Copy size={14} strokeWidth={1.8} />, onSelect: () => void copy(String(n.id)) });
+    if (n.kind === "project") items.push({ divider: true }, { label: "Clear project…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => void clearProject() });
     if (n.kind !== "project" && n.kind !== "proxy") {
       items.push({ divider: true }, { label: "Remove…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => actions.remove(n.id, n.name, n.kind) });
     }

@@ -114,6 +114,25 @@
 .swap-notes li { display: flex; gap: 6px; align-items: baseline; }
 @media (max-width: 560px) { .swap-modes { grid-template-columns: 1fr; } .swap-row { grid-template-columns: 1fr; } .swap-row > svg { display: none; } }
 
+/* Project move wizard (pages/backups/MigrationWizard.tsx), built on the swap wizard's pieces. */
+.dlg.migrate { width: min(860px, calc(100vw - 40px)); max-height: calc(100vh - 40px); }
+.mig-pick { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: 10px; align-items: end; }
+.mig-pick label, .mig-model label, .mig-confirm { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.mig-model { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; align-items: end; }
+.mig-line { margin: 0; font-size: 12.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mig-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.mig-checks li { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.mig-checks li b { display: flex; gap: 6px; align-items: center; }
+.mig-checks .tag { align-self: flex-start; }
+.mig-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.mig-steps li { display: grid; grid-template-columns: 16px minmax(0, auto) minmax(0, 1fr); gap: 8px; align-items: center; }
+.mig-steps li .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+.mig-steps li.done svg { color: var(--on); }
+.mig-steps li.failed { color: var(--bad); }
+.mig-steps li.pending, .mig-steps li.skipped { color: var(--dim); }
+.mig-report { max-height: 46vh; overflow-y: auto; border-radius: 8px; }
+@media (max-width: 560px) { .mig-pick, .mig-model { grid-template-columns: 1fr; } .mig-pick > svg { display: none; } }
+
 /* Update available (launch) and What's new (after an update): components/updates.tsx. */
 .dlg.upd { width: min(560px, calc(100vw - 40px)); max-height: min(80vh, 680px); gap: 12px; }
 .upd-head { display: flex; gap: 12px; align-items: flex-start; }

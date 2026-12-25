@@ -1498,6 +1498,21 @@ pub async fn director_read(app: &Arc<App>, a: ReadArgs) -> AppResult<Value> {
     Ok(s.director.read(&a.method, &params).await?)
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ClearProjectArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Empty the project, as Composer's Clear Project does. One approval, always shown as a card; a
+/// restore point is taken first, and loading it puts everything back.
+pub async fn clear_project(app: &Arc<App>, a: ClearProjectArgs, source: &str) -> AppResult<Value> {
+    let r = approvals::propose_reviewed(app, a.director.as_deref(), vec![Op::ClearProject], a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
 /// What a caller learns about its proposal.
 pub fn outcome(a: &Approval) -> Value {
     let created: Vec<u32> = a.applied.iter().flat_map(|x| x.created.iter().copied()).collect();
@@ -1525,6 +1540,12 @@ pub fn outcome(a: &Approval) -> Value {
 pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<Value> {
     if a.ops.iter().any(|o| matches!(o, Op::LoadProject { .. })) {
         return Err(AppError::Other("use load_backup to replace a whole project".into()));
+    }
+    if a.ops.iter().any(|o| matches!(o, Op::ClearProject)) {
+        return Err(AppError::Other("use clear_project to empty a project".into()));
+    }
+    if a.ops.iter().any(|o| matches!(o, Op::CopyChannels { .. })) {
+        return Err(AppError::Other("channel lists are copied by apply_migration".into()));
     }
     if a.ops.iter().any(|o| matches!(o, Op::UpdateDriver { .. })) {
         return Err(AppError::Other("use update_driver to replace a driver devices already use".into()));

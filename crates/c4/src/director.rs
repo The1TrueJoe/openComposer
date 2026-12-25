@@ -758,6 +758,17 @@ impl Director {
         Ok(to_json(doc.root_element()))
     }
 
+    /// A tuner's stations (`BROADCAST_AUDIO`) or channels (`BROADCAST_VIDEO`) from Director's
+    /// media database, as `GetMediaByDevice` answers. Both parameters always go: without `type`
+    /// the call crashed a Virtual Director.
+    pub async fn broadcasts(&self, device: u32, media_type: &str) -> Result<String> {
+        if device == 0 || !matches!(media_type, "BROADCAST_AUDIO" | "BROADCAST_VIDEO") {
+            return Err(DirectorError::Other(format!("a channel list needs a tuner and BROADCAST_AUDIO or BROADCAST_VIDEO (got #{device}, {media_type})")));
+        }
+        let r = self.conn.call(Call::new("GetMediaByDevice").num("iddevice", device).str("type", media_type)).await?;
+        Ok(r.raw)
+    }
+
     /// A device's DYNAMIC_LIST choices (the "Driver Actions" and like dropdowns), which `GetItems`
     /// never carries. The driver publishes them with `C4:UpdatePropertyList` at init or when asked,
     /// so — as Composer does when its property page opens — we send `GET_PROPERTIES`, which makes

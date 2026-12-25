@@ -835,6 +835,40 @@ impl OpenComposerMcp {
         let s = format!("{} -> {}", a.old, a.new);
         self.run("apply_driver_swap", s, actions::apply_driver_swap(&self.app, a, self.source)).await
     }
+
+    #[tool(description = "Empty the whole project, as Composer's Clear Project does: every room, device, connection \
+        and line of programming goes. One approval; a restore point is taken first, and load_backup with it puts \
+        everything back. Take a backup_project first.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn clear_project(&self, Parameters(a): Parameters<ClearProjectArgs>) -> Result<CallToolResult, McpError> {
+        self.run("clear_project", String::new(), actions::clear_project(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Plan moving a project to another controller (an upgrade such as an HC-800 to an EA-5 or \
+        CORE, or a replacement). source: live, live:<director> or backup:<file>; target: a saved Director. Returns \
+        the OS check (a target on an older OS is refused), whether the target's project must be confirmed by \
+        name, the controller swap, every wired controller port and where it goes (status same, moved, check or \
+        reassign, with options and a suggestion), identities and addresses rebound, custom drivers to upload, \
+        channel lists to copy, the checklist of what doesn't move (Zigbee, Z-Wave, licences, account, remote \
+        access, touch screens) and the steps. Pass ports {old id: new id or null} to change the mapping. \
+        Read-only; apply_migration does it.",
+        annotations(read_only_hint = true))]
+    async fn plan_migration(&self, Parameters(a): Parameters<crate::migration::MigrationArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} -> {}", a.source, a.target);
+        self.run("plan_migration", s, crate::migration::plan_migration(&self.app, a)).await
+    }
+
+    #[tool(description = "Move a project to another controller as plan_migration planned it (same arguments; give \
+        confirm = the target's name when its project isn't empty). Backs the target up first, then one approval \
+        covers the whole move: upload custom drivers, Clear Project and load the project, add the new controller \
+        device, move the wiring and identity onto it, copy channel lists, Refresh Navigators. Stops at the first \
+        step that fails; `undo` names the target's backup, which load_backup puts back. Returns the steps, what \
+        didn't survive the load, and a printable summary.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn apply_migration(&self, Parameters(a): Parameters<crate::migration::MigrationArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} -> {}", a.source, a.target);
+        self.run("apply_migration", s, crate::migration::apply_migration(&self.app, a, self.source)).await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]

@@ -195,6 +195,12 @@ pub async fn propose_reviewed(app: &Arc<App>, director: Option<&str>, ops: Vec<O
     propose_with(app, director, ops, reason, source, None, Ask::Always).await
 }
 
+/// [`propose`] for a later step of a plan the person already approved as a whole (the project
+/// move): no card of its own, but every other check, the restore point and the verification run.
+pub async fn propose_preapproved(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
+    propose_with(app, director, ops, reason, source, None, Ask::Preapproved).await
+}
+
 /// When a batch skips its card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
@@ -204,12 +210,15 @@ enum Ask {
     Always,
     /// Card on Approve, whoever asked; none on Auto (Lua, see [`propose_command`]).
     EvenFromUi,
+    /// No card: part of a plan approved on an earlier card ([`propose_preapproved`]).
+    Preapproved,
 }
 
 /// Whether a batch applies without a card. Bypass never asks: nobody is watching it.
 fn skips_card(mode: &AccessMode, from_ui: bool, ask: Ask) -> bool {
     match mode {
         AccessMode::Bypass => true,
+        _ if ask == Ask::Preapproved => true,
         AccessMode::Auto => ask != Ask::Always,
         AccessMode::Approve | AccessMode::ReadOnly => from_ui && ask == Ask::Normal,
     }
@@ -1234,6 +1243,8 @@ mod tests {
             (Auto, true, Ask::Always, false),
             (Bypass, false, Ask::Always, true),
             (Bypass, false, Ask::EvenFromUi, true),
+            (Approve, false, Ask::Preapproved, true),
+            (Auto, false, Ask::Preapproved, true),
         ];
         for (mode, ui, ask, skip) in cases {
             assert_eq!(skips_card(&mode, ui, ask), skip, "{mode:?} ui={ui} {ask:?}");

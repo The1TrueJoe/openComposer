@@ -3,7 +3,7 @@ import type {
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites,
-  Report, ReportKind, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
+  Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 
@@ -152,7 +152,13 @@ export const api = {
   directorRead: (method: string, params: Record<string, unknown> = {}) => action<unknown>("director_read", { method, params }),
   /** Resolves only once the change was approved and applied, declined, or expired. */
   propose: (ops: Op[], reason?: string) => action<Outcome>("propose_changes", { ops, reason }),
-  loadBackup: (backup: string, reason?: string) => action<Outcome>("load_backup", { backup, reason }),
+  loadBackup: (backup: string, reason?: string, director?: string) => action<Outcome>("load_backup", { backup, reason, director }),
+  /** Empty the whole project (Composer's Clear Project); always asks on a card. */
+  clearProject: () => action<Outcome>("clear_project"),
+  /** What moving a project to another controller would do; nothing is written. */
+  planMigration: (args: MigrationArgs) => action<MigrationPlanResult>("plan_migration", args as unknown as Record<string, unknown>),
+  /** Move it: one approval covers the whole plan; progress comes as `migration` events. */
+  applyMigration: (args: MigrationArgs) => action<MigrationResult>("apply_migration", args as unknown as Record<string, unknown>),
   /** Propose the changes that take an applied change back; resolves like `propose`. */
   undoChange: (approval_id: string, reason?: string) => action<Outcome>("undo_change", { approval_id, reason }),
   /** Advanced Lighting scenes as a file (all when `scenes` is empty), written to `path` if given. */
