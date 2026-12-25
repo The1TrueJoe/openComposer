@@ -1192,7 +1192,7 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
   approvals.unshift(a);
   // The user's own UI actions apply straight away (as a trusted "auto" Director does); only an
   // agent's change, or a reviewed batch (undo, driver swap, scene import), waits for its card.
-  const auto = (d.mode === "auto" || source === "You (openComposer)") && !review;
+  const auto = d.mode === "bypass" || ((d.mode === "auto" || source === "You (openComposer)") && !review);
   if (auto) {
     const done = new Promise<Outcome>((resolve) => waiting.set(a.id, resolve));
     void decide(a.id, true, null);

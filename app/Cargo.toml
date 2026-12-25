@@ -4,6 +4,21 @@ version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-notification", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-updater", "dep:tauri-build"]
+
+# The desktop app (Tauri).
+[[bin]]
+name = "opencomposer"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+# The same backend without a window, for containers: MCP server, sites from a file.
+[[bin]]
+name = "opencomposer-server"
+path = "src/bin/opencomposer-server.rs"
+
 [dependencies]
 anyhow = "1.0.104"
 axum = { version = "0.8.9", features = ["ws"] }
@@ -32,11 +47,12 @@ semver = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
-tauri-plugin-notification = "2"
-tauri-plugin-single-instance = "2"
-tauri-plugin-updater = "2.14.1"
+# The window. Off in the container server build (`--no-default-features`), which needs no GTK/WebKit.
+tauri = { version = "2", features = [], optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+tauri-plugin-notification = { version = "2", optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
+tauri-plugin-updater = { version = "2.14.1", optional = true }
 thiserror = "2.0.21"
 tokio = { version = "1.54.0", features = ["full"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
@@ -48,7 +64,7 @@ uuid = { version = "1.28.0", features = ["v4", "serde"] }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", features = [], optional = true }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Threading"] }

@@ -19,7 +19,7 @@ use crate::state::{Activity, App, AppError};
 type S<'a> = State<'a, Arc<App>>;
 type R<T> = Result<T, String>;
 
-pub const UI_SOURCE: &str = "You (openComposer)";
+pub use crate::approvals::UI_SOURCE;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
