@@ -5,15 +5,31 @@ import { api, errText, type BackupInfo, type BackupResult, type Diff } from "../
 import { DiffView } from "../../components/DiffView";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
-import { Select, Spinner, Switch } from "../../components/controls";
+import { Select, Spinner, Switch, Tabs } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { pickSavePath } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
 import { bytes, cx, useBackendEvent, useLoad } from "../../lib/ui";
+import { DriverUpdates } from "./DriverUpdates";
+
+/** What a backup holds beyond the project and drivers, in a few words. */
+function extrasLabel(x: BackupInfo["extras"] | undefined): string[] {
+  if (!x) return [];
+  return [
+    x.media_database && "media database",
+    x.identity_database && "identity database",
+    x.images > 0 && `${x.images} images`,
+    x.announcements > 0 && `${x.announcements} announcements`,
+    x.wallpapers > 0 && `${x.wallpapers} wallpapers`,
+  ].filter((v): v is string => !!v);
+}
+
+const MAIN_TABS = [{ id: "compare", label: "Compare" }, { id: "drivers", label: "Driver updates" }] as const;
 
 /** The .c4p library — backups you took and the restore points taken before every approved
- *  change — and a semantic compare between any two projects, live or saved. */
+ *  change — a semantic compare between any two projects, live or saved, and driver updates. */
 export function BackupsPage({ shell }: { shell: Shell }) {
+  const [mainTab, setMainTab] = useState<(typeof MAIN_TABS)[number]["id"]>("compare");
   const lib = useLoad(() => api.listBackups().then((r) => r.backups), []);
   const [list, setList] = useState<BackupInfo[] | null>(null);
   const backups = list ?? lib.data ?? [];
@@ -44,6 +60,8 @@ export function BackupsPage({ shell }: { shell: Shell }) {
       // The library itself updates from the `backups` event the save emits.
       if (b.note) {
         toast.warning(`Saved ${b.file} — project only`, { description: b.note, duration: 12_000 });
+      } else if (b.extras_notes.length) {
+        toast.warning(`Saved ${b.file}`, { description: b.extras_notes.join("; "), duration: 12_000 });
       } else if (b.drivers_missing.length) {
         toast.warning(`Saved ${b.file} with ${b.drivers} driver files`, {
           description: `Couldn't download ${b.drivers_missing.length}: ${b.drivers_missing.join(", ")}`, duration: 12_000,
@@ -100,6 +118,9 @@ export function BackupsPage({ shell }: { shell: Shell }) {
       const o = await api.loadBackup(b.file, `Restore ${b.project} from ${b.created}.`);
       if (o.status === "applied") toast.success("Project loaded");
       else toast.message(o.message);
+      if (o.not_restored?.length) {
+        toast.warning(`Not put back: ${o.not_restored.join(", ")}`, { description: o.not_restored_note, duration: 12_000 });
+      }
     } catch (e) {
       toast.error(errText(e));
     }
@@ -118,13 +139,14 @@ export function BackupsPage({ shell }: { shell: Shell }) {
                 </>}>
         <div className="panel-body">
           {!lib.data && (lib.error ? <Failure error={lib.error} retry={lib.reload} /> : <Loading />)}
-          {lastSaved && (lastSaved.note || lastSaved.drivers_missing.length > 0) && (
+          {lastSaved && (lastSaved.note || lastSaved.drivers_missing.length > 0 || lastSaved.extras_notes.length > 0) && (
             <div className="backup-warn">
               <b>{lastSaved.file}</b>
               {lastSaved.note
                 ? <span>Project only, no driver files: {lastSaved.note}</span>
-                : <span>{lastSaved.drivers} driver files included; couldn't download {lastSaved.drivers_missing.length}:
+                : lastSaved.drivers_missing.length > 0 && <span>{lastSaved.drivers} driver files included; couldn't download {lastSaved.drivers_missing.length}:
                     {" "}<span className="mono">{lastSaved.drivers_missing.join(", ")}</span></span>}
+              {lastSaved.extras_notes.map((n) => <span key={n}>{n}</span>)}
               <button className="act small quiet" onClick={() => setLastSaved(null)}>Dismiss</button>
             </div>
           )}
@@ -140,6 +162,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
                 <span>{b.project}</span><span>{b.created}</span><span>{bytes(b.size)}</span>
                 {b.drivers > 0 && <span>{b.drivers} drivers</span>}
               </div>
+              {extrasLabel(b.extras).length > 0 && <div className="backup-meta dim">With {extrasLabel(b.extras).join(", ")}</div>}
               <div className="backup-meta dim">{b.source}{b.director && ` · ${b.director}`}</div>
               <div className="row">
                 <button className="act small" onClick={() => { setFrom(`backup:${b.file}`); setTo("live"); void compare(`backup:${b.file}`, "live"); }}>
@@ -154,7 +177,10 @@ export function BackupsPage({ shell }: { shell: Shell }) {
       </SidePane>
       <Grip />
       <MainPane id="compare">
-        <div className="panel">
+        <div className="page">
+        <Tabs className="page-tabs" value={mainTab} onChange={setMainTab} tabs={MAIN_TABS} />
+        <div className="page-fill">
+        {mainTab === "drivers" ? <DriverUpdates shell={shell} /> : <div className="panel">
           <div className="filters">
             <Select value={from} onValueChange={setFrom} options={sources} label="From" placeholder="From…" />
             <ArrowRight size={14} strokeWidth={1.8} className="dim" />
@@ -177,6 +203,8 @@ export function BackupsPage({ shell }: { shell: Shell }) {
               </>
             )}
           </div>
+        </div>}
+        </div>
         </div>
       </MainPane>
     </Panes>

@@ -213,6 +213,7 @@ impl Broker {
 
     /// Have every navigator load its configuration again (`POST /api/v1/refresh_navigators`, no
     /// body), Composer's File > Refresh Navigators. Changes nothing stored. Approval required.
+    /// Route as used by the public C4-Tools project (github.com/bphillips09/C4-Tools).
     pub async fn refresh_navigators(&self) -> Result<()> {
         let r = self
             .http

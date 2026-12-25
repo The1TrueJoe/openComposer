@@ -129,6 +129,38 @@ fn stored_ssh_key(app: &App) -> AppResult<Option<(String, String)>> {
     }
 }
 
+/// Root SSH for reads such as a full backup: the key a takeover from this computer installed,
+/// else (OS 4.1 and older, where password SSH is on) the stock logins the takeover tries, from
+/// the controller's MAC. Never the Control4 account. Says why when nothing logs in.
+pub async fn read_login(app: &App, host: &str, era: TakeoverEra) -> Result<ssh::Ssh, String> {
+    let key = stored_ssh_key(app).ok().flatten().map(|(pem, _)| pem);
+    let had_key = key.is_some();
+    let mac = if era == TakeoverEra::Modern {
+        None
+    } else {
+        let h = host.to_string();
+        tokio::task::spawn_blocking(move || c4::takeover::authderive::mac_for_host(&h)).await.ok().flatten()
+    };
+    let (host, era2) = (host.to_string(), era);
+    let found = tokio::task::spawn_blocking(move || {
+        let mut cands: Vec<(String, ssh::Auth)> = Vec::new();
+        if let Some(pem) = key {
+            cands.push(("root".into(), ssh::Auth::KeyPem(pem)));
+        }
+        if era2 != TakeoverEra::Modern {
+            cands.extend(ssh::candidates(era2, None, mac.as_deref()));
+        }
+        ssh::first_working(&host, &cands)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    found.ok_or_else(|| match (had_key, era) {
+        (false, TakeoverEra::Modern) => "this controller (OS 4.2+) only takes SSH with openComposer's key, and there is none on this computer yet (Settings → Take over a controller installs one)".to_string(),
+        (true, TakeoverEra::Modern) => "openComposer's SSH key didn't log in; take over the controller again to reinstall it".to_string(),
+        _ => "no SSH login worked (openComposer's key, if any, and the controller's stock root logins); take over the controller to install openComposer's key".to_string(),
+    })
+}
+
 /// Load openComposer's SSH key, or generate and seal a fresh one. Returns `(private-key PEM,
 /// public line)`.
 fn load_or_generate_ssh_key(app: &App) -> AppResult<(String, String)> {

@@ -219,6 +219,11 @@ pub struct AddDriverArgs {
     /// Also identify it on the network in the same approval.
     #[serde(default)]
     pub identify: Option<IdentifyArgs>,
+    /// Where to take the file from when the controller lacks it, as search_drivers'
+    /// `install_from` gives it: `registry:<id>` (Open C4 Drivers) or `online` (Control4). Omit
+    /// to look in the library, other Directors, then Control4's database.
+    #[serde(default)]
+    pub from: Option<String>,
     #[serde(default)]
     pub reason: Option<String>,
 }
@@ -538,7 +543,9 @@ pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Va
             reg.err().map(|e| e.to_string()).unwrap_or_default(),
         )));
     }
-    Ok(json!({ "sources": sources, "drivers": merged }))
+    // `total` is every match across both sources, so "showing N of M" is right.
+    let total = c4.as_ref().map(|r| r.total as usize).unwrap_or(0) + reg.as_ref().map(|r| r.total).unwrap_or(0);
+    Ok(json!({ "total": total, "sources": sources, "drivers": merged }))
 }
 
 /// One open-registry driver's full record: version history, what it works with, bundled docs and
@@ -559,15 +566,18 @@ pub fn list_backups(app: &App) -> Value {
     json!({ "backups": backups::list(app) })
 }
 
-/// Save the live project to the library, with the driver files it uses when the web
-/// API is available. Only reads from the Director.
+/// Save the live project to the library, with the driver files it uses and the custom
+/// wallpapers when the web API is available, and the media and identity databases and the
+/// image and announcement folders when openComposer's SSH key logs in. Only reads.
 pub async fn backup_now(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let saved = app.resolve_director(Some(&s.id))?;
     let snap = s.snapshot(true).await?;
     let mut drivers = std::collections::BTreeMap::new();
+    let mut extras = std::collections::BTreeMap::new();
     let mut missing = Vec::new();
     let mut note = None;
+    let mut extras_notes: Vec<String> = Vec::new();
     match app.broker(&s).await {
         Ok(b) => {
             for name in snap.project.drivers().into_iter().filter(|d| !c4::c4p::is_builtin_driver(d)) {
@@ -580,13 +590,46 @@ pub async fn backup_now(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
                     _ => missing.push(name),
                 }
             }
+            match b.wallpapers("custom").await {
+                Ok(names) => {
+                    for name in names {
+                        match b.get_file(&format!("/wallpaper/onscreen/custom/{name}"), "the wallpaper").await {
+                            Ok((_, bytes)) => {
+                                extras.insert(format!("{}{name}", c4::c4p::CUSTOM_WALLPAPERS), bytes);
+                            }
+                            Err(e) => extras_notes.push(format!("wallpaper {name} left out: {e}")),
+                        }
+                    }
+                }
+                Err(e) => extras_notes.push(format!("custom wallpapers left out: {e}")),
+            }
         }
         Err(e) => note = Some(format!("project only, no driver files: {e}")),
     }
-    let path = backups::save(app, &saved, &s.director.info.version, &snap, "backup", drivers)?;
+    let (host, port) = c4::soap::split_addr(&saved.host, 0);
+    if port != 0 {
+        extras_notes.push(format!(
+            "the media and identity databases and images were left out: {} is reached through a forwarded port, and they are copied over SSH",
+            saved.name
+        ));
+    } else {
+        match crate::takeover::read_login(app, &host, s.director.dialect.takeover_era()).await {
+            Ok(ssh) => match tokio::task::spawn_blocking(move || c4::controller_files::fetch(&ssh)).await {
+                Ok(Ok(f)) => {
+                    extras.extend(f.files);
+                    extras_notes.extend(f.notes);
+                }
+                Ok(Err(e)) => extras_notes.push(format!("the media and identity databases and images were left out: {e}")),
+                Err(e) => extras_notes.push(format!("the media and identity databases and images were left out: {e}")),
+            },
+            Err(why) => extras_notes.push(format!("the media and identity databases and images were left out: {why}")),
+        }
+    }
+    let path = backups::save(app, &saved, &s.director.info.version, &snap, "backup", drivers, extras)?;
     let mut v = serde_json::to_value(backups::info(&path)?).unwrap_or_default();
     v["drivers_missing"] = json!(missing);
     v["note"] = json!(note);
+    v["extras_notes"] = json!(extras_notes);
     Ok(v)
 }
 
@@ -690,47 +733,71 @@ pub struct UpdateDriverArgs {
     pub also: Vec<String>,
 }
 
-/// Replace a driver that devices already run, as Composer's "Update Driver" does: ask the
-/// controller's Driver Update agent first (no change), refuse on its say-so, then upload the
-/// file and tell the agent to apply it, as one approved change with a restore point.
-pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) -> AppResult<Value> {
-    let (bytes, from) = driver_bytes(app, &a.filename, &a.from).await?;
-    let new_xml = c4::driver_update::driver_xml(&bytes)
-        .ok_or_else(|| AppError::Other(format!("{} has no driver.xml inside; update_driver needs a .c4z package", a.filename)))?;
-    let s = app.session(a.director.as_deref()).await?;
-    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
-    let agent = c4::driver_update::find_agent(&s.snapshot(false).await?.project).ok_or_else(|| {
+/// The project's Driver Update agent, or why there is none.
+async fn driver_update_agent(s: &crate::state::Session) -> AppResult<u32> {
+    c4::driver_update::find_agent(&s.snapshot(false).await?.project).ok_or_else(|| {
         AppError::Other(format!(
             "this project has no Driver Update agent ({}), so devices can't be moved to the new file in place",
             c4::driver_update::AGENT_DRIVER
         ))
-    })?;
-    let ev = s.director.evaluate_driver(agent, &a.filename, &new_xml).await?;
+    })
+}
+
+/// Fetch one new driver file and ask the Driver Update agent about it (no change): the op to
+/// propose, the agent's answer and the new `<version>`, or the answer to give instead when the
+/// agent refuses or the new file isn't newer (and `force` is off).
+async fn prepare_update(
+    app: &Arc<App>,
+    s: &crate::state::Session,
+    agent: u32,
+    filename: &str,
+    from: &str,
+    force: bool,
+) -> AppResult<Result<(Op, c4::driver_update::Evaluation, String), Value>> {
+    let (bytes, from) = driver_bytes(app, filename, from).await?;
+    let new_xml = c4::driver_update::driver_xml(&bytes)
+        .ok_or_else(|| AppError::Other(format!("{filename} has no driver.xml inside; update_driver needs a .c4z package")))?;
+    let ev = s.director.evaluate_driver(agent, filename, &new_xml).await?;
     if !ev.can_update_driver {
-        return Ok(json!({ "status": "refused", "message": format!("The Driver Update agent says {} can't be updated ({}).", a.filename, ev.update_code), "evaluation": ev }));
+        return Ok(Err(json!({ "status": "refused", "filename": filename, "message": format!("The Driver Update agent says {filename} can't be updated ({}).", ev.update_code), "evaluation": ev })));
     }
-    if ev.prompt_overwrite && !a.force {
-        return Ok(json!({
+    if ev.prompt_overwrite && !force {
+        return Ok(Err(json!({
             "status": "not_updated",
+            "filename": filename,
             "message": format!("{} Nothing was changed; pass force=true to update anyway.", ev.prompt_overwrite_message),
             "evaluation": ev,
-        }));
+        })));
     }
+    let version = new_xml
+        .split_once("<version>")
+        .and_then(|(_, rest)| rest.split_once("</version>"))
+        .map(|(v, _)| v.trim().to_string())
+        .unwrap_or_default();
+    let op = Op::UpdateDriver { filename: filename.to_string(), source: from, agent, restart: ev.requires_restart, bytes };
+    Ok(Ok((op, ev, version)))
+}
+
+/// Replace a driver that devices already run, as Composer's "Update Driver" does: ask the
+/// controller's Driver Update agent first (no change), refuse on its say-so, then upload the
+/// file and tell the agent to apply it, as one approved change with a restore point.
+pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let agent = driver_update_agent(&s).await?;
+    let (op, ev, version) = match prepare_update(app, &s, agent, &a.filename, &a.from, a.force).await? {
+        Ok(p) => p,
+        Err(answer) => return Ok(answer),
+    };
     // A forced update replaces an equal or newer version: say so on the card being approved.
     let reason = match (ev.prompt_overwrite, a.reason) {
         (true, r) => Some(format!("Forced: {}{}", ev.prompt_overwrite_message.trim(), r.map(|r| format!(" — {r}")).unwrap_or_default())),
         (false, r) => r,
     };
-    let op = Op::UpdateDriver { filename: a.filename.clone(), source: from, agent, restart: ev.requires_restart, bytes };
     let r = approvals::propose(app, a.director.as_deref(), vec![op], reason, source).await?;
     let mut out = outcome(&r);
     out["evaluation"] = json!(ev);
     if r.status == Status::Applied && a.wait_secs > 0 {
-        let version = new_xml
-            .split_once("<version>")
-            .and_then(|(_, rest)| rest.split_once("</version>"))
-            .map(|(v, _)| v.trim().to_string())
-            .unwrap_or_default();
         let mut files = vec![a.filename.clone()];
         files.extend(a.also.iter().cloned());
         let wait = a.wait_secs.min(1800);
@@ -771,6 +838,138 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
 
 /// Each device running one of `files` (all devices with a driver when empty): its name, room,
 /// driver file, the version Director reports, and the named properties' values. Reads fresh.
+/// Look up every driver the project's devices run in Control4's database and the Open C4
+/// Drivers registry, and list the ones with a newer version. Changes nothing.
+pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    let mut by_file: std::collections::BTreeMap<String, c4::driver_updates::Installed> = Default::default();
+    for it in snap.project.items.values() {
+        let Some(driver) = it.driver.as_deref().filter(|d| !c4::c4p::is_builtin_driver(d)) else { continue };
+        let info = cat.devices.get(&it.id);
+        let e = by_file.entry(driver.to_ascii_lowercase()).or_insert_with(|| c4::driver_updates::Installed {
+            filename: driver.to_string(),
+            name: info
+                .map(|d| [d.manufacturer.as_str(), d.model.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" "))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| driver.to_string()),
+            version: None,
+            devices: vec![],
+        });
+        e.devices.push(it.id);
+        if let Some(v) = info.and_then(|d| d.version.trim().parse::<i64>().ok()) {
+            e.version = Some(e.version.map_or(v, |old| old.min(v)));
+        }
+    }
+    let installed: Vec<c4::driver_updates::Installed> = by_file.into_values().collect();
+    let files: Vec<String> = installed.iter().map(|i| i.filename.clone()).collect();
+    let (c4r, regr) = tokio::join!(c4::drivers::latest_versions(&app.http, &files), c4::registry::latest_versions(&app.http, &files));
+    let mut offers = Vec::new();
+    let mut sources = serde_json::Map::new();
+    match c4r {
+        Ok(o) => {
+            sources.insert("control4".into(), json!({ "ok": true }));
+            offers.extend(o);
+        }
+        Err(e) => {
+            sources.insert("control4".into(), json!({ "error": format!("driver database unreachable: {e}") }));
+        }
+    }
+    let mut ambiguous = Vec::new();
+    match regr {
+        Ok((o, amb)) => {
+            sources.insert("openc4drivers".into(), json!({ "ok": true }));
+            offers.extend(o);
+            ambiguous = amb;
+        }
+        Err(e) => {
+            sources.insert("openc4drivers".into(), json!({ "error": e.to_string() }));
+        }
+    }
+    let check = c4::driver_updates::compare(&installed, &offers);
+    Ok(json!({
+        "updates": check.updates,
+        "up_to_date": check.up_to_date,
+        "unknown": check.unknown.len(),
+        "ambiguous": ambiguous,
+        "checked": installed.len(),
+        "sources": sources,
+    }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema, serde::Serialize, Clone)]
+pub struct DriverPick {
+    /// Driver file name on the controller.
+    pub filename: String,
+    /// Where the new file comes from, as check_driver_updates' `from` gives it (`online` or
+    /// `registry:<id>@<tag>`); `path:`, `backup:` and `director:` work too.
+    pub from: String,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct UpdateDriversArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The drivers to update. Empty: every update check_driver_updates finds that can be made in place.
+    #[serde(default)]
+    pub drivers: Vec<DriverPick>,
+    /// Update even when the agent says the new file isn't newer. Default false.
+    #[serde(default)]
+    pub force: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Update several drivers in one approval: each new file is fetched and put to the Driver
+/// Update agent (no change), the ones it accepts go on one card, and the agent applies them in
+/// one call. Files it refuses, or can't be updated in place, are listed and left alone.
+pub async fn update_drivers(app: &Arc<App>, a: UpdateDriversArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    app.ensure_writable(&app.resolve_director(Some(&s.id))?)?;
+    let mut skipped: Vec<Value> = Vec::new();
+    let picks = if a.drivers.is_empty() {
+        let check = check_driver_updates(app, DirectorArg { director: Some(s.id.clone()) }).await?;
+        let updates: Vec<c4::driver_updates::Available> = serde_json::from_value(check["updates"].clone()).unwrap_or_default();
+        let mut picks = Vec::new();
+        for u in updates {
+            if u.in_place {
+                picks.push(DriverPick { filename: u.filename, from: u.from });
+            } else {
+                skipped.push(json!({ "filename": u.filename, "status": "not_in_place", "message": format!("version {} is out, but a .c4i driver can't be updated in place; add the new version and swap it in", u.latest) }));
+            }
+        }
+        picks
+    } else {
+        a.drivers.clone()
+    };
+    if picks.is_empty() {
+        return Ok(json!({ "status": "nothing_to_update", "message": "Every driver is up to date.", "skipped": skipped }));
+    }
+    let agent = driver_update_agent(&s).await?;
+    let mut ops = Vec::new();
+    let mut evaluations = Vec::new();
+    for p in &picks {
+        match prepare_update(app, &s, agent, &p.filename, &p.from, a.force).await {
+            Ok(Ok((op, ev, version))) => {
+                evaluations.push(json!({ "filename": p.filename, "from": p.from, "version": version, "evaluation": ev }));
+                ops.push(op);
+            }
+            Ok(Err(answer)) => skipped.push(answer),
+            Err(e) => skipped.push(json!({ "filename": p.filename, "status": "error", "message": e.to_string() })),
+        }
+    }
+    if ops.is_empty() {
+        return Ok(json!({ "status": "nothing_to_update", "message": "None of the drivers could be updated; see skipped.", "skipped": skipped }));
+    }
+    let n = ops.len();
+    let reason = a.reason.or_else(|| Some(format!("Update {n} driver{} to the newest version.", if n == 1 { "" } else { "s" })));
+    let r = approvals::propose(app, Some(&s.id), ops, reason, source).await?;
+    let mut out = outcome(&r);
+    out["updates"] = json!(evaluations);
+    out["skipped"] = json!(skipped);
+    Ok(out)
+}
+
 async fn instances(app: &Arc<App>, director: Option<&str>, files: &[String], properties: &[String]) -> AppResult<Value> {
     let s = app.session(director).await?;
     let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
@@ -1231,12 +1430,60 @@ pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<
     Ok(outcome(&r))
 }
 
+/// Load a backup's project, and put back the custom wallpapers it holds that the controller
+/// lacks, in one approval. The media and identity databases, images and announcements stay
+/// in the file: putting them back on a controller isn't done yet, and the answer says so.
 pub async fn load_backup(app: &Arc<App>, a: LoadBackupArgs, source: &str) -> AppResult<Value> {
     let path = backups::resolve(app, &a.backup)?;
     let (xml, _) = backups::read_project(&path)?;
     let label = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let r = approvals::propose(app, a.director.as_deref(), vec![Op::LoadProject { label, xml }], a.reason, source).await?;
-    Ok(outcome(&r))
+    let mut ops = vec![Op::LoadProject { label, xml }];
+    let mut b = c4::c4p::Backup::open(std::fs::File::open(&path).map_err(|e| AppError::Other(e.to_string()))?)
+        .map_err(|e| AppError::Other(e.to_string()))?;
+    let extras = b.extras();
+    let mut not_restored = Vec::new();
+    if extras.wallpapers > 0 {
+        let names: Vec<String> = b
+            .entries()
+            .into_iter()
+            .filter_map(|e| e.strip_prefix(c4::c4p::CUSTOM_WALLPAPERS).map(String::from))
+            .filter(|n| c4::ops::is_wallpaper_name(n))
+            .collect();
+        let s = app.session(a.director.as_deref()).await?;
+        let have = match app.broker(&s).await {
+            Ok(br) => br.wallpapers("custom").await.map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        match have {
+            Ok(have) => {
+                for n in names.into_iter().filter(|n| !have.contains(n)) {
+                    if let Ok(bytes) = b.read(&format!("{}{n}", c4::c4p::CUSTOM_WALLPAPERS)) {
+                        ops.push(Op::AddWallpaper { name: n, bytes });
+                    }
+                }
+            }
+            Err(e) => not_restored.push(format!("{} custom wallpapers (the web API answered: {e})", extras.wallpapers)),
+        }
+    }
+    if extras.media_database {
+        not_restored.push("the media database (mm.db)".into());
+    }
+    if extras.identity_database {
+        not_restored.push("the identity database (identity.db)".into());
+    }
+    if extras.images > 0 {
+        not_restored.push(format!("{} images", extras.images));
+    }
+    if extras.announcements > 0 {
+        not_restored.push(format!("{} announcement files", extras.announcements));
+    }
+    let r = approvals::propose(app, a.director.as_deref(), ops, a.reason, source).await?;
+    let mut out = outcome(&r);
+    if !not_restored.is_empty() {
+        out["not_restored"] = json!(not_restored);
+        out["not_restored_note"] = json!("openComposer doesn't put these back on a controller yet; they stay in the backup file.");
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1712,8 +1959,14 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
         Err(_) => Some(Value::Null),
     };
     if installed.is_none() {
-        let (bytes, from) = match crate::library::find(app, &a.filename) {
-            Some((bytes, d)) => (bytes, if d.source == "composer" { "Composer's driver folder".to_string() } else { "the driver library".to_string() }),
+        let named = match a.from.as_deref() {
+            Some(from) => Some(driver_bytes(app, &a.filename, from).await?),
+            None => None,
+        };
+        let (bytes, from) = match named.or_else(|| crate::library::find(app, &a.filename).map(|(bytes, d)| {
+            (bytes, if d.source == "composer" { "Composer's driver folder".to_string() } else { "the driver library".to_string() })
+        })) {
+            Some(found) => found,
             None => match from_other_director(app, &s.id, &a.filename).await {
                 Some(found) => found,
                 None => online_driver(app, &a.filename).await.map_err(|e| {
@@ -2264,6 +2517,25 @@ pub async fn agent_view(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
     crate::agent_views::view(&s.director, &snap.project, &snap.agents, &cat, a.id).await
+}
+
+/// Control4's built-in agents openComposer knows, and which of them the project has (`id`),
+/// for adding a missing one with `add_agent`.
+pub async fn agent_catalog(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
+    let rows: Vec<Value> = c4::agents::AgentKind::ALL
+        .iter()
+        .map(|k| {
+            let have = p
+                .items
+                .values()
+                .find(|i| i.kind == c4::model::ItemKind::Agent && i.driver.as_deref().and_then(c4::agents::AgentKind::from_driver) == Some(*k));
+            serde_json::json!({ "kind": k, "title": k.title(), "driver": k.driver_file(), "id": have.map(|i| i.id) })
+        })
+        .collect();
+    Ok(serde_json::json!({ "agents": rows }))
 }
 
 /// The web tabs a device's driver declares, as URLs to open in the app (see `webui`).
