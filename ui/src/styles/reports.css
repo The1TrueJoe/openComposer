@@ -1,0 +1,135 @@
+/* Reports: the page around a report, the report as a sheet of paper, and how it prints.
+   The sheet uses the --paper tokens in both themes, so the screen shows what the page will be. */
+
+/* ---- page ---- */
+.report-kinds { display: flex; flex-direction: column; padding: 8px; gap: 2px; }
+.report-kind { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 9px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); cursor: pointer; }
+.report-kind:hover { background: var(--side-hover); }
+.report-kind.sel { background: var(--sel); color: var(--sel-fg); }
+.report-kind svg { flex: none; margin-top: 2px; color: var(--dim); }
+.report-kind.sel svg { color: var(--sel-dim); }
+.report-kind span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.report-kind small { color: var(--dim); font-size: 12px; line-height: 1.4; }
+.report-kind.sel small { color: var(--sel-dim); }
+
+.report-brand { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 24px; border-top: 1px solid var(--line); margin-top: 6px; }
+.report-brand h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.report-brand .hint { padding: 0; }
+.report-brand label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim);
+  text-transform: none; letter-spacing: normal; font-weight: 500; }
+.report-brand input { width: 100%; }
+.report-brand > .act { align-self: flex-start; }
+.report-logo { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 12px; }
+.report-logo img { max-height: 36px; max-width: 140px; object-fit: contain; background: var(--paper); border-radius: 4px; padding: 2px; }
+
+.report-tools .grow { flex: 1; }
+.report-desk { background: var(--paper-desk); padding: 24px 24px 64px; }
+.report-sheet { position: relative; max-width: 940px; margin: 0 auto; background: var(--paper); color: var(--paper-ink);
+  border-radius: 3px; box-shadow: 0 1px 2px var(--shadow), 0 6px 24px color-mix(in srgb, var(--shadow) 35%, transparent);
+  padding: 44px 52px 64px; color-scheme: light; }
+
+/* ---- the report itself (screen and print) ---- */
+.report { font: 10.5pt/1.5 ui-sans-serif, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: var(--paper-ink);
+  font-variant-numeric: tabular-nums; }
+.report h1 { font-size: 22pt; line-height: 1.15; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+.report h2 { font-size: 14pt; font-weight: 650; margin: 0 0 6px; padding-bottom: 5px; border-bottom: 1.5px solid var(--paper-ink); }
+.report h3 { font-size: 11pt; font-weight: 600; margin: 14px 0 6px; }
+.r-head { margin-bottom: 18px; }
+.r-dealer { display: flex; align-items: center; gap: 14px; padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--paper-rule); }
+.r-dealer img { max-height: 48px; max-width: 200px; object-fit: contain; }
+.r-dealer-name { font-size: 12pt; font-weight: 600; }
+.r-dealer-contact { color: var(--paper-dim); font-size: 9.5pt; }
+.r-sub { margin: 4px 0 0; color: var(--paper-dim); font-size: 11pt; }
+
+.r-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 18px; margin: 0 0 24px; padding: 12px 14px;
+  background: var(--paper-band); border-radius: 4px; }
+.r-facts div { min-width: 0; }
+.r-facts dt { color: var(--paper-dim); font-size: 8.5pt; }
+.r-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.r-section .r-facts { margin-bottom: 12px; }
+
+.r-section { margin-top: 28px; }
+.r-intro { color: var(--paper-dim); margin: 4px 0 10px; }
+.r-empty { color: var(--paper-dim); font-style: italic; margin: 8px 0; }
+
+.r-table-tools { display: flex; justify-content: flex-end; margin: -2px 0 4px; }
+.r-group.grouped h3 { margin-top: 16px; }
+.report table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+.report th { text-align: left; font-weight: 600; color: var(--paper-dim); font-size: 8.5pt; padding: 5px 8px 4px 0;
+  border-bottom: 1px solid var(--paper-ink); vertical-align: bottom; }
+/* Words break only when one is wider than its whole column. */
+.report td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--paper-rule); vertical-align: top; overflow-wrap: break-word; word-break: normal; hyphens: manual; }
+.report table.fixed { table-layout: fixed; }
+.report tr:last-child td { border-bottom: 0; }
+.r-color { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 8.5pt; white-space: nowrap; }
+.r-swatch { width: 11px; height: 11px; border-radius: 2px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--paper-ink) 25%, transparent);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+.r-script { margin: 12px 0 16px; }
+.r-script h3 { margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.r-script-of { color: var(--paper-dim); font-weight: 400; font-size: 9.5pt; }
+.r-script ol { list-style: none; margin: 0; padding: 6px 0 6px 12px; border-left: 2px solid var(--paper-rule); font-size: 9.5pt; }
+.r-script li { padding: 1px 0; }
+.r-script li.off > span:first-child { text-decoration: line-through; color: var(--paper-dim); }
+.r-off { color: var(--paper-dim); font-style: italic; }
+
+.r-notes ul { margin: 6px 0 0; padding-left: 18px; color: var(--paper-dim); }
+
+/* openComposer's mark: a corner of the sheet on screen, each printed page's corner on paper. */
+.r-watermark { position: absolute; right: 18px; bottom: 14px; display: inline-flex; align-items: center; gap: 5px;
+  font: 8pt/1 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: var(--paper-ink); opacity: .32; pointer-events: none; }
+.r-watermark b { font-weight: 650; }
+
+/* The connection flowchart (components/FlowSvg.tsx): SVG, so it stays sharp at any print size. */
+.r-figure { margin: 18px 0 0; }
+.r-figure h3 { margin: 0 0 8px; }
+/* On screen as wide as it prints, at most the sheet. */
+.flow-svg { display: block; width: 100%; max-width: var(--print-w, 100%); height: auto; font-family: ui-sans-serif, -apple-system, "Segoe UI", sans-serif; }
+.flow-svg-area rect { fill: var(--paper-band); stroke: var(--paper-rule); }
+.flow-svg-area.floor rect { fill: none; stroke-dasharray: 6 4; }
+.flow-svg-area text { font-size: 12px; font-weight: 600; fill: var(--paper-dim); }
+.flow-svg-area.floor text { font-size: 13px; fill: var(--paper-ink); }
+.flow-svg-wire { fill: none; stroke-width: 1.6; }
+.flow-svg-box rect { fill: var(--paper); stroke: color-mix(in srgb, var(--paper-ink) 35%, transparent); }
+.flow-svg-head { stroke: var(--paper-rule); }
+.flow-svg-name { font-size: 12.5px; font-weight: 600; fill: var(--paper-ink); }
+.flow-svg-room, .flow-svg-port { font-size: 10.5px; fill: var(--paper-dim); }
+.flow-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 10px 0 0; padding: 0; font-size: 9pt; color: var(--paper-dim); }
+.flow-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.flow-legend span { width: 14px; height: 3px; border-radius: 2px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.flow-svg, .flow-svg * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+/* ---- print ---- */
+.report-print { display: none; }
+
+@media print {
+  @page { size: auto; margin: 14mm 12mm 16mm; }
+  /* With a print copy in the page, only it prints: the app's panes would clip it to one page. */
+  body:has(> .report-print) { background: var(--paper) !important; color: var(--paper-ink); height: auto !important; overflow: visible !important; }
+  html:has(> body > .report-print) { background: var(--paper) !important; height: auto !important; overflow: visible !important; }
+  body:has(> .report-print) > *:not(.report-print) { display: none !important; }
+  .report-print { display: block; color-scheme: light; }
+  .report { font-size: 10pt; }
+  .r-table-tools, .r-csv { display: none !important; }
+  .r-watermark { position: fixed; right: 0; bottom: 0; opacity: .4; }
+  .report-print.page-marks .r-watermark { display: none !important; }
+
+  .r-section { break-before: page; margin-top: 0; }
+  .r-section.first, .r-notes { break-before: auto; margin-top: 24px; }
+  .report h2, .report h3 { break-after: avoid; }
+  .report thead { display: table-header-group; }
+  .report tr, .r-script li, .r-facts div { break-inside: avoid; }
+  .r-group.grouped { break-inside: avoid-page; }
+  .room-pages .r-group.grouped + .r-group.grouped { break-before: page; }
+  .r-script { break-inside: avoid-page; }
+  /* Each chart on a page of its own, landscape when wider than tall, at the size paginate()
+     picked so no type prints under 7 pt. */
+  .r-figure { break-before: page; break-inside: avoid; margin-top: 0; }
+  .r-figure.landscape { page: diagram; }
+  .r-figure .flow-svg { width: var(--print-w, 100%); max-width: none; height: var(--print-h, auto); }
+}
+@page diagram { size: landscape; margin: 12mm 12mm 14mm; }
+/* openComposer's mark in every page's corner, landscape pages too. Chromium draws page margin
+   boxes; WebKit doesn't, so there the fixed .r-watermark stands in (see PrintCopy). */
+@page { @bottom-right { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='78' height='12' viewBox='0 0 78 12'%3E%3Cg fill='none' stroke='%231d1d1f' stroke-opacity='.45' stroke-width='1.2' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.9'/%3E%3Cpath d='M3.8 6h4.4M6 3.8v4.4'/%3E%3C/g%3E%3Ctext x='14' y='9.2' font-family='-apple-system, Helvetica Neue, Arial, sans-serif' font-size='8.5' fill='%231d1d1f' fill-opacity='.45'%3Eopen%3Ctspan font-weight='700'%3EComposer%3C/tspan%3E%3C/text%3E%3C/svg%3E"); vertical-align: middle; } }

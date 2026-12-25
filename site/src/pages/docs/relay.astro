@@ -1,0 +1,89 @@
+---
+import Base from "../../layouts/Base.astro";
+
+const repo = "https://github.com/The1TrueJoe/openComposer";
+
+const init = `docker compose -f server/compose.relay.yaml run --rm setup relay-init relay.example.net`;
+const up = `docker compose -f server/compose.relay.yaml up -d`;
+const site = `{ "id": "smith", "name": "Smith residence", "host": "10.77.0.6", "mode": "bypass" }`;
+---
+<Base title="openComposer's own relay" description="Reach client controllers from an openComposer server with no port forward and no box at the site: controllers dial a relay you run.">
+  <div class="page wrap">
+    <h1>Your own relay</h1>
+    <p class="lede" style="margin:0 0 12px;text-align:left">Controllers you enrol keep a tunnel open to a relay you run, next to the openComposer server. The server reaches each controller through it, so you need no port forward at the site, no box at the site and no Control4 cloud.</p>
+
+    <div class="prose">
+      <p><b>Preview.</b> This has been tried on one controller (OS 3.3.3) so far. Try it on a test controller first, and tell us how it went.</p>
+
+      <h2>How it works</h2>
+      <ul>
+        <li>The relay is plain OpenVPN in a container, with keys openComposer makes for you. They stay in the server's data volume.</li>
+        <li>Enrolling a controller adds a separate OpenVPN client to it, using the <code>openvpn</code> program the controller already has. It starts at boot and dials the relay.</li>
+        <li>The openComposer server shares the relay container's network. It reaches each controller at its tunnel address on Director (5021), the web API (443) and the system manager (5810).</li>
+        <li>It leaves Control4's own remote access alone. It doesn't change Control4's VPN settings or services, and it doesn't use Control4's servers or certificates. Composer's remote access keeps working as before.</li>
+      </ul>
+
+      <h2>What you need</h2>
+      <ul>
+        <li>The <a href="../server/">openComposer server</a> set up, on a host with Docker that controllers can reach on TCP 1194, by a public name or address.</li>
+        <li>Access set up on each controller with openComposer (Connect, then Set up access). Enrolling logs in with openComposer's own SSH key from that step, never a password.</li>
+        <li>The homeowner's OK for each controller you enrol.</li>
+      </ul>
+
+      <h2>1. Make the relay's keys</h2>
+      <p>Once, with the name or address controllers will dial (add <code>:port</code> if it isn't 1194):</p>
+      <pre><code>{init}</code></pre>
+      <p>This writes the relay folder: its own certificate authority (separate from the one your controllers trust for openComposer itself), the relay's certificate and key, and its config.</p>
+
+      <h2>2. Start it</h2>
+      <pre><code>{up}</code></pre>
+      <p>Open TCP 1194 to this host on your firewall. The <a href={`${repo}/blob/main/server/compose.relay.yaml`}>compose file</a> runs the relay and the server together. The server's MCP port stays on 127.0.0.1.</p>
+
+      <h2>3. Enrol a controller</h2>
+      <p>The controller has to be reachable for this, once: on its LAN, or over any other path to the site. Ask an agent to run <code>relay_enrol</code> for the site, or call the tool yourself. It's one change to approve (or it applies straight away on a <code>bypass</code> site). openComposer gives the controller its own certificate, installs the client, starts it, and reports the controller's OpenVPN version.</p>
+      <p>Enrolling writes to the relay folder, so run it where that folder is: the server, or the desktop app started with <code>OC_RELAY_DIR</code> pointing at the same folder.</p>
+
+      <h2>4. Connect through it</h2>
+      <p><code>relay_status</code> lists enrolled controllers, whether each is connected, where it's connecting from, and its tunnel address. Put that address in the site's entry in <code>sites.json</code>:</p>
+      <pre><code>{site}</code></pre>
+      <p>A controller keeps the same address across restarts of the relay.</p>
+
+      <h2>Take a controller out</h2>
+      <p><code>relay_unenrol</code> removes the client from the controller, if it can be reached, and has the relay refuse its certificate either way.</p>
+
+      <h2>What enrolling changes on the controller</h2>
+      <ul>
+        <li>Adds <code>/etc/opencomposer-relay/</code> (its certificate, key and config, readable by root only).</li>
+        <li>Adds <code>/etc/init.d/opencomposer-relay</code>, and a link to it from <code>/etc/rc.d</code> (or the runlevel folders on other systems), so it starts at boot.</li>
+        <li>Starts one OpenVPN client, kept running by a small loop, under its own name <code>ocrelay-openvpn</code> (a link to the controller's <code>openvpn</code>). Its log is <code>/var/log/opencomposer-relay.log</code>.</li>
+      </ul>
+      <p>Nothing else. If any step fails, the install undoes what it did.</p>
+      <p><b>Not verified yet:</b> whether the client survives a controller OS update. An update may wipe <code>/etc/rc.d</code> and <code>/etc/opencomposer-relay</code>. If it does, the controller drops off the relay: enrol it again after updating.</p>
+
+      <h2>Keep it safe</h2>
+      <ul>
+        <li>The relay folder holds keys that let a device join your relay. Keep the data volume private and back it up.</li>
+        <li>The relay sends controllers nothing but their tunnel address, so their own traffic never goes through it.</li>
+        <li>Older controllers run old OpenVPN versions, so the relay accepts their older TLS. Each controller still needs a certificate from your relay to join.</li>
+      </ul>
+
+      <h2>Older controllers (OpenVPN 2.0)</h2>
+      <p>Controllers on OS 3.x have OpenVPN 2.0, which can't agree on settings with the server: both sides have to be set the same way. The relay's config is pinned to what a 2.0 controller uses, and newer clients get stronger settings from the same config.</p>
+      <ul>
+        <li>Data channel: <code>AES-256-CBC</code> with <code>SHA256</code>. Newer clients use <code>AES-256-GCM</code>.</li>
+        <li>Control channel: TLS 1.0 with <code>ECDHE-RSA-AES256-SHA</code>, or <code>DHE-RSA-AES256-SHA</code> on builds without ECDHE. Newer clients use TLS 1.2 or later. TLS 1.0 needs OpenSSL's security level 0 on the relay.</li>
+        <li>Certificates: the controller checks the relay's certificate type the old way (<code>ns-cert-type server</code>); the install script sets this when it sees 2.0.</li>
+        <li>Addressing: <code>topology net30</code>, set explicitly because OpenVPN 2.7 servers default to subnet, which 2.0 can't use. A 2.0 controller logs an error about the <code>topology</code> line the relay sends and carries on. OpenVPN 2.7 also warns that net30 will be removed from servers, so the relay image stays on OpenVPN 2.6.</li>
+      </ul>
+      <p>Don't change these lines in <code>server.conf</code> while OS 3.x controllers are enrolled: they would stop connecting.</p>
+
+      <h2>When the relay restarts</h2>
+      <p>Controllers come back by themselves and keep the same tunnel address. If the relay restarts, each controller sees the connection drop and dials again every 5 seconds until it gets through. If the relay goes quiet without dropping the connection (a frozen host, a network that stops passing traffic), each controller pings every 10 seconds and starts over after 60 seconds without an answer. While the relay host is off the network entirely, one try can take about two minutes to give up before the next.</p>
+    </div>
+  </div>
+</Base>
+
+<style>
+  pre { background: var(--code); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 14px; line-height: 1.5; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+</style>

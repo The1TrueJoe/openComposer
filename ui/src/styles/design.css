@@ -140,8 +140,9 @@
 /* Connector colours (components/icons.tsx `ConnIcon`, lib/connections.ts `classLook`). Tokens
    here rather than in base.css because only the connection views draw them. They echo the real
    plugs — yellow composite, R/G/B component, red/white stereo, orange coax, red optical, blue
-   VGA, purple IR — darkened in light so a 15px glyph holds 3:1 on white, lifted in dark. */
-:root {
+   VGA, purple IR — darkened in light so a 15px glyph holds 3:1 on white, lifted in dark.
+   .paper-tones keeps the light ones for what is printed (reports), whatever the theme. */
+:root, .paper-tones {
   --conn-hdmi: #3f4756; --conn-dvi: #5b6474; --conn-vga: #1d4ed8; --conn-composite: #b88a00; --conn-svideo: #4b5563;
   --conn-coax: #d96200; --conn-optical: #d1242f; --conn-rf: #0277b6; --conn-app: #c0266d; --conn-ir: #8a35d6;
   --conn-serial: #4d7c0f; --conn-relay: #b45309; --conn-zigbee: #15803d; --conn-zwave: #4338ca; --conn-usb: #475569;
@@ -462,3 +463,9 @@
 .flow-look { display: inline-flex; flex: none; }
 .flow .react-flow__handle { width: 7px; height: 7px; background: var(--side); border: 1.5px solid var(--dim); min-width: 0; min-height: 0; }
 .flow-edge .react-flow__edge-text { font-size: 10.5px; }
+/* Rooms and floors in the whole-project chart: a frame and a name, see-through so wires show. */
+.flow-area { position: relative; width: 100%; height: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent); pointer-events: none; }
+.flow-area.floor { border-style: dashed; background: transparent; }
+.flow-area span { position: absolute; left: 14px; top: 9px; font-size: 12px; font-weight: 600; color: var(--dim); }
+.flow-area.floor span { font-size: 13px; color: var(--text-2); }
