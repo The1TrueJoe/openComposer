@@ -47,6 +47,12 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
+      # A pull request's build, to look at before merging.
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: site
+          path: site/dist
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request' && vars.SITE_DEPLOY == 'true'
         with:
