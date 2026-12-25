@@ -1,7 +1,7 @@
 //! The controller's system manager (sysmand): a line-at-a-time text service on TCP 5810, over
 //! the same mutual TLS as Director's port 5021 and with the same certificate, so Director's pin
 //! applies. Composer's controller Logging tab uses it to show and set log levels; openComposer's
-//! System page also reads the machine's health from it ([`crate::sysinfo`]), follows log files
+//! System page also reads the machine's health from it ([`sysinfo`](mod@crate::sysinfo)), follows log files
 //! live, and runs the few actions in [`SysmanAction`]. Its `help` lists more (network setup,
 //! backups, killing every daemon); nothing here sends those.
 //!
@@ -13,6 +13,10 @@
 //! the program row (seen on OS 3.4). `tail <file>` never ends: it sends the file's last lines,
 //! then each new one, until the connection closes (seen on OS 3.3); a file that doesn't exist
 //! answers `Usage: tail <file>` and `OK`.
+//!
+//! The crate root is the transport and the closed set of actions; [`sysinfo`](mod@sysinfo) parses what the
+//! machine reports. Authentication is the caller's Director identity and certificate pin
+//! ([`control4_soap::soap::Identity`]); nothing here stores either.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,8 +27,10 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream};
 
-use crate::soap::{Identity, SoapError, tls_config};
-use crate::sysinfo::{self, About, ProcPoll, Service, SysInfo};
+use control4_soap::soap::{Identity, SoapError, tls_config};
+
+pub mod sysinfo;
+use crate::sysinfo::{About, ProcPoll, Service, SysInfo};
 
 pub const PORT: u16 = 5810;
 

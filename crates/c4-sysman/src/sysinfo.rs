@@ -1,7 +1,7 @@
 //! What a controller's system manager reports about the machine itself, parsed into plain
 //! data: services and their boot setting (`status`), load, memory and processes (`procpoll`),
 //! and the machine's disks, interfaces, sockets, packages and kernel log (`sysinfo`). The
-//! transport is [`crate::sysman`]; this module only reads text.
+//! transport is the crate root; this module only reads text.
 //!
 //! The answers are the output of ordinary tools (`free`-style meminfo, busybox `df`, `ps`,
 //! `ifconfig`, `netstat`, `dpkg -l`) wrapped in XML-like tags, seen on OS 3.3. Parsing is
@@ -425,7 +425,7 @@ pub fn model_and_mac(common_name: &str) -> (Option<String>, Option<String>) {
 }
 
 /// Lines of `log` whose destination is a file, deduplicated: what `tail` can follow.
-pub fn log_files(loggers: &[crate::sysman::Logger]) -> Vec<String> {
+pub fn log_files(loggers: &[crate::Logger]) -> Vec<String> {
     let mut files: Vec<String> = loggers.iter().map(|l| l.destination.clone()).filter(|d| d.starts_with('/') && !d.contains(char::is_whitespace)).collect();
     files.sort();
     files.dedup();
@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn log_files_are_file_destinations_once() {
-        let rows = crate::sysman::parse_loggers(&[
+        let rows = crate::parse_loggers(&[
             "director  syslog   debug  set  file          /var/log/debug/director.log".into(),
             "director  program  info   set  rootAppender  localhost,director,uucp".into(),
             "other     syslog   debug  set  file          /var/log/debug/director.log".into(),
