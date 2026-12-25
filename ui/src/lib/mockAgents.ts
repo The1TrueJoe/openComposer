@@ -575,7 +575,7 @@ export function applyAgentOp(op: OtherAgentOp, ctx: Ctx): void {
     case "add_room_group": roomGroups.push({ id: groupNext++, name: op.name.trim(), rooms: [...op.rooms] }); return;
     case "modify_room_group": Object.assign(byId(roomGroups, op.id, "room group"), { name: op.name.trim(), rooms: [...op.rooms] }); return;
     case "remove_room_group": drop(roomGroups, op.id); return;
-    case "add_intercom_group": intercomGroups.push({ id: intercomNext++, name: op.name.trim() }); return;
+    case "add_intercom_group": intercomGroups.push({ id: intercomNext++, name: op.name.trim(), ring_type: "RING_ALL", members: [] }); return;
     case "remove_intercom_group": drop(intercomGroups, op.id); return;
     case "rename_intercom_group": byId(intercomGroups, op.id, "intercom group").name = op.name.trim(); return;
     case "set_intercom_group_members": case "set_intercom_ring_type": {
