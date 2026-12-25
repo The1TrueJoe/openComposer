@@ -134,6 +134,87 @@ pub fn start_call(agent: u32, release: &str, catalog: &str) -> Call {
     Call::new("SendToDeviceAsync").num("iddevice", agent).xml("data", data)
 }
 
+/// Asks the agent whether the system can move to `release` (Composer's pre-flight before an
+/// update): it answers with one `update_evaluation_result` event. Changes nothing. Untested: no
+/// controller has answered it yet.
+pub fn evaluate_call(agent: u32, release: &str, catalog: &str) -> Call {
+    let data = DeviceCommand::new("EVALUATE_TARGET_VERSION").param("URL", "STRING", catalog).param("TARGET_VERSION", "STRING", release);
+    Call::new("SendToDeviceAsync").num("iddevice", agent).xml("data", data)
+}
+
+/// Cancels an update that is waiting to start. Untested.
+pub fn cancel_call(agent: u32) -> Call {
+    let data = DeviceCommand::new("CANCEL_PENDING_UPDATE");
+    Call::new("SendToDeviceAsync").num("iddevice", agent).xml("data", data)
+}
+
+/// The agent's answer to [`evaluate_call`]: whether the system can update, and each check.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Evaluation {
+    pub status: String,
+    /// `overall_result`: whether the system can move to the release.
+    pub can_update: Option<bool>,
+    pub total_tests: Option<u32>,
+    pub tests: Vec<EvaluationTest>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct EvaluationTest {
+    /// `system-test`, `invalid-zigbee` or `driver`.
+    pub kind: String,
+    pub title: String,
+    pub passed: bool,
+    pub message: String,
+    /// Drivers the release doesn't allow, which block it.
+    pub disallowed_drivers: Vec<DisallowedDriver>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct DisallowedDriver {
+    pub file: String,
+    pub location: String,
+    pub name: String,
+    pub device: Option<u32>,
+}
+
+/// An `update_evaluation_result` event's `<updateagent>` (its `xml` param), read.
+pub fn parse_evaluation(xml: &str) -> Option<Evaluation> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let root = doc.descendants().find(|n| n.has_tag_name("updateagent"))?;
+    let text = |n: roxmltree::Node, name: &str| n.children().find(|c| c.has_tag_name(name)).and_then(|c| c.text()).unwrap_or_default().trim().to_string();
+    let truth = |t: String| match t.to_ascii_lowercase().as_str() {
+        "true" | "1" => Some(true),
+        "false" | "0" => Some(false),
+        _ => None,
+    };
+    let tests = root
+        .children()
+        .find(|c| c.has_tag_name("test_results"))
+        .map(|r| {
+            r.children()
+                .filter(|t| t.is_element())
+                .map(|t| EvaluationTest {
+                    kind: text(t, "type"),
+                    title: text(t, "title"),
+                    passed: truth(text(t, "result")).unwrap_or(false),
+                    message: text(t, "message"),
+                    disallowed_drivers: t
+                        .descendants()
+                        .filter(|d| d.is_element() && d.children().any(|c| c.has_tag_name("device_filename")))
+                        .map(|d| DisallowedDriver {
+                            file: text(d, "device_filename"),
+                            location: text(d, "device_location"),
+                            name: text(d, "device_name"),
+                            device: text(d, "device_id").parse().ok(),
+                        })
+                        .collect(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(Evaluation { status: text(root, "status"), can_update: truth(text(root, "overall_result")), total_tests: text(root, "total_tests").parse().ok(), tests })
+}
+
 /// One device as the agent reports it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DeviceStatus {
@@ -145,6 +226,18 @@ pub struct DeviceStatus {
     pub online: bool,
     /// `Idle`, `Downloading`, `Updating`…
     pub state: String,
+    /// Why it failed, when `state` is `Failed`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub failed: String,
+    /// Packages updated so far of `total`, and bytes fetched of `total_bytes`, while updating.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retrieved_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
 }
 
 impl DeviceStatus {
@@ -158,6 +251,11 @@ impl DeviceStatus {
             version: get("version"),
             online: get("online") == "1",
             state: get("devicestate"),
+            failed: get("failedinfo"),
+            updated: get("updated").parse().ok(),
+            total: get("total").parse().ok(),
+            retrieved_bytes: get("retrievedsize").parse().ok(),
+            total_bytes: get("totalsize").parse().ok(),
         })
     }
 
@@ -296,6 +394,26 @@ mod tests {
         assert!(xml.contains("<command>START_UPDATE</command>"), "{xml}");
         assert!(xml.contains(r#"<name>VERSION</name><value type="STRING"><static>4.2.1.757028-res</static>"#), "{xml}");
         assert!(roxmltree::Document::parse(&xml).is_ok(), "{xml}");
+    }
+
+    #[test]
+    fn pre_flight_and_cancel_as_composer_sends_them() {
+        let xml = evaluate_call(100200, "4.2.1.757028-res", ENDPOINT_EXPERIENCE).encode(true);
+        assert!(xml.contains("<command>EVALUATE_TARGET_VERSION</command>"), "{xml}");
+        assert!(xml.contains(r#"<name>TARGET_VERSION</name><value type="STRING"><static>4.2.1.757028-res</static>"#), "{xml}");
+        assert!(xml.contains("<name>URL</name>"), "{xml}");
+        let c = cancel_call(100200).encode(true);
+        assert!(c.contains("<command>CANCEL_PENDING_UPDATE</command>") && c.contains(r#"name="SendToDeviceAsync""#), "{c}");
+    }
+
+    #[test]
+    fn reads_an_evaluation() {
+        let xml = "<updateagent><status>update_evaluation_result</status><overall_result>false</overall_result><total_tests>2</total_tests><test_results><test><type>system-test</type><title>Disk space</title><result>true</result><message/></test><test><type>driver</type><title>Drivers</title><result>false</result><message>Some drivers aren't allowed</message><test_data><disallowed_drivers><disallowed_drivers_element><device_filename>old.c4i</device_filename><device_location>Living Room</device_location><device_name>Old TV</device_name><device_id>209</device_id></disallowed_drivers_element></disallowed_drivers></test_data></test></test_results></updateagent>";
+        let e = parse_evaluation(xml).unwrap();
+        assert_eq!((e.can_update, e.total_tests, e.tests.len()), (Some(false), Some(2), 2));
+        assert!(e.tests[0].passed && !e.tests[1].passed);
+        assert_eq!(e.tests[1].disallowed_drivers, vec![DisallowedDriver { file: "old.c4i".into(), location: "Living Room".into(), name: "Old TV".into(), device: Some(209) }]);
+        assert!(e.tests[0].disallowed_drivers.is_empty());
     }
 
     #[test]

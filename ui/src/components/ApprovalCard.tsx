@@ -95,7 +95,7 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
 
 /** Mirrors `Op::changes_project`: commands, Actions, Zigbee controls, wallpapers and camera
  *  settings get no restore point. */
-const NO_RESTORE_POINT: ReadonlySet<Op["op"]> = new Set(["send_command", "run_action", "zigbee_control", "remove_driver_file", "add_wallpaper", "remove_wallpaper", "set_room_wallpaper", "set_camera_setting"]);
+const NO_RESTORE_POINT: ReadonlySet<Op["op"]> = new Set(["send_command", "run_action", "zigbee_control", "remove_driver_file", "add_wallpaper", "remove_wallpaper", "set_room_wallpaper", "set_camera_setting", "media_channel", "media_scan", "cancel_os_update"]);
 function changesProject(a: Approval): boolean {
   return a.ops.some((o) => !NO_RESTORE_POINT.has(o.op));
 }

@@ -5,7 +5,7 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type { ConnectionRow,
+import type { Channel, ChannelChange, ConnectionRow, LogSource,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
@@ -402,8 +402,52 @@ function itemDetail(id: number): ItemDetail {
       .map((e) => ({ ...e, programming: project.programming.get(`${id}:${e.id}`) ?? [] })),
     commands: timer?.commands ?? (dev ? dev.commands ?? [] : null),
     conditionals: dev ? dev.conditionals ?? [] : null,
+    channels: MOCK_TUNERS.has(id) ? { device: id, search_type: "FM", kind: "audio" } : null,
     children: it.children.map((c) => ({ ...short(c), kind: item(c).kind, driver: item(c).driver, connections: connectionsOf(c) })),
   };
+}
+
+// ---- media channels ----------------------------------------------------------------------------
+
+/** The receiver's FM tuner keeps a channel list in the media database, as a real one would. */
+const MOCK_TUNERS = new Map<number, Channel[]>([[22, [
+  { id: 1, device: 22, kind: "audio", name: "KQED", channel: "88.5", genre: "News", description: "Public radio", audio_only: true },
+  { id: 2, device: 22, kind: "audio", name: "KFOG", channel: "104.5", genre: "Rock", description: "", audio_only: true },
+  { id: 3, device: 22, kind: "audio", name: "KDFC", channel: "90.3", genre: "Classical", description: "", audio_only: true },
+]]]);
+let nextMediaId = 4;
+const channelNumber = (c: string) => c.split(/[.-]/).map((p) => Number(p) || 0);
+function sortedChannels(device: number): Channel[] {
+  return [...(MOCK_TUNERS.get(device) ?? [])].sort((a, b) => {
+    const [x, y] = [channelNumber(a.channel), channelNumber(b.channel)];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+    return a.name.localeCompare(b.name);
+  });
+}
+function describeChannel(device: number, c: ChannelChange): string {
+  const what = c.kind === "audio" ? "station" : "channel";
+  const name = `“${item(device).name}”`;
+  const was = (MOCK_TUNERS.get(device) ?? []).find((x) => "id" in c && x.id === c.id);
+  switch (c.action) {
+    case "add": return `Add ${what} ${c.channel.channel} “${c.channel.name}” to ${name}`;
+    case "modify": return was ? `Change ${what} ${was.channel} “${was.name}” on ${name} to ${c.channel.channel} “${c.channel.name}”` : `Change ${what} #${c.id} on ${name}`;
+    case "remove": return was ? `Delete ${what} ${was.channel} “${was.name}” from ${name}` : `Delete ${what} #${c.id} from ${name}`;
+  }
+}
+function applyChannel(device: number, c: ChannelChange) {
+  const list = MOCK_TUNERS.get(device);
+  if (!list) throw `#${device} keeps no channel list`;
+  const spec = "channel" in c ? c.channel : null;
+  if (spec && list.some((x) => x.id !== ("id" in c ? c.id : -1) && x.name.toLowerCase() === spec.name.trim().toLowerCase() && x.channel === spec.channel.trim())) {
+    throw `this tuner already has “${spec.name}” on ${spec.channel}`;
+  }
+  const row = (id: number, s: NonNullable<typeof spec>): Channel =>
+    ({ id, device, kind: c.kind, name: s.name.trim(), channel: s.channel.trim(), genre: s.genre ?? "", description: s.description ?? "", audio_only: c.kind === "audio" });
+  if (c.action === "add") return void list.push(row(nextMediaId++, c.channel));
+  const at = list.findIndex((x) => x.id === c.id);
+  if (at < 0) throw `this tuner has no channel #${c.id}; read its list again`;
+  if (c.action === "modify") list.splice(at, 1, row(c.id, c.channel));
+  else list.splice(at, 1);
 }
 
 // ---- proposals ---------------------------------------------------------------------------------
@@ -438,6 +482,9 @@ function describe(op: Op): string {
     case "update_driver": return `Update driver ${op.filename} from ${op.source}${op.restart ? "; Director will restart" : ""}`;
     case "remove_driver_file": return `Delete driver file ${op.filename} from the controller`;
     case "start_os_update": return `Update ${op.changes.length ? op.changes.join(", ") : "devices"} to OS ${op.release}; they restart`;
+    case "media_channel": return describeChannel(op.device, op.change);
+    case "media_scan": return op.action.scan === "stop" ? "Stop the media scan (untested)" : op.action.scan === "scan_now" ? "Scan storage for media now (untested)" : "Set the media scan settings (untested)";
+    case "cancel_os_update": return "Cancel the OS update waiting to start (untested)";
     case "run_action": return `Run action “${op.command}” on ${n(op.device)}`;
     case "zigbee_control":
       switch (op.action.zigbee) {
@@ -597,6 +644,9 @@ function predict(ops: Op[]): Change[] {
       case "run_action":
       case "send_command":
       case "zigbee_control":
+      case "media_channel":
+      case "media_scan":
+      case "cancel_os_update":
         break;
       case "add_schedule_entry":
       case "modify_schedule_entry":
@@ -729,6 +779,11 @@ function apply(op: Op): number[] {
       if (op.action.zigbee === "permit_join") zigbeeJoinOpen.set(op.iddevice, op.action.seconds);
       return [];
     case "start_os_update":
+    case "media_scan":
+    case "cancel_os_update":
+      return [];
+    case "media_channel":
+      applyChannel(op.device, op.change);
       return [];
     case "add_agent": {
       const id = nextId++;
@@ -1770,11 +1825,26 @@ async function act(name: string, a: Args): Promise<unknown> {
       log("You (openComposer)", "backup_project", "");
       return { ...b, drivers_missing: missing, note: null, extras_notes: ["no announcements folder on the controller"] };
     }
+    case "log_sources": {
+      const sources: LogSource[] = [
+        { device: 5, name: config.directors.find((x) => x.id === config.active_director)?.name ?? "Controller", room: null, address: "", uuid: "c4:control4_ea1-mock", online: true, controller: true },
+        { device: 41, name: "Kitchen Touch Screen", room: "Kitchen", address: "192.168.1.61", uuid: "c4:uidevice_ts_t4_inwall8-000fff1a2b3c", online: true, controller: false },
+        { device: 42, name: "Bedroom Touch Screen", room: "Bedroom", address: "", uuid: "c4:uidevice_ts_t4_tabletop8-000fff4d5e6f", online: false, controller: false },
+      ];
+      return { sources };
+    }
+    case "media_channels": {
+      await sleep(300);
+      const device = Number(a.device);
+      if (!MOCK_TUNERS.has(device)) throw `“${item(device).name}” keeps no channel list: its driver declares no broadcast search type (tuners do)`;
+      return { device, name: item(device).name, search_type: "FM", default_kind: "audio", channels: sortedChannels(device) };
+    }
     case "download_logs": {
       await sleep(1500);
       const name = `snapshot-${project.name.replace(/\W+/g, "_")}-${new Date().toISOString().slice(0, 10)}.zip`;
       log("You (openComposer)", "download_logs", "");
-      return { path: (a.path as string | undefined) ?? `/Users/you/Library/Application Support/openComposer/logs/${name}`, name, kb: 4392, files: 190 };
+      const device = a.device == null ? null : a.device === 41 ? "Kitchen Touch Screen" : `#${a.device}`;
+      return { path: (a.path as string | undefined) ?? `/Users/you/Library/Application Support/openComposer/logs/${name}`, name, kb: 4392, files: 190, device };
     }
     case "compare_projects": {
       await sleep(700);

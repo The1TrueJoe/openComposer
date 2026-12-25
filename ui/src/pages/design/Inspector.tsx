@@ -11,6 +11,7 @@ import type { InspectorTab, Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { PaddleLeds } from "./PaddleLeds";
 import { CameraPanel, isCamera } from "./CameraPanel";
+import { ChannelsTab } from "./Channels";
 import { Connections } from "./Connections";
 import { RoomNavigatorTab } from "./RoomNavigator";
 import { AgentPanel, type NativeAgentView } from "./agents/AgentPanel";
@@ -28,6 +29,7 @@ export interface ItemActions {
 const TABS: { id: InspectorTab; label: string }[] = [
   { id: "properties", label: "Properties" },
   { id: "navigator", label: "Navigator" },
+  { id: "channels", label: "Channels" },
   { id: "connections", label: "Connections" },
   { id: "network", label: "Network" },
   { id: "variables", label: "Variables" },
@@ -40,6 +42,7 @@ function tabsOf(d: ItemDetail): Record<InspectorTab, boolean> {
   return {
     properties: d.properties.length > 0 || !!d.actions?.length || isCamera(d) || !!d.light_leds,
     navigator: d.kind === "room",
+    channels: !!d.channels,
     connections: d.connections.length > 0 || d.children.some((c) => c.connections.length > 0),
     network: d.network.length > 0 || d.network_connections.length > 0 || !!d.device?.search_type,
     variables: true,
@@ -186,6 +189,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
         {agentOn && !nv && nativeError && <Failure error={nativeError} retry={native.reload} />}
         {!webTab && !(agentOn && hasNative) && shown === "properties" && <Properties d={d} shell={shell} reload={item.reload} />}
         {!webTab && !(agentOn && hasNative) && shown === "navigator" && <RoomNavigatorTab d={d} shell={shell} onSelect={onSelect} />}
+        {!webTab && !(agentOn && hasNative) && shown === "channels" && <ChannelsTab key={d.id} d={d} shell={shell} />}
         {!webTab && !(agentOn && hasNative) && shown === "connections" && <Connections d={d} shell={shell} onSelect={onSelect} />}
         {!webTab && !(agentOn && hasNative) && shown === "network" && <Network d={d} shell={shell} />}
         {!webTab && !(agentOn && hasNative) && shown === "variables" && <Variables d={d} />}

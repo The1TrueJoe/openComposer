@@ -619,6 +619,7 @@ dependencies = [
 name = "c4"
 version = "0.3.13"
 dependencies = [
+ "c4-media",
  "c4-sysman",
  "c4-zigbee",
  "control4-soap",
@@ -657,6 +658,17 @@ dependencies = [
  "control4-soap",
  "serde",
  "tokio",
+]
+
+[[package]]
+name = "c4-media"
+version = "0.3.13"
+dependencies = [
+ "control4-soap",
+ "roxmltree",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3641,6 +3653,7 @@ dependencies = [
  "base64 0.23.1",
  "c4",
  "c4-director",
+ "c4-media",
  "c4-sysman",
  "c4-webapi",
  "chacha20poly1305",

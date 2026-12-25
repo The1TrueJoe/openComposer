@@ -490,6 +490,12 @@ fn inverse(
         }
         Op::UpdateDriver { filename, .. } => skip(format!("the update of {filename} (install the old file again to go back)")),
         Op::ZigbeeControl { .. } => skip("a Zigbee mesh action".into()),
+        Op::MediaChannel { device, change } => match change.undo() {
+            Some(back) => u.ops.push(Op::MediaChannel { device: *device, change: back }),
+            None => skip(format!("a channel change on “{}” (what it was isn't known)", name(*device))),
+        },
+        Op::MediaScan { .. } => skip("a media scan setting or scan (set it again to change it)".into()),
+        Op::CancelOsUpdate { .. } => skip("cancelling the OS update (start it again to go back)".into()),
         Op::KeypadButton { keypad, change: crate::keypad::KeypadChange::Add { button, .. } } => {
             u.ops.push(Op::KeypadButton { keypad: *keypad, change: crate::keypad::KeypadChange::Remove { button: *button } })
         }

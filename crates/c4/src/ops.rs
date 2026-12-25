@@ -421,6 +421,15 @@ pub enum Op {
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`c4_zigbee::control`].
     ZigbeeControl { iddevice: u32, action: c4_zigbee::control::ZigbeeAction },
+    /// Add, change or delete one channel of a tuner's channel list (Composer's Media › Channels):
+    /// a broadcast record in Director's media database, keyed by `device` (the tuner, the item
+    /// whose driver declares a `broadcast_search_type`). Not project data. See [`c4_media`].
+    MediaChannel { device: u32, change: c4_media::ChannelChange },
+    /// Save the controller's digital-media scan settings, scan now, or stop a scan. Untested: no
+    /// controller has answered these. See [`c4_media::scan`].
+    MediaScan { action: c4_media::scan::ScanAction },
+    /// Have the Update Manager agent cancel an OS update that is waiting to start. Untested.
+    CancelOsUpdate { agent: u32 },
     /// Add, change or remove a keypad button (Composer's keypad Properties). `keypad` is the
     /// keypad's proxy (get_item → children). See [`crate::keypad`].
     KeypadButton { keypad: u32, change: crate::keypad::KeypadChange },
@@ -570,6 +579,9 @@ impl Op {
             Op::SendCommand { .. }
                 | Op::RunAction { .. }
                 | Op::ZigbeeControl { .. }
+                | Op::MediaChannel { .. }
+                | Op::MediaScan { .. }
+                | Op::CancelOsUpdate { .. }
                 | Op::SetLogLevel { .. }
                 | Op::ControllerAction { .. }
                 | Op::RemoveDriverFile { .. }
@@ -694,6 +706,9 @@ impl Op {
             }
             agent_op!() => crate::agent_ops::describe(self, p, agents).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.describe(*iddevice),
+            Op::MediaChannel { device, change } => change.describe(&n(*device)),
+            Op::MediaScan { action } => action.describe(),
+            Op::CancelOsUpdate { .. } => "Cancel the OS update waiting to start (untested)".into(),
             Op::KeypadButton { keypad, change } => change.describe(&n(*keypad)),
             Op::InstallDriver { filename, source, bytes } => {
                 format!("Install driver file {filename} ({} KB) from {source}", bytes.len().div_ceil(1024))
@@ -1132,6 +1147,16 @@ impl Op {
             agent_op!() => crate::agent_ops::predict(self, p, agents).unwrap_or(Ok(()))?,
             // Mesh management changes no project data (like SendCommand); just validate it.
             Op::ZigbeeControl { action, .. } => action.validate().map_err(OpError::BadAgentChange)?,
+            // The channels live in the media database, not the project: approvals check the
+            // change against the tuner's list as it is when it's sent.
+            Op::MediaChannel { device, change } => {
+                p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
+                change.validate().map_err(OpError::BadAgentChange)?;
+            }
+            Op::MediaScan { action } => action.validate().map_err(OpError::BadAgentChange)?,
+            Op::CancelOsUpdate { agent } => {
+                p.item(*agent).ok_or(OpError::NoSuchItem(*agent))?;
+            }
             // The buttons live on the keypad, not in the project; approvals check the change
             // against the keypad's buttons as they are now.
             Op::KeypadButton { keypad, change } => {
@@ -1354,6 +1379,11 @@ impl Op {
             Op::RemoveVariable { id } => vec![Call::new("RemoveVariable").num("idvariable", *id)],
             agent_op!() => crate::agent_ops::calls(self).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.calls(*iddevice),
+            // Sent by `Director::channel_change` and `Director::media_scan`, which check them
+            // and wait for Director's events; listed here for what they are.
+            Op::MediaChannel { device, change } => vec![change.call(*device)],
+            Op::MediaScan { action } => vec![action.call()],
+            Op::CancelOsUpdate { agent } => vec![crate::updates::cancel_call(*agent)],
             Op::KeypadButton { keypad, change } => change.calls(*keypad),
             // Sent by the app: the file goes over the web API, then the agent call is async.
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::RemoveDriverFile { .. } => vec![],
@@ -1705,6 +1735,13 @@ impl Op {
         }
         if let (Some(steps), Some((device, event))) = (self.code_steps(), self.code_event()) {
             return run_code_steps(director, device, event, &steps).await;
+        }
+        // Async, answered by events, and checked before they go.
+        match self {
+            Op::MediaChannel { device, change } => return director.channel_change(*device, &mut change.clone()).await,
+            Op::MediaScan { action } => return director.media_scan(action).await,
+            Op::CancelOsUpdate { agent } => return director.cancel_os_update(*agent).await,
+            _ => {}
         }
         // Every location has its own tag; one copied from the template would be shared.
         let fresh = room_template.map(with_fresh_tag);
