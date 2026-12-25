@@ -20,8 +20,11 @@ pub fn device_command(command: &str, params: &[(&str, &str, &str)]) -> String {
 /// Commands that only read: what may be sent without an approval.
 pub fn is_read_command(command: &str) -> bool {
     let c = command.to_ascii_uppercase();
-    // The Timer agent names its list read without the underscore.
-    c.starts_with("GET_") || c.starts_with("IS_") || c == "GETTIMERS"
+    // The Timer agent names its list read without the underscore, the Communication agent its
+    // gateway reads; the Access agent asks for a user's settings with QUERY_.
+    c.starts_with("GET_")
+        || c.starts_with("IS_")
+        || matches!(c.as_str(), "GETTIMERS" | "GETGATEWAYSTATUS" | "GETGATEWAYTLS" | "GETGATEWAYSRTP" | "GETSIPPROXYIP" | "QUERY_CURRENT_SETTINGS")
 }
 
 /// The reason an agent gave for refusing a command, if it did. Agents answer `<success/>`,
@@ -45,6 +48,8 @@ mod tests {
         assert!(is_read_command("GET_AUDIO_MEDIA"));
         assert!(is_read_command("is_muted"));
         assert!(is_read_command("GetTimers"));
+        assert!(is_read_command("getSipProxyIP") && is_read_command("GetGatewayStatus"));
+        assert!(!is_read_command("GatewayChanged") && !is_read_command("QUERY_ACCESS_CODE"));
         assert!(!is_read_command("SELECT_AUDIO_DEVICE"));
         assert!(!is_read_command("SET_VOLUME_LEVEL"));
     }

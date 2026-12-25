@@ -278,8 +278,15 @@ function AddLights({ scene, lights, busy, onCancel, onAdd }: {
 
 const secs = (msv: number) => +(msv / 1000).toFixed(2);
 
+/** The agent's tracking codes, by what they mean. */
+const LEVEL_TRACKING = ["Don't track", "Light is off", "Light is on", "Light is at a level", "Light is at the scene's final level"];
+const COLOR_TRACKING = ["Don't track", "A specific colour", "The scene's final colour"];
+const colorText = (c: LightColor | null | undefined) => (!c ? "" : "kelvin" in c ? ` (${c.kelvin} K)` : ` (hue ${c.hue}, saturation ${c.saturation}%)`);
+
 const optionsText = (o: MemberOptions) =>
-  `Level tracking ${o.level_tracking} at ${o.track_level}%, colour tracking ${o.color_tracking}${o.flash ? ", flashes" : ""}${o.ignore_ramp ? ", ignores ramp" : ""}.`;
+  `Level: ${LEVEL_TRACKING[o.level_tracking] ?? o.level_tracking}${o.level_tracking === 3 ? ` (${o.track_level}%)` : ""}. ` +
+  `Colour: ${COLOR_TRACKING[o.color_tracking] ?? o.color_tracking}${o.color_tracking === 1 ? colorText(o.track_color) : ""}.` +
+  `${o.flash ? " Flashes." : ""}${o.ignore_ramp ? " Ignores ramp." : ""}`;
 
 const LED_ROWS: [string, keyof SceneLeds, keyof SceneLeds][] = [
   ["Top button", "top_active", "top_inactive"], ["Bottom button", "bottom_active", "bottom_inactive"], ["Toggle button", "toggle_active", "toggle_inactive"],
@@ -296,7 +303,10 @@ function SceneSettingsEditor({ scene, scenes, busy, onCancel, onSave }: {
   return (
     <EditorCard icon={<Settings2 size={15} strokeWidth={1.8} />} title={`Settings of “${scene.name}”`} problem={problem} busy={busy} saveLabel="Save"
       onCancel={onCancel} onSave={() => onSave(st)}
-      aside={<label className="ag-check"><input type="checkbox" checked={st.track} onChange={(e) => setSt({ ...st, track: e.target.checked })} />Scene tracking</label>}>
+      aside={<label className="ag-row"><span className="dim small">Active when</span>
+        <select value={st.track ? "any" : "all"} aria-label="Scene is active when" onChange={(e) => setSt({ ...st, track: e.target.value === "any" })}>
+          <option value="any">any light matches</option><option value="all">every light matches</option>
+        </select></label>}>
       <label>Toggles to</label>
       <select value={st.toggle ?? ""} onChange={(e) => setSt({ ...st, toggle: e.target.value === "" ? null : Number(e.target.value) })}>
         <option value="">No toggle scene</option>
@@ -325,11 +335,14 @@ function SceneSettingsEditor({ scene, scenes, busy, onCancel, onSave }: {
   );
 }
 
-/** How the scene treats one light. The tracking codes are the agent's own numbers. */
+/** How the scene treats one light: when it counts as matching the scene (its level and colour),
+ *  and whether it flashes or ignores the ramp. */
 function MemberOptionsEditor({ options, busy, onSave }: { options: MemberOptions; busy: boolean; onSave: (o: MemberOptions) => void }) {
   const [o, setO] = useState<MemberOptions>(options);
   const changed = JSON.stringify(o) !== JSON.stringify(options);
   const num = (v: string, max: number) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+  const color = o.track_color ?? { kelvin: 3000 };
+  const problem = o.level_tracking === 3 && o.track_level < 1 ? "Give the level, 1 to 100%." : null;
   return (
     <div className="ag-card ag-pick">
       <div className="ag-row">
@@ -337,20 +350,32 @@ function MemberOptionsEditor({ options, busy, onSave }: { options: MemberOptions
         <label className="ag-check"><input type="checkbox" checked={o.ignore_ramp} onChange={(e) => setO({ ...o, ignore_ramp: e.target.checked })} />Ignore ramp</label>
       </div>
       <div className="ag-row">
-        <span className="dim small">level tracking</span>
+        <span className="dim small">matches when</span>
         <select value={o.level_tracking} aria-label="Level tracking" onChange={(e) => setO({ ...o, level_tracking: Number(e.target.value) })}>
-          {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+          {LEVEL_TRACKING.map((t, n) => <option key={n} value={n}>{t}</option>)}
         </select>
-        <span className="dim small">at</span>
-        <input className="narrow" type="number" min={0} max={100} value={o.track_level} aria-label="Tracked level (%)" onChange={(e) => setO({ ...o, track_level: num(e.target.value, 100) })} />
-        <span className="dim small">%, colour tracking</span>
-        <select value={o.color_tracking} aria-label="Colour tracking" onChange={(e) => setO({ ...o, color_tracking: Number(e.target.value) })}>
-          {[0, 1, 2].map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
-        <span className="spread" />
-        <button type="button" className="act small primary" disabled={!changed || busy} onClick={() => onSave(o)}>Save options</button>
+        {o.level_tracking === 3 && <><input className="narrow" type="number" min={1} max={100} value={o.track_level} aria-label="Tracked level (%)" onChange={(e) => setO({ ...o, track_level: num(e.target.value, 100) })} /><span className="dim small">%</span></>}
       </div>
-      <span className="dim small">Tracking codes are the agent's own numbers; new lights get level 4 and colour 2.</span>
+      <div className="ag-row">
+        <span className="dim small">colour</span>
+        <select value={o.color_tracking} aria-label="Colour tracking"
+          onChange={(e) => { const n = Number(e.target.value); setO({ ...o, color_tracking: n, track_color: n === 1 ? color : null }); }}>
+          {COLOR_TRACKING.map((t, n) => <option key={n} value={n}>{t}</option>)}
+        </select>
+        {o.color_tracking === 1 && ("kelvin" in color
+          ? <><input className="narrow" type="number" min={1000} max={20000} step={100} value={color.kelvin} aria-label="Tracked colour temperature (K)"
+              onChange={(e) => setO({ ...o, track_color: { kelvin: Math.max(1000, Math.min(20000, Math.round(Number(e.target.value) || 0))) } })} /><span className="dim small">K</span>
+              <button type="button" className="act small" onClick={() => setO({ ...o, track_color: { hue: 0, saturation: 100 } })}>Use a colour</button></>
+          : <><input className="narrow" type="number" min={0} max={359} value={color.hue} aria-label="Tracked hue"
+              onChange={(e) => setO({ ...o, track_color: { ...color, hue: num(e.target.value, 359) } })} />
+              <input className="narrow" type="number" min={0} max={100} value={color.saturation} aria-label="Tracked saturation (%)"
+              onChange={(e) => setO({ ...o, track_color: { ...color, saturation: num(e.target.value, 100) } })} />
+              <button type="button" className="act small" onClick={() => setO({ ...o, track_color: { kelvin: 3000 } })}>Use a white</button></>)}
+        <span className="spread" />
+        {problem && <span className="ag-problem">{problem}</span>}
+        <button type="button" className="act small primary" disabled={!changed || busy || !!problem} onClick={() => onSave(o)}>Save options</button>
+      </div>
+      <span className="dim small">New lights match at the scene's final level and colour.</span>
     </div>
   );
 }

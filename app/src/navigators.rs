@@ -72,7 +72,7 @@ pub fn copy_ops(p: &Project, from: u32, targets: &[u32], lists: &[String], order
                 ops.push(Op::SetRoomVisibility { room: *t, list: copy.list.clone(), device: *device, hidden: *hidden });
             }
             if let (true, Some(devices)) = (order, copy.order) {
-                ops.push(Op::SetRoomMenuOrder { room: *t, list: copy.list, devices });
+                ops.push(Op::SetRoomMenuOrder { room: *t, list: copy.list, devices, hidden: vec![] });
             }
         }
     }
@@ -176,18 +176,73 @@ fn button_agent(p: &Project) -> Option<(u32, String)> {
     p.items.values().find(|i| i.driver.as_deref().is_some_and(navigator::is_button_agent)).map(|i| (i.id, i.name.clone()))
 }
 
-/// The Custom Buttons agent: its id, the menus openComposer can read (none yet: how the agent
-/// stores them hasn't been captured) and its stored data as Director keeps it, plus the limits.
+/// The Custom Buttons agent: its id, its menus as it lists them (each button with its Press and
+/// Release event for programming) and the limits.
 pub async fn custom_buttons(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
     let p = &snap.project;
-    let limits = json!({ "menus": MAX_MENUS, "buttons": MAX_BUTTONS });
+    let limits = json!({ "menus": MAX_MENUS, "buttons": MAX_BUTTONS, "name": navigator::MAX_NAME });
     let Some((id, name)) = button_agent(p) else {
-        return Ok(json!({ "agent": null, "menus": [], "readable": false, "stored": null, "limits": limits }));
+        return Ok(json!({ "agent": null, "menus": [], "readable": false, "limits": limits }));
     };
-    let stored = s.director.item_state(id).await?;
-    Ok(json!({ "agent": { "id": id, "name": name }, "menus": [], "readable": false, "stored": stored, "limits": limits }))
+    let Ok(reply) = s.director.agent_read(id, "GET_ALL_SCREENS", &[]).await else {
+        return Ok(json!({ "agent": { "id": id, "name": name }, "menus": [], "readable": false, "limits": limits }));
+    };
+    let menus: Vec<Value> = navigator::parse_screens(&reply)
+        .iter()
+        .map(|sc| {
+            let m = sc.menu();
+            let buttons: Vec<Value> = sc.buttons.iter().map(|b| json!({ "id": b.id, "name": b.name, "slot": b.title, "press_event": b.id, "release_event": b.id + 1 })).collect();
+            json!({ "room": m.room, "name": m.name, "buttons": m.buttons, "place": sc.id, "events": buttons,
+                "room_name": m.room.map(|r| p.name_of(r)) })
+        })
+        .collect();
+    Ok(json!({ "agent": { "id": id, "name": name }, "menus": menus, "readable": true, "limits": limits }))
+}
+
+/// Fills in the Custom Buttons ops' menus from what the agent lists, in batch order: where a
+/// new menu goes and its button ids, and what a changed or removed one is now.
+pub async fn resolve_button_menus(d: &c4::Director, ops: &mut [Op]) -> Result<(), String> {
+    let mut lists: std::collections::BTreeMap<u32, Vec<navigator::Screen>> = Default::default();
+    for op in ops.iter_mut() {
+        let agent = match op {
+            Op::AddButtonMenu { agent, .. } | Op::ModifyButtonMenu { agent, .. } | Op::RemoveButtonMenu { agent, .. } => *agent,
+            _ => continue,
+        };
+        if !lists.contains_key(&agent) {
+            let Ok(reply) = d.agent_read(agent, "GET_ALL_SCREENS", &[]).await else { continue };
+            lists.insert(agent, navigator::parse_screens(&reply));
+        }
+        let screens = lists.get_mut(&agent).expect("read above");
+        let find = |screens: &[navigator::Screen], room: Option<u32>, name: &str| {
+            screens.iter().find(|s| s.is(room, name)).cloned().ok_or_else(|| {
+                let at = room.map_or_else(|| "for every room".to_string(), |r| format!("in room #{r}"));
+                format!("there is no Custom Buttons menu “{}” {at}; custom_buttons lists them", name.trim())
+            })
+        };
+        match op {
+            Op::AddButtonMenu { menu, screen, .. } => {
+                let s = navigator::new_screen(screens, menu)?;
+                screens.push(s.clone());
+                *screen = Some(s);
+            }
+            Op::ModifyButtonMenu { room, name, menu, screens: pair, .. } => {
+                let was = find(screens, *room, name)?;
+                let now = navigator::edited_screen(screens, &was, menu)?;
+                screens.retain(|s| *s != was);
+                screens.push(now.clone());
+                *pair = Some((was, now));
+            }
+            Op::RemoveButtonMenu { room, name, was, .. } => {
+                let s = find(screens, *room, name)?;
+                screens.retain(|x| *x != s);
+                *was = Some(s);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
