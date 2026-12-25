@@ -189,6 +189,53 @@ export interface DriverTab {
   url: string;
 }
 
+/** A driver from Open C4 Drivers: where its code, issues and releases are. */
+export interface RegistryLinks {
+  id: string;
+  name: string;
+  owner: string;
+  tag: string;
+  repo_url: string | null;
+  issues_url: string | null;
+  releases_url: string | null;
+}
+
+/** An installed driver's own documentation (`driver_docs`). HTML and Markdown are as the driver
+ *  wrote them: sanitise before showing. */
+export interface DriverDocs {
+  device: number;
+  name: string;
+  driver: string;
+  documentation: {
+    path: string;
+    /** A PDF has no `content`: it comes in `pdf`. */
+    format: "html" | "markdown" | "text" | "pdf";
+    from_rtf: boolean;
+    content: string;
+    /** Pictures by their path in the package, as data URLs. */
+    images?: Record<string, string>;
+    /** A PDF page, base64. */
+    pdf?: string;
+  } | null;
+  registry?: RegistryLinks;
+  hint?: string;
+}
+
+export interface LuaLine {
+  seq: number;
+  /** Director's timestamp (seconds since 1970), 0 when it gave none. */
+  time: number;
+  text: string;
+  new: boolean;
+}
+
+export interface LuaOutput {
+  iddevice: number;
+  last_seq: number;
+  lines: LuaLine[];
+  hint?: string;
+}
+
 export interface AppStatus {
   version: string;
   config: Config;

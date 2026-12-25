@@ -17,6 +17,7 @@ pub mod dialect;
 pub mod diff;
 pub mod director;
 pub mod driver_update;
+pub mod driver_docs;
 pub mod driver_updates;
 pub mod drivers;
 pub mod keypad;
