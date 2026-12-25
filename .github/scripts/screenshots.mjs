@@ -97,8 +97,15 @@ for (const scheme of ["light", "dark"]) {
     made.push(`${name}-${scheme}.png`);
     return framed;
   };
-  // The connect screen, then into the fixture project.
-  await page.getByRole("button", { name: /^Open$/ }).first().waitFor({ timeout: 30_000 });
+  // The connect screen: pick "On your network", wait for the found controllers, then open
+  // the fixture project. A failure here leaves a picture of where it got stuck.
+  try {
+    await page.getByRole("button", { name: /On your network/ }).first().click({ timeout: 30_000 });
+    await page.getByRole("button", { name: /^Open$/ }).first().waitFor({ timeout: 30_000 });
+  } catch (e) {
+    await page.screenshot({ path: join(out, `stuck-${scheme}.png`) });
+    throw e;
+  }
   await settle(page);
   await save("connect");
   await page.getByRole("button", { name: /^Open$/ }).first().click();

@@ -50,6 +50,7 @@ jobs:
         with:
           name: screenshots
           path: shots/*.png
+        if: always()
       - name: Attach to the release
         if: inputs.tag
         env:
