@@ -5,7 +5,7 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type { ConnectionRow,
+import type { ConnectionRow, DriverDocs, LuaLine,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
@@ -872,6 +872,52 @@ function codeEdit(op: CodeOp, base: Map<string, CodeLineView[]> = project.progra
   return { owner: op.device, event: op.event, lines };
 }
 
+// ---- driver documentation and Lua output ------------------------------------------------------
+
+const DOC_PICTURE = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="120"><rect width="360" height="120" rx="10" fill="#1f2937"/><rect x="24" y="30" width="120" height="60" rx="6" fill="#374151"/><text x="84" y="65" fill="#e5e7eb" font-family="sans-serif" font-size="13" text-anchor="middle">TV</text><path d="M150 60h60" stroke="#60a5fa" stroke-width="3"/><rect x="216" y="30" width="120" height="60" rx="6" fill="#374151"/><text x="276" y="65" fill="#e5e7eb" font-family="sans-serif" font-size="13" text-anchor="middle">Controller</text></svg>')}`;
+
+function driverDocs(id: number): DriverDocs {
+  let it = item(id);
+  if (it.kind === "proxy" && it.parent != null) it = item(it.parent);
+  const base = { device: it.id, name: it.name, driver: it.driver ?? "" };
+  if (it.id === 20) return { ...base, documentation: { path: "www/documentation.html", format: "html", from_rtf: false, images: { "www/images/wiring.svg": DOC_PICTURE },
+    content: `<h1>Sony BRAVIA IP</h1><p>Controls Sony BRAVIA TVs over the network (IP Control must be on in the TV's settings).</p>
+<h2>Setup</h2><ol><li>On the TV: Settings → Network → Home Network → IP Control → Authentication: <b>Normal and Pre-Shared Key</b>.</li><li>Enter the same key in <b>PIN Code</b>.</li><li>Set <b>IP Address</b>, or identify the TV by SDDP.</li></ol>
+<img src="images/wiring.svg" alt="Wiring"><h2>Properties</h2><table><tr><th>Property</th><th>What it does</th></tr><tr><td>Power On Delay (ms)</td><td>Time the TV needs after power on before it takes commands.</td></tr><tr><td>Debug Mode</td><td>Print shows the driver's messages in the Lua tab.</td></tr></table>
+<p>More at <a href="https://pro-bravia.sony.net/develop/integrate/ip-control/">Sony's IP control guide</a>.</p><script>alert("not run")</script>` } };
+  if (it.id === 22) return { ...base,
+    registry: { id: "denon_avr_x3800h", name: "Denon AVR-X3800H", owner: "openc4drivers", tag: "v1.4.0", repo_url: "https://github.com/openc4drivers/denon-avr", issues_url: "https://github.com/openc4drivers/denon-avr/issues", releases_url: "https://github.com/openc4drivers/denon-avr/releases" },
+    documentation: { path: "README.md", format: "markdown", from_rtf: false, content: "# Denon AVR (Open C4 Drivers)\n\nIP control for 2020 and later Denon receivers.\n\n## Setup\n\n1. Give the receiver a fixed address.\n2. Identify it, or type the address in **IP Address**.\n\n## Known issues\n\n- Zone 3 volume isn't reported back yet.\n\nFound a problem? Open an issue on GitHub." } };
+  return { ...base, documentation: null, hint: `${it.driver} has no documentation in it.` };
+}
+
+const luaLines = new Map<number, LuaLine[]>();
+let luaSeq = 0;
+function luaPush(device: number, text: string) {
+  const l = luaLines.get(device) ?? [];
+  l.push({ seq: ++luaSeq, time: Math.floor(Date.now() / 1000), text, new: true });
+  luaLines.set(device, l.slice(-500));
+}
+luaPush(20, "Sony BRAVIA IP 2024.11.02 initialised");
+luaPush(20, "--> POST http://192.168.1.41/sony/system getPowerStatus");
+luaPush(20, "<-- 200 {\"result\":[{\"status\":\"active\"}],\"id\":3}");
+
+function luaOutput(device: number, after?: number) {
+  // The Sony prints now and then while its Debug Mode is on, as a real driver polling would.
+  const dbg = project.items.get(20)?.properties["Debug Mode"];
+  if (device === 20 && dbg && dbg !== "Off" && Math.random() < 0.35) luaPush(20, `--> POST http://192.168.1.41/sony/audio getVolumeInformation (${new Date().toLocaleTimeString()})`);
+  const all = luaLines.get(device) ?? [];
+  const lines = after == null ? all : all.filter((l) => l.seq > after);
+  return { iddevice: device, waited_seconds: 0, new_lines: 0, last_seq: luaSeq, lines,
+    ...(all.length ? {} : { hint: "Nothing printed since openComposer connected. Most drivers only print with their Debug Mode on." }) };
+}
+
+/** What `print(...)` calls in typed Lua would print (string literals only). */
+function runMockLua(device: number, code: string) {
+  const prints = [...code.matchAll(/print\s*\(\s*(["'])(.*?)\1/g)].map((m) => m[2]);
+  for (const p of prints.length ? prints : ["(ran)"]) luaPush(device, p);
+}
+
 // ---- device control (send_command / device_state) ---------------------------------------------
 
 /** The device whose variables a command changes: a proxy's parent, otherwise itself. */
@@ -1710,6 +1756,12 @@ async function act(name: string, a: Args): Promise<unknown> {
       const wanted = (a.filenames as string[] | undefined) ?? [...new Set([...project.items.values()].flatMap((i) => (i.driver ? [i.driver] : [])))];
       return { icons: Object.fromEntries(wanted.flatMap((f) => { const i = mockIcon(f); return i ? [[f, i]] : []; })) };
     }
+    case "driver_docs":
+      await sleep(250);
+      return driverDocs(Number(a.device));
+    case "lua_output":
+      await sleep(60);
+      return luaOutput(Number(a.iddevice), a.after == null ? undefined : Number(a.after));
     case "driver_tabs": {
       await sleep(150);
       const id = Number(a.device);
@@ -1777,8 +1829,18 @@ async function act(name: string, a: Args): Promise<unknown> {
       if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to control devices`;
       const id = Number(a.device);
       item(id);
+      const params = (a.params as CommandParam[] | undefined) ?? [];
+      if (String(a.command).toUpperCase() === "LUA_COMMANDS") {
+        // Lua asks on an Approve Director even from the app's own console; Auto and Bypass run it.
+        const code = params.find((p) => p.name.toUpperCase() === "COMMANDS")?.value ?? "";
+        const r = await propose([{ op: "send_command", device: id, command: "LUA_COMMANDS", params }], "Run Lua in the driver", "You (openComposer)", `Run Lua in “${item(id).name}”: ${code}`, undefined, d.mode === "approve");
+        if (r.status !== "applied") return r;
+        runMockLua(id, code);
+        log("You (openComposer)", "send_command", `LUA_COMMANDS → #${id}`);
+        return { status: "sent", reply: [], approval_id: r.approval_id };
+      }
       await sleep(160);
-      const reply = command(id, String(a.command), (a.params as CommandParam[] | undefined) ?? []);
+      const reply = command(id, String(a.command), params);
       log("You (openComposer)", "send_command", `${a.command} → #${id}`);
       return { status: "sent", reply };
     }

@@ -2,7 +2,7 @@ import type {
   BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
-  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
+  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
   ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -174,6 +174,15 @@ export const api = {
   driverIcons: (filenames?: string[]) => action<{ icons: Record<string, string> }>("driver_icons", { filenames }),
   /** The driver's own web pages (its `<tabs>`), as URLs openComposer serves. */
   driverTabs: (device: number) => action<{ tabs: DriverTab[] }>("driver_tabs", { device }),
+  /** The installed driver's own documentation, with its pictures, and its GitHub pages when it
+   *  comes from Open C4 Drivers. */
+  driverDocs: (device: number) => action<DriverDocs>("driver_docs", { device, images: true }),
+  /** What the driver printed since openComposer connected; with `after`, only newer lines. */
+  luaOutput: (iddevice: number, after?: number) => action<LuaOutput>("lua_output", { iddevice, after }),
+  /** Run Lua in the driver (LUA_COMMANDS). On an Approve Director it waits for its approval card,
+   *  even from here; resolves with the outcome when it was declined or expired. */
+  runLua: (device: number, code: string) =>
+    action<{ status: "sent"; reply: string[] } | Outcome>("send_command", { device, command: "LUA_COMMANDS", params: [{ name: "COMMANDS", type: "STRING", value: code }] }),
   /** What Composer's own editor for a built-in agent shows (Scheduler, Advanced Lighting…). */
   agentView: (id: number) => action<AgentView>("agent_view", { id }),
   /** What a room's navigators show and hide, menu by menu (from the project). */

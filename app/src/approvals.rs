@@ -186,13 +186,39 @@ pub fn redact(mut d: Diff) -> Diff {
 pub const UI_SOURCE: &str = "You (openComposer)";
 
 pub async fn propose(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
-    propose_with(app, director, ops, reason, source, None, false).await
+    propose_with(app, director, ops, reason, source, None, Ask::Normal).await
 }
 
 /// [`propose`], but always shown as a card, even on an auto-apply Director: for a batch
 /// worked out by openComposer (a scene import) rather than one the user or agent wrote out.
 pub async fn propose_reviewed(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
-    propose_with(app, director, ops, reason, source, None, true).await
+    propose_with(app, director, ops, reason, source, None, Ask::Always).await
+}
+
+/// [`propose`], but on an Approve Director the user's own click gets a card too: for running
+/// code in a driver (Lua), which can do anything there. Auto and Bypass apply it at once.
+pub async fn propose_guarded(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
+    propose_with(app, director, ops, reason, source, None, Ask::EvenFromUi).await
+}
+
+/// When a batch skips its card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ask {
+    /// Card for an assistant on an Approve Director; none for the user's own clicks.
+    Normal,
+    /// Card on Approve and Auto, whoever asked (an undo, a driver swap, a scene import).
+    Always,
+    /// Card on Approve, whoever asked; none on Auto.
+    EvenFromUi,
+}
+
+/// Whether a batch applies without a card. Bypass never asks: nobody is watching it.
+fn skips_card(mode: &AccessMode, from_ui: bool, ask: Ask) -> bool {
+    match mode {
+        AccessMode::Bypass => true,
+        AccessMode::Auto => ask != Ask::Always,
+        AccessMode::Approve | AccessMode::ReadOnly => from_ui && ask == Ask::Normal,
+    }
 }
 
 /// Propose the undo of an applied change: the ops that take the project back, approved like
@@ -231,7 +257,7 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
     if let Some(r) = reason {
         why = format!("{why}. {r}");
     }
-    let r = propose_with(app, Some(&a.director_id), plan.ops, Some(why), source, Some(id.to_string()), true).await?;
+    let r = propose_with(app, Some(&a.director_id), plan.ops, Some(why), source, Some(id.to_string()), Ask::Always).await?;
     if r.status == Status::Applied {
         app.approvals.update(app, id, |a| {
             if let Some(u) = a.undo.as_mut() {
@@ -249,8 +275,7 @@ async fn propose_with(
     reason: Option<String>,
     source: &str,
     undo_of: Option<String>,
-    // Show a card even on an auto-apply Director (an undo, a scene import).
-    always_ask: bool,
+    ask: Ask,
 ) -> AppResult<Approval> {
     if ops.is_empty() {
         return Err(AppError::Other("no changes were given".into()));
@@ -353,12 +378,10 @@ async fn propose_with(
     app.approvals.all.lock().unwrap().push(approval.clone());
 
     // The user's own UI actions apply straight away, as a trusted ("auto") Director does; an
-    // agent's change waits for its approval card — the card is there to review what an agent
-    // proposed, not what the user did themselves. The `always_ask` batches (an undo, a driver
-    // swap, a scene import) still show a card first so their diff can be checked, whoever asked,
-    // except on a Bypass Director, which nobody is watching.
+    // agent's change waits for its approval card: the card is there to review what an agent
+    // proposed, not what the user did themselves. See `Ask` for the batches that ask anyway.
     let from_ui = source == UI_SOURCE;
-    let (approved, note) = if saved.mode == AccessMode::Bypass || ((saved.mode == AccessMode::Auto || from_ui) && !always_ask) {
+    let (approved, note) = if skips_card(&saved.mode, from_ui, ask) {
         if saved.mode == AccessMode::Bypass {
             tracing::info!(target: "opencomposer::activity", director = %saved.name, %source, "bypass: applying without approval: {:?}", approval.descriptions);
         }
@@ -1044,6 +1067,27 @@ mod tests {
     use c4::director::{Catalog, ConnectionDef, DeviceInfo};
     use c4::model::{Item, ItemKind, Project};
     use serde_json::json;
+
+    #[test]
+    fn who_gets_a_card() {
+        use AccessMode::*;
+        // (mode, from the UI, ask) → applies without a card
+        let cases = [
+            (Approve, false, Ask::Normal, false),
+            (Approve, true, Ask::Normal, true),
+            (Approve, true, Ask::EvenFromUi, false),
+            (Approve, false, Ask::EvenFromUi, false),
+            (Approve, true, Ask::Always, false),
+            (Auto, false, Ask::Normal, true),
+            (Auto, false, Ask::EvenFromUi, true),
+            (Auto, true, Ask::Always, false),
+            (Bypass, false, Ask::Always, true),
+            (Bypass, false, Ask::EvenFromUi, true),
+        ];
+        for (mode, ui, ask, skip) in cases {
+            assert_eq!(skips_card(&mode, ui, ask), skip, "{mode:?} ui={ui} {ask:?}");
+        }
+    }
 
     #[test]
     fn programming_checks_the_runtime_event_on_its_owner() {

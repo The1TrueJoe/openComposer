@@ -630,6 +630,7 @@ dependencies = [
  "reqwest",
  "roxmltree",
  "rsa 0.9.10",
+ "rtf-parser",
  "russh",
  "rustls",
  "schemars 1.2.3",
@@ -4689,6 +4690,15 @@ dependencies = [
  "signature 3.0.0",
  "spki 0.8.1",
  "zeroize",
+]
+
+[[package]]
+name = "rtf-parser"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "024f9813c86273865f43e521807c9d1d3352297067884764374ebc81cfbc5c95"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

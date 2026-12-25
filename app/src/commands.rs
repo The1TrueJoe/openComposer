@@ -316,6 +316,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "send_command" => actions::send_command(app, req(a)?, UI_SOURCE).await,
         "device_state" => actions::device_state(app, req(a)?).await,
         "driver_tabs" => actions::driver_tabs(app, req(a)?).await,
+        "driver_docs" => actions::driver_docs(app, req(a)?).await,
         "agent_view" => actions::agent_view(app, req(a)?).await,
         "room_navigator" => actions::room_navigator(app, req(a)?).await,
         "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,

@@ -11,6 +11,12 @@ What changed in each openComposer release. Every release gets a section here bef
 - A new Bypass access mode applies every change without an approval, including undo, driver swaps and scene imports, for unattended automation. Every tool call and change is logged.
 - Settings > Automation server exports the certificate and key for the server.
 
+### Drivers
+- A device's new Documentation tab shows its driver's own documentation, read from the driver file (HTML, Markdown or RTF, with its pictures). For a driver from Open C4 Drivers it links the driver's code, issues page and releases.
+- A device's new Lua tab follows what its driver prints, live, with filter, pause, clear and copy, a switch for the driver's Debug Mode, and a console that runs Lua in the driver.
+- Running Lua now needs your approval on a controller in Approve mode, from the Lua tab or an assistant alike. Auto and Bypass run it at once. Other device commands still go straight through.
+- Assistants can read a driver's documentation with the new driver_docs tool, follow Lua output with `after`, and get each Open C4 Drivers result's repository, issues and releases links. They are told to look in Open C4 Drivers first, then Control4's database, and otherwise help write a driver, and where the DriverWorks documentation is.
+
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
 

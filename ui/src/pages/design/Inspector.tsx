@@ -14,6 +14,7 @@ import { CameraPanel, isCamera } from "./CameraPanel";
 import { Connections } from "./Connections";
 import { RoomNavigatorTab } from "./RoomNavigator";
 import { AgentPanel, type NativeAgentView } from "./agents/AgentPanel";
+import { DocsTab, LuaTab } from "./DriverDev";
 
 export interface ItemActions {
   rename: (id: number, name: string) => void;
@@ -32,6 +33,8 @@ const TABS: { id: InspectorTab; label: string }[] = [
   { id: "network", label: "Network" },
   { id: "variables", label: "Variables" },
   { id: "events", label: "Events" },
+  { id: "documentation", label: "Documentation" },
+  { id: "lua", label: "Lua" },
 ];
 
 /** Only the tabs that mean something for this item: a room with no properties, or a driver with
@@ -44,6 +47,9 @@ function tabsOf(d: ItemDetail): Record<InspectorTab, boolean> {
     network: d.network.length > 0 || d.network_connections.length > 0 || !!d.device?.search_type,
     variables: true,
     events: true,
+    // The driver's own docs and Lua: devices only (a proxy's driver is Control4's built-in one).
+    documentation: d.kind === "device" && !!d.driver,
+    lua: d.kind === "device" && !!d.driver,
   };
 }
 
@@ -181,7 +187,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
               }
             }} />
       {/* An agent's own tab lays out its table and detail itself, like a web tab or Connections. */}
-      <div className={cx("panel-body", ((agentOn && hasNative) || webTab || shown === "connections") && "fill")}>
+      <div className={cx("panel-body", ((agentOn && hasNative) || webTab || shown === "connections" || shown === "lua") && "fill")}>
         {agentOn && nv && <AgentPanel v={nv} shell={shell} onSelect={onSelect} reload={native.reload} />}
         {agentOn && !nv && nativeError && <Failure error={nativeError} retry={native.reload} />}
         {!webTab && !(agentOn && hasNative) && shown === "properties" && <Properties d={d} shell={shell} reload={item.reload} />}
@@ -190,6 +196,8 @@ export function Inspector({ id, shell, onSelect, actions }: {
         {!webTab && !(agentOn && hasNative) && shown === "network" && <Network d={d} shell={shell} />}
         {!webTab && !(agentOn && hasNative) && shown === "variables" && <Variables d={d} />}
         {!webTab && !(agentOn && hasNative) && shown === "events" && <Events d={d} shell={shell} />}
+        {!webTab && !(agentOn && hasNative) && shown === "documentation" && <DocsTab key={d.id} d={d} />}
+        {!webTab && !(agentOn && hasNative) && shown === "lua" && <LuaTab key={d.id} d={d} shell={shell} />}
         {webTabs.filter((t) => visited.includes(t.name)).map((t) => (
           <WebTab key={`${d.id}:${t.name}`} name={t.name} url={t.url} shown={webTab === t.name} />
         ))}

@@ -554,6 +554,11 @@ impl Op {
                 }
             }
             Op::RunAction { device, command } => format!("Run action “{command}” on {}", n(*device)),
+            // Lua is shown whole: the card is where the code gets read before it runs.
+            Op::SendCommand { device, command, params } if command.trim().eq_ignore_ascii_case("LUA_COMMANDS") => {
+                let code = params.iter().find(|p| p.name.eq_ignore_ascii_case("COMMANDS")).map(|p| p.value.as_str()).unwrap_or("");
+                format!("Run Lua in {}: {code}", n(*device))
+            }
             Op::SendCommand { device, command, params } => {
                 let ps: Vec<String> = params.iter().map(|p| format!("{}={}", p.name, p.value)).collect();
                 let ps = if ps.is_empty() { String::new() } else { format!(" ({})", ps.join(", ")) };

@@ -77,10 +77,35 @@ pub struct RegistryDriver {
     pub retired: bool,
 }
 
+/// A driver's GitHub pages: where to read its code, report a problem and get a release.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GithubLinks {
+    pub repo_url: String,
+    pub issues_url: String,
+    pub releases_url: String,
+}
+
+impl GithubLinks {
+    /// From `owner/repo`; `None` for anything else, so a listing can't point at another site.
+    pub fn of(repo: &str) -> Option<Self> {
+        let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+        let (owner, name) = repo.trim().split_once('/')?;
+        if !ok(owner) || !ok(name) {
+            return None;
+        }
+        let base = format!("https://github.com/{owner}/{name}");
+        Some(Self { issues_url: format!("{base}/issues"), releases_url: format!("{base}/releases"), repo_url: base })
+    }
+}
+
 impl RegistryDriver {
     /// The driver's GitHub repository page, when it has one.
     pub fn repo_url(&self) -> Option<String> {
-        (!self.repo.is_empty()).then(|| format!("https://github.com/{}", self.repo))
+        self.links().map(|l| l.repo_url)
+    }
+
+    pub fn links(&self) -> Option<GithubLinks> {
+        GithubLinks::of(&self.repo)
     }
 
     fn matches(&self, needle: &str) -> bool {
@@ -119,13 +144,7 @@ pub struct RegistrySearch {
 /// here (every whitespace-separated word must appear in the name, maker, model, file, repo,
 /// description, a category or a proxy). An empty query returns the first `rows` drivers.
 pub async fn search(http: &reqwest::Client, text: &str, rows: u32) -> Result<RegistrySearch, RegistryError> {
-    let all: Vec<RegistryDriver> = http
-        .get(format!("{BASE}/search.json"))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let all = catalog(http).await?;
     let needle = text.trim();
     let mut hits: Vec<RegistryDriver> =
         if needle.is_empty() { all } else { all.into_iter().filter(|d| d.matches(needle)).collect() };
@@ -134,6 +153,17 @@ pub async fn search(http: &reqwest::Client, text: &str, rows: u32) -> Result<Reg
     let total = hits.len();
     hits.truncate(rows.clamp(1, 100) as usize);
     Ok(RegistrySearch { total, drivers: hits })
+}
+
+/// Every driver the registry lists (`search.json`).
+async fn catalog(http: &reqwest::Client) -> Result<Vec<RegistryDriver>, RegistryError> {
+    Ok(http.get(format!("{BASE}/search.json")).send().await?.error_for_status()?.json().await?)
+}
+
+/// The registry's listing for a driver file name (any case), to tell an installed driver that
+/// came from the registry from one that didn't.
+pub async fn by_filename(http: &reqwest::Client, filename: &str) -> Result<Option<RegistryDriver>, RegistryError> {
+    Ok(catalog(http).await?.into_iter().find(|d| !d.filename.is_empty() && d.filename.eq_ignore_ascii_case(filename)))
 }
 
 /// One published version of a registry driver.
@@ -189,7 +219,11 @@ pub struct RegistryDetail {
 
 impl RegistryDetail {
     pub fn repo_url(&self) -> Option<String> {
-        (!self.repo.is_empty()).then(|| format!("https://github.com/{}", self.repo))
+        self.links().map(|l| l.repo_url)
+    }
+
+    pub fn links(&self) -> Option<GithubLinks> {
+        GithubLinks::of(&self.repo)
     }
 
     /// The version to install by default: the newest `stable`-channel release if any, else the
@@ -260,6 +294,16 @@ mod tests {
         assert!(d.matches("airgradient"));
         assert!(d.matches("air quality sensors")); // name word + category word
         assert!(!d.matches("lutron"));
+    }
+
+    #[test]
+    fn github_links_only_for_owner_repo() {
+        let l = GithubLinks::of("openc4drivers/example").unwrap();
+        assert_eq!(l.issues_url, "https://github.com/openc4drivers/example/issues");
+        assert_eq!(l.releases_url, "https://github.com/openc4drivers/example/releases");
+        for bad in ["", "noslash", "a/b/c", "../x", "a/..", "evil.com/x?y", "a b/c"] {
+            assert!(GithubLinks::of(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]
