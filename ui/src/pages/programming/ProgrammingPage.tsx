@@ -7,11 +7,12 @@
  *
  *  Lines inside a new If go in once Director has given it an id, so an If and its contents are
  *  two approvals. A line is changed in place (`edit_code`), and lines are copied and pasted
- *  into any event (`copy_code`). */
+ *  into any event (`copy_code`). An If's test takes AND/OR parts (`add_condition_part`): the
+ *  next conditional picked in Actions joins it. */
 
-import { ArrowLeft, ClipboardPaste, Copy, Info, Lock, Search, Trash2, X, Zap } from "lucide-react";
+import { ArrowLeft, ClipboardPaste, Copy, GitMerge, Info, Lock, Search, Trash2, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errText, type CodeLineView, type CommandParam, type EditedLine, type Op, type ProgrammingEvent, type ShortItem, type TreeNode } from "../../api";
+import { api, errText, type CodeLineView, type CodePart, type CommandParam, type EditedLine, type Joiner, type Op, type ProgrammingEvent, type ShortItem, type TreeNode } from "../../api";
 import { Tabs } from "../../components/controls";
 import { CodeRow } from "../../components/DiffView";
 import { Tip } from "../../components/Dialogs";
@@ -62,7 +63,10 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
   // A command's parameters, or another line's values, being asked for: to add a line at `slot`,
   // or with `edit`, to change that line in place.
   const [asking, setAsking] = useState<{ a: Available; slot: Slot; edit?: CodeLineView; initial?: CommandParam[] } | null>(null);
-  const [askingLine, setAskingLine] = useState<{ d: Draft; slot: Slot; edit?: CodeLineView; init?: LineInit } | null>(null);
+  // With `part`, the test is joined on to the If being given an AND/OR.
+  const [askingLine, setAskingLine] = useState<{ d: Draft; slot: Slot; edit?: CodeLineView; init?: LineInit; part?: boolean } | null>(null);
+  // The If taking a new AND/OR part: the next conditional picked in Actions joins its test.
+  const [joining, setJoining] = useState<{ id: number; operator: Joiner } | null>(null);
   // Why the last thing picked couldn't go where it was meant to.
   const [note, setNote] = useState<string | null>(null);
   const [clip, setClip] = useState<Clip | null>(memory.clip);
@@ -76,7 +80,7 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
   }, []);
   // A different event: nothing selected in it, new lines at its end.
   const evKey = ev ? `${ev.owner}:${ev.event}` : "";
-  useEffect(() => { setLine(null); setPlace({ parent: 0, before: 0 }); setNote(null); }, [evKey]);
+  useEffect(() => { setLine(null); setPlace({ parent: 0, before: 0 }); setNote(null); setJoining(null); }, [evKey]);
 
   // Clicking an event elsewhere (Design › Events) lands here with it open. Each click is a new
   // object, so the same event clicked twice is still honoured; one already applied isn't
@@ -131,9 +135,41 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
     const o = await shell.propose([{ op: "edit_code", device: ev.owner, event: ev.event, id: l.id, line: spec }], `Change “${l.text}” in ${ownerName} › ${opened.name}`);
     if (o?.status === "applied") setNote(null);
   };
-  /** The dialog's answer: an edit, or a new line at `s`. */
-  const answered = (x: { d: Draft; slot: Slot; edit?: CodeLineView }, spec: LineSpec) => {
-    if (x.edit && spec.op !== "add_else") void commitEdit(x.edit, spec as EditedLine);
+  /** A test joined on to the If being given an AND/OR. */
+  const commitPart = async (spec: LineSpec) => {
+    if (!joining || !ev || !opened || spec.op !== "add_conditional") return;
+    const l = lines.find((x) => x.id === joining.id);
+    if (!l) { setJoining(null); return; }
+    const op: Op = { op: "add_condition_part", device: ev.owner, event: ev.event, id: l.id, before: 0, operator: joining.operator, condition: spec.condition };
+    const o = await shell.propose([op], `Add ${joining.operator.toUpperCase()} to “${l.text}” in ${ownerName} › ${opened.name}`);
+    if (o?.status === "applied") { setJoining(null); setNote(null); }
+  };
+  /** Flip, change or take out AND/OR part `part` of the If on row `i`. */
+  const onPart = async (i: number, part: CodePart, what: "flip" | "edit" | "remove") => {
+    const l = lines[i];
+    if (!l || !ev || !opened || !writable) return;
+    const at = `in “${l.text}” in ${ownerName} › ${opened.name}`;
+    if (what === "flip") {
+      const to: Joiner = part.operator === "or" ? "and" : "or";
+      await shell.propose([{ op: "edit_code", device: ev.owner, event: ev.event, id: part.id, line: { op: "operator", operator: to } }],
+        `Make ${part.text} ${to.toUpperCase()} ${at}`);
+    } else if (what === "remove") {
+      await shell.propose([{ op: "remove_condition_part", device: ev.owner, event: ev.event, id: part.id }], `Take ${part.kind === 6 ? `${part.text} and its test` : `“${part.text}”`} out ${at}`);
+    } else {
+      // The test as a line of its own, to reuse the If dialog.
+      const test: CodeLineView = { ...l, id: part.id, kind: 2, role: "if", text: part.text, target: part.target, condition: part.condition ?? null, parts: undefined, head: null };
+      try {
+        const e = await editDraft(test);
+        if (e.kind === "line") setAskingLine({ d: e.d, slot, edit: test, init: e.init });
+      } catch (err) {
+        setNote(typeof err === "string" ? err : errText(err));
+      }
+    }
+  };
+  /** The dialog's answer: an edit, a test for an AND/OR, or a new line at `s`. */
+  const answered = (x: { d: Draft; slot: Slot; edit?: CodeLineView; part?: boolean }, spec: LineSpec) => {
+    if (x.part) void commitPart(spec);
+    else if (x.edit && spec.op !== "add_else") void commitEdit(x.edit, spec as EditedLine);
     else void commitLine(spec, x.slot, draftLabel(x.d));
   };
   const edit = async (i: number) => {
@@ -151,6 +187,15 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
   };
   const add = (d: Draft, at: Slot = slot) => {
     if (!writable || !ev) return;
+    if (joining && (d.kind === "test" || d.kind === "var-test")) {
+      setNote(null);
+      const spec = ready(d);
+      if (spec) void commitPart(spec);
+      else setAskingLine({ d, slot: at, part: true });
+      return;
+    }
+    // Anything else is a line of its own: the AND/OR is dropped.
+    setJoining(null);
     let s = at;
     if (d.kind === "else" && slotProblem(lines, s, "else")) {
       // Not where an Else can go: the selected If (or the one just above the marker) takes it.
@@ -211,7 +256,6 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
     let k = i;
     // An Else goes with its If: copy the If (the line above it at its depth).
     if (roleOf(lines[k]) === "else") { k--; while (k > 0 && lines[k].depth > lines[i].depth) k--; }
-    if (roleOf(lines[k]) === "operator") { setNote("That's an AND/OR part of a test; copy or change it in Composer."); return; }
     const n = nestedUnder(lines, k);
     setClip({ from: ev, ids: [lines[k].id], label: n ? `“${lines[k].text}” and ${plural(n, "line")} under it` : `“${lines[k].text}”` });
     setNote(null);
@@ -297,6 +341,20 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
             {!writable && <ReadOnlyLock name={shell.director?.name} />}
           </div>
           {!writable && ev && <div className="prog-ro"><Lock size={12} strokeWidth={1.9} />{roWhy}</div>}
+          {joining && ev && (() => {
+            const l = lines.find((x) => x.id === joining.id);
+            return (
+              <div className="prog-ro prog-note" role="status"><GitMerge size={12} strokeWidth={1.9} />
+                <span>Pick a conditional in Actions to join “{l?.text ?? `line #${joining.id}`}” with</span>
+                <span className="prog-join">
+                  {(["and", "or"] as Joiner[]).map((j) => (
+                    <button key={j} className={cx("sl-op", joining.operator === j && "on")} aria-pressed={joining.operator === j}
+                            onClick={() => setJoining({ ...joining, operator: j })}>{j.toUpperCase()}</button>
+                  ))}
+                </span>
+                <button className="icon-btn" aria-label="Stop adding the AND/OR" onClick={() => setJoining(null)}><X size={12} strokeWidth={1.9} /></button></div>
+            );
+          })()}
           {note && ev && (
             <div className="prog-ro prog-note" role="status"><Info size={12} strokeWidth={1.9} />{note}
               <button className="icon-btn" aria-label="Dismiss" onClick={() => setNote(null)}><X size={12} strokeWidth={1.9} /></button></div>
@@ -308,7 +366,10 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
                       dragging={dragging ? (dragging.kind === "else" ? "else" : "line") : null} onDrop={(s) => dragging && add(dragging, s)}
                       canWrite={writable} why={roWhy} onDelete={(i) => void remove(i)} onMove={(i, to) => void move(i, to)}
                       onToggle={(i) => void toggle(i)} onAddElse={addElse} onCopy={copy} onPaste={clip ? () => void paste() : undefined}
-                      onEdit={(i) => void edit(i)} />
+                      onEdit={(i) => void edit(i)}
+                      joining={joining ? lines.findIndex((l) => l.id === joining.id) : null}
+                      onJoin={(i) => { setJoining(i == null ? null : { id: lines[i].id, operator: joining?.operator ?? "and" }); setNote(null); }}
+                      onPart={(i, part, what) => void onPart(i, part, what)} />
             ) : ev ? (
               <Loading what="Reading the event" />
             ) : (
@@ -333,7 +394,7 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
                       else if (x) void commit(x.a, params, x.slot);
                     }} />
       <LineDialog ask={askingLine?.d ?? null} initial={askingLine?.init} verb={askingLine?.edit ? "Save" : "Add"}
-                  where={ev && opened && askingLine ? `${ownerName} › ${opened.name}, ${askingLine.edit ? `“${askingLine.edit.text}”` : slotWhere(lines, askingLine.slot)}` : where}
+                  where={ev && opened && askingLine ? `${ownerName} › ${opened.name}, ${askingLine.part ? `${joining?.operator.toUpperCase() ?? "AND"} on “${lines.find((x) => x.id === joining?.id)?.text ?? ""}”` : askingLine.edit ? `“${askingLine.edit.text}”` : slotWhere(lines, askingLine.slot)}` : where}
                   onCancel={() => setAskingLine(null)}
                   onAdd={(spec) => { const x = askingLine; setAskingLine(null); if (x) answered(x, spec); }} />
     </Panes>

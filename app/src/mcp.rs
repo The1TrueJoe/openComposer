@@ -244,7 +244,7 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Change the project. Give an ordered list of ops (add_device, add_room, add_location (site/building/floor), remove_item, rename_item, \
-        move_item, add_connection, remove_connection, add_network_binding, remove_network_binding, set_property, run_action, add_code, remove_code, add_conditional, add_else, add_control, add_variable_command, move_code, set_code_enabled, edit_code, copy_code, \
+        move_item, add_connection, remove_connection, add_network_binding, remove_network_binding, set_property, run_action, add_code, remove_code, add_conditional, add_else, add_control, add_variable_command, move_code, set_code_enabled, edit_code, copy_code, add_condition_part, remove_condition_part, \
         add_schedule_entry, modify_schedule_entry, remove_schedule_entry, add_variable {name, type: boolean|color|device|float|number|string, value?} \
         (a project variable; its new id comes back in created_item_ids), remove_variable {id} (refused while programming uses it), and for other built-in agents (ids and current settings from agent_view): \
         add_lighting_scene, rename_lighting_scene, remove_lighting_scene, set_scene_light, remove_scene_light, add_announcement, modify_announcement, \
@@ -267,13 +267,17 @@ impl OpenComposerMcp {
         Programming: lines go at `before` (a line id, 0 = the end) under `parent` (an If/While/Else id, 0 = top level). add_conditional adds an If (`loop`: true for a While) \
         testing a device conditional (`{type: device, target, name, logic, params}` from the target's `conditionals` in get_item) or a variable \
         (`{type: variable, variable: {device, id}, logic, value | other}` from get_variables); add_else puts an Else right after an If (parent = the If's parent, before = the line after it); \
-        add_control adds `{type: delay, ms}`, stop, break or `{type: comment, text}`; lines inside a new If go in a later change, once it has an id (created_item_ids or get_programming). \
-        copy_code {device, event, parent, before, from_device, from_event, ids} copies lines (with what's nested under them; an If brings its Else) from any event \
+        add_control adds `{type: delay, ms}`, stop, break or `{type: comment, text}`. A line or part added in a change can't be named by a later op in the same change \
+        (Director picks its id): lines inside a new If go in a later change, once it has an id (created_item_ids or get_programming). \
+        copy_code {device, event, parent, before, from_device, from_event, ids} copies lines (with what's nested under them and their AND/OR parts; an If brings its Else) from any event \
         to that place, in this or another device's event, in one change: copy and paste. \
-        edit_code {device, event, id, line} changes a line in place: `line` is what it becomes, as an add op without device/event/parent/before \
+        edit_code {device, event, id, line} changes a line in place, keeping its id: `line` is what it becomes, as an add op without device/event/parent/before \
         ({op: add_code, target, command, params, display} | {op: add_conditional, loop, condition} | {op: add_control, control} | {op: add_variable_command, variable, action}); \
-        an If or While stays one and keeps what's inside it and its Else, a disabled line stays disabled, and the line gets a new id. \
-        Lines of kind 6 are AND/OR parts of the If or While above them: they and the lines they belong to can't be edited, copied or moved here yet. The user sees a \
+        a line keeps its kind (an If stays an If, a command a command) and what's inside it, its Else, its AND/OR parts and whether it's enabled. \
+        AND/OR: an If's `parts` (get_programming) go AND or OR, then a test, and so on, after its own test. add_condition_part {device, event, id (the If), before (an AND/OR part's id, 0 = the end), \
+        operator: and | or, condition (as add_conditional's)} joins a test on; remove_condition_part {device, event, id} takes a test out with the AND/OR before it \
+        (or an AND/OR with the test after it); edit_code with a part's id changes its test ({op: add_conditional, condition}) or flips it ({op: operator, operator: and | or}). \
+        Parts go on an If, not a While; remove_code takes a line's parts out first. The user sees a \
         project diff and approves or declines; this call waits for that and returns what happened, including new item ids.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn propose_changes(&self, Parameters(a): Parameters<ProposeArgs>) -> Result<CallToolResult, McpError> {

@@ -79,11 +79,10 @@ export function slotAfter(lines: CodeLineView[], i: number): Slot {
   return { index: j, depth: d, parent: parentsOf(lines)[i], before: j < lines.length && lines[j].depth === d ? lines[j].id : 0 };
 }
 
-/** The first slot inside block `i`: after the AND/OR parts of its test, when it has any. */
+/** The first slot inside block `i` (an If's AND/OR parts aren't lines: they ride on the If). */
 export function slotInside(lines: CodeLineView[], i: number): Slot {
   const d = lines[i].depth;
-  let j = i + 1;
-  while (j < lines.length && lines[j].depth === d + 1 && roleOf(lines[j]) === "operator") j++;
+  const j = i + 1;
   const first = j < lines.length && lines[j].depth === d + 1 ? lines[j].id : 0;
   return { index: j, depth: d + 1, parent: lines[i].id, before: first };
 }
@@ -145,7 +144,6 @@ function siblings(lines: CodeLineView[], parent: number): number[] {
 export function slotProblem(lines: CodeLineView[], s: Slot, adding: "line" | "else" = "line"): string | null {
   const next = s.before ? lines.find((l) => l.id === s.before) : undefined;
   if (next && roleOf(next) === "else") return "Nothing can go between an If and its Else.";
-  if (next && roleOf(next) === "operator") return "Lines inside an If or While go after the AND/OR parts of its test.";
   if (adding === "else") {
     const sib = siblings(lines, s.parent);
     const at = s.before ? sib.findIndex((i) => lines[i].id === s.before) : sib.length;
@@ -193,7 +191,7 @@ export function moveBlocked(lines: CodeLineView[], index: number): string | null
   const l = lines[index];
   if (!l) return "No line selected";
   if (roleOf(l) === "else") return "An Else moves with its If: move the If.";
-  if (roleOf(l) === "operator") return "Parts of a compound condition can't be moved here.";
+  if (roleOf(l) === "operator") return "An AND/OR on its own can't be moved; remove it.";
   return null;
 }
 
@@ -372,7 +370,7 @@ export function editProblem(l: CodeLineView): string | null {
     case "delay": case "comment": return null;
     case "else": return "An Else has nothing to change.";
     case "stop": case "break": return "Nothing to change on this line.";
-    case "operator": return "That's an AND/OR part of a test; change it in Composer.";
+    case "operator": return "An AND/OR on its own has nothing to change; remove it.";
     default: return "Remove this line and add the new one to change it.";
   }
 }

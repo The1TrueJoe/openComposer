@@ -473,6 +473,26 @@ export interface CodeLineView {
   condition?: Condition | null;
   /** A Delay's length or a comment's text, read back so it can be edited. */
   control?: Control | null;
+  /** An If's AND/OR parts, in order: an AND or OR, then a test, and so on. `text` has them all. */
+  parts?: CodePart[];
+  /** An If's own test without its parts (set only when it has some). */
+  head?: string | null;
+}
+
+/** "and" / "or": how an AND/OR part joins its test on (crates/c4/src/program.rs `Joiner`). */
+export type Joiner = "and" | "or";
+
+/** One AND/OR part of an If's test (app/src/views.rs `code_lines`). Not a line: it goes with its If. */
+export interface CodePart {
+  id: number;
+  /** 6 for an AND or OR, 2 for a test. */
+  kind: number;
+  text: string;
+  target: number;
+  /** Set on an AND or OR. */
+  operator?: Joiner | null;
+  /** Set on a test, read back so it can be edited. */
+  condition?: Condition | null;
 }
 
 export type LineRole = "command" | "if" | "while" | "else" | "comment" | "delay" | "stop" | "break" | "variable" | "operator";
@@ -1046,7 +1066,9 @@ export type EditedLine =
   | { op: "add_code"; target: number; command: string; params?: { name: string; type?: string; value: string }[]; display: string }
   | { op: "add_conditional"; loop: boolean; condition: Condition; display?: string }
   | { op: "add_control"; control: Control }
-  | { op: "add_variable_command"; variable: VarRef; action: VarAction; display?: string };
+  | { op: "add_variable_command"; variable: VarRef; action: VarAction; display?: string }
+  /** An AND/OR part flipped. */
+  | { op: "operator"; operator: Joiner };
 
 export type Op =
   | { op: "add_device"; room: number; name: string; driver: string }
@@ -1094,8 +1116,12 @@ export type Op =
   | { op: "set_code_enabled"; device: number; event: number; id: number; enabled: boolean }
   /** Change line `id` in place: what it becomes, in an add op's terms without a place. */
   | { op: "edit_code"; device: number; event: number; id: number; line: EditedLine }
-  /** Copy lines (with what's nested under them; an If brings its Else) from any event to `before` under `parent`. */
+  /** Copy lines (with what's nested under them and their AND/OR parts; an If brings its Else) from any event to `before` under `parent`. */
   | { op: "copy_code"; device: number; event: number; parent: number; before: number; from_device: number; from_event: number; ids: number[] }
+  /** Join a test on to If `id`'s test with AND or OR, before part `before` (an AND/OR; 0 = the end). */
+  | { op: "add_condition_part"; device: number; event: number; id: number; before: number; operator: Joiner; condition: Condition; display?: string }
+  /** Take an AND/OR part out (a test with the AND/OR before it). */
+  | { op: "remove_condition_part"; device: number; event: number; id: number }
   /** Scheduler events (Composer's Scheduler agent). Modify keeps the entry's creator/category. */
   | { op: "add_schedule_entry"; agent: number; entry: ScheduleSpec }
   | { op: "modify_schedule_entry"; agent: number; id: number; entry: ScheduleSpec; creator: number; category: string }

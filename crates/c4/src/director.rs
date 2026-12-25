@@ -1232,8 +1232,16 @@ fn read_reply(r: &crate::soap::Reply, applied: &mut Applied) -> Result<()> {
             "Director didn't add the programming line (it gave no id back); check where it was meant to go".into(),
         ));
     }
-    // AddItem, AddVariable and AddCodeItem answer with the bare new id.
-    if r.method == "AddItem" || r.method == "AddVariable" || r.method == "AddCodeItem" {
+    // It answers an AddCodeItemToExpression it won't take (the If's id is wrong or stale) the
+    // same way, and the id it would have given is used up anyway (seen on the 3.3.3 Virtual
+    // Director), so later ids can't be predicted from it.
+    if r.method == "AddCodeItemToExpression" && r.body().trim().parse::<u32>().is_err() {
+        return Err(DirectorError::Other(
+            "Director didn't add the AND/OR part (it gave no id back); the If may have changed since it was read, so reload the programming and try again".into(),
+        ));
+    }
+    // AddItem, AddVariable, AddCodeItem and AddCodeItemToExpression answer with the bare new id.
+    if matches!(r.method.as_str(), "AddItem" | "AddVariable" | "AddCodeItem" | "AddCodeItemToExpression") {
         if let Ok(id) = r.body().trim().parse() {
             applied.created.push(id);
         }
