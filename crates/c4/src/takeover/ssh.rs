@@ -45,13 +45,15 @@ pub enum SshError {
     Transport { host: String, msg: String },
     #[error("could not generate an SSH key: {0}")]
     KeyGen(String),
+    #[error("{host}: `{cmd}` sent more than {max} bytes; stopped")]
+    TooLarge { host: String, cmd: String, max: usize },
 }
 
 impl SshError {
     /// Transient failures (a refused login, a dropped handshake) are worth another try;
     /// a command that genuinely exited non-zero, or a local key-generation failure, is not.
     fn retryable(&self) -> bool {
-        !matches!(self, SshError::Command { .. } | SshError::KeyGen(_))
+        !matches!(self, SshError::Command { .. } | SshError::KeyGen(_) | SshError::TooLarge { .. })
     }
 }
 
@@ -234,7 +236,8 @@ impl Ssh {
         cmd: &str,
         stdin: Option<&[u8]>,
         check: bool,
-    ) -> Result<String, SshError> {
+        max: Option<usize>,
+    ) -> Result<Vec<u8>, SshError> {
         let handle = self.open().await?;
         let transport =
             |e: russh::Error| SshError::Transport { host: self.host.clone(), msg: e.to_string() };
@@ -251,7 +254,13 @@ impl Ssh {
         let mut code: Option<u32> = None;
         while let Some(msg) = channel.wait().await {
             match msg {
-                ChannelMsg::Data { ref data } => stdout.extend_from_slice(data),
+                ChannelMsg::Data { ref data } => {
+                    stdout.extend_from_slice(data);
+                    if max.is_some_and(|m| stdout.len() > m) {
+                        let _ = handle.disconnect(Disconnect::ByApplication, "", "").await;
+                        return Err(SshError::TooLarge { host: self.host.clone(), cmd: cmd.to_string(), max: max.unwrap_or_default() });
+                    }
+                }
                 ChannelMsg::ExtendedData { ref data, .. } => stderr.extend_from_slice(data),
                 ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
                 _ => {}
@@ -269,14 +278,18 @@ impl Ssh {
                 msg: msg.trim().chars().take(300).collect(),
             });
         }
-        Ok(String::from_utf8_lossy(&stdout).into_owned())
+        Ok(stdout)
     }
 
     /// Blocking: run `exec_once`, retrying transient login/handshake failures.
     fn exec(&self, cmd: &str, stdin: Option<&[u8]>, check: bool) -> Result<String, SshError> {
+        self.exec_bytes(cmd, stdin, check, None).map(|out| String::from_utf8_lossy(&out).into_owned())
+    }
+
+    fn exec_bytes(&self, cmd: &str, stdin: Option<&[u8]>, check: bool, max: Option<usize>) -> Result<Vec<u8>, SshError> {
         let mut last: Option<SshError> = None;
         for attempt in 0..AUTH_TRIES {
-            match block_on(self.exec_once(cmd, stdin, check)) {
+            match block_on(self.exec_once(cmd, stdin, check, max)) {
                 Ok(out) => return Ok(out),
                 Err(e) if !e.retryable() => return Err(e),
                 Err(e) => {
@@ -293,6 +306,12 @@ impl Ssh {
     /// Run a remote command, capturing stdout. With `check`, a non-zero exit is an error.
     pub fn run(&self, cmd: &str, check: bool) -> Result<String, SshError> {
         self.exec(cmd, None, check)
+    }
+
+    /// Run a remote command and keep its stdout as bytes (a file or a tar stream). Stops with
+    /// [`SshError::TooLarge`] once more than `max` bytes arrive.
+    pub fn run_bytes(&self, cmd: &str, check: bool, max: usize) -> Result<Vec<u8>, SshError> {
+        self.exec_bytes(cmd, None, check, Some(max))
     }
 
     /// Reachable and authenticating?

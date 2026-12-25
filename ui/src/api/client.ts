@@ -1,8 +1,8 @@
 import type {
   BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
-  DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
+  DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
-  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
+  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
   ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -137,7 +137,13 @@ export const api = {
   logStart: (file: string) => call<number>("controller_log_start", { director: null, file }),
   logStop: (id: number) => call<void>("controller_log_stop", { id }),
   searchDrivers: (q: { text?: string; search_type?: string; rows?: number }) =>
-    action<{ total: number; drivers: DriverDoc[] }>("search_drivers", { ...q, text: q.text ?? "" }),
+    action<{ total: number; sources: Partial<Record<DriverSource, { total?: number; shown?: number; error?: string }>>; drivers: DriverDoc[] }>(
+      "search_drivers", { ...q, text: q.text ?? "" }),
+  /** Every driver the project's devices run, checked against both databases (read-only). */
+  checkDriverUpdates: () => action<DriverUpdateCheck>("check_driver_updates"),
+  /** Update these drivers (all found when empty) in one approval; resolves once it is decided. */
+  updateDrivers: (drivers: { filename: string; from: string }[], reason?: string) =>
+    action<UpdateDriversOutcome>("update_drivers", { drivers, reason }),
   listBackups: () => action<{ backups: BackupInfo[] }>("list_backups"),
   backupNow: () => action<BackupResult>("backup_project"),
   /** The controller's logs as a snapshot zip, as Composer's Device Logs › Download saves it. */
@@ -176,6 +182,8 @@ export const api = {
   driverTabs: (device: number) => action<{ tabs: DriverTab[] }>("driver_tabs", { device }),
   /** What Composer's own editor for a built-in agent shows (Scheduler, Advanced Lighting…). */
   agentView: (id: number) => action<AgentView>("agent_view", { id }),
+  /** The built-in agents openComposer knows, with the item id of each the project has. */
+  agentCatalog: () => action<{ agents: AgentCatalogEntry[] }>("agent_catalog", {}),
   /** What a room's navigators show and hide, menu by menu (from the project). */
   roomNavigator: (id: number) => action<RoomNavigator>("room_navigator", { id }),
   /** The room's navigator wallpaper as a data URL, or null when the controller has none for it. */
@@ -198,6 +206,7 @@ export const api = {
    *  only ever resolves in the browser fixture. */
   installUpdate: () => call<void>("install_update"),
   setAutoUpdate: (enabled: boolean) => call<void>("set_auto_update", { enabled }),
+  setDriverAutoUpdate: (enabled: boolean, every_hours?: number) => call<void>("set_driver_auto_update", { enabled, everyHours: every_hours ?? null }),
   /** Stop offering this version at launch; `null` offers every version again. */
   skipUpdate: (version: string | null) => call<void>("skip_update", { version }),
   /** The notes since the version that ran last, once after an update (until dismissed). */

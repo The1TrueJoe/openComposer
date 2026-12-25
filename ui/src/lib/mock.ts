@@ -6,14 +6,14 @@
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
 import type { ConnectionRow,
-  AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
+  AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
-import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
+import { agentCatalog, agentDriver, agentView, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import {
@@ -51,6 +51,7 @@ const config: Config = {
   mcp: { port: 7710, lan: true, token: "3f9a1c0e5d7b42a8c6e1f0b9d2a4c7e8f1a3b5c7d9e0f2a4" },
   agent: { provider: "claude", claude_path: null, codex_path: null, model: null },
   updates: { auto_check: true },
+  driver_updates: { auto: false, every_hours: 24, last_run: null },
 };
 const update: UpdateStatus = {
   current: "0.3.11", channel: "stable", supported: true, checking: false, installing: false,
@@ -380,7 +381,7 @@ const masked = (name: string, value: string) =>
 function itemDetail(id: number): ItemDetail {
   const it = item(id);
   const dev = project.catalog.get(id);
-  const timer = it.driver?.includes("agent_timer") ? timerProgramming() : null;
+  const timer = it.driver?.includes("agent_timer") ? timerProgramming() : it.driver?.includes("agent_macros") ? macroProgramming() : null;
   const properties = dev?.properties.length
     ? dev.properties.map((d) => ({
         name: d.name, value: masked(d.name, it.properties[d.name] ?? d.default ?? ""), type: d.prop_type,
@@ -414,6 +415,7 @@ function describe(op: Op): string {
     case "add_device": return `Add “${op.name}” (${op.driver}) to ${n(op.room)}`;
     case "add_room": return `Add room “${op.name}” to ${n(op.floor)}`;
     case "add_location": return `Add ${op.kind} “${op.name}” to ${n(op.parent)}`;
+    case "add_agent": return `Add the ${op.kind.replace(/_/g, " ")} agent “${op.name}” to the project`;
     case "remove_item": return `Remove ${project.items.get(op.id)?.kind ?? "item"} ${n(op.id)}`;
     case "rename_item": return `Rename ${n(op.id)} to “${op.name}”`;
     case "move_item": return `Move ${n(op.id)} to ${n(op.parent)}`;
@@ -495,6 +497,13 @@ function predict(ops: Op[]): Change[] {
         const kind: ItemKind = op.op === "add_device" ? "device" : op.op === "add_room" ? "room" : op.kind;
         added = { id: guess++, name: op.name, item_kind: kind, location: [...ancestors(parent).map((a) => a.name), item(parent).name] };
         changes.push({ kind: "item_added", driver: op.op === "add_device" ? op.driver : "roomdevice.c4i", descendants: 0, item: added });
+        break;
+      }
+      case "add_agent": {
+        const driver = agentDriver(op.kind);
+        if ([...project.items.values()].some((i) => i.kind === "agent" && i.driver === driver)) throw `the project already has that agent`;
+        added = { id: guess++, name: op.name, item_kind: "agent", location: [item(1).name] };
+        changes.push({ kind: "item_added", driver, descendants: 0, item: added });
         break;
       }
       case "remove_item": {
@@ -721,6 +730,12 @@ function apply(op: Op): number[] {
       return [];
     case "start_os_update":
       return [];
+    case "add_agent": {
+      const id = nextId++;
+      project.items.set(id, { id, name: op.name, kind: "agent", parent: 1, children: [], driver: agentDriver(op.kind), properties: {} });
+      item(1).children.push(id);
+      return [id];
+    }
     case "load_project":
       return [];
     case "add_schedule_entry":
@@ -1328,6 +1343,24 @@ async function decide(id: string, approve: boolean, note: string | null): Promis
 
 const backups = (): BackupInfo[] => [...restorePoints, ...BACKUPS];
 
+/** Drivers "updated" in this session drop out of the next check. */
+const updatedDrivers: string[] = [];
+
+/** What check_driver_updates finds in the fixture project: two .c4z updates (one from each
+ *  database) and a .c4i one that can't be done in place. */
+function driverUpdateCheck(): DriverUpdateCheck {
+  const using = (f: string) => [...project.items.values()].filter((i) => i.driver === f).map((i) => i.id);
+  const all: DriverUpdate[] = [
+    { filename: "lg_webos_tv.c4z", name: "LG webOS TV", current: 12, latest: 15, source: "control4", from: "online", release: null, notes_url: null, devices: using("lg_webos_tv.c4z"), in_place: true },
+    { filename: "ecobee_thermostat.c4z", name: "ecobee Thermostat", current: 210, latest: 214, source: "openc4drivers", from: "registry:ecobee_thermostat@v2.1.4",
+      release: "v2.1.4", notes_url: "https://github.com/example/ecobee/releases/tag/v2.1.4", devices: using("ecobee_thermostat.c4z"), in_place: true },
+    { filename: "control4_dimmer_gen3.c4i", name: "Control4 C4-DIM-Gen3", current: 101, latest: 104, source: "control4", from: "online", release: null, notes_url: null, devices: using("control4_dimmer_gen3.c4i"), in_place: false },
+  ];
+  const updates = all.filter((u) => !updatedDrivers.includes(u.filename));
+  return { updates, up_to_date: ["sonos_amp.c4z", "denon_avr_x3800h.c4z", ...updatedDrivers], unknown: 9, ambiguous: [], checked: 14,
+    sources: { control4: { ok: true }, openc4drivers: { ok: true } } };
+}
+
 /** What undoing each applied change proposes. */
 const undoOps = new Map<string, Op[]>();
 
@@ -1564,7 +1597,32 @@ async function act(name: string, a: Args): Promise<unknown> {
       const hits = DRIVERS.filter((d) => st
         ? d.search_types.some((t) => st.startsWith(t) || t.startsWith(st))
         : !text || text.split(/\s+/).every((w) => `${d.name} ${d.manufacturer} ${d.model} ${d.filename}`.toLowerCase().includes(w)));
-      return { total: hits.length, drivers: hits.slice(0, Number(a.rows ?? 20)) };
+      const shown = hits.slice(0, Number(a.rows ?? 20));
+      const count = (src: string) => hits.filter((d) => d.source === src).length;
+      return { total: hits.length, drivers: shown,
+        sources: { control4: { total: count("control4"), shown: shown.filter((d) => d.source === "control4").length },
+          openc4drivers: { total: count("openc4drivers"), shown: shown.filter((d) => d.source === "openc4drivers").length } } };
+    }
+    case "check_driver_updates": {
+      await sleep(900);
+      return driverUpdateCheck();
+    }
+    case "update_drivers": {
+      await sleep(600);
+      const all = driverUpdateCheck().updates;
+      const picks = (a.drivers as { filename: string; from: string }[] | undefined)?.length
+        ? (a.drivers as { filename: string; from: string }[]) : all.filter((u) => u.in_place).map((u) => ({ filename: u.filename, from: u.from }));
+      const skipped = all.filter((u) => !u.in_place && picks.some((p) => p.filename === u.filename))
+        .map((u) => ({ filename: u.filename, status: "not_in_place", message: `version ${u.latest} is out, but a .c4i driver can't be updated in place; add the new version and swap it in` }));
+      const ops: Op[] = picks.filter((p) => !skipped.some((k) => k.filename === p.filename)).map((p) => ({
+        op: "update_driver", filename: p.filename, agent: 100004, restart: false,
+        source: p.from === "online" ? "Control4's driver database (checksum verified)" : `the open registry (${p.from.slice(9)}, checksum verified)`,
+      }));
+      if (!ops.length) return { status: "nothing_to_update", message: "Every driver is up to date.", skipped };
+      log("You (openComposer)", "update_drivers", picks.map((p) => p.filename).join(", "));
+      const o = await propose(ops, (a.reason as string) ?? `Update ${ops.length} driver${ops.length === 1 ? "" : "s"} to the newest version.`, "You (openComposer)");
+      if (o.status === "applied") updatedDrivers.push(...picks.map((p) => p.filename));
+      return { ...o, skipped };
     }
     case "list_backups":
       return { backups: backups() };
@@ -1710,7 +1768,7 @@ async function act(name: string, a: Args): Promise<unknown> {
       BACKUPS.unshift(b);
       emit("backups", backups());
       log("You (openComposer)", "backup_project", "");
-      return { ...b, drivers_missing: missing, note: null };
+      return { ...b, drivers_missing: missing, note: null, extras_notes: ["no announcements folder on the controller"] };
     }
     case "download_logs": {
       await sleep(1500);
@@ -1823,6 +1881,8 @@ async function act(name: string, a: Args): Promise<unknown> {
       const it = item(Number(a.id));
       return agentView(it.id, it.driver, it.name, agentCtx);
     }
+    case "agent_catalog":
+      return agentCatalog((driver) => [...project.items.values()].find((i) => i.kind === "agent" && i.driver === driver)?.id ?? null);
     case "device_state":
       await sleep(90);
       return { device: Number(a.device), variables: deviceVariables(Number(a.device)) };
@@ -1850,9 +1910,14 @@ async function act(name: string, a: Args): Promise<unknown> {
       const r = await propose(ops, `Import ${SCENE_FILE.scenes.length} lighting scene from ${SCENE_FILE.project}`, "You (openComposer)", undefined, undefined, true);
       return { ...r, added: SCENE_FILE.scenes.map((s) => s.name), updated: [], unmatched: ["“Kitchen / Pendants” in “Dinner”: no light of that name here"] };
     }
-    case "load_backup":
+    case "load_backup": {
       log("You (openComposer)", "load_backup", String(a.backup));
-      return propose([{ op: "load_project", label: String(a.backup) }], (a.reason as string) ?? null, "You (openComposer)");
+      const x = backups().find((b) => b.file === a.backup)?.extras;
+      const o = await propose([{ op: "load_project", label: String(a.backup) }], (a.reason as string) ?? null, "You (openComposer)");
+      const left = x ? [x.media_database && "the media database (mm.db)", x.identity_database && "the identity database (identity.db)",
+        x.images && `${x.images} images`, x.announcements && `${x.announcements} announcement files`].filter((v): v is string => !!v) : [];
+      return left.length ? { ...o, not_restored: left, not_restored_note: "openComposer doesn't put these back on a controller yet; they stay in the backup file." } : o;
+    }
   }
   throw `unknown action ${name}`;
 }
@@ -2170,6 +2235,11 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     }
     case "set_auto_update":
       config.updates.auto_check = !!a.enabled;
+      emit("config", config);
+      return null;
+    case "set_driver_auto_update":
+      config.driver_updates = { ...(config.driver_updates ?? { every_hours: 24 }), auto: !!a.enabled,
+        every_hours: (a.everyHours as number | null) ?? config.driver_updates?.every_hours ?? 24 };
       emit("config", config);
       return null;
     case "get_logs":

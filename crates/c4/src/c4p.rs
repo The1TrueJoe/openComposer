@@ -29,6 +29,43 @@ pub const EXTRA_OPTIONS: [&str; 6] = [
     "Identity Database",
 ];
 
+/// Where custom wallpapers go in a backup: the controller's own layout under `/media`.
+pub const CUSTOM_WALLPAPERS: &str = "wallpaper/onscreen/custom/";
+
+/// What a backup holds besides the project and driver files.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Extras {
+    /// `mm.db`, the media database.
+    pub media_database: bool,
+    /// `identity.db`, the identity database.
+    pub identity_database: bool,
+    /// Files under `images/` (cover art, screen saver images).
+    pub images: usize,
+    pub announcements: usize,
+    /// Custom wallpapers.
+    pub wallpapers: usize,
+}
+
+impl Extras {
+    pub fn of<'a>(entries: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut x = Self::default();
+        for e in entries {
+            if e.ends_with('/') {
+                continue;
+            }
+            match e {
+                "mm.db" => x.media_database = true,
+                "identity.db" => x.identity_database = true,
+                _ if e.starts_with("images/") => x.images += 1,
+                _ if e.starts_with("announcements/") => x.announcements += 1,
+                _ if e.starts_with(CUSTOM_WALLPAPERS) => x.wallpapers += 1,
+                _ => {}
+            }
+        }
+        x
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum C4pError {
     #[error("not a .c4p (zip) file: {0}")]
@@ -97,6 +134,11 @@ impl<R: Read + Seek> Backup<R> {
             .filter_map(|n| n.strip_prefix("drivers/").map(String::from))
             .filter(|n| !n.is_empty())
             .collect()
+    }
+
+    pub fn extras(&self) -> Extras {
+        let names = self.entries();
+        Extras::of(names.iter().map(String::as_str))
     }
 
     pub fn entries(&self) -> Vec<String> {
@@ -200,5 +242,32 @@ mod tests {
         assert_eq!(b.meta.get("Project Name"), Some("Sample House"));
         assert_eq!(b.drivers(), ["tv_samsung_ip.c4z"]);
         assert_eq!(b.project_xml, xml);
+        assert_eq!(b.extras(), Extras::default());
+    }
+
+    #[test]
+    fn extras_are_written_counted_and_flagged() {
+        let mut extras = BTreeMap::new();
+        extras.insert("mm.db".to_string(), b"SQLite format 3\0".to_vec());
+        extras.insert("identity.db".to_string(), b"SQLite format 3\0".to_vec());
+        extras.insert("images/cover/a.jpg".to_string(), b"jpg".to_vec());
+        extras.insert(format!("{CUSTOM_WALLPAPERS}beach.jpg"), b"jpg".to_vec());
+        let mut buf = Cursor::new(Vec::new());
+        write(&mut buf, &NewBackup {
+            project_name: "Sample House",
+            director_version: "3.3.3.660628-res",
+            created: "1/1/2026 12:00:00 AM",
+            project_xml: "<currentstate/>",
+            drivers: BTreeMap::new(),
+            extras,
+        })
+        .unwrap();
+        buf.set_position(0);
+        let mut b = Backup::open(buf).unwrap();
+        assert_eq!(b.extras(), Extras { media_database: true, identity_database: true, images: 1, announcements: 0, wallpapers: 1 });
+        assert_eq!(b.meta.get("Identity Database"), Some("True"));
+        assert_eq!(b.meta.get("Custom Wallpaper"), Some("True"));
+        assert_eq!(b.meta.get("Announcements"), Some("False"));
+        assert_eq!(b.read("mm.db").unwrap(), b"SQLite format 3\0");
     }
 }
