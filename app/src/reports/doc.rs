@@ -76,6 +76,9 @@ pub struct Column {
     /// Values are six-digit RGB colours, shown with a swatch.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub color: bool,
+    /// Share of the table's width, relative to the other columns; `None` sizes it to fit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u16>,
 }
 
 /// Rows under named columns. With `group_by`, rows sharing that column's value are shown
@@ -98,7 +101,7 @@ impl Table {
         Self {
             id: id.into(),
             title: title.into(),
-            columns: columns.iter().map(|c| Column { name: (*c).into(), color: false }).collect(),
+            columns: columns.iter().map(|c| Column { name: (*c).into(), color: false, width: None }).collect(),
             rows: vec![],
             group_by: None,
             empty: "Nothing to list.".into(),
@@ -107,6 +110,13 @@ impl Table {
     pub fn colors(mut self, cols: &[usize]) -> Self {
         for &i in cols {
             self.columns[i].color = true;
+        }
+        self
+    }
+    /// Fixed column shares, one per column, so long names don't squeeze a column into breaking.
+    pub fn widths(mut self, w: &[u16]) -> Self {
+        for (c, &w) in self.columns.iter_mut().zip(w) {
+            c.width = Some(w);
         }
         self
     }

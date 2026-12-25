@@ -13,8 +13,8 @@ import { Failure, Loading } from "../../components/shell";
 import { baseName, pickFiles, pickSavePath } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
-import { FlowLegend, FlowSvg } from "../../components/FlowSvg";
-import { SHOWN, build, layout, owners, places } from "../../lib/flow";
+import { FlowSheets } from "../../components/FlowSvg";
+import { SHOWN, build, owners, paginate, places } from "../../lib/flow";
 import { PrintCopy, ReportView } from "./ReportView";
 
 const KINDS: { id: ReportKind; label: string; about: string; icon: typeof Cable }[] = [
@@ -40,13 +40,15 @@ export function ReportsPage({ shell }: { shell: Shell }) {
     if (kind !== "connections") return null;
     const [rows, tree] = await Promise.all([api.connections(), api.tree()]);
     const g = build(rows.connections, owners(tree.tree), [], true, SHOWN);
-    return { ...g, placed: await layout(g.boxes, g.wires, places(tree.tree)) };
+    return { ...g, sheets: await paginate(g.boxes, g.wires, places(tree.tree)) };
   }, [kind, shell.rev]);
+  const sheets = chart.data?.sheets ?? [];
   const lead = kind === "connections" && chart.data ? {
-    title: "Connection diagram",
-    intro: "Every device wired by video, audio or control, in its room, sources on the left.",
+    title: sheets.length > 1 ? "Connection diagrams" : "Connection diagram",
+    intro: "Every device wired by video, audio or control, in its room, sources on the left."
+      + (sheets.length > 1 ? ` The house is drawn in ${sheets.length} parts so it stays readable on paper: ${sheets.map((s) => s.title).join(", ")}.` : ""),
     node: chart.data.boxes.length
-      ? <div className="r-diagram"><FlowSvg boxes={chart.data.boxes} wires={chart.data.wires} placed={chart.data.placed} label="Connection diagram" /><FlowLegend wires={chart.data.wires} /></div>
+      ? <FlowSheets sheets={sheets} label="Connection diagram" />
       : <p className="r-empty">Nothing is wired by video, audio or control.</p>,
   } : undefined;
 

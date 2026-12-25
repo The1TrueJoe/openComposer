@@ -2,6 +2,7 @@
  *  same tables and columns, filled from the fixture house. */
 
 import type { ConnectionRow, Report, ReportFact, ReportKind, ReportSection, ReportTable, ZigbeeOverview } from "../api/types";
+import { classLook } from "./connections";
 import type { MItem, MProject } from "./fixtures";
 
 export interface ReportCtx {
@@ -19,6 +20,7 @@ const fact = (label: string, value: string | number): ReportFact => ({ label, va
 const table = (id: string, title: string, columns: string[], empty: string, group_by?: number, colors: number[] = []): ReportTable =>
   ({ id, title, columns: columns.map((name, i) => ({ name, ...(colors.includes(i) ? { color: true } : {}) })), rows: [], empty, group_by });
 const t = (tb: ReportTable) => ({ type: "table" as const, ...tb });
+const widths = (tb: ReportTable, w: number[]) => { tb.columns.forEach((c, i) => { c.width = w[i]; }); return tb; };
 
 export function mockReport(kind: ReportKind, c: ReportCtx): Report {
   const p = c.project;
@@ -34,6 +36,7 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
 
   if (kind === "connections") {
     const wiring = table("connections", "Inputs and outputs", ["Room", "Device", "Connection", "Direction", "Type", "Connected to"], "No device in this project declares a connection.", 0);
+    widths(wiring, [0, 19, 19, 9, 13, 40]);
     for (const r of c.connections) {
       const here = room(r.device.id);
       const peers = r.connection.connected_to.map((x) => {
@@ -41,10 +44,11 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
         if (room(x.device.id) !== here) s += ` (${room(x.device.id)})`;
         return s;
       });
-      wiring.rows.push([here, r.device.name, r.connection.name, r.connection.role === "input" ? "Input" : "Output", r.connection.classes.join(", "), peers.join("; ")]);
+      wiring.rows.push([here, r.device.name, r.connection.name, r.connection.role === "input" ? "Input" : "Output", [...new Set(r.connection.classes.map((x) => classLook(x).label.replace(/^IR in$/, "IR")))].join(", "), peers.join("; ")]);
     }
     wiring.rows.sort(byRoom);
     const net = table("network", "Network addresses", ["Room", "Device", "Kind", "Address", "Identifier", "Status"], "No device has a network address.", 0);
+    widths(net, [0, 24, 16, 18, 30, 12]);
     for (const n of p.network) net.rows.push([room(n.device), name(n.device), n.address_type === 1 ? "IP" : n.address_type === 3 ? "Zigbee" : "Other", n.address, n.uuid, n.status]);
     for (const it of p.items.values()) {
       for (const [k, v] of Object.entries(it.properties)) if (/(^|\s)(ip address|ip|host|mac address)$/i.test(k)) net.rows.push([room(it.id), it.name, `Setting: ${k}`, v, "", ""]);

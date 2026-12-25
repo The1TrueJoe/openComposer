@@ -11,8 +11,8 @@ import { toast } from "sonner";
 import { Spinner, Switch } from "../../components/controls";
 import { ConnIcon } from "../../components/icons";
 import { classLook, type ConnKind } from "../../lib/connections";
-import { HEAD, ROW, SHOWN, WIDTH, build, height, layout, owners, places, type Box, type Placed, type Wire } from "../../lib/flow";
-import { FlowLegend, FlowSvg } from "../../components/FlowSvg";
+import { HEAD, ROW, SHOWN, WIDTH, build, height, layout, owners, paginate, places, type Box, type Placed, type Sheet, type Wire } from "../../lib/flow";
+import { FlowSheets } from "../../components/FlowSvg";
 import { PrintCopy, ReportView } from "../reports/ReportView";
 import type { Shell } from "../../lib/shell";
 import { useLoad } from "../../lib/ui";
@@ -94,11 +94,20 @@ export default function ConnectionGraph({ d, shell, onSelect }: { d: ItemDetail;
   }, [graph, whole, tree.data]);
 
   // Printing draws the chart as SVG in a print copy, laid out like a report page.
+  // Pages that keep the type readable (lib/flow.ts `paginate`), laid out when asked to print.
   const [printReq, setPrintReq] = useState(0);
+  const [sheets, setSheets] = useState<Sheet[] | null>(null);
+  // Only a click prints: the chart as it is at that moment.
   useEffect(() => {
-    if (!printReq) return;
-    const t = requestAnimationFrame(() => void api.printWindow().catch((e) => toast.error(errText(e))));
-    return () => cancelAnimationFrame(t);
+    if (!printReq || !placed) return;
+    let live = true;
+    void paginate(placed.laid.boxes, placed.laid.wires, whole && tree.data ? places(tree.data.tree) : undefined).then((s) => {
+      if (!live) return;
+      setSheets(s);
+      // Two frames: the print copy renders before the dialog opens.
+      requestAnimationFrame(() => requestAnimationFrame(() => void api.printWindow().catch((e) => toast.error(errText(e)))));
+    });
+    return () => { live = false; };
   }, [printReq]);
   const sheet = useMemo<Report | null>(() => {
     if (!placed) return null;
@@ -125,10 +134,9 @@ export default function ConnectionGraph({ d, shell, onSelect }: { d: ItemDetail;
         <button className="act small" disabled={!placed?.laid.boxes.length} onClick={() => setPrintReq((n) => n + 1)}>
           <Printer size={13} strokeWidth={1.8} />Print or save as PDF…</button>
       </div>
-      {printReq > 0 && sheet && placed && (
+      {printReq > 0 && sheet && sheets && (
         <PrintCopy>
-          <ReportView report={sheet} lead={{ node: <div className="r-diagram">
-            <FlowSvg boxes={placed.laid.boxes} wires={placed.laid.wires} placed={placed.laid.placed} label={sheet.title} /><FlowLegend wires={placed.laid.wires} /></div> }} />
+          <ReportView report={sheet} lead={{ node: <FlowSheets sheets={sheets} label={sheet.title} /> }} />
         </PrintCopy>
       )}
       {error ? <p className="hint">{error}</p>

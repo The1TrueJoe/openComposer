@@ -2,9 +2,10 @@
  *  has to stay sharp at any size and needs no interaction. Colours are the connector tokens, on
  *  paper (wrap it in `.paper-tones`). */
 
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 import { classLook } from "../lib/connections";
-import { HEAD, ROW, WIDTH, height, portY, type Box, type Placed, type Wire } from "../lib/flow";
+import { HEAD, ROW, WIDTH, height, portY, type Box, type Placed, type Sheet, type Wire } from "../lib/flow";
+import { cx } from "../lib/ui";
 
 /** Cut to roughly what fits `px` at `size` px type; SVG text doesn't wrap or ellipsize. */
 function fit(s: string, px: number, size: number): string {
@@ -14,7 +15,7 @@ function fit(s: string, px: number, size: number): string {
 
 const tone = (cls: string) => `var(--conn-${classLook(cls).tone}, var(--paper-dim))`;
 
-export function FlowSvg({ boxes, wires, placed, label }: { boxes: Box[]; wires: Wire[]; placed: Placed; label: string }) {
+export function FlowSvg({ boxes, wires, placed, label, scale }: { boxes: Box[]; wires: Wire[]; placed: Placed; label: string; scale?: number }) {
   const tones = [...new Set(wires.map((w) => classLook(w.cls).tone))];
   // Unique per drawing: the screen copy and the print copy are both in the document, and a marker
   // inside a hidden copy doesn't draw.
@@ -33,7 +34,9 @@ export function FlowSvg({ boxes, wires, placed, label }: { boxes: Box[]; wires: 
     return `M${x1},${y1}H${mx}V${y2}H${x2}`;
   };
   return (
-    <svg className="flow-svg" viewBox={`0 0 ${Math.ceil(placed.width)} ${Math.ceil(placed.height)}`} role="img" aria-label={label}>
+    <svg className="flow-svg" viewBox={`0 0 ${Math.ceil(placed.width)} ${Math.ceil(placed.height)}`} role="img" aria-label={label}
+      // Its printed size (styles/reports.css): `scale` pt per chart unit.
+      style={scale ? { "--print-w": `${(placed.width * scale).toFixed(1)}pt`, "--print-h": `${(placed.height * scale).toFixed(1)}pt` } as CSSProperties : undefined}>
       <defs>
         {tones.map((t) => (
           <marker key={t} id={`${uid}-arrow-${t}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -91,5 +94,21 @@ export function FlowLegend({ wires }: { wires: Wire[] }) {
         <li key={label}><span style={{ background: `var(--conn-${t}, var(--paper-dim))` }} />{label}</li>
       ))}
     </ul>
+  );
+}
+
+/** A chart split into printed pages (lib/flow.ts `paginate`): each its own figure, which prints
+ *  on a page of its own, landscape when it is wider than tall. */
+export function FlowSheets({ sheets, label }: { sheets: Sheet[]; label: string }) {
+  return (
+    <>
+      {sheets.map((s, i) => (
+        <figure key={i} className={cx("r-figure", s.landscape && "landscape")}>
+          {s.title && <h3>{s.title}</h3>}
+          <FlowSvg boxes={s.boxes} wires={s.wires} placed={s.placed} scale={s.scale} label={s.title ? `${label}: ${s.title}` : label} />
+          <FlowLegend wires={s.wires} />
+        </figure>
+      ))}
+    </>
   );
 }

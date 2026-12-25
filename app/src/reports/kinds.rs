@@ -74,15 +74,22 @@ pub fn connections(p: &Project, wiring: &Value) -> Report {
                 s
             })
             .collect();
-        let classes: Vec<&str> = c["classes"].as_array().unwrap_or(&empty).iter().filter_map(Value::as_str).collect();
+        let mut types: Vec<String> = Vec::new();
+        for cls in c["classes"].as_array().unwrap_or(&empty).iter().filter_map(Value::as_str) {
+            let l = class_label(cls);
+            if !types.contains(&l) {
+                types.push(l);
+            }
+        }
         let dir = if c["role"] == "input" { "Input" } else { "Output" };
         rows.push((
             (key, lower(&device), id, n),
-            vec![room_name, device, c["name"].as_str().unwrap_or_default().into(), dir.into(), classes.join(", "), peers.join("; ")],
+            vec![room_name, device, c["name"].as_str().unwrap_or_default().into(), dir.into(), types.join(", "), peers.join("; ")],
         ));
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     let mut t = Table::new("connections", "Inputs and outputs", &["Room", "Device", "Connection", "Direction", "Type", "Connected to"])
+        .widths(&[0, 19, 19, 9, 13, 40])
         .group_by(0)
         .empty("No device in this project declares a connection.");
     let wired = rows.iter().filter(|r| !r.1[5].is_empty()).count();
@@ -105,6 +112,65 @@ pub fn connections(p: &Project, wiring: &Value) -> Report {
             .block(Block::Table(net)),
     );
     r
+}
+
+/// A connection class as the app labels it (ui/src/lib/connections.ts): "HDMI", "IR", "Audio
+/// end-point". An IR input carries the IR_OUT class of what drives it, so both read "IR".
+fn class_label(cls: &str) -> String {
+    let known = match cls.to_ascii_uppercase().as_str() {
+        "COMPOSITE" => "Composite",
+        "COMPONENT" => "Component",
+        "SVIDEO" => "S-Video",
+        "RF_CABLE" => "Cable TV",
+        "RF_UHF_VHF" => "UHF/VHF",
+        "RF_SATELLITE" => "Satellite",
+        "RF_MINI_APP" => "App",
+        "RF_SAMSUNG_TV_APP" => "TV app",
+        "DIGITAL_MEDIA_STORAGE" | "AUDIO_MEDIA_STORAGE" => "Media storage",
+        "STEREO" => "Stereo",
+        "DIGITAL_COAX" => "Coax digital",
+        "DIGITAL_OPTICAL" | "TOSLINK" => "Optical",
+        "SPEAKER" => "Speaker",
+        "DIGITAL_AUDIO_SERVER" | "DIGITAL_AUDIO_CLIENT" => "Digital audio",
+        "RF_AM" => "AM",
+        "RF_FM" => "FM",
+        "RF_INTERNET" => "Internet radio",
+        "IR_OUT" | "IR_IN" => "IR",
+        "RS_232" | "CONTROL_SERIAL" => "Serial",
+        "RS_485" => "RS-485",
+        "CONTACT_SENSOR" => "Contact",
+        "ZWAVE_MANAGEMENT_LINK" => "Z-Wave",
+        "BUTTON_LINK" => "Button link",
+        "HUE_CIRCUIT" => "Hue circuit",
+        "VIDEO_SELECTION" => "Video end-point",
+        "AUDIO_SELECTION" => "Audio end-point",
+        "AUDIO_VOLUME" => "Volume",
+        "ONSCREEN_SELECTION" => "On-screen",
+        "TEMPERATURE_CONTROL" => "Temperature control",
+        "SECURITY_SYSTEM" => "Security",
+        "HDMI" | "DVI" | "VGA" | "RGB" | "USB" | "TCP" | "UDP" | "SSL" => return cls.to_ascii_uppercase(),
+        _ => "",
+    };
+    if !known.is_empty() {
+        return known.into();
+    }
+    // Anything else de-shouted, as the app does: LIGHT_V2 → "Light v2", but TV stays TV.
+    cls.split('_')
+        .filter(|w| !w.is_empty())
+        .enumerate()
+        .map(|(i, w)| {
+            if (w.len() <= 3 && w.chars().all(|c| c.is_ascii_uppercase())) || w.chars().any(|c| c.is_ascii_lowercase()) {
+                w.to_string()
+            } else if i > 0 {
+                w.to_lowercase()
+            } else {
+                let l = w.to_lowercase();
+                let mut c = l.chars();
+                c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Address-like driver settings ("IP Address", "Host", "MAC") are where many IP drivers keep
@@ -139,6 +205,7 @@ fn network(p: &Project) -> Table {
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     let mut t = Table::new("network", "Network addresses", &["Room", "Device", "Kind", "Address", "Identifier", "Status"])
+        .widths(&[0, 24, 16, 18, 30, 12])
         .group_by(0)
         .empty("No device has a network address.");
     for (_, row) in rows {
@@ -548,6 +615,17 @@ mod tests {
                 seen.push(r);
             }
         }
+    }
+
+    #[test]
+    fn connection_classes_read_as_the_app_shows_them() {
+        assert_eq!(class_label("AUDIO_SELECTION"), "Audio end-point");
+        assert_eq!(class_label("IR_OUT"), "IR");
+        assert_eq!(class_label("DIGITAL_COAX"), "Coax digital");
+        assert_eq!(class_label("HDMI"), "HDMI");
+        assert_eq!(class_label("LIGHT_V2"), "Light v2");
+        assert_eq!(class_label("TV"), "TV");
+        assert_eq!(class_label("ZIGBEE"), "Zigbee");
     }
 
     #[test]

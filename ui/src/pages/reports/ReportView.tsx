@@ -116,6 +116,12 @@ function Table({ table, onCsv }: { table: ReportTable; onCsv?: (t: ReportTable) 
     <button className="act small r-csv" onClick={() => onCsv(table)}><FileDown size={13} strokeWidth={1.8} />Export CSV</button>
   );
   if (!table.rows.length) return <p className="r-empty">{table.empty}</p>;
+  // Fixed shares when the table gives them, so a long name widens nothing and breaks no word.
+  const total = cols.reduce((n, c) => n + (c.width ?? 0), 0);
+  const fixed = total > 0;
+  const colgroup = fixed && (
+    <colgroup>{cols.map((c) => <col key={c.i} style={{ width: `${((c.width ?? 10) / total) * 100}%` }} />)}</colgroup>
+  );
   const head = (
     <thead><tr>{cols.map((c) => <th key={c.i}>{c.name}</th>)}</tr></thead>
   );
@@ -132,7 +138,7 @@ function Table({ table, onCsv }: { table: ReportTable; onCsv?: (t: ReportTable) 
       {groups(table).map(([g, rows], k) => (
         <div key={k} className={cx("r-group", g != null && "grouped")}>
           {g != null && <h3>{g}</h3>}
-          <table>{head}{body(rows)}</table>
+          <table className={cx(fixed && "fixed")}>{colgroup}{head}{body(rows)}</table>
         </div>
       ))}
     </div>

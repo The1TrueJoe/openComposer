@@ -144,8 +144,9 @@ for (const scheme of ["light", "dark"]) {
       for (const kind of ["Connections", "Programming", "Lighting", "System"]) {
         await page.getByRole("option", { name: new RegExp(`^${kind}`) }).click();
         await page.locator(".report-print h1", { hasText: `${kind} report` }).waitFor({ state: "attached", timeout: 20_000 });
+        if (kind === "Connections") await page.locator(".report-print .r-figure").first().waitFor({ state: "attached", timeout: 20_000 });
         await settle(page, 1000);
-        await page.pdf({ path: join(out, `report-${kind.toLowerCase()}.pdf`), format: "Letter", printBackground: true });
+        await page.pdf({ path: join(out, `report-${kind.toLowerCase()}.pdf`), format: "Letter", printBackground: true, preferCSSPageSize: true });
         made.push(`report-${kind.toLowerCase()}.pdf`);
       }
     } catch (e) {

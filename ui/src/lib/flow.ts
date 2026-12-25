@@ -124,7 +124,7 @@ export interface Placed {
 }
 
 const elk = new ELK();
-const AREA_PAD = "[top=34,left=14,bottom=14,right=14]";
+const AREA_PAD = "[top=36,left=18,bottom=18,right=18]";
 
 // The parts of ELK's answer read back here; positions are relative to the parent node.
 interface Laid {
@@ -134,7 +134,7 @@ interface Laid {
 
 /** Lay the boxes out left to right so sources sit before what they feed. With `places`, each
  *  device goes in its room, and rooms in their floors when there is more than one floor. */
-export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Place>): Promise<Placed> {
+export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Place>, between = 110): Promise<Placed> {
   const node = (b: Box) => ({
     id: String(b.id),
     width: WIDTH,
@@ -185,7 +185,10 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.edgeRouting": "ORTHOGONAL",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "110",
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(between),
+      // Wires keep clear of the room frames they pass.
+      "elk.spacing.edgeNode": "20",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "20",
       "elk.spacing.nodeNode": "34",
       "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
       "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
@@ -216,4 +219,81 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
     return s ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint] : null;
   });
   return { at, areas, routes, width: g.width ?? 0, height: g.height ?? 0 };
+}
+
+// ---- printing -----------------------------------------------------------------------------------
+
+/** What a chart may fill on a printed page, pt: the smaller of Letter and A4 inside the margins,
+ *  less the chart's title and legend. */
+const PAGE = { landscape: { w: 720, h: 440 }, portrait: { w: 525, h: 620 } };
+/** The smallest type in a chart (port names), in chart units. */
+const SMALL_TEXT = 10.5;
+/** Chart units to pt that keep the smallest type at 7 pt. */
+export const MIN_SCALE = 7 / SMALL_TEXT;
+const MAX_SCALE = 1;
+
+/** One printed page of a chart: its part of the boxes and wires, laid out, and the scale it
+ *  prints at (pt per chart unit). */
+export interface Sheet { title: string | null; boxes: Box[]; wires: Wire[]; placed: Placed; landscape: boolean; scale: number }
+
+/** Only the wires touching `ids`, and the boxes at their ends with just those wires' ports. */
+function slice(boxes: Box[], wires: Wire[], ids: Set<number>) {
+  const ws = wires.filter((w) => ids.has(w.from) || ids.has(w.to));
+  const used = new Set(ws.flatMap((w) => [`${w.from}:o:${w.out}`, `${w.to}:i:${w.inp}`]));
+  const ends = new Set(ws.flatMap((w) => [w.from, w.to]));
+  const bs = boxes.filter((b) => ends.has(b.id)).map((b) => ({
+    ...b,
+    inputs: b.inputs.filter((p) => used.has(`${b.id}:i:${p.id}`)),
+    outputs: b.outputs.filter((p) => used.has(`${b.id}:o:${p.id}`)),
+  }));
+  return { boxes: bs, wires: ws };
+}
+
+/** Split a chart into pages that print with no type under 7 pt: the whole house if it fits,
+ *  else a page per floor, else a page per room. Each page groups by room only (the page says
+ *  the floor), and shows the devices elsewhere that its devices are wired to, in their own
+ *  rooms. A single room too big for a page is the one case printed smaller. */
+export async function paginate(boxes: Box[], wires: Wire[], where?: Map<number, Place>): Promise<Sheet[]> {
+  const floorIds = new Set(boxes.map((b) => where?.get(b.id)?.floor?.id ?? null));
+  const many = floorIds.size > 1;
+  // Rooms only; a room on another floor than the page's says which.
+  const rooms = (home: number | null | undefined) => where && new Map([...where].map(([id, p]): [number, Place] => [id, {
+    floor: null,
+    room: p.room && { id: p.room.id, name: many && p.floor && p.floor.id !== home ? `${p.room.name} (${p.floor.name})` : p.room.name },
+  }]));
+  const sheet = async (title: string | null, part: { boxes: Box[]; wires: Wire[] }, home?: number | null): Promise<Sheet> => {
+    const placed = await layout(part.boxes, part.wires, rooms(home), 80);
+    const landscape = placed.width > placed.height;
+    const page = landscape ? PAGE.landscape : PAGE.portrait;
+    const scale = Math.min(page.w / Math.max(1, placed.width), page.h / Math.max(1, placed.height), MAX_SCALE);
+    return { title, ...part, placed, landscape, scale };
+  };
+  const all = await sheet(null, { boxes, wires });
+  if (!where || all.scale >= MIN_SCALE) return [all];
+
+  // Floors and their rooms in project order, holding the chart's devices.
+  const shown = new Set(boxes.map((b) => b.id));
+  const floors = new Map<number | null, { name: string; rooms: Map<number | null, { name: string; ids: Set<number> }> }>();
+  const add = (id: number, p: Place | undefined) => {
+    const fid = p?.floor?.id ?? null, rid = p?.room?.id ?? null;
+    let f = floors.get(fid);
+    if (!f) { f = { name: p?.floor?.name ?? "Other devices", rooms: new Map() }; floors.set(fid, f); }
+    let r = f.rooms.get(rid);
+    if (!r) { r = { name: p?.room?.name ?? "No room", ids: new Set() }; f.rooms.set(rid, r); }
+    r.ids.add(id);
+  };
+  for (const [id, p] of where) if (shown.has(id)) add(id, p);
+  for (const b of boxes) if (!where.has(b.id)) add(b.id, undefined);
+
+  const out: Sheet[] = [];
+  for (const [fid, f] of floors) {
+    if (many) {
+      const s = await sheet(f.name, slice(boxes, wires, new Set([...f.rooms.values()].flatMap((r) => [...r.ids]))), fid);
+      if (s.scale >= MIN_SCALE) { out.push(s); continue; }
+    }
+    for (const r of f.rooms.values()) {
+      out.push(await sheet(many ? `${r.name} (${f.name})` : r.name, slice(boxes, wires, r.ids), fid));
+    }
+  }
+  return out;
 }

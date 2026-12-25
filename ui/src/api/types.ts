@@ -48,7 +48,8 @@ export interface ReportFact { label: string; value: string }
 export interface ReportTable {
   id: string;
   title: string;
-  columns: { name: string; color?: boolean }[];
+  /** `width`: a share of the table's width, relative to the other columns. */
+  columns: { name: string; color?: boolean; width?: number }[];
   rows: string[][];
   /** Rows sharing this column's value are shown under it as a heading. */
   group_by?: number;
