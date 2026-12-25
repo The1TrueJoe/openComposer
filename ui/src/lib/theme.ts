@@ -45,15 +45,17 @@ export function hexColor(s: string | null | undefined): string | null {
 
 export const contrast = (a: string, b: string) => colord(a).contrast(b);
 
+/** An LCH colour as the `#rrggbb` it will be written as, so a contrast checked is the one shown. */
+const lch = (l: number, c: number, h: number) => colord(colord({ l: Math.min(100, Math.max(0, l)), c, h }).toHex());
+
 /** Move a colour's LCH lightness by `step` until `ok`, keeping its hue and chroma. */
 function walk(c: Colord, ok: (c: Colord) => boolean, step: number): Colord {
   const { l, c: chroma, h } = c.toLch();
-  let out = c;
-  for (let i = 1; i <= 100 && !ok(out); i++) out = colord({ l: Math.min(100, Math.max(0, l + step * i)), c: chroma, h });
+  let out = colord(c.toHex());
+  for (let i = 1; i <= 100 && !ok(out); i++) out = lch(l + step * i, chroma, h);
   return out;
 }
-const shift = (c: Colord, by: number) => { const { l, c: chroma, h } = c.toLch(); return colord({ l: Math.min(100, Math.max(0, l + by)), c: chroma, h }); };
-const lch = (l: number, c: number, h: number) => colord({ l, c, h });
+const shift = (c: Colord, by: number) => { const { l, c: chroma, h } = c.toLch(); return lch(l + by, chroma, h); };
 
 export interface AccentShades {
   /** CSS custom properties to set on :root. */
