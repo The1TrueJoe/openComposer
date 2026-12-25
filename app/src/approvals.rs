@@ -1024,6 +1024,14 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                     Applied { created: vec![], notes: vec![format!("{logger} now logs at {}", now.join(", "))] }
                 })
                 .map_err(|e| e.to_string()),
+            Op::RelayEnrol { relay } => match app.resolve_director(Some(&session.id)) {
+                Ok(saved) => crate::relay::enrol(app, &saved, relay).await.map(|notes| Applied { created: vec![], notes }).map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            },
+            Op::RelayUnenrol => match app.resolve_director(Some(&session.id)) {
+                Ok(saved) => crate::relay::unenrol(app, &saved).await.map(|notes| Applied { created: vec![], notes }).map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            },
             Op::ControllerAction { action } => match app.sysman_target(session).await {
                 Ok((host, identity, pin)) => action
                     .run(&host, &identity, pin.as_deref())
