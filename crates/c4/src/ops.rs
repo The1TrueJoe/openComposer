@@ -2064,9 +2064,6 @@ enum CodeStep {
     Add { parent: u32, before: u32, line: crate::model::CodeItem },
     /// Add `line` (an AND/OR part) at the end of If `owner`'s test.
     AddPart { owner: u32, line: crate::model::CodeItem },
-    /// Move line `id` (with what's inside it) to the end of `parent`.
-    Move { id: u32, parent: u32 },
-    Remove { id: u32 },
     Enable { id: u32, enabled: bool },
 }
 
@@ -2079,8 +2076,6 @@ impl CodeStep {
                 add_code_item(device, event, id(parent), id(before), line.kind, line.device, &line.display, &line.cmdcond)
             }
             CodeStep::AddPart { owner, line } => add_to_expression(device, event, id(owner), 0, line.kind, line.device, &line.display, &line.cmdcond),
-            CodeStep::Move { id: line, parent } => Op::MoveCode { device, event, id: id(line), parent: id(parent), before: 0 }.calls(None).remove(0),
-            CodeStep::Remove { id: line } => Op::RemoveCode { device, event, id: id(line) }.calls(None).remove(0),
             CodeStep::Enable { id: line, enabled } => {
                 Call::new("EnableCodeItem").num("iddevice", device).num("idevent", event).num("idcodeitem", id(line)).bool("enable", *enabled)
             }
@@ -2858,7 +2853,7 @@ mod tests {
         let the_if = &p.programming["20:2"][0];
         assert_eq!(the_if.expression.iter().map(|c| (c.id, c.kind)).collect::<Vec<_>>(), [(3, kind::OPERATOR), (4, kind::CONDITIONAL)]);
         assert_eq!(the_if.children.iter().map(|c| c.id).collect::<Vec<_>>(), [2]);
-        assert_eq!(crate::program::code_text(the_if, &p), "If Receiver is on AND Living TV is off");
+        assert_eq!(crate::program::code_text(the_if, &p), "If Receiver is on AND TV is off");
         assert_eq!(crate::program::max_id(&p.programming["20:2"]), 4);
         // New lines inside the If go among its lines; the parts aren't lines.
         let mut q = p.clone();
@@ -2893,7 +2888,7 @@ mod tests {
         assert_eq!(parts(&q), [(3, "AND".into()), (4, "NAME is off".into()), (5, "OR".into()), (6, "NAME is on".into())]);
         part(3, Joiner::And).predict(&mut q, none).unwrap();
         assert_eq!(parts(&q).iter().map(|x| x.0).collect::<Vec<_>>(), [7, 8, 3, 4, 5, 6]);
-        assert_eq!(crate::program::code_text(&q.programming["20:2"][0], &q), "If Receiver is on AND Receiver is on AND Living TV is off OR Receiver is on");
+        assert_eq!(crate::program::code_text(&q.programming["20:2"][0], &q), "If Receiver is on AND Receiver is on AND TV is off OR Receiver is on");
         let calls: Vec<String> = part(3, Joiner::Or).calls(None).iter().map(|c| c.encode(false)).collect();
         assert_eq!(calls.len(), 2);
         for (call, (kind, device, text)) in calls.iter().zip([(6, 100000, "OR"), (2, 21, "NAME is on")]) {
@@ -2964,7 +2959,7 @@ mod tests {
         Op::EditCode { device: 20, event: 2, id: 1, line: LineSpec::AddConditional { r#loop: false, condition: off, display: "If NAME is off".into() } }
             .predict(&mut q, none)
             .unwrap();
-        assert_eq!(crate::program::code_text(&q.programming["20:2"][1], &q), "If Receiver is off AND Living TV is off");
+        assert_eq!(crate::program::code_text(&q.programming["20:2"][1], &q), "If Receiver is off AND TV is off");
         Op::RemoveCode { device: 20, event: 2, id: 1 }.predict(&mut q.clone(), none).unwrap();
 
         let mut copy = Op::CopyCode { device: 20, event: 1, parent: 0, before: 0, from_device: 20, from_event: 2, ids: vec![1], lines: vec![] };
