@@ -727,6 +727,9 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
                 if ops.iter().any(|o| matches!(o, Op::AddTimer { agent, .. } if agent == device)) {
                     return Err(AppError::Other(format!("“{}” has no event {event} yet: add the timer first, then program it in a later change", p.name_of(*device))));
                 }
+                if ops.iter().any(|o| matches!(o, Op::AddMacro { agent, .. } if agent == device)) {
+                    return Err(AppError::Other(format!("“{}” has no macro {event} yet: add the macro first, then add its steps in a later change", p.name_of(*device))));
+                }
                 let have: Vec<String> = d.events.iter().map(|(id, n)| format!("{id} {n}")).collect();
                 return Err(AppError::Other(format!(
                     "“{}” has no event {event}; its events are: {}",
@@ -993,7 +996,10 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
             _ => op.apply(&session.director, catalog.as_ref().and_then(|c| c4::ops::template_for(c, op))).await.map_err(|e| e.to_string()),
         };
         match result {
-            Ok(a) => {
+            Ok(mut a) => {
+                if let Some(note) = room_group_landed(session, op).await {
+                    a.notes.push(note);
+                }
                 if matches!(op, Op::AddDevice { .. }) {
                     last_device = a.created.first().copied();
                 }
@@ -1023,6 +1029,33 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
 }
 
 /// The Advanced Lighting agent's scenes, as (id, name).
+/// A room group's rooms as the agent has them after a change: on the Virtual Director one
+/// `MODIFY_GROUP` dropped a room, so what landed is read back and told when it differs.
+async fn room_group_landed(session: &Session, op: &Op) -> Option<String> {
+    let (agent, name, rooms) = match op {
+        Op::AddRoomGroup { agent, name, rooms } | Op::ModifyRoomGroup { agent, name, rooms, .. } => (*agent, name.trim(), rooms),
+        _ => return None,
+    };
+    let reply = session.director.agent_read(agent, "GET_GROUPS", &[]).await.ok()?;
+    let groups = c4::agents::parse_media_groups(&reply);
+    let got = match op {
+        Op::ModifyRoomGroup { id, .. } => groups.iter().find(|g| g.id == *id),
+        _ => groups.iter().rev().find(|g| g.name.eq_ignore_ascii_case(name)).or_else(|| groups.iter().max_by_key(|g| g.id)),
+    };
+    let Some(g) = got else { return Some(format!("the room group “{name}” wasn't in the agent's list afterwards")) };
+    let mut want = rooms.clone();
+    let mut have = g.rooms.clone();
+    want.sort_unstable();
+    want.dedup();
+    have.sort_unstable();
+    if want == have {
+        return None;
+    }
+    let p = session.snapshot(false).await.ok()?;
+    let names = |ids: &[u32]| ids.iter().map(|r| p.project.name_of(*r)).collect::<Vec<_>>().join(", ");
+    Some(format!("the room group “{}” has {} (asked for {})", g.name, names(&have), names(&want)))
+}
+
 async fn scene_list(session: &Session, agent: u32) -> Option<Vec<(u32, String)>> {
     let list = session.director.agent_read(agent, "GET_SCENE_LIST", &[]).await.ok()?;
     Some(c4::agents::parse_scene_list(&list).into_iter().map(|s| (s.id, s.name)).collect())
@@ -1091,6 +1124,8 @@ fn scene_of(op: &Op, on: u32) -> Option<u32> {
         Op::SetSceneLight { agent, scene, .. }
         | Op::RemoveSceneLight { agent, scene, .. }
         | Op::RenameLightingScene { agent, scene, .. }
+        | Op::SetSceneSettings { agent, scene, .. }
+        | Op::SetSceneMemberOptions { agent, scene, .. }
         | Op::RemoveLightingScene { agent, scene } if *agent == on => Some(*scene),
         _ => None,
     }
@@ -1105,6 +1140,8 @@ fn retarget_scene(ops: &mut [Op], done: &mut [bool], start: usize, on: u32, from
         if let Op::SetSceneLight { agent, scene, .. }
         | Op::RemoveSceneLight { agent, scene, .. }
         | Op::RenameLightingScene { agent, scene, .. }
+        | Op::SetSceneSettings { agent, scene, .. }
+        | Op::SetSceneMemberOptions { agent, scene, .. }
         | Op::RemoveLightingScene { agent, scene } = op
         {
             if *agent == on && *scene == from {

@@ -959,6 +959,21 @@ export type Op =
   | { op: "add_timer"; agent: number; timer: TimerSpec }
   | { op: "modify_timer"; agent: number; id: number; timer: TimerSpec }
   | { op: "remove_timer"; agent: number; id: number }
+  | { op: "set_scene_settings"; agent: number; scene: number; settings: SceneSettings }
+  | { op: "set_scene_member_options"; agent: number; scene: number; light: number; options: MemberOptions }
+  /** A macro's steps are programming under event = its id on the Macros agent. */
+  | { op: "add_macro"; agent: number; name: string }
+  | { op: "remove_macro"; agent: number; id: number }
+  | { op: "set_media_session_volume"; agent: number; upper_volume: number }
+  /** Media Sessions room groups; the result notes say if the agent kept different rooms. */
+  | { op: "add_room_group"; agent: number; name: string; rooms: number[] }
+  | { op: "modify_room_group"; agent: number; id: number; name: string; rooms: number[] }
+  | { op: "remove_room_group"; agent: number; id: number }
+  /** Communication agent groups, added empty; members are set in Composer. */
+  | { op: "add_intercom_group"; agent: number; name: string }
+  | { op: "remove_intercom_group"; agent: number; id: number }
+  /** One of each built-in agent per project; `agent_catalog` lists them. */
+  | { op: "add_agent"; kind: AgentKind; name: string }
   /** Manage the Zigbee mesh (no project change; acts on live hardware, approved like a write). */
   | { op: "zigbee_control"; iddevice: number; action: ZigbeeAction }
   /** Only ever produced by `install_driver`; the file's bytes are not serialized back. */
@@ -1229,13 +1244,23 @@ export type LightColor = { kelvin: number } | { hue: number; saturation: number 
  *  and/or `color`, ramping over `rate_ms`. null = leave it alone in this step. */
 export interface LightStep { delay_ms: number; level: number | null; rate_ms: number; color: LightColor | null }
 
+/** Keypad LED colours, `rrggbb`. */
+export interface SceneLeds {
+  top_active: string; top_inactive: string; bottom_active: string; bottom_inactive: string; toggle_active: string; toggle_inactive: string;
+}
+/** A scene's properties besides its lights (set_scene_settings sends the whole set). */
+export interface SceneSettings { toggle: number | null; track: boolean; hold_rate_up_ms: number; hold_rate_down_ms: number; leds: SceneLeds }
+/** How a scene treats one light. Tracking codes are the agent's own: level 0–4, colour 0–2. */
+export interface MemberOptions { flash: boolean; ignore_ramp: boolean; level_tracking: number; track_level: number; color_tracking: number }
+
 export interface LightingSceneView {
   id: number; name: string; active: boolean; ramp_capable: boolean;
   /** Its "(Toggle)" companion scene. */
   toggle: { id: number; name: string } | null;
   /** Programming lines under its events. */
   programmed: number;
-  members: { device: NamedRef; steps: (LightStep & { text: string })[] }[];
+  settings: SceneSettings;
+  members: { device: NamedRef; steps: (LightStep & { text: string })[]; options: MemberOptions }[];
 }
 
 export interface AnnouncementVolume { id: number; volume: number | null }
@@ -1321,6 +1346,31 @@ export interface TimerView {
   spec: TimerSpec;
 }
 
+/** What an agent stores that openComposer shows as is: XML as a tree, secrets already masked. */
+export interface StateNode { name: string; attrs?: [string, string][]; text?: string; children?: StateNode[]; truncated?: boolean }
+
+export type AgentKind =
+  | "scheduler" | "advanced_lighting" | "announcements" | "wake_sleep" | "push_notification" | "email_notification"
+  | "screen_saver" | "timer" | "macros" | "media_scenes" | "media_sessions" | "access" | "identity" | "communication";
+export interface AgentCatalogEntry { kind: AgentKind; title: string; driver: string; id: number | null }
+
+export interface MacroView { id: number; name: string; steps: CodeLineView[] }
+export interface RoomGroupView { id: number; name: string; rooms: NamedRef[] }
+export interface MediaSessionsData { upper_volume: number | null; min: number; max: number; groups: RoomGroupView[]; rooms: NamedRef[] }
+/** SIP passwords arrive masked. */
+export interface CommunicationData {
+  groups: { id: number; name: string }[]; devices: StateNode | null; live_groups: StateNode | null; timeout: StateNode | null; stored: StateNode | null;
+}
+export interface MediaSceneView {
+  id: number; name: string; always_active: boolean; discrete_volume: boolean; initial_volume: number; room_count: number; rooms: StateNode | null;
+}
+/** The access code itself never reaches the UI. */
+export interface AccessData {
+  code_set: boolean; active: boolean; hide_digits: boolean; lock_timeout: number | null;
+  features: { feature: string; label: string; locked: boolean }[];
+}
+export interface IdentityData { users: StateNode | null; preferences: StateNode | null; stored: StateNode | null }
+
 interface AgentViewBase { id: number; title: string; agent: { id: number; name: string } }
 export type AgentView =
   | { id: number; view: null }
@@ -1332,7 +1382,13 @@ export type AgentView =
   | (AgentViewBase & { view: "email_notification"; data: EmailData })
   | (AgentViewBase & { view: "timer"; data: { timers: TimerView[] } })
   /** Read-only: the touchscreens' photo screen saver. */
-  | (AgentViewBase & { view: "screen_saver"; data: { device: NamedRef | null; picture_path: string; photo_seconds: number } });
+  | (AgentViewBase & { view: "screen_saver"; data: { device: NamedRef | null; picture_path: string; photo_seconds: number } })
+  | (AgentViewBase & { view: "macros"; data: { macros: MacroView[] } })
+  | (AgentViewBase & { view: "media_sessions"; data: MediaSessionsData })
+  | (AgentViewBase & { view: "media_scenes"; data: { scenes: MediaSceneView[] } })
+  | (AgentViewBase & { view: "access"; data: AccessData })
+  | (AgentViewBase & { view: "identity"; data: IdentityData })
+  | (AgentViewBase & { view: "communication"; data: CommunicationData });
 
 // Controller takeover (SSH + cert swap). Params fields keep the Rust snake_case names
 // serde reads; the UI gates the call behind a confirmation.

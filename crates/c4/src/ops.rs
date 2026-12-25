@@ -52,6 +52,16 @@ macro_rules! agent_op {
             | Op::AddTimer { .. }
             | Op::ModifyTimer { .. }
             | Op::RemoveTimer { .. }
+            | Op::SetSceneSettings { .. }
+            | Op::SetSceneMemberOptions { .. }
+            | Op::AddMacro { .. }
+            | Op::RemoveMacro { .. }
+            | Op::SetMediaSessionVolume { .. }
+            | Op::AddRoomGroup { .. }
+            | Op::ModifyRoomGroup { .. }
+            | Op::RemoveRoomGroup { .. }
+            | Op::AddIntercomGroup { .. }
+            | Op::RemoveIntercomGroup { .. }
     };
 }
 
@@ -277,6 +287,37 @@ pub enum Op {
     /// Remove a timer. Refused while programming uses it: under its events, or a line that
     /// starts, stops or tests it.
     RemoveTimer { agent: u32, id: u32 },
+    /// Set an Advanced Lighting scene's toggle scene, scene tracking, keypad hold rates and
+    /// keypad LED colours (the whole set; start from the scene's `settings` in `agent_view`).
+    SetSceneSettings { agent: u32, scene: u32, settings: crate::agents::SceneSettings },
+    /// Set how a scene treats one of its lights: flash, ignore ramp and tracking.
+    SetSceneMemberOptions { agent: u32, scene: u32, light: u32, options: crate::agents::MemberOptions },
+    /// Add a macro (the Macros agent). The agent picks its id; its steps are the programming
+    /// under that event id of the agent, added afterwards.
+    AddMacro { agent: u32, name: String },
+    /// Remove a macro, and the programming that is its steps.
+    RemoveMacro { agent: u32, id: u32 },
+    /// The Media Sessions agent's upper volume threshold (the agent raises a value below its
+    /// minimum to the minimum).
+    SetMediaSessionVolume { agent: u32, upper_volume: u32 },
+    /// Add a room group (Media Sessions agent): rooms that share media sessions.
+    AddRoomGroup { agent: u32, name: String, rooms: Vec<u32> },
+    /// Replace a room group's name and rooms. Read it back after: the agent has dropped a room.
+    ModifyRoomGroup { agent: u32, id: u32, name: String, rooms: Vec<u32> },
+    RemoveRoomGroup { agent: u32, id: u32 },
+    /// Add an empty intercom group (Communication agent). Its members are set in Composer.
+    AddIntercomGroup { agent: u32, name: String },
+    RemoveIntercomGroup { agent: u32, id: u32 },
+    /// Add one of Control4's built-in agents to the project (Composer's Agents › Add). The
+    /// project may have one of each.
+    AddAgent {
+        kind: crate::agents::AgentKind,
+        name: String,
+        /// The project item it goes under; filled in from the snapshot.
+        #[serde(skip)]
+        #[schemars(skip)]
+        project: u32,
+    },
     /// Put a driver file on the controller (via its web API, not c4soap). The project is
     /// unchanged until a device uses it.
     InstallDriver {
@@ -520,6 +561,7 @@ impl Op {
         let n = |id: u32| format!("“{}”", owner_name(p, id));
         match self {
             Op::AddDevice { room, name, driver } => format!("Add “{name}” ({driver}) to {}", n(*room)),
+            Op::AddAgent { kind, name, .. } => format!("Add the {} agent “{name}” to the project", kind.title()),
             Op::AddRoom { floor, name } => format!("Add room “{name}” to {}", n(*floor)),
             Op::AddLocation { parent, kind, name } => format!("Add {} “{name}” to {}", kind.item_kind().label(), n(*parent)),
             Op::RemoveItem { id } => {
@@ -653,6 +695,21 @@ impl Op {
     /// them), which is fine for a preview.
     pub fn predict(&self, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
         match self {
+            Op::AddAgent { kind, name, project } => {
+                non_empty(name)?;
+                let file = kind.driver_file();
+                if let Some(have) = p.items.values().find(|i| i.kind == ItemKind::Agent && i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(file))) {
+                    return Err(OpError::BadAgentChange(format!("the project already has the {} agent (#{} “{}”)", kind.title(), have.id, have.name)));
+                }
+                let parent = if *project != 0 { *project } else { p.root.ok_or(OpError::NoSuchItem(0))? };
+                let id = next_id(p);
+                insert(p, Item { id, name: name.trim().into(), kind: ItemKind::Agent, parent: Some(parent), children: vec![], driver: Some(file.into()), properties: Default::default() });
+                if let Some(empty) = crate::agents::AgentData::empty(*kind) {
+                    agents.agent_data.insert(id, empty);
+                } else {
+                    agents.schedules.insert(id, vec![]);
+                }
+            }
             Op::AddDevice { room, name, driver } => {
                 expect_kind(p, *room, &[ItemKind::Room], "a device", "room")?;
                 non_empty(name)?;
@@ -1057,6 +1114,15 @@ impl Op {
     /// from an existing room, which [`crate::Director::apply`] supplies.
     pub fn calls(&self, room_template: Option<&str>) -> Vec<Call> {
         match self {
+            // Seen on the 3.3.3 Virtual Director: the agent loads from its `config_data_file`
+            // (AddDevice can't load an agent's driver). A project's root is item 1.
+            Op::AddAgent { kind, name, project } => vec![
+                Call::new("AddItem")
+                    .num("idparent", if *project != 0 { *project } else { 1 })
+                    .str("name", name.trim())
+                    .num("type", ItemKind::Agent.code())
+                    .xml("data", format!("<item><itemdata><config_data_file>{}</config_data_file></itemdata></item>", kind.driver_file())),
+            ],
             Op::AddDevice { room, name, driver } => {
                 // Composer names the parameter after the file type; Director treats a
                 // c4z_name as a .c4z whatever its extension says.

@@ -1,6 +1,7 @@
 import { Copy, FolderInput, Gamepad2, MousePointerClick, Pencil, Plus, RefreshCw, Repeat2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { api, type TreeNode } from "../../api";
+import { toast } from "sonner";
+import { api, errText, type TreeNode } from "../../api";
 import { ContextMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
@@ -89,12 +90,28 @@ export function DesignPage({ shell }: { shell: Shell }) {
     control: (id) => setControl(id),
   }), [ask, confirm, choose, idx, shell, setSel]);
 
+  // Control4's built-in agents the project doesn't have yet; one of each.
+  const addAgent = async () => {
+    try {
+      const { agents } = await api.agentCatalog();
+      const missing = agents.filter((a) => a.id == null);
+      if (!missing.length) { toast.info("The project has every agent openComposer knows."); return; }
+      const kind = await choose({ title: "Add an agent", description: "Control4's built-in agents this project doesn't have yet.",
+        options: missing.map((a) => ({ id: a.kind, label: a.title, detail: a.driver })) });
+      const pick = missing.find((a) => a.kind === kind);
+      if (pick) await shell.propose([{ op: "add_agent", kind: pick.kind, name: pick.title }], `Add the ${pick.title} agent.`);
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  };
+
   const menuItems = (n: TreeNode): MenuItem[] => {
     const w = shell.writable;
     const items: MenuItem[] = [];
     if (n.kind === "device" || n.kind === "proxy" || n.kind === "room") {
       items.push({ label: n.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => setControl(n.id) }, { divider: true });
     }
+    if (n.kind === "project") items.push({ label: "Add agent…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => void addAgent() }, { divider: true });
     if (n.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(n.id) });
     if (n.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(n.id) });
     if (n.kind !== "project") {

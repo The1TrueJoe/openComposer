@@ -2584,6 +2584,25 @@ pub async fn refresh_project(app: &Arc<App>, a: DirectorArg) -> AppResult<Value>
     Ok(json!({ "project": snap.project.name, "items": snap.project.items.len() }))
 }
 
+/// Control4's built-in agents openComposer knows, and which of them the project has (`id`),
+/// for adding a missing one with `add_agent`.
+pub async fn agent_catalog(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
+    let rows: Vec<Value> = c4::agents::AgentKind::ALL
+        .iter()
+        .map(|k| {
+            let have = p
+                .items
+                .values()
+                .find(|i| i.kind == c4::model::ItemKind::Agent && i.driver.as_deref().and_then(c4::agents::AgentKind::from_driver) == Some(*k));
+            serde_json::json!({ "kind": k, "title": k.title(), "driver": k.driver_file(), "id": have.map(|i| i.id) })
+        })
+        .collect();
+    Ok(serde_json::json!({ "agents": rows }))
+}
+
 /// The web tabs a device's driver declares, as URLs to open in the app (see `webui`).
 pub async fn driver_tabs(app: &Arc<App>, a: TabsArgs) -> AppResult<Value> {
     crate::webui::tabs(app, a.director.as_deref(), a.device).await
