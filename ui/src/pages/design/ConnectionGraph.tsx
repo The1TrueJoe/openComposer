@@ -18,8 +18,9 @@ const ROW = 24;
 const WIDTH = 236;
 const SHOWN: ConnKind[] = ["video", "audio", "control"];
 
-interface Port { id: number; name: string; cls: string }
-interface Box { id: number; name: string; room: string | null; inputs: Port[]; outputs: Port[]; focus: boolean }
+type Port = { id: number; name: string; cls: string };
+// A type, not an interface: xyflow wants node data assignable to Record<string, unknown>.
+type Box = { id: number; name: string; room: string | null; inputs: Port[]; outputs: Port[]; focus: boolean };
 interface Wire { from: number; out: number; to: number; inp: number; cls: string }
 type BoxNode = Node<Box, "box">;
 
