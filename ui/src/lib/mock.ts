@@ -5,7 +5,7 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type { ConnectionRow, DriverDocs, LuaLine,
+import type { ConnectionRow, DriverDocs, LuaLine, ReportKind,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
@@ -15,6 +15,7 @@ import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
 import { agentCatalog, agentDriver, agentView, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
+import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -51,6 +52,7 @@ const config: Config = {
   mcp: { port: 7710, lan: true, token: "3f9a1c0e5d7b42a8c6e1f0b9d2a4c7e8f1a3b5c7d9e0f2a4" },
   agent: { provider: "claude", claude_path: null, codex_path: null, model: null },
   updates: { auto_check: true },
+  reports: { dealer: "Northline Home Systems", contact: "(303) 555-0142 · service@northline.example", logo: null },
   driver_updates: { auto: false, every_hours: 24, last_run: null },
 };
 const update: UpdateStatus = {
@@ -327,6 +329,9 @@ function wallpaperImage(path: string): string {
 }
 
 /** A painted dusk sky for the Living Room, so the preview shows a wallpaper; others have none. */
+const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 48"><rect x="2" y="6" width="36" height="36" rx="6" fill="#1f4e79"/>`
+  + `<path d="M11 32V16l9 9 9-9v16" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>`
+  + `<text x="48" y="31" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f4e79">NORTHLINE</text></svg>`;
 const WALLPAPER = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800">
 <defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b53"/><stop offset=".55" stop-color="#7e4a8c"/><stop offset="1" stop-color="#f29e6d"/></linearGradient></defs>
 <rect width="1280" height="800" fill="url(#s)"/><circle cx="930" cy="560" r="120" fill="#ffd9a0" opacity=".85"/>
@@ -1802,6 +1807,25 @@ async function act(name: string, a: Args): Promise<unknown> {
         + `<rect x="${w * .58}" y="${h * .38}" width="${w * .22}" height="${h * .22}" fill="#1b1e22"/><text x="12" y="22" fill="#fff" font-family="monospace" font-size="14">CAM 2  ${new Date().toLocaleString()}</text></svg>`;
       return { image: `data:image/svg+xml;base64,${btoa(svg)}`, width: w, height: h, bytes: svg.length, shown: "http://192.168.1.107:80/wps-cgi/jpg/image.cgi?camera=2&username=viewer&password=••••" };
     }
+    case "project_report": {
+      await sleep(350);
+      const lighting = [...project.items.values()].find((i) => /adv_lighting/.test(i.driver ?? ""));
+      const view = lighting ? agentView(lighting.id, lighting.driver, lighting.name, agentCtx) : null;
+      const r = mockReport(a.kind as ReportKind, {
+        project, roomOf, connections: connectionRows(null),
+        events: ((await act("get_programming", {})) as { events: ReportCtx["events"] }).events,
+        scenes: (view as unknown as { data?: { scenes?: ReportCtx["scenes"] } } | null)?.data?.scenes ?? [],
+        zigbee: zigbeeOverview(),
+        branding: { dealer: config.reports?.dealer || null, contact: config.reports?.contact || null, logo: config.reports?.logo ?? null },
+      });
+      if (a.format === "json") return { report: r };
+      if (a.format === "csv") {
+        const t = r.sections.flatMap((x) => x.blocks).find((b) => b.type === "table" && b.id === a.table);
+        if (!t || t.type !== "table") throw `the ${r.title.toLowerCase()} has no table ${String(a.table)}`;
+        return { table: t.id, title: t.title, rows: t.rows.length, path: a.path ?? null };
+      }
+      return { kind: r.kind, title: r.title, path: a.path ?? null };
+    }
     case "get_item":
       await sleep(120);
       return itemDetail(Number(a.id));
@@ -2380,6 +2404,14 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     }
     case "set_auto_update":
       config.updates.auto_check = !!a.enabled;
+      emit("config", config);
+      return null;
+    case "set_report_branding":
+      config.reports = {
+        dealer: String(a.dealer ?? "").trim(), contact: String(a.contact ?? "").trim(),
+        // No file to read in the browser: a plain mark stands in for the chosen image.
+        logo: a.clearLogo ? null : a.logoPath ? `data:image/svg+xml;utf8,${encodeURIComponent(LOGO)}` : config.reports?.logo ?? null,
+      };
       emit("config", config);
       return null;
     case "set_driver_auto_update":

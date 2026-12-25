@@ -529,6 +529,17 @@ impl OpenComposerMcp {
         self.run("driver_instances", s, actions::driver_instances(&self.app, a)).await
     }
 
+    #[tool(description = "A printable report of the project, as Composer Pro's Reports: kind = connections (every \
+        device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every \
+        programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap \
+        engraving list, scenes) or system (controllers, OS version, devices and drivers with versions, Zigbee, agents). \
+        format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). \
+        Reads only.", annotations(read_only_hint = true))]
+    async fn project_report(&self, Parameters(a): Parameters<crate::reports::ReportArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{:?} {:?}", a.kind, a.format);
+        self.run("project_report", s, crate::reports::project_report(&self.app, a)).await
+    }
+
     #[tool(description = "Set a driver property to a secret (a token, a password) read from a private file \
         (absolute path, mode 0600, optionally one JSON string field), so the value is never typed into a call or \
         shown in a reply. Approved like set_property.",
