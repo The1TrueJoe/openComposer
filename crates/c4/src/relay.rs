@@ -185,21 +185,32 @@ log-append /var/log/opencomposer-relay.log
     )
 }
 
-/// The init script on the controller. `@OPENVPN@` is replaced by the install script with the
-/// binary it found.
+/// The init script on the controller. It runs `ocrelay-openvpn`, a link the install script makes
+/// to the controller's own openvpn.
 const INIT_SCRIPT: &str = r#"#!/bin/sh
 # openComposer relay: a separate OpenVPN client to the dealer's own relay.
 # Not part of Control4's remote access. openComposer's relay unenrol removes it.
+# A loop keeps openvpn running: at boot something on the controller stops it once, before the
+# network is up. It runs under its own name (a link to the controller's openvpn).
 PID=/var/run/opencomposer-relay.pid
+OVPN_PID=/var/run/opencomposer-relay-openvpn.pid
 case "$1" in
 start)
     if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then exit 0; fi
     [ -c /dev/net/tun ] || { mkdir -p /dev/net; mknod /dev/net/tun c 10 200; }
-    @OPENVPN@ --cd /etc/opencomposer-relay --config relay.conf --daemon opencomposer-relay --writepid "$PID"
+    (
+        while :; do
+            /etc/opencomposer-relay/ocrelay-openvpn --cd /etc/opencomposer-relay --config relay.conf --writepid "$OVPN_PID"
+            echo "$(date) openvpn exited ($?); again in 30 s" >> /var/log/opencomposer-relay.log
+            sleep 30
+        done
+    ) </dev/null >/dev/null 2>&1 &
+    echo $! > "$PID"
     ;;
 stop)
     [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null
-    rm -f "$PID"
+    [ -f "$OVPN_PID" ] && kill "$(cat "$OVPN_PID")" 2>/dev/null
+    rm -f "$PID" "$OVPN_PID"
     ;;
 restart)
     "$0" stop; sleep 1; "$0" start
@@ -215,7 +226,7 @@ const UNDO: &str = r#"undo() {
     [ -x /etc/init.d/opencomposer-relay ] && /etc/init.d/opencomposer-relay stop
     rm -f /etc/rc.d/99opencomposer-relay /etc/rc?.d/S99opencomposer-relay /etc/init.d/opencomposer-relay
     rm -rf /etc/opencomposer-relay
-    rm -f /var/run/opencomposer-relay.pid /var/log/opencomposer-relay.log
+    rm -f /var/run/opencomposer-relay.pid /var/run/opencomposer-relay-openvpn.pid /var/log/opencomposer-relay.log
 }
 "#;
 
@@ -263,7 +274,7 @@ cat > /etc/init.d/opencomposer-relay <<'OCRELAY_EOF' || fail "couldn't write the
     s.push_str(
         r#"
 OCRELAY_EOF
-sed -i "s|@OPENVPN@|$OVPN|" /etc/init.d/opencomposer-relay || fail "couldn't finish the init script"
+ln -sf "$OVPN" /etc/opencomposer-relay/ocrelay-openvpn || fail "couldn't link $OVPN"
 chmod 755 /etc/init.d/opencomposer-relay
 for l in $LINKS; do ln -sf /etc/init.d/opencomposer-relay "$l" || fail "couldn't link $l"; done
 /etc/init.d/opencomposer-relay start || fail "openvpn didn't start (see /var/log/opencomposer-relay.log)"
@@ -409,6 +420,10 @@ mod tests {
         assert!(s.contains("LINKS=/etc/rc.d/99opencomposer-relay"));
         assert!(s.contains("S99opencomposer-relay"));
         assert!(s.contains("/control4/bin/openvpn"));
+        // Supervised, under its own name: something at boot on the EA-1 stops a plain openvpn.
+        assert!(s.contains("ln -sf \"$OVPN\" /etc/opencomposer-relay/ocrelay-openvpn"));
+        assert!(s.contains("while :; do\n            /etc/opencomposer-relay/ocrelay-openvpn --cd"));
+        assert!(!s.contains("--daemon"));
         assert!(!s.contains("command -v"), "busybox sh on controllers has no `command`");
         assert!(s.contains("echo \"OCRELAY_OK openvpn=$VER"));
         // Never Control4's own VPN files or service.
@@ -420,7 +435,7 @@ mod tests {
     #[test]
     fn uninstall_removes_what_install_adds() {
         let u = uninstall_script();
-        for path in ["/etc/opencomposer-relay", "/etc/init.d/opencomposer-relay", "/etc/rc.d/99opencomposer-relay", "/etc/rc?.d/S99opencomposer-relay", "/var/run/opencomposer-relay.pid"] {
+        for path in ["/etc/opencomposer-relay", "/etc/init.d/opencomposer-relay", "/etc/rc.d/99opencomposer-relay", "/etc/rc?.d/S99opencomposer-relay", "/var/run/opencomposer-relay.pid", "/var/run/opencomposer-relay-openvpn.pid"] {
             assert!(u.contains(path), "{path}");
         }
         assert!(u.trim_end().ends_with("echo OCRELAY_REMOVED"));

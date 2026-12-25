@@ -69,9 +69,9 @@ jobs:
         run: |
           docker build -t opencomposer-relay:test server/relay
           # relay-init from the server image, then the relay must start on what it wrote.
-          mkdir -p relay && chmod 777 relay
-          docker run --rm -v "$PWD/relay:/data/relay" -e OC_RELAY_DIR=/data/relay opencomposer-server:test relay-init relay.example.net
-          docker run -d --name relay --cap-add NET_ADMIN --device /dev/net/tun -v "$PWD/relay:/relay" opencomposer-relay:test
+          mkdir -p data && chmod 777 data
+          docker run --rm -v "$PWD/data:/data" opencomposer-server:test relay-init relay.example.net
+          docker run -d --name relay --cap-add NET_ADMIN --device /dev/net/tun -v "$PWD/data/relay:/relay" opencomposer-relay:test
           for i in $(seq 30); do docker logs relay 2>&1 | grep -q "Initialization Sequence Completed" && break; sleep 1; done
           docker logs relay 2>&1 | tail -n 25
           docker logs relay 2>&1 | grep -q "Initialization Sequence Completed"
