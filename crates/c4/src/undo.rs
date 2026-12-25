@@ -47,6 +47,15 @@ pub fn plan_on(ops: &[Op], before: State<'_>, after: State<'_>, live: &AgentStat
     let removed = removed_items(ops, &before, &after);
     // Code lines are found per event, once, however many ops added to it.
     let mut code_events = BTreeSet::new();
+    // An event with a changed line that got other new lines in the same change: the changed
+    // line's replacement can't be told from them safely, so none of them is undone.
+    for op in ops {
+        let Op::EditCode { device, event, .. } = op else { continue };
+        let others = ops.iter().filter(|o| o.code_event() == Some((*device, *event)) && adds_lines(o)).count();
+        if others > 1 && code_events.insert((*device, *event)) {
+            u.not_undone.push(format!("the lines added and changed in “{}” programming (the restore point has them)", before.project.name_of(*device)));
+        }
+    }
     // The scenes as this undo's own ops leave them, in order, so each re-added scene gets the
     // id it is predicted (and remapped) to have when the ops run.
     let mut scenes = live.clone();
@@ -73,7 +82,7 @@ fn inverse(
     let name = |id: u32| bp.name_of(id);
     let mut skip = |why: String| u.not_undone.push(why);
     match op {
-        Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } => {} // in `removed`
+        Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } | Op::AddAgent { .. } => {} // in `removed`
         Op::RemoveItem { id } => skip(format!("“{}” was removed; Director can't put it back as it was", name(*id))),
         Op::SetRoomVisibility { room, list, device, .. } => {
             if gone(*room) || gone(*device) {
@@ -163,7 +172,8 @@ fn inverse(
         | Op::AddConditional { device, event, .. }
         | Op::AddElse { device, event, .. }
         | Op::AddControl { device, event, .. }
-        | Op::AddVariableCommand { device, event, .. } => {
+        | Op::AddVariableCommand { device, event, .. }
+        | Op::CopyCode { device, event, .. } => {
             if gone(*device) || !code_events.insert((*device, *event)) {
                 return;
             }
@@ -178,6 +188,31 @@ fn inverse(
             }
         }
         Op::RemoveCode { device, .. } => skip(format!("a programming line removed from “{}”", name(*device))),
+        // The old line (and its Else) are put back above its replacement, which then goes.
+        Op::EditCode { device, event, id, .. } => {
+            if gone(*device) || !code_events.insert((*device, *event)) {
+                return;
+            }
+            let key = event_key(*device, *event);
+            let old_code = bp.programming.get(&key);
+            let old_ids: BTreeSet<u32> = old_code.map(|c| all_ids(c)).unwrap_or_default();
+            let mut new = Vec::new();
+            if let Some(code) = a.project.programming.get(&key) {
+                new_tops(code, &old_ids, &mut new);
+            }
+            let was = old_code.and_then(|c| Some((c, place(c, 0, *id)?)));
+            match (new.as_slice(), was) {
+                ([replacement], Some((code, (parent, _)))) => {
+                    let lines = crate::program::copy_lines(code, &[*id]).unwrap_or_default();
+                    u.ops.push(Op::CopyCode {
+                        device: *device, event: *event, parent, before: *replacement,
+                        from_device: *device, from_event: *event, ids: vec![*id], lines,
+                    });
+                    u.ops.push(Op::RemoveCode { device: *device, event: *event, id: *replacement });
+                }
+                _ => skip(format!("a changed line in “{}” programming", name(*device))),
+            }
+        }
         Op::MoveCode { device, event, id, .. } => match bp.programming.get(&event_key(*device, *event)).and_then(|c| place(c, 0, *id)) {
             Some((parent, before)) => u.ops.push(Op::MoveCode { device: *device, event: *event, id: *id, parent, before }),
             None => skip(format!("where a line in “{}” programming was", name(*device))),
@@ -238,6 +273,14 @@ fn inverse(
                 for m in &s.members {
                     u.ops.push(set_light(*agent, id, m.device, m.steps.clone()));
                 }
+                // What the scene and its lights were set to besides steps, when the agent stored it.
+                if s.leds.is_some() {
+                    let toggle = s.toggle_id.filter(|t| scene_of(scenes, *agent, *t).is_some());
+                    u.ops.push(Op::SetSceneSettings { agent: *agent, scene: id, settings: crate::agents::SceneSettings { toggle, ..crate::agents::SceneSettings::of(s) } });
+                }
+                for m in s.members.iter().filter(|m| m.tracking.is_some()) {
+                    u.ops.push(Op::SetSceneMemberOptions { agent: *agent, scene: id, light: m.device, options: crate::agents::MemberOptions::of(m) });
+                }
                 if has_code(bp, *agent, &[scene * 5, scene * 5 + 1, scene * 5 + 4]) {
                     skip(format!("the programming of the lighting scene “{}”", s.name));
                 }
@@ -258,6 +301,67 @@ fn inverse(
                 None => skip(format!("“{}” in lighting scene #{scene}", name(*light))),
             }
         }
+        Op::SetSceneSettings { agent, scene, .. } => {
+            // A new scene goes as a whole.
+            if let Some(s) = scene_of(b.agents, *agent, *scene) {
+                u.ops.push(Op::SetSceneSettings { agent: *agent, scene: *scene, settings: crate::agents::SceneSettings::of(s) });
+            }
+        }
+        Op::SetSceneMemberOptions { agent, scene, light, .. } => {
+            if let Some(m) = scene_of(b.agents, *agent, *scene).and_then(|s| s.members.iter().find(|m| m.device == *light)) {
+                let options = crate::agents::MemberOptions::of(m);
+                u.ops.push(Op::SetSceneMemberOptions { agent: *agent, scene: *scene, light: *light, options });
+            }
+        }
+        Op::AddMacro { agent, name: macro_name } => match new_record(b, a, *agent, macro_name) {
+            Some(id) => u.ops.push(Op::RemoveMacro { agent: *agent, id }),
+            None => skip(format!("the macro “{}”", macro_name.trim())),
+        },
+        Op::RemoveMacro { agent, id } => match b.agents.agent_data.get(agent).and_then(|d| match d {
+            AgentData::Macros { macros, .. } => macros.iter().find(|m| m.id == *id),
+            _ => None,
+        }) {
+            Some(m) => {
+                u.ops.push(Op::AddMacro { agent: *agent, name: m.name.clone() });
+                if has_code(bp, *agent, &[*id]) {
+                    skip(format!("the steps of the macro “{}” (it comes back empty, with a new id)", m.name));
+                }
+            }
+            _ => skip(format!("macro #{id}")),
+        },
+        Op::AddRoomGroup { agent, name: group, .. } => match new_record(b, a, *agent, group) {
+            Some(id) => u.ops.push(Op::RemoveRoomGroup { agent: *agent, id }),
+            None => skip(format!("the room group “{}”", group.trim())),
+        },
+        Op::ModifyRoomGroup { agent, id, .. } | Op::RemoveRoomGroup { agent, id } => {
+            let was = match b.agents.agent_data.get(agent) {
+                Some(AgentData::MediaSessions(m)) => m.groups.iter().find(|g| g.id == *id),
+                _ => None,
+            };
+            match (was, op) {
+                (Some(g), Op::ModifyRoomGroup { .. }) => u.ops.push(Op::ModifyRoomGroup { agent: *agent, id: *id, name: g.name.clone(), rooms: g.rooms.clone() }),
+                (Some(g), _) => u.ops.push(Op::AddRoomGroup { agent: *agent, name: g.name.clone(), rooms: g.rooms.clone() }),
+                (None, _) => skip(format!("room group #{id}")),
+            }
+        }
+        Op::AddIntercomGroup { agent, name: group } => match new_record(b, a, *agent, group) {
+            Some(id) => u.ops.push(Op::RemoveIntercomGroup { agent: *agent, id }),
+            None => skip(format!("the intercom group “{}”", group.trim())),
+        },
+        Op::RemoveIntercomGroup { agent, id } => match b.agents.agent_data.get(agent) {
+            Some(AgentData::Intercom(i)) if i.groups.iter().any(|g| g.id == *id) => {
+                let g = &i.groups[i.groups.iter().position(|g| g.id == *id).unwrap_or_default()];
+                u.ops.push(Op::AddIntercomGroup { agent: *agent, name: g.name.clone() });
+                skip(format!("the members of the intercom group “{}” (it comes back empty)", g.name));
+            }
+            _ => skip(format!("intercom group #{id}")),
+        },
+        Op::SetMediaSessionVolume { agent, .. } => match b.agents.agent_data.get(agent) {
+            Some(AgentData::MediaSessions(crate::agents::MediaSessions { upper_volume: Some(v), .. })) => {
+                u.ops.push(Op::SetMediaSessionVolume { agent: *agent, upper_volume: *v })
+            }
+            _ => skip("the Media Sessions volume threshold (its value before isn't known)".into()),
+        },
         Op::AddAnnouncement { agent, announcement, .. } => match new_record(b, a, *agent, &announcement.name) {
             Some(id) => u.ops.push(Op::RemoveAnnouncement { agent: *agent, id }),
             None => skip(format!("the announcement “{}”", announcement.name)),
@@ -406,6 +510,10 @@ fn removed_items(ops: &[Op], b: &State<'_>, a: &State<'_>) -> Vec<u32> {
             Op::AddDevice { room, .. } => *room,
             Op::AddRoom { floor, .. } => *floor,
             Op::AddLocation { parent, .. } => *parent,
+            Op::AddAgent { project, .. } => match (*project, a.project.root) {
+                (0, Some(root)) => root,
+                (p, _) => p,
+            },
             _ => continue,
         };
         let Some(p) = a.project.item(parent) else { continue };
@@ -416,6 +524,20 @@ fn removed_items(ops: &[Op], b: &State<'_>, a: &State<'_>) -> Vec<u32> {
         }
     }
     out
+}
+
+/// Whether an op puts new lines into its event.
+fn adds_lines(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AddCode { .. }
+            | Op::AddConditional { .. }
+            | Op::AddElse { .. }
+            | Op::AddControl { .. }
+            | Op::AddVariableCommand { .. }
+            | Op::CopyCode { .. }
+            | Op::EditCode { .. }
+    )
 }
 
 fn all_ids(code: &[CodeItem]) -> BTreeSet<u32> {
@@ -467,6 +589,9 @@ fn new_record(b: &State<'_>, a: &State<'_>, agent: u32, name: &str) -> Option<u3
             Some(AgentData::Push { templates, .. }) => templates.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
             Some(AgentData::Email { templates }) => templates.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
             Some(AgentData::Timers { timers }) => timers.iter().map(|x| (x.id, x.spec.name.clone())).collect(),
+            Some(AgentData::Macros { macros, .. }) => macros.iter().map(|x| (x.id, x.name.clone())).collect(),
+            Some(AgentData::MediaSessions(m)) => m.groups.iter().map(|x| (x.id, x.name.clone())).collect(),
+            Some(AgentData::Intercom(i)) => i.groups.iter().map(|x| (x.id, x.name.clone())).collect(),
             _ => vec![],
         }
     };
@@ -535,7 +660,11 @@ mod tests {
             name: "Evening".into(),
             toggle_id: None,
             active: false,
-            members: vec![LightingMember { device: 900, steps: vec![step(40)] }, LightingMember { device: 901, steps: vec![step(10)] }],
+            members: vec![
+                LightingMember { device: 900, steps: vec![step(40)], ..Default::default() },
+                LightingMember { device: 901, steps: vec![step(10)], ..Default::default() },
+            ],
+            ..Default::default()
         };
         a.agent_data.insert(7, AgentData::Lighting { scenes: vec![scene] });
         a

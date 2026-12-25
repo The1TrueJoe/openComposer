@@ -196,7 +196,8 @@ mod tests {
             name: name.into(),
             toggle_id: None,
             active: false,
-            members: members.iter().map(|(d, l)| LightingMember { device: *d, steps: vec![step(*l)] }).collect(),
+            members: members.iter().map(|(d, l)| LightingMember { device: *d, steps: vec![step(*l)], ..Default::default() }).collect(),
+            ..Default::default()
         }
     }
 

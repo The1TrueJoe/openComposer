@@ -67,17 +67,42 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   from `POST /api/v1/localjwt` over mutual TLS, then `/api/v1/drivers/files/<name>`.
   Verified on the Virtual Director (its API is loopback-only; the harness reaches it with
   `ssh -L 18443:127.0.0.1:8443 admin@vd.local` and `VIRTUAL_WEB_API=127.0.0.1:18443`).
-  Not yet used against the real EA-1. Backups still lack mm.db / identity.db / images
-  (served over SMB by the controller).
+  Not yet used against the real EA-1.
+- Full backups (`crates/c4/src/controller_files.rs`, `actions::backup_now`): custom wallpapers
+  come over the web API (`wallpaper/onscreen/custom/` in the .c4p); mm.db, identity.db and the
+  `/media/images` and `/media/announcements` folders come over root SSH (`takeover::read_login`:
+  openComposer's takeover key, else the stock logins on OS ≤4.1). The databases are found by
+  name with `find` (network mounts pruned: an EA-1 mounts the other controllers' media over
+  CIFS); on a 3.3 EA-1 they were `/mnt/internal/db/mm.db` and
+  `/opt/control4/var/director/identity.db`, and `/media/<folder>` are symlinks into
+  `/mnt/internal`, so the tar runs from inside each folder. Read-only: `find`, `stat`, `du`,
+  `cat`, `tar -c`. ponytail: the databases are copied with `cat` while Director runs, not with
+  sqlite's backup API (that would write a temp file on the controller). `load_backup` puts back
+  custom wallpapers only; restoring the databases and media would need daemons stopped and isn't
+  done.
+- Driver updates (`crates/c4/src/driver_updates.rs`, `check_driver_updates` / `update_drivers`,
+  `app/src/driver_updates.rs` for the schedule): installed versions are the catalog's per-device
+  `<version>`, compared with Control4's Solr (`filename:"a" OR …`, checked live) and the registry's
+  `driver_version`. A registry file name several drivers share (forks) is skipped. Several
+  `UpdateDriver` ops for one agent in a row upload one by one, then go to the agent as one
+  `UPDATE_DRIVERS` listing every file (`approvals::apply_all`).
 - Programming (`crates/c4/src/program.rs`): commands, If/While on a device conditional or a
   variable, Else, Delay/Stop/Break, comments, variable set/toggle/math, `move_code` and
   `set_code_enabled`. Checked on the Virtual Director (stored as predicted): If/While on
   light_v2 LOAD_ON/OFF and a Boolean variable, Else, Delay, Stop, comments, toggle, moves (an
   If takes its Else), enable/disable; variable set/copy/math/random are built
   but weren't sent. Lines inside a new If need its Director-assigned id, so they go in a
-  later change. Not done: compound conditions (AND/OR,
-  `AddCodeItemToExpression`), editing a line in place (`UpdateCodeItemCommand`), enabling a
-  whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
+  later change, except in `copy_code`, whose calls run one at a time and name new lines by the
+  ids Director returns. `edit_code` rebuilds a line as Composer's calls allow: the new line
+  above the old, the insides moved in (`MoveCodeItem`), an If's Else rebuilt, the old removed;
+  the new line and Else get the next two ids (checked on the Virtual Director, as is a pasted
+  If with its Else and insides). `UpdateCodeItemCommand` (`iddevice`, `idevent`, `idcodeitem`,
+  `display`, `cmdcond`) changes a line in place keeping its id and insides, but sets the line's
+  device to 0 and no device parameter name was found, so it isn't used. AND/OR parts are type-6
+  items in the If's `<expression>` (read as its first children); `AddCodeItemToExpression`
+  needs `type` (0-6, else "Invalid type") and once put a type-6 item there, but the parameter
+  naming the If wasn't pinned down, so adding parts isn't done and lines with parts are left
+  alone. Not done: enabling a whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
   Control4's built-in proxies (light_v2 IS_BRIGHTNESS_CURRENT, id-only TV ones): listed but
   refused. Typed DriverWorks conditionals use `LOGIC`/`VALUE` per the SDK docs, unverified
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
@@ -143,8 +168,29 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `DeleteTimer`, `StartTimer`…; a timer's event id is its own id plus 100000 (expired), 200000
   (started), 300000 (stopped), 400000 (reset), 500000 (paused) or 600000 (resumed). `GetItems`
   is stale until the next `Upload`, so states come from `GetTimers`.
-  Not done: lighting scene colours/hold rates/tracking/toggle scenes, member flash/ignore-ramp,
-  announcement audio file list (SMB only), notification variable encoding (`[Device:Var]`).
+  Seen on the 3.3.3 Virtual Director (#86): an agent is added with `AddItem` type 9 under the
+  project root, `data` = `<item><itemdata><config_data_file>control4_agent_X.c4i</config_data_file>`
+  (`AddDevice` can't load agent drivers). Advanced Lighting `EDIT_SCENE` takes one of
+  `TOGGLE_ID` (65535 = none), `TRACK_MODE` 0/1, `HOLD_RATE_UP`/`HOLD_RATE_DOWN` (ms) or
+  `BUTTON_ID` 0 top/1 bottom/2 toggle with `ACTIVE_COLOR`/`INACTIVE_COLOR` `rrggbb` (it answers
+  `<success/>` even for names it ignores); `EDIT_MEMBER` takes lowercase `flash`, `ignore_ramp`
+  (True/False), `track_level` 0-100, `track_level_tracking` 0-4, `track_color_tracking` 0-2.
+  Macros (`control4_agent_macros.c4i`): `GET_MACROS`, `ADD_MACRO {name}` → `<id>`,
+  `DELETE_MACRO {id}`, `EXECUTE_MACRO {id}`; a macro's steps are programming under event = its
+  id; ids aren't reused (`last_event_id`). Media Sessions: `GET_AGENT_INFO`,
+  `SET_UPPER_VOLUME_THRESHOLD {upper_volume_threshold}` (raised to the minimum). Media Scenes is
+  `control4_agent_audioscenes.c4i` (`GET_SCENE_LIST`); Access keeps its code as `<code>` in
+  `<state>` (masked at parse, `state_tree.rs`); Identity: `GET_USERS`, `GET_USER_PREFERENCES`.
+  Media Sessions room groups: `GET_GROUPS`, `CREATE_GROUP {name, rooms "14,71"}` → `<group>`,
+  `MODIFY_GROUP {group_id, name, rooms}`, `DELETE_GROUP {group_id}`, errors as
+  `<media_groups_error>`; one `MODIFY_GROUP` dropped a room, so approvals read the group back
+  (`room_group_landed`). Communication (`control4_agent_videointercom.c4i`): `GET_DEVICES`,
+  `GET_DEVICE_LIST`, `GET_GROUPS`, `GET_TIMEOUT`, `CREATE_GROUP {name}`, `DELETE_GROUP {groupId}`;
+  device entries hold SIP passwords (masked). `SET_GROUP_DEVICES` crashed the Virtual Director:
+  never send it.
+  Not done: renaming a macro (no command found), what the tracking codes mean, Media Scenes /
+  Access / Identity writes, announcement audio file list (SMB only), notification variable
+  encoding (`[Device:Var]`).
 - The light colour wheel sends `SET_COLOR_TARGET` with light_v2's `LIGHT_COLOR_TARGET_*`
   params; not yet sent to a real light.
 - The project lives in memory per session (`Session::snapshot`): writes re-read it (`snapshot(true)`).

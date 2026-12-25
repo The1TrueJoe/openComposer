@@ -624,7 +624,9 @@ fn code_event(op: &Op) -> Option<(&u32, &u32)> {
         | Op::AddConditional { device, event, .. }
         | Op::AddElse { device, event, .. }
         | Op::AddControl { device, event, .. }
-        | Op::AddVariableCommand { device, event, .. } => Some((device, event)),
+        | Op::AddVariableCommand { device, event, .. }
+        | Op::EditCode { device, event, .. }
+        | Op::CopyCode { device, event, .. } => Some((device, event)),
         _ => None,
     }
 }
@@ -640,6 +642,9 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
                 if ops.iter().any(|o| matches!(o, Op::AddTimer { agent, .. } if agent == device)) {
                     return Err(AppError::Other(format!("“{}” has no event {event} yet: add the timer first, then program it in a later change", p.name_of(*device))));
                 }
+                if ops.iter().any(|o| matches!(o, Op::AddMacro { agent, .. } if agent == device)) {
+                    return Err(AppError::Other(format!("“{}” has no macro {event} yet: add the macro first, then add its steps in a later change", p.name_of(*device))));
+                }
                 let have: Vec<String> = d.events.iter().map(|(id, n)| format!("{id} {n}")).collect();
                 return Err(AppError::Other(format!(
                     "“{}” has no event {event}; its events are: {}",
@@ -648,7 +653,7 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
                 )));
             }
         }
-        let Op::AddCode { target, command, .. } = op else { continue };
+        let (Op::AddCode { target, command, .. } | Op::EditCode { line: c4::program::LineSpec::AddCode { target, command, .. }, .. }) = op else { continue };
         if let Some(t) = cat.devices.get(target) {
             if !t.commands.is_empty() && !t.commands.iter().any(|c| c.name == *command) {
                 let have: Vec<&str> = t.commands.iter().map(|c| c.name.as_str()).collect();
@@ -687,12 +692,22 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
     // A line being removed, moved or switched on or off is described by its text, which can
     // name such variables too.
     for op in ops {
-        let (Op::RemoveCode { device, event, id } | Op::MoveCode { device, event, id, .. } | Op::SetCodeEnabled { device, event, id, .. }) = op
+        let (Op::RemoveCode { device, event, id }
+        | Op::MoveCode { device, event, id, .. }
+        | Op::SetCodeEnabled { device, event, id, .. }
+        | Op::EditCode { device, event, id, .. }) = op
         else {
             continue;
         };
         if let Some(line) = p.programming.get(&c4::model::event_key(*device, *event)).and_then(|c| c4::program::find(c, *id)) {
             devices.extend(c4::program::variable_devices_in(std::slice::from_ref(line)));
+        }
+    }
+    // Copied lines name the same variables as the ones they copy.
+    for op in ops {
+        let Op::CopyCode { from_device, from_event, ids, .. } = op else { continue };
+        if let Some(code) = p.programming.get(&c4::model::event_key(*from_device, *from_event)) {
+            devices.extend(c4::program::variable_devices_in(&c4::program::copy_lines(code, ids).unwrap_or_default()));
         }
     }
     devices.sort_unstable();
@@ -793,6 +808,8 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
     let total = ops.len();
     // Ops already pointed at a real scene id, so a later new scene's prediction can't catch them.
     let mut retargeted = vec![false; total];
+    // Driver files uploaded and waiting for the agent call that applies them together.
+    let mut pending_updates: Vec<(String, bool)> = Vec::new();
     for i in 0..total {
         // Resolve "the device added earlier in this batch" now that Director has its id.
         if let Op::AddNetworkBinding { device, .. } = &mut ops[i] {
@@ -849,18 +866,33 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 },
                 Err(e) => Err(e.to_string()),
             },
+            // Updates for one agent in a row upload one by one, then go to the agent as one call,
+            // so a Director restart one of them needs can't cut off the rest.
             Op::UpdateDriver { filename, bytes, agent, restart, .. } => match app.broker(session).await {
                 Ok(b) => match b.install_driver(filename, bytes.clone()).await {
-                    Ok(()) => session
-                        .director
-                        .update_driver(*agent, filename, *restart)
-                        .await
-                        .map(|_| Applied { created: vec![], notes: vec![format!("uploaded {filename} and asked the Driver Update agent to apply it")] })
-                        // Half done: say which half, so nobody assumes the devices moved over.
-                        .map_err(|e| {
-                            format!("{filename} was uploaded, but the Driver Update agent didn't take the update ({e}); devices still run the old version")
-                        }),
-                    Err(e) => Err(format!("{filename} couldn't be uploaded, nothing changed: {e}")),
+                    Ok(()) => {
+                        pending_updates.push((filename.clone(), *restart));
+                        if matches!(ops.get(i + 1), Some(Op::UpdateDriver { agent: next, .. }) if next == agent) {
+                            Ok(Applied { created: vec![], notes: vec![format!("uploaded {filename}")] })
+                        } else {
+                            let files = std::mem::take(&mut pending_updates);
+                            let names = files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ");
+                            session
+                                .director
+                                .update_drivers(*agent, &files)
+                                .await
+                                .map(|_| Applied { created: vec![], notes: vec![format!("uploaded {filename} and asked the Driver Update agent to apply {names}")] })
+                                // Half done: say which half, so nobody assumes the devices moved over.
+                                .map_err(|e| {
+                                    format!("{names} uploaded, but the Driver Update agent didn't take the update ({e}); devices still run the old version")
+                                })
+                        }
+                    }
+                    Err(e) if pending_updates.is_empty() => Err(format!("{filename} couldn't be uploaded, nothing changed: {e}")),
+                    Err(e) => Err(format!(
+                        "{filename} couldn't be uploaded ({e}); {} were uploaded but not applied, so every device still runs its old version",
+                        std::mem::take(&mut pending_updates).iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")
+                    )),
                 },
                 Err(e) => Err(e.to_string()),
             },
@@ -889,7 +921,10 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
             _ => op.apply(&session.director, catalog.as_ref().and_then(|c| c4::ops::template_for(c, op))).await.map_err(|e| e.to_string()),
         };
         match result {
-            Ok(a) => {
+            Ok(mut a) => {
+                if let Some(note) = room_group_landed(session, op).await {
+                    a.notes.push(note);
+                }
                 if matches!(op, Op::AddDevice { .. }) {
                     last_device = a.created.first().copied();
                 }
@@ -919,6 +954,33 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
 }
 
 /// The Advanced Lighting agent's scenes, as (id, name).
+/// A room group's rooms as the agent has them after a change: on the Virtual Director one
+/// `MODIFY_GROUP` dropped a room, so what landed is read back and told when it differs.
+async fn room_group_landed(session: &Session, op: &Op) -> Option<String> {
+    let (agent, name, rooms) = match op {
+        Op::AddRoomGroup { agent, name, rooms } | Op::ModifyRoomGroup { agent, name, rooms, .. } => (*agent, name.trim(), rooms),
+        _ => return None,
+    };
+    let reply = session.director.agent_read(agent, "GET_GROUPS", &[]).await.ok()?;
+    let groups = c4::agents::parse_media_groups(&reply);
+    let got = match op {
+        Op::ModifyRoomGroup { id, .. } => groups.iter().find(|g| g.id == *id),
+        _ => groups.iter().rev().find(|g| g.name.eq_ignore_ascii_case(name)).or_else(|| groups.iter().max_by_key(|g| g.id)),
+    };
+    let Some(g) = got else { return Some(format!("the room group “{name}” wasn't in the agent's list afterwards")) };
+    let mut want = rooms.clone();
+    let mut have = g.rooms.clone();
+    want.sort_unstable();
+    want.dedup();
+    have.sort_unstable();
+    if want == have {
+        return None;
+    }
+    let p = session.snapshot(false).await.ok()?;
+    let names = |ids: &[u32]| ids.iter().map(|r| p.project.name_of(*r)).collect::<Vec<_>>().join(", ");
+    Some(format!("the room group “{}” has {} (asked for {})", g.name, names(&have), names(&want)))
+}
+
 async fn scene_list(session: &Session, agent: u32) -> Option<Vec<(u32, String)>> {
     let list = session.director.agent_read(agent, "GET_SCENE_LIST", &[]).await.ok()?;
     Some(c4::agents::parse_scene_list(&list).into_iter().map(|s| (s.id, s.name)).collect())
@@ -987,6 +1049,8 @@ fn scene_of(op: &Op, on: u32) -> Option<u32> {
         Op::SetSceneLight { agent, scene, .. }
         | Op::RemoveSceneLight { agent, scene, .. }
         | Op::RenameLightingScene { agent, scene, .. }
+        | Op::SetSceneSettings { agent, scene, .. }
+        | Op::SetSceneMemberOptions { agent, scene, .. }
         | Op::RemoveLightingScene { agent, scene } if *agent == on => Some(*scene),
         _ => None,
     }
@@ -1001,6 +1065,8 @@ fn retarget_scene(ops: &mut [Op], done: &mut [bool], start: usize, on: u32, from
         if let Op::SetSceneLight { agent, scene, .. }
         | Op::RemoveSceneLight { agent, scene, .. }
         | Op::RenameLightingScene { agent, scene, .. }
+        | Op::SetSceneSettings { agent, scene, .. }
+        | Op::SetSceneMemberOptions { agent, scene, .. }
         | Op::RemoveLightingScene { agent, scene } = op
         {
             if *agent == on && *scene == from {

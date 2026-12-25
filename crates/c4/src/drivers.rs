@@ -150,6 +150,44 @@ pub async fn search(http: &reqwest::Client, text: &str, search_type: Option<&str
     })
 }
 
+/// The database's newest version of each of `filenames` it lists, as update offers. Asked
+/// 20 names at a time (`filename:"a" OR filename:"b"…`).
+pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> reqwest::Result<Vec<crate::driver_updates::Offer>> {
+    let mut best: std::collections::BTreeMap<String, (String, i64)> = Default::default();
+    for chunk in filenames.chunks(20) {
+        let q = chunk.iter().map(|f| format!("filename:\"{}\"", f.replace('"', ""))).collect::<Vec<_>>().join(" OR ");
+        let rows = (chunk.len() * 4).to_string();
+        let v: serde_json::Value = http
+            .get(SOLR)
+            .query(&[("q", q.as_str()), ("wt", "json"), ("rows", rows.as_str()), ("fl", "filename,version")])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        for d in v["response"]["docs"].as_array().into_iter().flatten() {
+            let (name, Some(version)) = (s(d, "filename"), d["version"].as_i64()) else { continue };
+            // Only names asked for: the query is fuzzier than an exact match.
+            if !chunk.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
+                continue;
+            }
+            let e = best.entry(name.to_ascii_lowercase()).or_insert((name, version));
+            e.1 = e.1.max(version);
+        }
+    }
+    Ok(best
+        .into_values()
+        .map(|(filename, version)| crate::driver_updates::Offer {
+            filename,
+            version,
+            source: crate::driver_updates::Source::Control4,
+            from: "online".into(),
+            release: None,
+            notes_url: None,
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

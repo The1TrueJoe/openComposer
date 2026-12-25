@@ -6,11 +6,12 @@
  *  Directors can be read, not changed.
  *
  *  Lines inside a new If go in once Director has given it an id, so an If and its contents are
- *  two approvals. Not here: compound conditions (AND/OR) and editing a line in place. */
+ *  two approvals. A line is changed in place (`edit_code`), and lines are copied and pasted
+ *  into any event (`copy_code`). */
 
-import { ArrowLeft, Info, Lock, Search, Trash2, X, Zap } from "lucide-react";
+import { ArrowLeft, ClipboardPaste, Copy, Info, Lock, Search, Trash2, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, type CodeLineView, type CommandParam, type Op, type ProgrammingEvent, type ShortItem, type TreeNode } from "../../api";
+import { api, errText, type CodeLineView, type CommandParam, type EditedLine, type Op, type ProgrammingEvent, type ShortItem, type TreeNode } from "../../api";
 import { Tabs } from "../../components/controls";
 import { CodeRow } from "../../components/DiffView";
 import { Tip } from "../../components/Dialogs";
@@ -22,8 +23,8 @@ import type { ProgramFocus, Shell } from "../../lib/shell";
 import { cx, plural, useLoad } from "../../lib/ui";
 import { ProjectTree } from "../design/ProjectTree";
 import { Actions } from "./Actions";
-import { displayFor, elseSlot, nestedUnder, nodeIndex, roleOf, slotFrom, slotProblem, slotWhere, withName, type Place, type Slot } from "./code";
-import { draftLabel, LineDialog, ready, type Draft, type LineSpec } from "./Lines";
+import { displayFor, editDraft, editProblem, elseSlot, nestedUnder, nodeIndex, roleOf, slotFrom, slotProblem, slotWhere, withName, type Place, type Slot } from "./code";
+import { draftLabel, LineDialog, ready, type Draft, type LineInit, type LineSpec } from "./Lines";
 import { ParamsDialog } from "./Params";
 import { Script } from "./Script";
 
@@ -31,16 +32,19 @@ type Mode = "devices" | "programmed";
 /** An open event: `owner` is the item that fires it (a proxy, for most devices' events). */
 type Ev = { owner: number; event: number };
 
+/** Lines copied for pasting into any event: where they came from and what to call them. */
+type Clip = { from: Ev; ids: number[]; label: string };
+
 /** What the page had open, kept across switching tabs (the page unmounts) — per Director. */
-const memory: { dir: string | null; mode: Mode; node: number | null; ev: Ev | null; target: number | null; applied: ProgramFocus | null } = {
-  dir: null, mode: "devices", node: null, ev: null, target: null, applied: null,
+const memory: { dir: string | null; mode: Mode; node: number | null; ev: Ev | null; target: number | null; applied: ProgramFocus | null; clip: Clip | null } = {
+  dir: null, mode: "devices", node: null, ev: null, target: null, applied: null, clip: null,
 };
 
 const sameEv = (a: Ev | null, b: Ev | null) => !!a && !!b && a.owner === b.owner && a.event === b.event;
 
 export function ProgrammingPage({ shell }: { shell: Shell }) {
   const dir = shell.director?.id ?? null;
-  if (memory.dir !== dir) Object.assign(memory, { dir, mode: "devices", node: null, ev: null, target: null });
+  if (memory.dir !== dir) Object.assign(memory, { dir, mode: "devices", node: null, ev: null, target: null, clip: null });
 
   const treeRes = useLoad(() => api.tree(), [shell.rev, dir]);
   const progRes = useLoad(() => api.programming(), [shell.rev, dir]);
@@ -55,11 +59,14 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
   // Where new lines go, in add_code's terms; the marker's row follows from the lines.
   const [place, setPlace] = useState<Place>({ parent: 0, before: 0 });
   const [dragging, setDragging] = useState<Draft | null>(null);
-  const [asking, setAsking] = useState<{ a: Available; slot: Slot } | null>(null);
-  const [askingLine, setAskingLine] = useState<{ d: Draft; slot: Slot } | null>(null);
+  // A command's parameters, or another line's values, being asked for: to add a line at `slot`,
+  // or with `edit`, to change that line in place.
+  const [asking, setAsking] = useState<{ a: Available; slot: Slot; edit?: CodeLineView; initial?: CommandParam[] } | null>(null);
+  const [askingLine, setAskingLine] = useState<{ d: Draft; slot: Slot; edit?: CodeLineView; init?: LineInit } | null>(null);
   // Why the last thing picked couldn't go where it was meant to.
   const [note, setNote] = useState<string | null>(null);
-  useEffect(() => { Object.assign(memory, { mode, node, ev, target }); }, [mode, node, ev, target]);
+  const [clip, setClip] = useState<Clip | null>(memory.clip);
+  useEffect(() => { Object.assign(memory, { mode, node, ev, target, clip }); }, [mode, node, ev, target, clip]);
 
   const open = useCallback((e: Ev, at?: number) => {
     setEv(e);
@@ -119,6 +126,29 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
     const o = await shell.propose([op], `When ${ownerName} › ${opened.name}: add ${label}`);
     if (o?.status === "applied") setNote(null);
   };
+  const commitEdit = async (l: CodeLineView, spec: EditedLine) => {
+    if (!ev || !opened) return;
+    const o = await shell.propose([{ op: "edit_code", device: ev.owner, event: ev.event, id: l.id, line: spec }], `Change “${l.text}” in ${ownerName} › ${opened.name}`);
+    if (o?.status === "applied") setNote(null);
+  };
+  /** The dialog's answer: an edit, or a new line at `s`. */
+  const answered = (x: { d: Draft; slot: Slot; edit?: CodeLineView }, spec: LineSpec) => {
+    if (x.edit && spec.op !== "add_else") void commitEdit(x.edit, spec as EditedLine);
+    else void commitLine(spec, x.slot, draftLabel(x.d));
+  };
+  const edit = async (i: number) => {
+    const l = lines[i];
+    if (!l || !ev || !opened || !writable) return;
+    const why = editProblem(l);
+    if (why) { setNote(why); return; }
+    try {
+      const e = await editDraft(l);
+      if (e.kind === "command") setAsking({ a: e.a, slot, edit: l, initial: e.params });
+      else setAskingLine({ d: e.d, slot, edit: l, init: e.init });
+    } catch (err) {
+      setNote(typeof err === "string" ? err : errText(err));
+    }
+  };
   const add = (d: Draft, at: Slot = slot) => {
     if (!writable || !ev) return;
     let s = at;
@@ -169,6 +199,30 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
     await shell.propose([{ op: "set_code_enabled", device: ev.owner, event: ev.event, id: l.id, enabled: !l.enabled }],
       `${l.enabled ? "Disable" : "Enable"} “${l.text}” in ${ownerName} › ${opened.name}`);
   };
+  /** Copy line `i` (with what's inside it, and an If's Else), or with no line the whole script. */
+  const copy = (i: number | null) => {
+    if (!ev || !opened || !lines.length) return;
+    if (i == null || i < 0) {
+      const tops = lines.filter((l) => l.depth === 0 && !["else", "operator"].includes(roleOf(l)));
+      setClip({ from: ev, ids: tops.map((l) => l.id), label: `${plural(lines.length, "line")} of ${ownerName} › ${opened.name}` });
+      setNote(null);
+      return;
+    }
+    let k = i;
+    // An Else goes with its If: copy the If (the line above it at its depth).
+    if (roleOf(lines[k]) === "else") { k--; while (k > 0 && lines[k].depth > lines[i].depth) k--; }
+    if (roleOf(lines[k]) === "operator") { setNote("That's an AND/OR part of a test; copy or change it in Composer."); return; }
+    const n = nestedUnder(lines, k);
+    setClip({ from: ev, ids: [lines[k].id], label: n ? `“${lines[k].text}” and ${plural(n, "line")} under it` : `“${lines[k].text}”` });
+    setNote(null);
+  };
+  const paste = async () => {
+    if (!clip || !ev || !opened || !writable) return;
+    const p = slotProblem(lines, slot);
+    if (p) { setNote(p); return; }
+    await shell.propose([{ op: "copy_code", device: ev.owner, event: ev.event, parent: slot.parent, before: slot.before,
+      from_device: clip.from.owner, from_event: clip.from.event, ids: clip.ids }], `Paste ${clip.label} into ${ownerName} › ${opened.name}, ${slotWhere(lines, slot)}`);
+  };
   const addElse = (i: number) => {
     const s = elseSlot(lines, i);
     if (s && ev && opened && writable) void commitLine({ op: "add_else" }, s, `an Else to “${lines[i].text}”`);
@@ -217,6 +271,16 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
                 <b>{opened.name}</b>
                 <span className="grow" />
                 <span className="dim small">{plural(lines.length, "line")}</span>
+                <Tip text={!lines.length ? "Nothing to copy yet" : selIndex < 0 ? "Copy every line of this event (⌘C)" : "Copy the selected line, with what's inside it (⌘C)"}>
+                  <span><button className="act small" disabled={!lines.length} onClick={() => copy(selIndex)}>
+                    <Copy size={12} strokeWidth={1.8} />Copy
+                  </button></span>
+                </Tip>
+                <Tip text={roWhy ?? (clip ? `Paste ${clip.label} ${slotWhere(lines, slot)} (⌘V)` : "Copy lines first, from this event or any other")}>
+                  <span><button className="act small" disabled={!writable || !clip} onClick={() => void paste()}>
+                    <ClipboardPaste size={12} strokeWidth={1.8} />Paste
+                  </button></span>
+                </Tip>
                 <Tip text={roWhy ?? (selIndex < 0 ? "Select a line to remove it" : "Remove the selected line (Delete)")}>
                   <span><button className="act small danger" disabled={!writable || selIndex < 0} onClick={() => void remove(selIndex)}>
                     <Trash2 size={12} strokeWidth={1.8} />Remove
@@ -243,7 +307,8 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
                       selected={line} onSelect={setLine} slot={slot} onSlot={(s) => { setPlace({ parent: s.parent, before: s.before }); setNote(null); }}
                       dragging={dragging ? (dragging.kind === "else" ? "else" : "line") : null} onDrop={(s) => dragging && add(dragging, s)}
                       canWrite={writable} why={roWhy} onDelete={(i) => void remove(i)} onMove={(i, to) => void move(i, to)}
-                      onToggle={(i) => void toggle(i)} onAddElse={addElse} />
+                      onToggle={(i) => void toggle(i)} onAddElse={addElse} onCopy={copy} onPaste={clip ? () => void paste() : undefined}
+                      onEdit={(i) => void edit(i)} />
             ) : ev ? (
               <Loading what="Reading the event" />
             ) : (
@@ -258,14 +323,19 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
         <Actions root={root} target={target} onTarget={setTarget} rev={shell.rev} canAdd={writable && !!opened} why={addWhy}
                  onAdd={(a) => add(a)} onDrag={setDragging} />
       </SidePane>
-      <ParamsDialog ask={asking ? { a: asking.a, driver: nodes.get(asking.a.target)?.driver ?? null } : null}
-                    where={ev && opened && asking ? `${ownerName} › ${opened.name}, ${slotWhere(lines, asking.slot)}` : where}
+      <ParamsDialog ask={asking ? { a: asking.a, driver: nodes.get(asking.a.target)?.driver ?? null, initial: asking.initial } : null}
+                    where={ev && opened && asking ? `${ownerName} › ${opened.name}, ${asking.edit ? `“${asking.edit.text}”` : slotWhere(lines, asking.slot)}` : where}
                     onCancel={() => setAsking(null)}
-                    onAdd={(params) => { const x = asking; setAsking(null); if (x) void commit(x.a, params, x.slot); }} />
-      <LineDialog ask={askingLine?.d ?? null}
-                  where={ev && opened && askingLine ? `${ownerName} › ${opened.name}, ${slotWhere(lines, askingLine.slot)}` : where}
+                    onAdd={(params) => {
+                      const x = asking;
+                      setAsking(null);
+                      if (x?.edit) void commitEdit(x.edit, { op: "add_code", target: x.a.target, command: x.a.def.name, params, display: displayFor(x.a.def, params) });
+                      else if (x) void commit(x.a, params, x.slot);
+                    }} />
+      <LineDialog ask={askingLine?.d ?? null} initial={askingLine?.init} verb={askingLine?.edit ? "Save" : "Add"}
+                  where={ev && opened && askingLine ? `${ownerName} › ${opened.name}, ${askingLine.edit ? `“${askingLine.edit.text}”` : slotWhere(lines, askingLine.slot)}` : where}
                   onCancel={() => setAskingLine(null)}
-                  onAdd={(spec) => { const x = askingLine; setAskingLine(null); if (x) void commitLine(spec, x.slot, draftLabel(x.d)); }} />
+                  onAdd={(spec) => { const x = askingLine; setAskingLine(null); if (x) answered(x, spec); }} />
     </Panes>
   );
 }
