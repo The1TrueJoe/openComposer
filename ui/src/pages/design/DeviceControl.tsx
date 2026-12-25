@@ -27,7 +27,7 @@ import { DriverIcon } from "../../components/icons";
 import { ReadOnlyLock } from "../../components/shell";
 import {
   capsOf, commandsOf, cssRgb, familyOf, fillParams, findCommand, humanize, hsvToRgb, initialValue, isOn, kelvinToXy, lightStateOf, matrixPorts,
-  normName, numberOf, paramProblem, paramType, parseVariables, rgbToXy, ROOM_COMMANDS, roomCommands, roomSources, routeCommand, routesFrom, stateOf, truthy, xyToRgb,
+  normName, numberOf, paramOptions, paramProblem, paramType, parseVariables, rgbToXy, ROOM_COMMANDS, roomCommands, roomSources, routeCommand, routesFrom, stateOf, truthy, xyToRgb,
   type Available, type Family, type LiveVar, type Port, type ProgrammedCommand, type Rgb,
 } from "../../lib/control";
 import type { Shell } from "../../lib/shell";
@@ -1687,8 +1687,9 @@ function ParamInput({ p, value, problem, disabled, onChange }: {
 }) {
   const t = paramType(p);
   const label = <span className="param-name">{p.name}</span>;
-  if (t === "LIST" && p.items.length) {
-    return <label className="param">{label}<Select value={value} onValueChange={onChange} disabled={disabled} label={p.name} options={p.items.map((o) => ({ value: o, label: o }))} /></label>;
+  const options = paramOptions(p);
+  if (options) {
+    return <label className="param">{label}<Select value={value} onValueChange={onChange} disabled={disabled} label={p.name} options={options} /></label>;
   }
   if (t === "BOOL" || t === "BOOLEAN") {
     return <label className="param">{label}<Switch checked={/^(1|true)$/i.test(value)} disabled={disabled} label={p.name} onCheckedChange={(c) => onChange(c ? "True" : "False")} /></label>;

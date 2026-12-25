@@ -1,5 +1,5 @@
 //! The ops that change built-in agents other than the Scheduler: Advanced Lighting scenes,
-//! Announcements, Wake/Sleep rooms, push and email notifications. Their variants live in
+//! Announcements, Wake/Sleep rooms, push and email notifications, timers. Their variants live in
 //! [`Op`]; this is how each predicts, validates, describes itself and what it sends.
 //!
 //! Every change is a `SendToDevice` to the agent with the agent's own command
@@ -184,6 +184,12 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
         _ => None,
     }
     .unwrap_or_else(|| format!("#{id}"));
+    let timer_name = |agent: u32, id: u32| match data_ref(agents, agent) {
+        Some(AgentData::Timers { timers }) => timers.iter().find(|t| t.id == id).map(|t| format!("“{}”", t.spec.name)),
+        _ => None,
+    }
+    .unwrap_or_else(|| format!("#{id}"));
+    let runs = |t: &agents::TimerSpec| format!("{}{}", agents::interval_text(t.interval_ms), if t.repeating { ", repeating" } else { "" });
     Some(match op {
         Op::AddLightingScene { name, .. } => format!("Add Advanced Lighting scene “{name}”"),
         Op::RenameLightingScene { agent, scene, name } => format!("Rename lighting scene {} to “{name}”", scene_name(*agent, *scene)),
@@ -205,6 +211,13 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
         Op::AddEmailTemplate { template, .. } => format!("Add email notification “{}”", template.name),
         Op::ModifyEmailTemplate { agent, id, .. } => format!("Change email notification {}", email_name(*agent, *id)),
         Op::RemoveEmailTemplate { agent, id } => format!("Remove email notification {}", email_name(*agent, *id)),
+        Op::AddTimer { timer, .. } => format!("Add timer “{}” ({})", timer.name.trim(), runs(timer)),
+        Op::ModifyTimer { agent, id, timer } => {
+            let (was, name) = (timer_name(*agent, *id), format!("“{}”", timer.name.trim()));
+            let renamed = if was == name { String::new() } else { format!(" to {name}") };
+            format!("Change timer {was}{renamed} ({})", runs(timer))
+        }
+        Op::RemoveTimer { agent, id } => format!("Remove timer {}", timer_name(*agent, *id)),
         _ => return None,
     })
 }
@@ -222,6 +235,7 @@ pub fn predict(op: &Op, p: &mut Project, agents: &mut AgentState) -> Option<Resu
         Op::AddWakeSleepRoom { .. } | Op::ModifyWakeSleepRoom { .. } | Op::RemoveWakeSleepRoom { .. } => wake_sleep(op, p, agents),
         Op::AddPushNotification { .. } | Op::ModifyPushNotification { .. } | Op::RemovePushNotification { .. } => push(op, p, agents),
         Op::AddEmailTemplate { .. } | Op::ModifyEmailTemplate { .. } | Op::RemoveEmailTemplate { .. } => email(op, p, agents),
+        Op::AddTimer { .. } | Op::ModifyTimer { .. } | Op::RemoveTimer { .. } => timer(op, p, agents),
         _ => return None,
     })
 }
@@ -493,6 +507,78 @@ fn email(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpErro
     Ok(())
 }
 
+fn timer(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
+    let (agent, spec) = match op {
+        Op::AddTimer { agent, timer } | Op::ModifyTimer { agent, timer, .. } => (*agent, Some(timer)),
+        Op::RemoveTimer { agent, .. } => (*agent, None),
+        _ => unreachable!(),
+    };
+    if let Some(s) = spec {
+        s.validate().map_err(bad)?;
+    }
+    let AgentData::Timers { timers } = data_of(p, agents, agent, AgentKind::Timer)? else { unreachable!() };
+    let names: Vec<(u32, String)> = timers.iter().map(|t| (t.id, t.spec.name.clone())).collect();
+    let no_such = |id: u32| bad(format!("there is no timer #{id}"));
+    let trimmed = |s: &agents::TimerSpec| agents::TimerSpec { name: s.name.trim().into(), ..s.clone() };
+    match op {
+        Op::AddTimer { timer, .. } => {
+            unique(&timer.name, names.into_iter(), None, "a timer")?;
+            let id = free_id(timers.iter().map(|t| t.id), 1);
+            timers.push(agents::Timer { id, spec: trimmed(timer), state: agents::TimerState::Stopped });
+        }
+        Op::ModifyTimer { id, timer, .. } => {
+            unique(&timer.name, names.into_iter(), Some(*id), "a timer")?;
+            timers.iter_mut().find(|t| t.id == *id).ok_or_else(|| no_such(*id))?.spec = trimmed(timer);
+        }
+        Op::RemoveTimer { id, .. } => {
+            let pos = timers.iter().position(|t| t.id == *id).ok_or_else(|| no_such(*id))?;
+            let uses = timer_uses(p, agent, *id);
+            if !uses.is_empty() {
+                return Err(bad(format!("“{}” is used in programming ({}); remove those lines first", timers[pos].spec.name, uses.join("; "))));
+            }
+            timers.remove(pos);
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+/// A line sent to the Timer agent names a timer it has: a new timer can take a removed one's id,
+/// and a line left naming that id would then run the wrong one.
+pub(crate) fn check_timer_line(agents: &AgentState, target: u32, params: &[crate::ops::CodeParam]) -> Result<(), OpError> {
+    let Some(AgentData::Timers { timers }) = data_ref(agents, target) else { return Ok(()) };
+    match params.iter().find(|p| p.name.eq_ignore_ascii_case("id")) {
+        Some(p) if !timers.iter().any(|t| t.id.to_string() == p.value.trim()) => Err(bad(format!("there is no timer #{}", p.value.trim()))),
+        _ => Ok(()),
+    }
+}
+
+/// Where programming uses a timer: lines under its own events, and lines elsewhere that start,
+/// stop or test it (sent to the agent with the timer's id as `id`).
+fn timer_uses(p: &Project, agent: u32, timer: u32) -> Vec<String> {
+    fn names_it(lines: &[crate::model::CodeItem], agent: u32, timer: u32) -> bool {
+        lines.iter().any(|l| (l.device == agent && line_id(&l.cmdcond) == Some(timer)) || names_it(&l.children, agent, timer))
+    }
+    let own: Vec<u32> = agents::TimerEvent::ALL.iter().map(|e| e.id(timer)).collect();
+    p.programming
+        .iter()
+        .filter_map(|(k, code)| {
+            let (d, e) = k.split_once(':')?;
+            let (d, e): (u32, u32) = (d.parse().ok()?, e.parse().ok()?);
+            let under = d == agent && own.contains(&e) && !code.is_empty();
+            (under || names_it(code, agent, timer)).then(|| crate::ops::event_label(p, d, e))
+        })
+        .collect()
+}
+
+/// The `id` param of a line's command or condition.
+fn line_id(cmdcond: &str) -> Option<u32> {
+    let doc = roxmltree::Document::parse(cmdcond).ok()?;
+    let param = doc.descendants().find(|n| n.has_tag_name("param") && crate::xml::child_text(*n, "name").is_some_and(|t| t.trim().eq_ignore_ascii_case("id")))?;
+    let value = param.children().find(|n| n.has_tag_name("value"))?;
+    value.descendants().filter(|n| n.is_text()).filter_map(|n| n.text()).find_map(|t| t.trim().parse().ok())
+}
+
 /// What the agent is sent, or `None` for ops that aren't agent ops.
 pub fn calls(op: &Op) -> Option<Vec<Call>> {
     let int = |v: u32| v.to_string();
@@ -537,8 +623,20 @@ pub fn calls(op: &Op) -> Option<Vec<Call>> {
             "MODIFY_TEMPLATE",
             &[("TEMPLATE_ID", "INT", &int(*id)), ("TEMPLATE_XML", "XML", &template.to_xml(*id))],
         )],
+        Op::AddTimer { agent, timer } => vec![send(*agent, "AddTimer", &timer_params(timer, &int(timer.interval_ms)))],
+        Op::ModifyTimer { agent, id, timer } => {
+            let (id, ms) = (int(*id), int(timer.interval_ms));
+            let mut ps = vec![("id", "INTEGER", id.as_str())];
+            ps.extend(timer_params(timer, &ms));
+            vec![send(*agent, "ModifyTimer", &ps)]
+        }
+        Op::RemoveTimer { agent, id } => vec![send(*agent, "DeleteTimer", &[("id", "INTEGER", &int(*id))])],
         _ => return None,
     })
+}
+
+fn timer_params<'a>(t: &'a agents::TimerSpec, ms: &'a str) -> [(&'static str, &'static str, &'a str); 3] {
+    [("repeating", "INTEGER", if t.repeating { "1" } else { "0" }), ("timeval", "INTEGER", ms), ("name", "STRING", t.name.trim())]
 }
 
 /// Composer's scene editor, one property at a time: add the light if it isn't in the
@@ -607,6 +705,7 @@ mod tests {
         add(5, "Wake/Sleep", ItemKind::Agent, None, "control4_agent_wakeup_goodnight.c4i");
         add(6, "Push Notification", ItemKind::Agent, None, "control4_agent_notification.c4i");
         add(7, "Email Notification", ItemKind::Agent, None, "control4_agent_emailnotification.c4i");
+        add(8, "Timer Agent", ItemKind::Agent, None, "control4_agent_timer.c4i");
         add(900, "Lamp", ItemKind::Proxy, Some(11), "light_v2.c4i");
         add(902, "T3 Touch Screen", ItemKind::Device, Some(11), "uidevice_glassedge7.c4i");
         add(901, "Kitchen Touchscreen", ItemKind::Proxy, Some(902), "uidevice.c4i");
@@ -710,5 +809,71 @@ mod tests {
         assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddPushNotification { agent: 6, template: t }).is_err());
         let e = agents::EmailTemplateSpec { name: "Leak".into(), to: "not-an-address".into(), subject: String::new(), body: String::new(), timestamp: true };
         assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddEmailTemplate { agent: 7, template: e }).is_err());
+    }
+
+    fn code(id: u32, device: u32, cmdcond: &str) -> crate::model::CodeItem {
+        crate::model::CodeItem { id, kind: 1, device, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![] }
+    }
+
+    #[test]
+    fn timers_are_added_changed_and_kept_while_used() {
+        let spec = |name: &str, interval_ms: u32| agents::TimerSpec { name: name.into(), interval_ms, repeating: false };
+        let mut p = project();
+        let mut ag = AgentState::default();
+        // The ids are the agent's own: the lowest free one (seen: 1 and 2 beside 4, 8, 12, 20, 24).
+        ag.agent_data.insert(8, AgentData::Timers {
+            timers: agents::parse_timers(r#"<timers><lastid>20</lastid><version>3</version><timer name="Heater" id="1" timeval="10800000" repeating="0" status="1" paused_remaining="0" expired="0"/></timers>"#),
+        });
+        let (before, before_ag) = (p.clone(), ag.clone());
+        apply(&mut p, &mut ag, Op::AddTimer { agent: 8, timer: spec(" Porch ", 5000) }).unwrap();
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddTimer { agent: 8, timer: spec("heater", 5000) }).is_err(), "names are unique");
+        assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddTimer { agent: 8, timer: spec("Short", 999) }).is_err());
+        assert!(matches!(apply(&mut p.clone(), &mut ag.clone(), Op::AddTimer { agent: 7, timer: spec("x", 5000) }), Err(OpError::WrongAgent { .. })));
+        let set = Op::ModifyTimer { agent: 8, id: 1, timer: spec("Heater", 14_400_000) };
+        assert_eq!(set.describe(&p, &ag), "Change timer “Heater” (4 h)");
+        let sent = set.calls(None)[0].encode(false);
+        for part in ["ModifyTimer", "timeval", "14400000", "repeating", "Heater"] {
+            assert!(sent.contains(part), "{part}: {sent}");
+        }
+        set.predict(&mut p, &mut ag).unwrap();
+        let d = diff(&before, &p, &before_ag, &ag, &Names::default(), DiffOptions::default());
+        assert!(d.changes.iter().any(|c| matches!(c, Change::AgentRecordChanged { field, from, to, .. } if field == "interval" && from == "3 h" && to == "4 h")), "{:?}", d.changes);
+        assert!(d.changes.iter().any(|c| matches!(c, Change::AgentRecordAdded { what, name, .. } if what == "timer" && name == "Porch")), "{:?}", d.changes);
+        assert_eq!(d.changes.len(), 2, "{:?}", d.changes);
+
+        // A running timer that starts or stops on its own is no change to the project.
+        let mut ticked = ag.clone();
+        let Some(AgentData::Timers { timers }) = ticked.agent_data.get_mut(&8) else { unreachable!() };
+        timers[0].state = agents::TimerState::Stopped;
+        assert!(diff(&p, &p, &ag, &ticked, &Names::default(), DiffOptions::default()).changes.is_empty());
+
+        // Under its own event, or started from another device's: it stays.
+        let remove = |p: &Project, id: u32| apply(&mut p.clone(), &mut ag.clone(), Op::RemoveTimer { agent: 8, id });
+        assert!(remove(&p, 1).is_ok() && remove(&p, 2).is_ok() && remove(&p, 3).is_err());
+        let mut own = p.clone();
+        own.programming.insert(crate::model::event_key(8, 100_002), vec![code(1, 900, "<devicecommand><command>OFF</command></devicecommand>")]);
+        assert!(remove(&own, 2).is_err() && remove(&own, 1).is_ok());
+        let start = r#"<devicecommand owneridtype="" owneriditem="-1"><command>StartTimer</command><params><param><name>id</name><value type="INTEGER"><static>2</static></value></param></params></devicecommand>"#;
+        let mut parent = code(1, 900, "");
+        parent.children.push(code(2, 8, start));
+        let mut started = p.clone();
+        started.programming.insert(crate::model::event_key(900, 1), vec![parent]);
+        let why = remove(&started, 2).unwrap_err().to_string();
+        assert!(why.contains("Porch") && why.contains("remove those lines"), "{why}");
+        assert!(remove(&started, 1).is_ok());
+
+        // The same within one change, in either order; and a line can't name a timer that isn't there.
+        let line = |id: &str| Op::AddCode {
+            device: 8, event: 100_001, parent: 0, before: 0, target: 8, command: "StartTimer".into(), display: "Start Timer 'Porch'".into(),
+            params: vec![crate::ops::CodeParam { name: "id".into(), r#type: "INTEGER".into(), value: id.into() }],
+        };
+        let gone = Op::RemoveTimer { agent: 8, id: 2 };
+        let both = |a: Op, b: Op| {
+            let (mut p, mut ag) = (p.clone(), ag.clone());
+            apply(&mut p, &mut ag, a).unwrap();
+            apply(&mut p, &mut ag, b).map(|_| ())
+        };
+        assert!(both(line("2"), gone.clone()).is_err() && both(gone, line("2")).is_err());
+        assert!(apply(&mut p.clone(), &mut ag.clone(), line("99")).is_err());
     }
 }

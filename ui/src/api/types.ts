@@ -450,6 +450,8 @@ export interface ParamDef {
   readonly: boolean;
   /** LIST options. */
   items: string[];
+  /** What to call each of `items`, when those are ids (a timer's). */
+  labels?: string[];
   minimum: string | null;
   maximum: string | null;
 }
@@ -848,6 +850,9 @@ export type Op =
   | { op: "add_email_template"; agent: number; template: EmailTemplateSpec }
   | { op: "modify_email_template"; agent: number; id: number; template: EmailTemplateSpec }
   | { op: "remove_email_template"; agent: number; id: number }
+  | { op: "add_timer"; agent: number; timer: TimerSpec }
+  | { op: "modify_timer"; agent: number; id: number; timer: TimerSpec }
+  | { op: "remove_timer"; agent: number; id: number }
   /** Manage the Zigbee mesh (no project change; acts on live hardware, approved like a write). */
   | { op: "zigbee_control"; iddevice: number; action: ZigbeeAction }
   /** Only ever produced by `install_driver`; the file's bytes are not serialized back. */
@@ -1196,6 +1201,16 @@ export interface PushData {
 }
 export interface EmailData { templates: EmailTemplateView[] }
 
+export interface TimerSpec { name: string; interval_ms: number; repeating: boolean }
+export interface TimerView {
+  id: number; name: string;
+  /** The interval in words: "4 h", "45 min 15 s". */
+  interval: string;
+  state: "stopped" | "running" | "paused";
+  events: { event: number; name: string; programming: CodeLineView[] }[];
+  spec: TimerSpec;
+}
+
 interface AgentViewBase { id: number; title: string; agent: { id: number; name: string } }
 export type AgentView =
   | { id: number; view: null }
@@ -1205,6 +1220,7 @@ export type AgentView =
   | (AgentViewBase & { view: "wake_sleep"; data: WakeSleepData })
   | (AgentViewBase & { view: "push_notification"; data: PushData })
   | (AgentViewBase & { view: "email_notification"; data: EmailData })
+  | (AgentViewBase & { view: "timer"; data: { timers: TimerView[] } })
   /** Read-only: the touchscreens' photo screen saver. */
   | (AgentViewBase & { view: "screen_saver"; data: { device: NamedRef | null; picture_path: string; photo_seconds: number } });
 

@@ -4,7 +4,7 @@
  *  crates/c4/src/agent_ops.rs do. Fixture data only. */
 
 import type {
-  AgentView, AnnouncementSpec, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec,
+  AgentView, AnnouncementSpec, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec, TimerSpec,
   WakeSleepSpec, Weekday,
 } from "../api/types.ts";
 
@@ -98,7 +98,7 @@ function row(e: Entry, ctx: Ctx): ScheduleRow {
 // ---- the other agents (Advanced Lighting, Announcements, Wake/Sleep, notifications) --------------
 
 const LIGHTING = 92, ANNOUNCE = 91;
-let lightingNext = 3, announceNext = 3, wakeNext = 2, pushNext = 3, emailNext = 2;
+let lightingNext = 3, announceNext = 3, wakeNext = 2, pushNext = 3, emailNext = 2, timerNext = 3;
 
 const scenes: { id: number; name: string; members: { device: number; steps: LightStep[] }[] }[] = [
   { id: 0, name: "Kitchen Cooking", members: [{ device: 31, steps: [{ delay_ms: 0, level: 100, rate_ms: 1000, color: { kelvin: 4000 } }] }] },
@@ -133,6 +133,31 @@ const pushes: { id: number; spec: PushTemplateSpec }[] = [
 const emails: { id: number; spec: EmailTemplateSpec }[] = [
   { id: 1, spec: { name: "Daily summary", to: "owner@example.com", subject: "House summary", body: "All quiet.", timestamp: true } },
 ];
+
+const timers: { id: number; state: "stopped" | "running" | "paused"; spec: TimerSpec }[] = [
+  { id: 1, state: "running", spec: { name: "Fan off", interval_ms: 2_700_000, repeating: false } },
+  { id: 2, state: "stopped", spec: { name: "Volume ramp", interval_ms: 3000, repeating: true } },
+];
+const TIMER_EVENTS = ["Expires", "Started", "Stopped", "Reset", "Paused", "Resumed"];
+const intervalText = (n: number) => [[Math.floor(n / 3_600_000), "h"], [Math.floor(n / 60_000) % 60, "min"], [Math.floor(n / 1000) % 60, "s"]]
+  .filter(([v]) => v).map(([v, u]) => `${v} ${u}`).join(" ");
+
+/** What Programming lists for the Timer agent (crates/c4/src/agents.rs `events`, `commands`). */
+export const timerProgramming = () => ({
+  events: timers.flatMap((t) => TIMER_EVENTS.map((e, i) => ({ id: (i + 1) * 100_000 + t.id, name: `When Timer '${t.spec.name}' ${i ? `has been ${e.toLowerCase()}` : "expires"}` }))),
+  commands: ["Start", "Stop", "Restart", "Reset", "Pause", "Resume"].map((v) => ({ name: `${v}Timer`, description: `${v} Timer 'id'`, params: [
+    { name: "id", prop_type: "INTEGER", default: null, readonly: false, items: timers.map((t) => String(t.id)), labels: timers.map((t) => t.spec.name), minimum: null, maximum: null }] })),
+});
+
+/** The Timer agent's Start, Stop… buttons; false for anything else. */
+export function timerCommand(driver: string | null, cmd: string, id: string): boolean {
+  const t = driver?.includes("agent_timer") ? timers.find((x) => x.id === Number(id)) : undefined;
+  if (!t) return false;
+  if (cmd === "StartTimer" || cmd === "RestartTimer" || (cmd === "ResumeTimer" && t.state === "paused")) t.state = "running";
+  else if (cmd === "StopTimer") t.state = "stopped";
+  else if (cmd === "PauseTimer" && t.state === "running") t.state = "paused";
+  return true;
+}
 
 const stepText = (st: LightStep) => {
   const parts = [st.level == null ? null : st.level === 0 ? "off" : `${st.level}%`,
@@ -184,6 +209,10 @@ export function agentView(id: number, driver: string | null, name: string, ctx: 
       templates: emails.map((t) => ({ id: t.id, name: t.spec.name, subject: t.spec.subject, message: t.spec.body, to: t.spec.to, spec: { ...t.spec } })),
     } };
   }
+  if (d.includes("agent_timer")) {
+    return { id, view: "timer", title: "Timer", agent, data: { timers: timers.map((t) => ({ id: t.id, name: t.spec.name, interval: intervalText(t.spec.interval_ms), state: t.state,
+      events: TIMER_EVENTS.map((e, i) => ({ event: (i + 1) * 100_000 + t.id, name: e, programming: ctx.programming(id, (i + 1) * 100_000 + t.id) })), spec: { ...t.spec } })) } };
+  }
   if (d.includes("agent_notification")) {
     const named = (l: { id: number; name: string }[], v: number) => l.find((x) => x.id === v)?.name ?? null;
     return { id, view: "push_notification", title: "Push Notification", agent, data: {
@@ -201,11 +230,13 @@ type OtherAgentOp = Extract<Op, { op:
   | "add_announcement" | "modify_announcement" | "remove_announcement"
   | "add_wake_sleep_room" | "modify_wake_sleep_room" | "remove_wake_sleep_room"
   | "add_push_notification" | "modify_push_notification" | "remove_push_notification"
-  | "add_email_template" | "modify_email_template" | "remove_email_template" }>;
+  | "add_email_template" | "modify_email_template" | "remove_email_template"
+  | "add_timer" | "modify_timer" | "remove_timer" }>;
 
 const OTHER = new Set<string>(["add_lighting_scene", "rename_lighting_scene", "remove_lighting_scene", "set_scene_light", "remove_scene_light",
   "add_announcement", "modify_announcement", "remove_announcement", "add_wake_sleep_room", "modify_wake_sleep_room", "remove_wake_sleep_room",
-  "add_push_notification", "modify_push_notification", "remove_push_notification", "add_email_template", "modify_email_template", "remove_email_template"]);
+  "add_push_notification", "modify_push_notification", "remove_push_notification", "add_email_template", "modify_email_template", "remove_email_template",
+  "add_timer", "modify_timer", "remove_timer"]);
 export const isOtherAgentOp = (op: Op): op is OtherAgentOp => OTHER.has(op.op);
 
 const sceneOf = (id: number) => {
@@ -243,6 +274,9 @@ export function describeAgentOp(op: OtherAgentOp, ctx: Ctx): string {
     case "add_email_template": return `Add email notification “${op.template.name}”`;
     case "modify_email_template": return `Change email notification “${byId(emails, op.id, "email notification").spec.name}”`;
     case "remove_email_template": return `Remove email notification “${byId(emails, op.id, "email notification").spec.name}”`;
+    case "add_timer": return `Add timer “${op.timer.name}” (${intervalText(op.timer.interval_ms)})`;
+    case "modify_timer": return `Change timer “${byId(timers, op.id, "timer").spec.name}” (${intervalText(op.timer.interval_ms)})`;
+    case "remove_timer": return `Remove timer “${byId(timers, op.id, "timer").spec.name}”`;
   }
 }
 
@@ -302,6 +336,14 @@ export function predictAgentOp(op: OtherAgentOp, ctx: Ctx): Change[] {
       return [changed("email notification", t.id, op.template.name, "subject", t.spec.subject, op.template.subject)];
     }
     case "remove_email_template": { const t = byId(emails, op.id, "email notification"); return [removed("email notification", t.id, t.spec.name)]; }
+    case "add_timer":
+      uniqueName(timers.map((t) => t.spec.name), op.timer.name, "a timer");
+      return [added("timer", timerNext, op.timer.name)];
+    case "modify_timer": {
+      const t = byId(timers, op.id, "timer");
+      return [changed("timer", t.id, op.timer.name, "interval", intervalText(t.spec.interval_ms), intervalText(op.timer.interval_ms))];
+    }
+    case "remove_timer": { const t = byId(timers, op.id, "timer"); return [removed("timer", t.id, t.spec.name)]; }
   }
 }
 
@@ -331,6 +373,9 @@ export function applyAgentOp(op: OtherAgentOp, ctx: Ctx): void {
     case "add_email_template": emails.push({ id: emailNext++, spec: op.template }); return;
     case "modify_email_template": byId(emails, op.id, "email notification").spec = op.template; return;
     case "remove_email_template": drop(emails, op.id); return;
+    case "add_timer": timers.push({ id: timerNext++, state: "stopped", spec: op.timer }); return;
+    case "modify_timer": byId(timers, op.id, "timer").spec = op.timer; return;
+    case "remove_timer": drop(timers, op.id); return;
   }
 }
 

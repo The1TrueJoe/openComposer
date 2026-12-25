@@ -131,6 +131,11 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Agents refuse with `<failure>`/`<fail>` replies, which `Director::apply` turns into errors.
   Announcement image URLs keep camera logins: the model masks them (`MASK`) and keeps the raw
   XML out of serde; a changed spec still containing the mask keeps the stored value.
+  The Timer agent (`control4_agent_timer.c4i`) was seen from Composer on an OS 3 controller:
+  `GetTimers` (its one read without `GET_`), `AddTimer`/`ModifyTimer` (`timeval` in ms),
+  `DeleteTimer`, `StartTimer`…; a timer's event id is its own id plus 100000 (expired), 200000
+  (started), 300000 (stopped), 400000 (reset), 500000 (paused) or 600000 (resumed). `GetItems`
+  is stale until the next `Upload`, so states come from `GetTimers`.
   Not done: lighting scene colours/hold rates/tracking/toggle scenes, member flash/ignore-ramp,
   announcement audio file list (SMB only), notification variable encoding (`[Device:Var]`).
 - The light colour wheel sends `SET_COLOR_TARGET` with light_v2's `LIGHT_COLOR_TARGET_*`
