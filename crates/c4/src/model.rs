@@ -157,6 +157,10 @@ pub struct CodeItem {
     /// Raw XML of the command or condition, kept verbatim so it can be sent back.
     pub cmdcond: String,
     pub children: Vec<CodeItem>,
+    /// An If or While's AND/OR parts (`<expression>`): an operator, a test, an operator, a
+    /// test…, joined on to the line's own test. Not lines: nothing goes inside them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expression: Vec<CodeItem>,
 }
 
 /// A `<variable>` as both the project file and `GetVariablesByDevice` write it.
@@ -500,14 +504,16 @@ fn parse_code_item(node: roxmltree::Node<'_, '_>, src: &str) -> CodeItem {
         display: child_text(node, "display").unwrap_or_default().to_string(),
         enabled: child_text(node, "enabled").map(|e| e != "0" && !e.eq_ignore_ascii_case("false")).unwrap_or(true),
         cmdcond: child(node, "cmdcond").map(|c| inner_xml(c, src).to_string()).unwrap_or_default(),
-        // An If or While's AND/OR parts (`<expression>`) come first, then the lines inside it.
-        children: ["expression", "subitems"]
-            .into_iter()
-            .filter_map(|tag| child(node, tag))
-            .flat_map(|s| s.children().filter(|c| c.has_tag_name("codeitem")))
-            .map(|c| parse_code_item(c, src))
-            .collect(),
+        children: code_items(node, "subitems", src),
+        expression: code_items(node, "expression", src),
     }
+}
+
+/// The `<codeitem>`s under a code item's `tag` (`subitems` or `expression`).
+fn code_items(node: roxmltree::Node<'_, '_>, tag: &str, src: &str) -> Vec<CodeItem> {
+    child(node, tag)
+        .map(|s| s.children().filter(|c| c.has_tag_name("codeitem")).map(|c| parse_code_item(c, src)).collect())
+        .unwrap_or_default()
 }
 
 /// `<lua_gen_persisting><properties><property><name>…</name><value>…</value>…`

@@ -409,8 +409,11 @@ async fn propose_with(
     check_actions(&ops, &catalog, &base)?;
     check_code(&ops, &catalog, &base)?;
     c4::ops::check_new_variable_refs(&ops, &base).map_err(AppError::Other)?;
+    c4::ops::check_new_line_refs(&ops, &base).map_err(AppError::Other)?;
     check_drivers(app, &session, &ops).await?;
     check_keypads(&session, &ops, &base).await?;
+    crate::agent_views::check_live(&session.director, &base, &ops).await.map_err(AppError::Other)?;
+    crate::navigators::resolve_button_menus(&session.director, &mut ops).await.map_err(AppError::Other)?;
     let names = catalog.names();
     let mut predicted = base.clone();
     let mut predicted_agents = before.agents.clone();
@@ -718,7 +721,9 @@ fn code_event(op: &Op) -> Option<(&u32, &u32)> {
         | Op::AddControl { device, event, .. }
         | Op::AddVariableCommand { device, event, .. }
         | Op::EditCode { device, event, .. }
-        | Op::CopyCode { device, event, .. } => Some((device, event)),
+        | Op::CopyCode { device, event, .. }
+        | Op::AddConditionPart { device, event, .. }
+        | Op::RemoveConditionPart { device, event, .. } => Some((device, event)),
         _ => None,
     }
 }
@@ -784,14 +789,19 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
     // A line being removed, moved or switched on or off is described by its text, which can
     // name such variables too.
     for op in ops {
-        let (Op::RemoveCode { device, event, id }
+        let (Op::RemoveCode { device, event, id, .. }
         | Op::MoveCode { device, event, id, .. }
         | Op::SetCodeEnabled { device, event, id, .. }
-        | Op::EditCode { device, event, id, .. }) = op
+        | Op::EditCode { device, event, id, .. }
+        | Op::AddConditionPart { device, event, id, .. }
+        | Op::RemoveConditionPart { device, event, id, .. }) = op
         else {
             continue;
         };
-        if let Some(line) = p.programming.get(&c4::model::event_key(*device, *event)).and_then(|c| c4::program::find(c, *id)) {
+        let code = p.programming.get(&c4::model::event_key(*device, *event));
+        // An AND/OR part is described with the If it belongs to.
+        let line = code.and_then(|c| c4::program::find(c, *id).or_else(|| c4::program::find_part(c, *id).map(|(owner, _)| owner)));
+        if let Some(line) = line {
             devices.extend(c4::program::variable_devices_in(std::slice::from_ref(line)));
         }
     }
@@ -958,13 +968,17 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 },
                 Err(e) => Err(e.to_string()),
             },
-            Op::RefreshNavigators => match app.broker(session).await {
-                Ok(b) => b
-                    .refresh_navigators()
-                    .await
-                    .map(|_| Applied { created: vec![], notes: vec!["asked every navigator to load its configuration again".into()] })
-                    .map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
+            // Composer's own route first (c4soap PIP); the web API's if Director doesn't take it.
+            Op::RefreshNavigators => match session.director.send_calls(op.calls(None)).await {
+                Ok(_) => Ok(Applied { created: vec![], notes: vec!["asked every navigator to load its configuration again".into()] }),
+                Err(pip) => match app.broker(session).await {
+                    Ok(b) => b
+                        .refresh_navigators()
+                        .await
+                        .map(|_| Applied { created: vec![], notes: vec![format!("Director didn't take PIP ({pip}); asked every navigator through the web API instead")] })
+                        .map_err(|e| format!("Director didn't take PIP ({pip}) and the web API failed too: {e}")),
+                    Err(e) => Err(format!("Director didn't take PIP ({pip}) and the web API isn't reachable: {e}")),
+                },
             },
             // Updates for one agent in a row upload one by one, then go to the agent as one call,
             // so a Director restart one of them needs can't cut off the rest.

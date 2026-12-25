@@ -473,6 +473,26 @@ export interface CodeLineView {
   condition?: Condition | null;
   /** A Delay's length or a comment's text, read back so it can be edited. */
   control?: Control | null;
+  /** An If's AND/OR parts, in order: an AND or OR, then a test, and so on. `text` has them all. */
+  parts?: CodePart[];
+  /** An If's own test without its parts (set only when it has some). */
+  head?: string | null;
+}
+
+/** "and" / "or": how an AND/OR part joins its test on (crates/c4/src/program.rs `Joiner`). */
+export type Joiner = "and" | "or";
+
+/** One AND/OR part of an If's test (app/src/views.rs `code_lines`). Not a line: it goes with its If. */
+export interface CodePart {
+  id: number;
+  /** 6 for an AND or OR, 2 for a test. */
+  kind: number;
+  text: string;
+  target: number;
+  /** Set on an AND or OR. */
+  operator?: Joiner | null;
+  /** Set on a test, read back so it can be edited. */
+  condition?: Condition | null;
 }
 
 export type LineRole = "command" | "if" | "while" | "else" | "comment" | "delay" | "stop" | "break" | "variable" | "operator";
@@ -970,7 +990,9 @@ export type EditedLine =
   | { op: "add_code"; target: number; command: string; params?: { name: string; type?: string; value: string }[]; display: string }
   | { op: "add_conditional"; loop: boolean; condition: Condition; display?: string }
   | { op: "add_control"; control: Control }
-  | { op: "add_variable_command"; variable: VarRef; action: VarAction; display?: string };
+  | { op: "add_variable_command"; variable: VarRef; action: VarAction; display?: string }
+  /** An AND/OR part flipped. */
+  | { op: "operator"; operator: Joiner };
 
 export type Op =
   | { op: "add_device"; room: number; name: string; driver: string }
@@ -988,15 +1010,15 @@ export type Op =
   | { op: "set_property"; device: number; name: string; value: string }
   /** Show or hide a device in one of a room's navigator menus (`list` as stored, or "ALL"). */
   | { op: "set_room_visibility"; room: number; list: string; device: number; hidden: boolean }
-  /** Put a room's menu in this order: every device it lists, first shown first. Refused until captured. */
+  /** Put a room's menu in this order: every device it lists, first shown first (hidden ones go last). */
   | { op: "set_room_menu_order"; room: number; list: string; devices: number[] }
   /** Have every navigator load its configuration again (Composer's File > Refresh Navigators). */
   | { op: "refresh_navigators" }
-  /** Custom Buttons menus on the Custom Buttons agent. Refused until captured. */
+  /** Custom Buttons menus on the Custom Buttons agent; each button has a Press and a Release event. */
   | { op: "add_button_menu"; agent: number; menu: ButtonMenu }
   | { op: "modify_button_menu"; agent: number; room: number | null; name: string; menu: ButtonMenu }
   | { op: "remove_button_menu"; agent: number; room: number | null; name: string }
-  /** Replace a room's favorites, in order (`before` as read, for undo). Refused until captured. */
+  /** Replace a room's favorites, in order (`before` as read, for undo). Refused: Composer has no per-room favorites edit. */
   | { op: "set_favorites"; room: number; favorites: FavoriteRef[]; before: FavoriteRef[] }
   | { op: "add_wallpaper"; name: string }
   | { op: "remove_wallpaper"; name: string }
@@ -1018,8 +1040,12 @@ export type Op =
   | { op: "set_code_enabled"; device: number; event: number; id: number; enabled: boolean }
   /** Change line `id` in place: what it becomes, in an add op's terms without a place. */
   | { op: "edit_code"; device: number; event: number; id: number; line: EditedLine }
-  /** Copy lines (with what's nested under them; an If brings its Else) from any event to `before` under `parent`. */
+  /** Copy lines (with what's nested under them and their AND/OR parts; an If brings its Else) from any event to `before` under `parent`. */
   | { op: "copy_code"; device: number; event: number; parent: number; before: number; from_device: number; from_event: number; ids: number[] }
+  /** Join a test on to If `id`'s test with AND or OR, before part `before` (an AND/OR; 0 = the end). */
+  | { op: "add_condition_part"; device: number; event: number; id: number; before: number; operator: Joiner; condition: Condition; display?: string }
+  /** Take an AND/OR part out (a test with the AND/OR before it). */
+  | { op: "remove_condition_part"; device: number; event: number; id: number }
   /** Scheduler events (Composer's Scheduler agent). Modify keeps the entry's creator/category. */
   | { op: "add_schedule_entry"; agent: number; entry: ScheduleSpec }
   | { op: "modify_schedule_entry"; agent: number; id: number; entry: ScheduleSpec; creator: number; category: string }
@@ -1059,9 +1085,25 @@ export type Op =
   | { op: "add_room_group"; agent: number; name: string; rooms: number[] }
   | { op: "modify_room_group"; agent: number; id: number; name: string; rooms: number[] }
   | { op: "remove_room_group"; agent: number; id: number }
-  /** Communication agent groups, added empty; members are set in Composer. */
+  /** Communication agent groups. Members go by the group's name, in ring order. */
   | { op: "add_intercom_group"; agent: number; name: string }
   | { op: "remove_intercom_group"; agent: number; id: number }
+  | { op: "rename_intercom_group"; agent: number; id: number; name: string }
+  | { op: "set_intercom_group_members"; agent: number; group: string; devices: number[] }
+  | { op: "set_intercom_ring_type"; agent: number; group: string; ring_type: RingType }
+  | { op: "set_intercom_timeout"; agent: number; seconds: number; before?: number | null }
+  /** Communication Server, external device and Advanced settings. Untested on a controller. */
+  | { op: "intercom_setting"; agent: number; change: IntercomChange }
+  /** Media Scenes agent. Untested on a controller. */
+  | { op: "add_media_scene"; agent: number; name: string }
+  | { op: "modify_media_scene"; agent: number; id: number; scene: { name: string; rooms: MediaSceneRoom[] } }
+  | { op: "remove_media_scene"; agent: number; id: number }
+  | { op: "set_media_scene_options"; agent: number; id: number; options: { always_active: boolean; discrete_volume: boolean; initial_volume: number } }
+  /** Access and Identity agents. Untested on a controller; codes and passwords are never sent back. */
+  | { op: "set_access"; agent: number; user?: string; change: AccessChange }
+  | { op: "identity_user"; agent: number; change: IdentityChange }
+  /** A touch screen's UI settings, on its navigator (uidevice.c4i). Untested, needs a touch screen. */
+  | { op: "set_touch_screen_ui"; device: number; setting: TouchScreenSetting }
   /** One of each built-in agent per project; `agent_catalog` lists them. */
   | { op: "add_agent"; kind: AgentKind; name: string }
   /** Manage the Zigbee mesh (no project change; acts on live hardware, approved like a write). */
@@ -1341,7 +1383,13 @@ export interface SceneLeds {
 /** A scene's properties besides its lights (set_scene_settings sends the whole set). */
 export interface SceneSettings { toggle: number | null; track: boolean; hold_rate_up_ms: number; hold_rate_down_ms: number; leds: SceneLeds }
 /** How a scene treats one light. Tracking codes are the agent's own: level 0–4, colour 0–2. */
-export interface MemberOptions { flash: boolean; ignore_ramp: boolean; level_tracking: number; track_level: number; color_tracking: number }
+export interface MemberOptions {
+  flash: boolean; ignore_ramp: boolean;
+  /** 0 don't track, 1 is off, 2 is on, 3 on at `track_level`, 4 at the scene's final level. */
+  level_tracking: number; track_level: number;
+  /** 0 don't track, 1 a specific colour (`track_color`), 2 the scene's final colour. */
+  color_tracking: number; track_color?: LightColor | null;
+}
 
 export interface LightingSceneView {
   id: number; name: string; active: boolean; ramp_capable: boolean;
@@ -1441,25 +1489,89 @@ export interface StateNode { name: string; attrs?: [string, string][]; text?: st
 
 export type AgentKind =
   | "scheduler" | "advanced_lighting" | "announcements" | "wake_sleep" | "push_notification" | "email_notification"
-  | "screen_saver" | "timer" | "macros" | "media_scenes" | "media_sessions" | "access" | "identity" | "communication";
+  | "screen_saver" | "timer" | "macros" | "media_scenes" | "media_sessions" | "access" | "identity" | "communication" | "custom_buttons";
 export interface AgentCatalogEntry { kind: AgentKind; title: string; driver: string; id: number | null }
 
 export interface MacroView { id: number; name: string; steps: CodeLineView[] }
 export interface RoomGroupView { id: number; name: string; rooms: NamedRef[] }
-export interface MediaSessionsData { upper_volume: number | null; min: number; max: number; groups: RoomGroupView[]; rooms: NamedRef[] }
-/** SIP passwords arrive masked. */
+/** `eligible`: the room plays Control4 digital media, so a group can have it (all true when the agent couldn't say). */
+export type GroupRoom = NamedRef & { eligible: boolean; audio: boolean | null; video: boolean | null };
+export interface MediaSessionsData { upper_volume: number | null; min: number; max: number; groups: RoomGroupView[]; rooms: GroupRoom[]; eligible_known?: boolean }
+
+export type RingType = "RING_ALL" | "HUNT";
+export interface IntercomMember { id: number; name: string; room: string; door_station: boolean; mobile_user: boolean; user?: string }
+/** One endpoint's own state. Do Not Disturb and Monitor Mode are set on the device, not here. */
+export interface IntercomEndpoint {
+  id: number; name: string; door_station: boolean; has_camera: boolean; has_dnd: boolean; dnd: string;
+  has_monitor_mode: boolean; monitor_mode: string; auto_answer: string; exclude_from_nav: boolean; state: number | null;
+}
+export interface IntercomExDevice { id: number; caller_id: string; sip_aor: string; email: string; door_station: boolean; mobile_user: boolean; exclude_from_nav: boolean }
+export interface CommServerController { name: string; address: string; extension: string; group: string }
+export type CommServerMode = "disabled" | "client" | "server";
+export type IntercomOption = "gateway_tls" | "gateway_srtp" | "strict_security" | "new_alt_camera_mode" | "snapshot_on_doorbell";
+/** An external device as sent; the password is never sent back. */
+export interface ExDeviceSpec {
+  caller_id: string; sip_aor: string; password?: string | null; email?: string; door_station?: boolean; mobile_user?: boolean; exclude_from_nav?: boolean;
+  alt_camera?: { name: string; device: number; proxy: number } | null; custom_button1?: string | null; custom_button2?: string | null;
+}
+export type IntercomChange =
+  | { setting: "comm_server_mode"; mode: CommServerMode }
+  | { setting: "comm_server_address"; address: string }
+  | { setting: "add_comm_server_controller"; controller: CommServerController }
+  | { setting: "edit_comm_server_controller"; original: string; controller: CommServerController }
+  | { setting: "remove_comm_server_controller"; name: string }
+  | { setting: "add_comm_server_event"; name: string }
+  | { setting: "edit_comm_server_event"; original: string; name: string }
+  | { setting: "remove_comm_server_event"; name: string }
+  | { setting: "option"; option: IntercomOption; on: boolean }
+  | { setting: "refresh_gateway" }
+  | { setting: "add_external_device"; device: ExDeviceSpec }
+  | { setting: "edit_external_device"; id: number; device: ExDeviceSpec }
+  | { setting: "remove_external_device"; id: number };
+/** SIP passwords never reach the UI. */
 export interface CommunicationData {
-  groups: { id: number; name: string }[]; devices: StateNode | null; live_groups: StateNode | null; timeout: StateNode | null; stored: StateNode | null;
+  endpoints: IntercomEndpoint[];
+  groups: { id: number; name: string; ring_type: RingType; members: IntercomMember[] }[];
+  devices: (IntercomMember & { can_join: boolean; item: NamedRef | null })[];
+  exdevices: IntercomExDevice[];
+  timeout: number | null; timeout_range: [number, number];
+  comm_server: { mode: CommServerMode | null; mode_text: string; address: string; controllers: CommServerController[]; events: { id: number; name: string }[]; can_be_server: boolean };
+  proxy_server: { device_name: string; device: number | null; proxy: number | null; proxy_type: number | null };
+  gateway_status: string | null; sip_proxy_ip: string | null;
+  options: Partial<Record<IntercomOption, boolean | null>>;
+}
+
+export interface MediaSceneRoom {
+  room: number; volume: number; selections_linked: boolean; volume_linked: boolean; mute_linked: boolean; room_off_linked: boolean; set_initial_volume: boolean;
 }
 export interface MediaSceneView {
-  id: number; name: string; always_active: boolean; discrete_volume: boolean; initial_volume: number; room_count: number; rooms: StateNode | null;
+  id: number; name: string; always_active: boolean; discrete_volume: boolean; initial_volume: number; room_count: number;
+  rooms: { settings: MediaSceneRoom; room: NamedRef }[];
 }
+export interface MediaScenesData { scenes: MediaSceneView[]; all_rooms: NamedRef[] }
+
+export type FeatureMode = "Unlocked" | "Locked" | "Hidden";
 /** The access code itself never reaches the UI. */
 export interface AccessData {
   code_set: boolean; active: boolean; hide_digits: boolean; lock_timeout: number | null;
-  features: { feature: string; label: string; locked: boolean }[];
+  features: { feature: string; label: string; mode: FeatureMode | null; locked: boolean; hideable: boolean }[];
 }
-export interface IdentityData { users: StateNode | null; preferences: StateNode | null; stored: StateNode | null }
+export type AccessChange =
+  | { setting: "active"; on: boolean } | { setting: "hide_digits"; on: boolean } | { setting: "code"; code: string }
+  | { setting: "lock_timeout"; value: number } | { setting: "feature"; feature: string; mode: FeatureMode };
+export type IdentityChange =
+  | { action: "add_user"; username: string; password: string } | { action: "set_password"; username: string; password: string }
+  | { action: "remove_user"; username: string } | { action: "clear_preferences"; username: string } | { action: "clear_favorites"; username: string };
+export type TouchScreenSetting =
+  | { setting: "default_user"; username: string } | { setting: "return_home_timeout"; seconds: number }
+  | { setting: "screensaver_mode"; mode: string } | { setting: "screensaver_start_time"; seconds: number };
+export interface IdentityData {
+  /** 0 portal, 1 stock, 2 local. No passwords. */
+  users: { username: string; display_name: string; kind: number }[];
+  stored: StateNode | null;
+  screens: (NamedRef & { default_user: string | null; touchscreen: boolean })[];
+  primary_user: string; return_home: number[]; screensaver_start: number[]; screensaver_modes: string[];
+}
 
 interface AgentViewBase { id: number; title: string; agent: { id: number; name: string } }
 export type AgentView =
@@ -1475,7 +1587,7 @@ export type AgentView =
   | (AgentViewBase & { view: "screen_saver"; data: { device: NamedRef | null; picture_path: string; photo_seconds: number } })
   | (AgentViewBase & { view: "macros"; data: { macros: MacroView[] } })
   | (AgentViewBase & { view: "media_sessions"; data: MediaSessionsData })
-  | (AgentViewBase & { view: "media_scenes"; data: { scenes: MediaSceneView[] } })
+  | (AgentViewBase & { view: "media_scenes"; data: MediaScenesData })
   | (AgentViewBase & { view: "access"; data: AccessData })
   | (AgentViewBase & { view: "identity"; data: IdentityData })
   | (AgentViewBase & { view: "communication"; data: CommunicationData });
@@ -1579,14 +1691,17 @@ export interface Favorites { favorites: Favorite[] }
 
 /** A Custom Buttons menu: a named screen of up to six buttons, in one room or every room (`room: null`). */
 export interface ButtonMenu { room: number | null; name: string; buttons: string[] }
-/** The Custom Buttons agent (`custom_buttons`). Its stored menus aren't read yet (`readable: false`). */
+/** A menu as the agent lists it: its place (1-4) and each button's Press and Release events. */
+export type CustomButtonMenu = ButtonMenu & {
+  place: number; room_name: string | null;
+  events: { id: number; name: string; slot: string; press_event: number; release_event: number }[];
+};
+/** The Custom Buttons agent (`custom_buttons`). `readable` is false when its menus couldn't be read. */
 export interface CustomButtons {
   agent: { id: number; name: string } | null;
-  menus: ButtonMenu[];
+  menus: CustomButtonMenu[];
   readable: boolean;
-  /** The agent's stored data as Director keeps it. */
-  stored: string | null;
-  limits: { menus: number; buttons: number };
+  limits: { menus: number; buttons: number; name?: number };
 }
 
 /** A Control4 handheld remote openComposer draws (crates/c4/src/remote.rs `Model`). */

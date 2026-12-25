@@ -1,7 +1,6 @@
 //! Control4's handheld remotes (SR-250, SR-260, Neeo Remote, Halo) as openComposer simulates
 //! them: which remote a driver file is, what each button sends for the room it is bound to, the
-//! settings an SR remote keeps in its `<state>`, and the Custom Buttons screens a remote's
-//! navigator lists.
+//! settings an SR remote keeps in its `<state>`, and which Custom Buttons screens a room lists.
 //!
 //! An SR remote's buttons are fixed: Director sends each button's name to the remote's current
 //! room as a room command, and the room acts on it, so every button here goes to the room too.
@@ -13,6 +12,8 @@
 //! Pure data and parsing: no Director calls, so it can move to its own crate.
 
 use serde::Serialize;
+
+use crate::navigator::Screen;
 
 /// The remotes openComposer draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -211,54 +212,6 @@ impl RemoteSettings {
     }
 }
 
-/// A Custom Buttons screen as the agent's `GET_ALL_SCREENS` lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Screen {
-    pub id: u32,
-    /// 0 for every room.
-    pub room: u32,
-    pub name: String,
-    pub buttons: Vec<Button>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Button {
-    /// What `PRESS_BUTTON`/`RELEASE_BUTTON` take (`ID`), and its Press event's number.
-    pub id: u32,
-    pub name: String,
-}
-
-/// `<screens><screen roomid="71"><id>1</id><name>…</name><buttons><button><id>71102</id>
-/// <name>Fan</name>…` (read on the Virtual Director). Unnamed buttons are left out.
-pub fn parse_screens(xml: &str) -> Vec<Screen> {
-    let Ok(doc) = roxmltree::Document::parse(xml.trim()) else {
-        return vec![];
-    };
-    let child = |n: roxmltree::Node, tag: &str| n.children().find(|c| c.has_tag_name(tag)).and_then(|c| c.text()).map(str::trim).unwrap_or("").to_string();
-    doc.descendants()
-        .filter(|n| n.has_tag_name("screen"))
-        .filter_map(|s| {
-            let buttons = s
-                .descendants()
-                .filter(|b| b.has_tag_name("button"))
-                .filter_map(|b| {
-                    Some(Button {
-                        id: child(b, "id").parse().ok()?,
-                        name: child(b, "name"),
-                    })
-                })
-                .filter(|b| !b.name.is_empty())
-                .collect();
-            Some(Screen {
-                id: child(s, "id").parse().ok()?,
-                room: s.attribute("roomid").and_then(|r| r.parse().ok()).unwrap_or(0),
-                name: child(s, "name"),
-                buttons,
-            })
-        })
-        .collect()
-}
-
 /// The screens a room's navigators show: its own, then every-room ones whose number it doesn't
 /// use itself, by number.
 pub fn room_screens(all: Vec<Screen>, room: u32) -> Vec<Screen> {
@@ -313,21 +266,17 @@ mod tests {
     #[test]
     fn a_rooms_screens_are_its_own_then_every_rooms() {
         let xml = r#"<screens>
-            <screen roomid="71"><id>1</id><name>Office</name><buttons><button><id>71102</id><name>Fan</name><title>button1</title></button><button><id>71104</id><name></name><title>button2</title></button></buttons></screen>
-            <screen roomid="0"><id>1</id><name>Everywhere 1</name><buttons><button><id>102</id><name>All off</name></button></buttons></screen>
-            <screen roomid="0"><id>2</id><name>Everywhere 2</name><buttons><button><id>202</id><name>Movie</name></button></buttons></screen>
+            <screen roomid="71"><id>1</id><name>Office</name><buttons><button><id>71102</id><name>Fan</name><title>button1</title></button></buttons></screen>
+            <screen roomid="0"><id>1</id><name>Everywhere 1</name><buttons><button><id>102</id><name>All off</name><title>button1</title></button></buttons></screen>
+            <screen roomid="0"><id>2</id><name>Everywhere 2</name><buttons><button><id>202</id><name>Movie</name><title>button1</title></button></buttons></screen>
             <screen roomid="14"><id>3</id><name>Living</name><buttons/></screen>
         </screens>"#;
-        let all = parse_screens(xml);
-        assert_eq!(all.len(), 4);
-        assert_eq!(all[0].buttons, [Button { id: 71102, name: "Fan".into() }], "an unnamed button is left out");
-        let office = room_screens(all, 71);
+        let office = room_screens(crate::navigator::parse_screens(xml.trim()), 71);
         assert_eq!(
             office.iter().map(|s| (s.room, s.id)).collect::<Vec<_>>(),
             [(71, 1), (0, 2)],
             "the room's own screen 1 hides every room's"
         );
-        assert!(parse_screens("<screens/>").is_empty());
-        assert!(parse_screens("not xml").is_empty());
+        assert!(room_screens(vec![], 71).is_empty());
     }
 }

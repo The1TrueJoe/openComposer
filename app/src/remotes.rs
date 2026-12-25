@@ -43,11 +43,19 @@ pub async fn room_remote_info(app: &Arc<App>, a: RemoteInfoArgs) -> AppResult<Va
     let agent = p.items.values().find(|i| i.driver.as_deref().is_some_and(c4::navigator::is_button_agent));
     let screens = match agent {
         Some(ag) => match s.director.agent_read(ag.id, "GET_ALL_SCREENS", &[]).await {
-            Ok(xml) => remote::room_screens(remote::parse_screens(&xml), a.room),
+            Ok(xml) => remote::room_screens(c4::navigator::parse_screens(&xml), a.room),
             Err(_) => vec![],
         },
         None => vec![],
     };
+    // Each screen's named buttons, with the id PRESS_BUTTON takes.
+    let screens: Vec<Value> = screens
+        .iter()
+        .map(|sc| {
+            let buttons: Vec<Value> = sc.buttons.iter().filter(|b| !b.name.trim().is_empty()).map(|b| json!({ "id": b.id, "name": b.name })).collect();
+            json!({ "id": sc.id, "room": sc.room, "name": sc.name, "buttons": buttons })
+        })
+        .collect();
     Ok(json!({
         "room": a.room,
         "remotes": remotes,

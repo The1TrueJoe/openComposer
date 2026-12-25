@@ -2,22 +2,23 @@
  *  room's menus to other rooms (Composer's "Apply To"), favorites, Custom Buttons menus and
  *  Refresh Navigators.
  *
- *  Order, favorites and Custom Buttons can be looked at and arranged here, but openComposer
- *  can't send them until Composer's calls are captured (the backend refuses those ops); their
- *  Save stays off until `SENDABLE` says otherwise. */
+ *  A menu's order and Custom Buttons menus are sent as Composer sends them. Favorites can be
+ *  arranged here, but Composer has no per-room favorites edit (navigators save their own), so
+ *  the backend refuses that op and its Save stays off (`SENDABLE`). */
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowDown, ArrowUp, Copy, LayoutPanelTop, RefreshCw, Star, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api, type ButtonMenu, type CopyOutcome, type FavoriteRef, type ItemDetail, type NavigatorMenu, type RoomNavigator, type TreeNode } from "../../api";
+import { api, type ButtonMenu, type CopyOutcome, type CustomButtonMenu, type FavoriteRef, type ItemDetail, type NavigatorMenu, type RoomNavigator, type TreeNode } from "../../api";
+import { useDialog } from "../../components/Dialogs";
 import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 
-/** Which of these writes the backend sends; flip one once its calls are captured. */
-const SENDABLE = { order: false, favorites: false, buttons: false } as const;
-const NOT_YET = "openComposer can't send this yet: how Composer stores it hasn't been captured. Make this change in Composer for now.";
+/** Which of these writes the backend sends. */
+const SENDABLE = { order: true, favorites: false, buttons: true } as const;
+const NOT_YET = "openComposer can't send this: Composer has no per-room favorites edit (the navigators save their own). Reset favorites in Composer for now.";
 
 function Frame({ title, open, onOpenChange, children, wide }: {
   title: string; open: boolean; onOpenChange: (open: boolean) => void; children: React.ReactNode; wide?: boolean;
@@ -74,7 +75,7 @@ export function MenuOrderDialog({ room, menu, shell, open, onOpenChange }: {
   };
   return (
     <Frame title={`Order of ${menu.label} in ${room.name}`} open={open} onOpenChange={onOpenChange}>
-      <p className="dlg-desc">Navigators list the menu top to bottom. Hidden devices keep their place for when they're shown.</p>
+      <p className="dlg-desc">Navigators list the menu top to bottom. Hidden devices go after the shown ones.</p>
       {!SENDABLE.order && <NotYet what="The order" />}
       <ol className="navtool-list">
         {rows.map((e, i) => (
@@ -260,12 +261,14 @@ export function CustomButtonsDialog({ room, shell, open, onOpenChange }: {
   room: ItemDetail; shell: Shell; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
   const cb = useLoad(() => (open ? api.customButtons() : Promise.resolve(null)), [open, shell.rev]);
+  const dialog = useDialog();
   const max = cb.data?.limits.buttons ?? 6;
   const [draft, setDraft] = useState<ButtonMenu>(blankMenu(room.id, max));
-  const [editing, setEditing] = useState<ButtonMenu | null>(null);
+  const [editing, setEditing] = useState<CustomButtonMenu | null>(null);
   useEffect(() => { if (open) { setDraft(blankMenu(room.id, max)); setEditing(null); } }, [open, room.id, max]);
   const agent = cb.data?.agent ?? null;
   const here = (cb.data?.menus ?? []).filter((m) => m.room == null || m.room === room.id);
+  const nameMax = cb.data?.limits.name ?? 30;
   const valid = draft.name.trim() !== "" && draft.buttons.some((b) => b.trim());
   const menu = { ...draft, name: draft.name.trim(), buttons: draft.buttons.map((b) => b.trim()) };
 
@@ -279,25 +282,27 @@ export function CustomButtonsDialog({ room, shell, open, onOpenChange }: {
   };
   const remove = async (m: ButtonMenu) => {
     if (!agent) return;
+    if (!(await dialog.confirm({ title: `Remove “${m.name}”?`, description: "Programming on its buttons goes with it.", confirmLabel: "Remove", danger: true }))) return;
     const o = await shell.propose([{ op: "remove_button_menu", agent: agent.id, room: m.room, name: m.name }]);
     if (o?.status === "applied") cb.reload();
   };
 
   return (
     <Frame title={`Custom buttons in ${room.name}`} open={open} onOpenChange={onOpenChange}>
-      <p className="dlg-desc">Screens of up to {max} buttons navigators open from the room menu. Program what each button does on the agent's Press events.</p>
+      <p className="dlg-desc">Menus of up to {max} buttons navigators open from the room menu, up to {cb.data?.limits.menus ?? 4} per room. Each button has a Press and a Release event on the agent for programming.</p>
       {!cb.data ? (cb.error ? <Failure error={cb.error} retry={cb.reload} /> : <Loading what="Reading the Custom Buttons agent" />) : !agent ? (
-        <p className="navtab-note"><span>This project has no Custom Buttons agent. Add it in Composer's Agents view first.</span></p>
+        <p className="navtab-note"><span>This project has no Custom Buttons agent. Add it from the Agents list first.</span></p>
       ) : (
         <>
-          {!cb.data.readable && <p className="navtab-note"><span>openComposer can't read {agent.name}'s menus yet, so the ones it has aren't listed here.</span></p>}
-          {!SENDABLE.buttons && <NotYet what="A menu" />}
+          {!cb.data.readable && <p className="navtab-note"><span>{agent.name}'s menus couldn't be read, so the ones it has aren't listed here.</span></p>}
           {here.length > 0 && (
             <ul className="navtool-list">
               {here.map((m) => (
                 <li key={`${m.room}:${m.name}`} className="navtool-row">
                   <LayoutPanelTop size={13} strokeWidth={2} />
-                  <span className="navtool-text"><b>{m.name}</b><small>{m.room == null ? "Every room" : room.name} · {m.buttons.filter((b) => b).join(", ")}</small></span>
+                  <span className="navtool-text"><b>{m.name}</b><small>{m.room == null ? "Every room" : room.name} · {m.events.map((b) => b.name).join(", ")}</small></span>
+                  {m.events.length > 0 && <button type="button" className="link small" title="Program what a button does when pressed"
+                    onClick={() => shell.program({ device: agent.id, event: m.events[0].press_event })}>Program</button>}
                   <button type="button" className="link small" onClick={() => { setEditing(m); setDraft({ ...m, buttons: Array.from({ length: max }, (_, i) => m.buttons[i] ?? "") }); }}>Edit</button>
                   <button type="button" className="icon-btn" disabled={!shell.writable || !SENDABLE.buttons} onClick={() => void remove(m)} aria-label={`Remove ${m.name}`}><Trash2 size={13} strokeWidth={2} /></button>
                 </li>
@@ -306,10 +311,10 @@ export function CustomButtonsDialog({ room, shell, open, onOpenChange }: {
           )}
           <fieldset className="navtool-form">
             <legend>{editing ? `Change “${editing.name}”` : "New menu"}</legend>
-            <label>Name<input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Driveway" maxLength={40} /></label>
+            <label>Name<input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Driveway" maxLength={nameMax} /></label>
             <div className="navtool-scope" role="radiogroup" aria-label="Where it shows">
-              <label className="navtool-check"><input type="radio" checked={draft.room != null} onChange={() => setDraft({ ...draft, room: room.id })} />{room.name}</label>
-              <label className="navtool-check"><input type="radio" checked={draft.room == null} onChange={() => setDraft({ ...draft, room: null })} />Every room</label>
+              <label className="navtool-check"><input type="radio" checked={draft.room != null} disabled={!!editing} onChange={() => setDraft({ ...draft, room: room.id })} />{room.name}</label>
+              <label className="navtool-check"><input type="radio" checked={draft.room == null} disabled={!!editing} onChange={() => setDraft({ ...draft, room: null })} />Every room</label>
             </div>
             <div className="navtool-buttons">
               {draft.buttons.map((b, i) => (
@@ -318,12 +323,6 @@ export function CustomButtonsDialog({ room, shell, open, onOpenChange }: {
               ))}
             </div>
           </fieldset>
-          {cb.data.stored && (
-            <details className="navtool-raw">
-              <summary>Stored data</summary>
-              <pre>{cb.data.stored}</pre>
-            </details>
-          )}
         </>
       )}
       <div className="dlg-row">

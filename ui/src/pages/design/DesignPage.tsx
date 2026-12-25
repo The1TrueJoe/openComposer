@@ -66,7 +66,9 @@ export function DesignPage({ shell }: { shell: Shell }) {
       const inside = countBelow(idx.get(id)?.node);
       const ok = await confirm({
         title: `Remove ${kind} “${name}”?`,
-        description: `${inside ? `${plural(inside, "item")} inside go with it, and so do its connections. ` : "Its connections go with it. "}You'll see the full diff before anything changes.`,
+        description: kind === "agent"
+          ? "Its events, and programming on them, go with it; lines elsewhere that use it stop working. You'll see the full diff before anything changes."
+          : `${inside ? `${plural(inside, "item")} inside go with it, and so do its connections. ` : "Its connections go with it. "}You'll see the full diff before anything changes.`,
         confirmLabel: "Remove", danger: true,
       });
       if (ok) await shell.propose([{ op: "remove_item", id }]);
