@@ -55,7 +55,7 @@ pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDoc
     let (path, raw) = match (declared, zip.as_mut()) {
         (Some(Declared::Inline(text)), _) => ("driver.xml".to_string(), text),
         (declared, Some(z)) => {
-            let names: Vec<String> = z.file_names().map(str::to_string).collect();
+            let names = entry_names(z);
             let mut path = match declared {
                 Some(Declared::File(file)) => find_entry(&names, &file).or_else(|| find_entry(&names, &format!("www/{file}"))).or_else(|| guess(&names)),
                 _ => guess(&names),
@@ -96,6 +96,10 @@ pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDoc
         _ => vec![],
     };
     Some(DriverDocs { path, format, from_rtf, content, images })
+}
+
+fn entry_names<R: Read + std::io::Seek>(z: &zip::ZipArchive<R>) -> Vec<String> {
+    z.file_names().filter_map(Result::ok).map(|n| n.into_owned()).collect()
 }
 
 fn ext_of(path: &str) -> String {
@@ -190,8 +194,8 @@ fn image_mime(path: &str) -> Option<&'static str> {
 fn images<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, doc_path: &str, content: &str) -> Vec<DocImage> {
     let dir = doc_path.rsplit_once('/').map(|(d, _)| format!("{}/", d.to_ascii_lowercase())).unwrap_or_default();
     let text = content.to_ascii_lowercase();
-    let names: Vec<String> = z
-        .file_names()
+    let names: Vec<String> = entry_names(z)
+        .into_iter()
         .filter(|n| {
             let l = n.to_ascii_lowercase();
             let base = l.rsplit('/').next().unwrap_or(&l);
@@ -200,7 +204,6 @@ fn images<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, doc_path: &str, c
                 && text.contains(base)
                 && (l.starts_with("www/") || l.starts_with("doc/") || l.starts_with("docs/") || (!dir.is_empty() && l.starts_with(&dir)))
         })
-        .map(str::to_string)
         .collect();
     let mut total = 0;
     let mut out = Vec::new();
