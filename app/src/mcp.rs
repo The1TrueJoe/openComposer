@@ -703,6 +703,20 @@ impl OpenComposerMcp {
         self.run("custom_buttons", String::new(), crate::navigators::custom_buttons(&self.app, a)).await
     }
 
+    #[tool(description = "Press a Control4 remote's button for a room, as an SR-250, SR-260, Neeo Remote or Halo bound \
+        to it would: room_off, watch or listen (the room's last source, or `source`, one of its Watch or Listen sources), \
+        volume_up, volume_down, mute, the d-pad (up, down, left, right, ok, back), menu, guide, info, prev, page and \
+        channel up/down, playback (play, pause, stop, rewind, fast_forward, skip_back, skip_forward, record, dvr), control4, \
+        digits, star, pound and dash. The colour keys (red, green, yellow, blue) and custom_1 to custom_3 only fire the \
+        room's events of that name, for its programming. The room is given by id or name. Every press goes to the room: \
+        volume, mute and room off are its own, and it passes the other keys on to the source it has selected. Like send_command it acts on \
+        real equipment at once, without an approval card: press only what the user asked for. Refused when the \
+        Director is read-only.", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn room_remote(&self, Parameters(a): Parameters<crate::remotes::RoomRemoteArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} in {}", a.button, a.room);
+        self.run("room_remote", s, crate::remotes::room_remote(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "A room's live now-playing and selected-source state from the controller's REST variable bus. \
         Pass the room id.", annotations(read_only_hint = true))]
     async fn now_playing(&self, Parameters(a): Parameters<MediaArgs>) -> Result<CallToolResult, McpError> {

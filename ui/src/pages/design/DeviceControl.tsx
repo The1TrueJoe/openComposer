@@ -35,14 +35,14 @@ import { cx, time, useLoad } from "../../lib/ui";
 import { NavigatorScreen, screenMenus, useLiveMenus, useWallpaper, type ScreenItem, type ScreenMenu } from "./RoomNavigator";
 
 /** How often the state is read while the panel is open. */
-const POLL_MS = 3000;
+export const POLL_MS = 3000;
 /** While a slider or the colour wheel is dragged, at most one command this often. */
 const THROTTLE_MS = 300;
 /** How long a value just sent is shown before the device's own report takes over again
  *  (devices report back a moment later; without this the control jumps back, then forward). */
 const HOLD_MS = 2500;
 
-interface Sent {
+export interface Sent {
   n: number;
   at: string;
   target: string;
@@ -97,9 +97,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
   const [stateError, setStateError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [changed, setChanged] = useState<Set<string>>(new Set());
-  const [log, setLog] = useState<Sent[]>([]);
   const [tab, setTab] = useState<"remote" | "commands">("remote");
-  const seq = useRef(0);
   const writable = shell.writable;
   const why = writable ? undefined : `${shell.director?.name ?? "This Director"} is read-only: commands are turned off.`;
 
@@ -191,30 +189,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
   const route = useMemo(() => routeCommand(available), [available]);
   const layout = useMemo(() => (isRoom ? "room" : layoutOf(family, available, connections, route)), [isRoom, family, available, connections, route]);
 
-  // Devices report back a moment later: read soon after a command and once more after that.
-  // A held key or a dragged slider sends often, so the reads are pushed back, not piled up.
-  const later = useRef<number[]>([]);
-  useEffect(() => () => later.current.forEach(clearTimeout), []);
-  const send: Send = useCallback(async (a, params = []) => {
-    const n = ++seq.current;
-    const entry: Sent = { n, at: new Date().toISOString(), target: a.targetName, command: a.def.name, params, state: "sending", reply: "", count: 1 };
-    setLog((l) => {
-      const top = l[0];
-      if (top && top.target === entry.target && top.command === entry.command && Date.now() - Date.parse(top.at) < 2000) {
-        return [{ ...entry, count: top.count + 1 }, ...l.slice(1)];
-      }
-      return [entry, ...l].slice(0, 40);
-    });
-    const done = (patch: Partial<Sent>) => setLog((l) => l.map((x) => (x.n === n ? { ...x, ...patch } : x)));
-    try {
-      const r = await api.sendCommand(a.target, a.def.name, params);
-      done({ state: "ok", reply: r.reply.join(" · ") });
-    } catch (e) {
-      done({ state: "error", reply: errText(e) });
-    }
-    later.current.forEach(clearTimeout);
-    later.current = [window.setTimeout(() => void read(), 150), window.setTimeout(() => void read(), 1000)];
-  }, [read]);
+  const { log, setLog, send } = useSender(read);
 
   if (!d || !items) {
     return (
@@ -326,7 +301,38 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
   );
 }
 
-function SentLog({ log, clear }: { log: Sent[]; clear: () => void }) {
+/** Sends a command now and logs it with Director's reply. Devices report back a moment later,
+ *  so `read` runs soon after and once more; a held key sends often, so the reads are pushed
+ *  back, not piled up. */
+export function useSender(read: () => unknown) {
+  const [log, setLog] = useState<Sent[]>([]);
+  const seq = useRef(0);
+  const later = useRef<number[]>([]);
+  useEffect(() => () => later.current.forEach(clearTimeout), []);
+  const send: Send = useCallback(async (a, params = []) => {
+    const n = ++seq.current;
+    const entry: Sent = { n, at: new Date().toISOString(), target: a.targetName, command: a.def.name, params, state: "sending", reply: "", count: 1 };
+    setLog((l) => {
+      const top = l[0];
+      if (top && top.target === entry.target && top.command === entry.command && Date.now() - Date.parse(top.at) < 2000) {
+        return [{ ...entry, count: top.count + 1 }, ...l.slice(1)];
+      }
+      return [entry, ...l].slice(0, 40);
+    });
+    const done = (patch: Partial<Sent>) => setLog((l) => l.map((x) => (x.n === n ? { ...x, ...patch } : x)));
+    try {
+      const r = await api.sendCommand(a.target, a.def.name, params);
+      done({ state: "ok", reply: r.reply.join(" · ") });
+    } catch (e) {
+      done({ state: "error", reply: errText(e) });
+    }
+    later.current.forEach(clearTimeout);
+    later.current = [window.setTimeout(() => void read(), 150), window.setTimeout(() => void read(), 1000)];
+  }, [read]);
+  return { log, setLog, send };
+}
+
+export function SentLog({ log, clear }: { log: Sent[]; clear: () => void }) {
   if (!log.length) return null;
   return (
     <section className="control-log" aria-label="Sent commands">
@@ -377,7 +383,7 @@ const MIN_SCALE = 0.42;
 /** Shows its child whole in the space it is given: measured at its natural size, then scaled
  *  down (never up) with a transform, the box sized to the result. With `canWiden`, a child too
  *  tall for the space is asked for its two-column layout when that would be shown larger. */
-function Fit({ canWiden = false, children }: { canWiden?: boolean; children: (two: boolean) => React.ReactNode }) {
+export function Fit({ canWiden = false, children }: { canWiden?: boolean; children: (two: boolean) => React.ReactNode }) {
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ s: number; w: number; h: number; two: boolean }>({ s: 1, w: 0, h: 0, two: false });
@@ -424,11 +430,11 @@ function Fit({ canWiden = false, children }: { canWiden?: boolean; children: (tw
 
 // ---- rooms ------------------------------------------------------------------------------------
 
-/** A room as a remote, drawn as its navigators draw it: the room's wallpaper, a tile per menu
- *  that shows something, Watch and Listen worked out from the room's end-points and the AV wiring
- *  (less what the room hides), room off, and the room's volume. */
-function RoomRemote({ ctl }: { ctl: Ctl }) {
-  const room = ctl.d;
+/** A room's navigator menus as its screens list them: Watch and Listen from the controller's own
+ *  lists when it can be asked, else the sources the AV wiring brings to the room (less what the
+ *  room hides), each a button that picks the source; then the room's other menus. Shared by Room
+ *  controls and the virtual remotes. */
+export function useRoomMenus(room: ItemDetail, o: { watching: number; listening: number; why?: string; pick: (kind: "watch" | "listen", s: ScreenItem) => void }) {
   const [sources, setSources] = useState<ReturnType<typeof roomSources> | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -438,8 +444,49 @@ function RoomRemote({ ctl }: { ctl: Ctl }) {
     return () => { gone = true; };
   }, [room]);
   const nav = useLoad(() => api.roomNavigator(room.id), [room.id]);
-  const wallpaper = useWallpaper(room.id);
   const live = useLiveMenus(room.id);
+  const all = [...(sources?.watch ?? []), ...(sources?.listen ?? [])];
+  const nameOf = (id: number) => all.find((x) => x.id === id)?.name ?? `#${id}`;
+  // What the room hides in a menu stays off it, as on a real navigator.
+  const hidden = (list: string, id: number) => nav.data?.menus.find((m) => m.list === list)?.entries.some((e) => e.id === id && e.hidden) ?? false;
+  // The controller's own lists when it can be asked; else the sources that reach the room.
+  const listed = nav.data && live.data ? screenMenus(nav.data, live.data, room.id) : null;
+  const av = (kind: "watch" | "listen", list: string, label: string, current: number): ScreenMenu => {
+    const known = (id: number) => (sources?.[kind] ?? []).find((x) => x.id === id);
+    const base = listed?.find((m) => m.list === list)?.items.map((it) => ({ ...it, via: known(it.id)?.via ?? [], driver: it.driver ?? known(it.id)?.driver ?? null }))
+      ?? (sources?.[kind] ?? []).filter((x) => !hidden(list, x.id));
+    return {
+      list, label,
+      items: base.map((x) => ({
+        id: x.id, name: x.name, driver: x.driver, on: current === x.id, note: x.via.length ? `via ${x.via[0]}` : undefined,
+        title: o.why ?? `${kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE"} ${x.id}${x.via.length ? ` — through ${x.via.join(" › ")}` : ""}`,
+      })),
+      pick: (it) => o.pick(kind, it),
+    };
+  };
+  const menus: ScreenMenu[] = [
+    av("watch", "OrderedWatchList", "Watch", o.watching),
+    av("listen", "OrderedListenList", "Listen", o.listening),
+    ...(listed ?? (nav.data?.menus ?? []).map((m) => ({
+      list: m.list, label: m.label, items: m.entries.filter((e) => !e.hidden).map((e) => ({ id: e.id, name: e.name, driver: e.driver })),
+    }))).filter((m) => m.list !== "OrderedWatchList" && m.list !== "OrderedListenList"),
+  ];
+  const hint = (kind: "watch" | "listen") => {
+    if (!sources || sources[kind].length) return null;
+    const ends = sources.endpoints[kind];
+    if (kind === "watch") return ends.length ? `Nothing feeds ${ends.map((e) => e.name).join(", ")} through the AV connections, so Watch isn't shown.` : "No video end-point: connect the room's Video End-Point to a display in Connections.";
+    return ends.length ? `Nothing feeds ${ends.map((e) => e.name).join(", ")} through the AV connections, so Listen isn't shown.` : "No audio end-point: connect the room's Audio End-Point in Connections.";
+  };
+  const hints = [hint("watch"), hint("listen")].filter((h): h is string => !!h);
+  return { menus, error, hints, nameOf, loaded: !!sources || !!error };
+}
+
+/** A room as a remote, drawn as its navigators draw it: the room's wallpaper, a tile per menu
+ *  that shows something, Watch and Listen worked out from the room's end-points and the AV wiring
+ *  (less what the room hides), room off, and the room's volume. */
+function RoomRemote({ ctl }: { ctl: Ctl }) {
+  const room = ctl.d;
+  const wallpaper = useWallpaper(room.id);
   const [open, setOpen] = useState<string | null>(null);
   const f = (...n: string[]) => findCommand(ctl.available, ...n);
   const v = (n: string) => stateOf(ctl.vars.filter((x) => x.owner === room.id), n);
@@ -448,8 +495,6 @@ function RoomRemote({ ctl }: { ctl: Ctl }) {
   const on = picked ? true : v("POWER_STATE") == null ? null : isOn(v("POWER_STATE"));
   const watching = picked?.kind === "watch" ? picked.id : picked ? 0 : video;
   const listening = picked?.kind === "listen" ? picked.id : picked ? 0 : (video ? 0 : audio);
-  const all = [...(sources?.watch ?? []), ...(sources?.listen ?? [])];
-  const nameOf = (id: number) => all.find((x) => x.id === id)?.name ?? `#${id}`;
   const volume = numberOf(v("CURRENT_VOLUME"));
   const muted = isOn(v("IS_MUTED"));
   const discreteVolume = truthy(v("HAS_DISCRETE_VOLUME"));
@@ -463,38 +508,8 @@ function RoomRemote({ ctl }: { ctl: Ctl }) {
     hold({ kind, id: s.id });
     void ctl.send(a, fillParams(a.def, [[/device/i, () => String(s.id)]], [{ name: "deviceid", type: "INTEGER", value: String(s.id) }]));
   };
-  // What the room hides in a menu stays off it, as on a real navigator.
-  const hidden = (list: string, id: number) => nav.data?.menus.find((m) => m.list === list)?.entries.some((e) => e.id === id && e.hidden) ?? false;
-  // The controller's own lists when it can be asked; else the sources that reach the room.
-  const listed = nav.data && live.data ? screenMenus(nav.data, live.data, room.id) : null;
-  const av = (kind: "watch" | "listen", list: string, label: string, current: number): ScreenMenu => {
-    const known = (id: number) => (sources?.[kind] ?? []).find((x) => x.id === id);
-    const base = listed?.find((m) => m.list === list)?.items.map((it) => ({ ...it, via: known(it.id)?.via ?? [], driver: it.driver ?? known(it.id)?.driver ?? null }))
-      ?? (sources?.[kind] ?? []).filter((x) => !hidden(list, x.id));
-    return {
-      list, label,
-      items: base.map((x) => ({
-        id: x.id, name: x.name, driver: x.driver, on: current === x.id, note: x.via.length ? `via ${x.via[0]}` : undefined,
-        title: ctl.why ?? `${kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE"} ${x.id}${x.via.length ? ` — through ${x.via.join(" › ")}` : ""}`,
-      })),
-      pick: (it) => pick(kind, it),
-    };
-  };
-  const menus: ScreenMenu[] = [
-    av("watch", "OrderedWatchList", "Watch", watching),
-    av("listen", "OrderedListenList", "Listen", listening),
-    ...(listed ?? (nav.data?.menus ?? []).map((m) => ({
-      list: m.list, label: m.label, items: m.entries.filter((e) => !e.hidden).map((e) => ({ id: e.id, name: e.name, driver: e.driver })),
-    }))).filter((m) => m.list !== "OrderedWatchList" && m.list !== "OrderedListenList"),
-  ];
+  const { menus, error, hints, nameOf } = useRoomMenus(room, { watching, listening, why: ctl.why, pick });
   const playing = !on ? null : watching ? nameOf(watching) : listening ? nameOf(listening) : null;
-  const hint = (kind: "watch" | "listen") => {
-    if (!sources || sources[kind].length) return null;
-    const ends = sources.endpoints[kind];
-    if (kind === "watch") return ends.length ? `Nothing feeds ${ends.map((e) => e.name).join(", ")} through the AV connections, so Watch isn't shown.` : "No video end-point: connect the room's Video End-Point to a display in Connections.";
-    return ends.length ? `Nothing feeds ${ends.map((e) => e.name).join(", ")} through the AV connections, so Listen isn't shown.` : "No audio end-point: connect the room's Audio End-Point in Connections.";
-  };
-  const hints = [hint("watch"), hint("listen")].filter(Boolean);
 
   return (
     <div className="rc-nav" aria-label={`${room.name} controls`}>
@@ -612,7 +627,7 @@ function useThrottle<T>(fn: (v: T) => void, ms = THROTTLE_MS) {
 }
 
 /** A value the user just set, shown in place of the device's report until the report catches up. */
-function useHeld<T>(live: T): [T, (v: T) => void] {
+export function useHeld<T>(live: T): [T, (v: T) => void] {
   const [held, setHeld] = useState<{ v: T } | null>(null);
   const t = useRef<number | undefined>(undefined);
   useEffect(() => () => clearTimeout(t.current), []);

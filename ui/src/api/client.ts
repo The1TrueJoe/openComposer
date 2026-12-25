@@ -2,7 +2,7 @@ import type {
   BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
-  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites,
+  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -215,6 +215,8 @@ export const api = {
   favorites: (room?: number) => action<Favorites>("favorites", { room }),
   /** The Custom Buttons agent and what openComposer can read of it. */
   customButtons: () => action<CustomButtons>("custom_buttons", {}),
+  /** The remotes bound to a room and the Custom Buttons screens its navigators list. */
+  roomRemoteInfo: (room: number) => action<RoomRemoteInfo>("room_remote_info", { room }),
   /** A device's variables right now (power, level, input…). */
   deviceState: (device: number) => action<DeviceState>("device_state", { device }),
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */

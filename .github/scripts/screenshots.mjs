@@ -21,7 +21,18 @@ const SHOTS = [
   { name: "system", go: (p) => tab(p, "System"), optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
+  { name: "remote", go: remote },
 ];
+
+/** The living room's SR-260, with Watch pressed so its screen lists the sources. */
+async function remote(p) {
+  await tab(p, "Design");
+  await p.getByRole("treeitem", { name: /Living Room/ }).first().click();
+  await p.locator(".insp-acts button", { hasText: /^Remote$/ }).first().click();
+  await p.locator(".rm-body").first().waitFor({ timeout: 20_000 });
+  await p.getByRole("tab", { name: /^SR-260/ }).first().click();
+  await p.locator(".rm-body .rm-key", { hasText: /^WATCH$/ }).first().click();
+}
 
 /** The receiver sits in the middle of the living room's AV, so its connections fill both views. */
 async function connections(p, view) {

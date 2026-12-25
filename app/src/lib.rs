@@ -22,6 +22,7 @@ pub mod mcp;
 pub mod navigators;
 pub mod oauth;
 pub mod proc;
+pub mod remotes;
 pub mod state;
 pub mod system;
 pub mod takeover;

@@ -20,6 +20,7 @@ import "./styles/settings.css";
 import "./styles/connect.css";
 import "./styles/control.css";
 import "./styles/navigator.css";
+import "./styles/remote.css";
 
 // Suppress the webview's built-in context menu (Reload, Inspect Element, Back/Forward…) so the
 // app feels native. The app's own right-click menus (components/ContextMenu) open from their own

@@ -28,6 +28,7 @@ pub mod ops;
 pub mod program;
 pub mod reach;
 pub mod registry;
+pub mod remote;
 pub mod scenes;
 pub mod sddp;
 pub mod state_tree;

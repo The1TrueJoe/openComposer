@@ -1168,6 +1168,9 @@ function showcaseCommand(d: number, cmd: string, p: (n: string) => string): bool
 }
 
 /** What a command does to the fixture's state, roughly as the real devices would. */
+/** Each room's last Watch and Listen source (`room:video`), for SELECT_LAST_WATCH/LISTEN. */
+const lastSource = new Map<string, string>();
+
 function command(target: number, cmd: string, params: CommandParam[]): string[] {
   const d = owner(target);
   const p = (n: string) => params.find((x) => x.name === n)?.value ?? "";
@@ -1178,6 +1181,7 @@ function command(target: number, cmd: string, params: CommandParam[]): string[] 
     const id = p("deviceid");
     if (cmd === "SELECT_VIDEO_DEVICE" || cmd === "SELECT_AUDIO_DEVICE") {
       const video = cmd === "SELECT_VIDEO_DEVICE";
+      lastSource.set(`${target}:${video}`, id);
       setVar(target, "CURRENT_SELECTED_DEVICE", id);
       setVar(target, "CURRENT_VIDEO_DEVICE", video ? id : "0");
       setVar(target, "CURRENT_AUDIO_DEVICE", video ? "0" : id);
@@ -1190,6 +1194,15 @@ function command(target: number, cmd: string, params: CommandParam[]): string[] 
       setVar(target, "CURRENT_VOLUME", String(Math.max(0, Math.min(100, Number(getVar(target, "CURRENT_VOLUME") ?? 0) + (cmd === "PULSE_VOL_UP" ? 1 : -1)))));
     } else if (cmd === "MUTE_ON" || cmd === "MUTE_OFF" || cmd === "MUTE_TOGGLE") {
       setVar(target, "IS_MUTED", cmd === "MUTE_ON" ? "1" : cmd === "MUTE_OFF" ? "0" : getVar(target, "IS_MUTED") === "1" ? "0" : "1");
+    } else if (cmd === "SELECT_LAST_WATCH" || cmd === "SELECT_LAST_LISTEN") {
+      // The room's last Watch or Listen source; the Apple TV when it has none yet.
+      const video = cmd === "SELECT_LAST_WATCH";
+      return command(target, video ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE", [{ name: "deviceid", type: "INTEGER", value: lastSource.get(`${target}:${video}`) ?? "25" }]);
+    } else if (!/^(PROGRAM_[A-D]|CUSTOM_[1-3]|CONTROL4)$/.test(cmd)) {
+      // Anything else the room passes on to the source it has selected; the colour keys,
+      // Custom 1-3 and CONTROL4 only fire the room's events.
+      const to = Number(getVar(target, "CURRENT_SELECTED_DEVICE") ?? 0);
+      if (to && project.items.has(to)) return command(to, cmd, [...params, { name: "ROOM_ID", type: "INTEGER", value: String(target) }]);
     }
     return [];
   }
@@ -1979,6 +1992,15 @@ async function act(name: string, a: Args): Promise<unknown> {
         return { id: f.id, room: f.locationId, path: f.path, ...(f.menu ? { menu: f.menu } : {}), name, room_name: item(f.locationId).name, item: pin };
       });
       return { favorites };
+    }
+    case "room_remote_info": {
+      await sleep(120);
+      const room = Number(a.room);
+      const model = (d: string | null) => (/sr-?250/i.test(d ?? "") ? "sr250" : /sr-?260/i.test(d ?? "") ? "sr260" : /halo/i.test(d ?? "") ? "halo" : /neeo/i.test(d ?? "") && !/hub/i.test(d ?? "") ? "neeo" : null);
+      const remotes = [...project.items.values()].filter((i) => i.parent === room && model(i.driver)).map((i) => ({
+        id: i.id, name: i.name, driver: i.driver, model: model(i.driver), settings: { button_behavior: "ShowDeviceList", discrete_volume_bar: true },
+      }));
+      return { room, remotes, custom_buttons: { agent: null, screens: [] } };
     }
     case "custom_buttons":
       await sleep(120);

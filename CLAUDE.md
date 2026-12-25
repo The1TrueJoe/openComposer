@@ -55,6 +55,13 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 ```
 
 ## Known gaps
+- Virtual remotes (`crates/c4/src/remote.rs`, `app/src/remotes.rs`, `ui/src/lib/remotes.ts`,
+  `RemoteControl.tsx`): every key is a room command, verified on the Virtual Director (the room
+  passes PLAY, UP, ENTER… to its selected source with `ROOM_ID`; `SELECT_LAST_WATCH` picks the
+  last source; `PROGRAM_A`, `CUSTOM_1` only fire room events). An SR remote's settings are commands
+  to the remote (`SET_BUTTON_BEHAVIOR` with the name, e.g. `SelectMRU`); a Neeo's are driver
+  properties. Unverified: Custom Buttons `PRESS_BUTTON`/`RELEASE_BUTTON`, the Neeo and Halo driver
+  file names (matched on `neeo`/`halo`), and the Halo's screen (drawn like the Neeo's).
 - Director accepts `AddBinding` for a connection id the item doesn't own and silently does
   nothing (combo drivers repeat their proxies' connection ids). `approvals::check_connections`
   refuses those up front; views list each connection under the proxy that owns it. A driver can

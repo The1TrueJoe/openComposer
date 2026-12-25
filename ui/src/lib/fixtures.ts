@@ -83,6 +83,7 @@ const ROWS: Row[] = [
   [23, "Living Receiver", "proxy", 22, "receiver.c4i"],
   [24, "Living Apple TV", "device", 10, "apple_tv_ip.c4z"],
   [25, "Living Apple TV", "proxy", 24, "media_player.c4i"],
+  [26, "Living SR-260", "device", 10, "control4_sr260.c4i"],
   [30, "Kitchen Lights", "device", 11, "control4_dimmer_gen3.c4i", { "Ramp Rate (ms)": "750" }],
   [31, "Kitchen Lights", "proxy", 30, "light_v2.c4i"],
   [32, "Kitchen Keypad", "device", 11, "control4_keypad_dimmer.c4i"],
@@ -199,7 +200,13 @@ const CATALOG: [number, MDevice][] = [
   [25, { manufacturer: "Control4", model: "Media Player", driver_name: "Media Player", version: "1", control_method: "", search_type: "", proxies: [],
     connections: [], events: {}, properties: [], actions: [],
     commands: [...POWER, cmd("PLAY", "Play on NAME"), cmd("PAUSE", "Pause NAME"), cmd("STOP", "Stop NAME"),
-      cmd("SKIP_FWD", "Skip forward on NAME"), cmd("SKIP_REV", "Skip back on NAME")] }],
+      cmd("SKIP_FWD", "Skip forward on NAME"), cmd("SKIP_REV", "Skip back on NAME"),
+      ...["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "MENU", "CANCEL", "INFO"].map((n) => cmd(n, `${n} on NAME`))] }],
+  [26, {
+    manufacturer: "Control4", model: "C4-SR260", driver_name: "System Remote Control SR-260", version: "16",
+    control_method: "ZigBee", search_type: "", proxies: [], connections: [],
+    events: { 1: "Button 1 Pressed", 2: "Button 2 Pressed", 3: "Button 3 Pressed" }, properties: [], actions: [],
+  }],
   [30, {
     manufacturer: "Control4", model: "C4-DIM-Gen3", driver_name: "Dimmer (Gen 3)", version: "1046",
     control_method: "ZigBee", search_type: "", proxies: ["light_v2"], connections: [],
