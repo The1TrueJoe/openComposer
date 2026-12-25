@@ -46,7 +46,7 @@ export function ReportsPage({ shell }: { shell: Shell }) {
   const lead = kind === "connections" && chart.data ? {
     title: sheets.length > 1 ? "Connection diagrams" : "Connection diagram",
     intro: "Every device wired by video, audio or control, in its room, sources on the left."
-      + (sheets.length > 1 ? ` The house is drawn in ${sheets.length} parts so it stays readable on paper: ${sheets.map((s) => s.title).join(", ")}.` : ""),
+      + (sheets.length > 1 ? ` The first shows the whole house; the ones after it draw it in parts large enough to read: ${sheets.slice(1).map((s) => s.title).join(", ")}.` : ""),
     node: chart.data.boxes.length
       ? <FlowSheets sheets={sheets} label="Connection diagram" />
       : <p className="r-empty">Nothing is wired by video, audio or control.</p>,

@@ -139,10 +139,12 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
     id: String(b.id),
     width: WIDTH,
     height: height(b),
-    layoutOptions: { "elk.portConstraints": "FIXED_ORDER" },
+    // Ports exactly where the box draws its dots, so wires end on them (FIXED_ORDER would let
+    // ELK spread them out). A 1-unit port: its outer edge on the box side, centred on the row.
+    layoutOptions: { "elk.portConstraints": "FIXED_POS" },
     ports: [
-      ...b.inputs.map((p, i) => ({ id: `${b.id}:i:${p.id}`, width: 1, height: 1, x: 0, y: portY(i), layoutOptions: { "elk.port.side": "WEST" } })),
-      ...b.outputs.map((p, i) => ({ id: `${b.id}:o:${p.id}`, width: 1, height: 1, x: WIDTH, y: portY(i), layoutOptions: { "elk.port.side": "EAST" } })),
+      ...b.inputs.map((p, i) => ({ id: `${b.id}:i:${p.id}`, width: 1, height: 1, x: 0, y: portY(i) - 0.5, layoutOptions: { "elk.port.side": "WEST" } })),
+      ...b.outputs.map((p, i) => ({ id: `${b.id}:o:${p.id}`, width: 1, height: 1, x: WIDTH - 1, y: portY(i) - 0.5, layoutOptions: { "elk.port.side": "EAST" } })),
     ],
   });
   type ElkIn = { id: string; layoutOptions?: Record<string, string>; children?: ElkIn[]; width?: number; height?: number };
@@ -194,8 +196,10 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
       "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
       // Rooms and floors are laid out with their devices, so wires route between them.
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
-      // Wire routes in the root's coordinates, whichever room they cross.
+      // Wire routes in the root's coordinates, whichever room they cross; node positions stay
+      // relative to their parent (walked into absolute ones below).
       "elk.json.edgeCoords": "ROOT",
+      "elk.json.shapeCoords": "PARENT",
       "elk.padding": "[top=12,left=12,bottom=12,right=12]",
     },
     children,
@@ -214,9 +218,13 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
     }
   };
   walk(g, 0, 0);
+  // Edges are read wherever ELK left them (it may file one under the room both ends are in).
+  const edges = new Map<string, NonNullable<Laid["edges"]>[number]>();
+  const collect = (n: Laid) => { for (const e of n.edges ?? []) edges.set(e.id, e); n.children?.forEach(collect); };
+  collect(g);
   const routes = wires.map((_, i) => {
-    const s = g.edges?.find((e) => e.id === `e${i}`)?.sections?.[0];
-    return s ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint] : null;
+    const ss = edges.get(`e${i}`)?.sections ?? [];
+    return ss.length ? ss.flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]) : null;
   });
   return { at, areas, routes, width: g.width ?? 0, height: g.height ?? 0 };
 }
@@ -231,6 +239,8 @@ const SMALL_TEXT = 10.5;
 /** Chart units to pt that keep the smallest type at 7 pt. */
 export const MIN_SCALE = 7 / SMALL_TEXT;
 const MAX_SCALE = 1;
+/** The title of the page with the whole house on it. */
+export const WHOLE = "Whole house";
 
 /** One printed page of a chart: its part of the boxes and wires, laid out, and the scale it
  *  prints at (pt per chart unit). */
@@ -254,9 +264,10 @@ function slice(boxes: Box[], wires: Wire[], ids: Set<number>) {
 }
 
 /** Split a chart into pages that print with no type under 7 pt: the whole house if it fits,
- *  else a page per floor, else a page per room. Each page groups by room only (the page says
- *  the floor), and shows the devices elsewhere that its devices are wired to, in their own
- *  rooms. A single room too big for a page is the one case printed smaller. */
+ *  else an overview of the whole house (smaller type) followed by a page per floor, or per room
+ *  where a floor doesn't fit. Pages group by room only (the page says the floor) and show the
+ *  devices elsewhere that their devices are wired to. A room too big for a page also prints
+ *  smaller. */
 export async function paginate(boxes: Box[], wires: Wire[], where?: Map<number, Place>): Promise<Sheet[]> {
   const floorIds = new Set(boxes.map((b) => where?.get(b.id)?.floor?.id ?? null));
   const many = floorIds.size > 1;
@@ -280,8 +291,14 @@ export async function paginate(boxes: Box[], wires: Wire[], where?: Map<number, 
     const scale = Math.min(page.w / Math.max(1, placed.width), page.h / Math.max(1, placed.height), MAX_SCALE);
     return { title, boxes, wires: part.wires, placed, landscape, scale, home: own };
   };
-  const all = await sheet(null, { boxes, wires });
+  const all = await sheet(where ? WHOLE : null, { boxes, wires });
   if (!where || all.scale >= MIN_SCALE) return [all];
+  // Too big to read on one page: the whole house first anyway, as an overview on a landscape
+  // page (its type may be small), then the parts at full size.
+  const overview: Sheet = {
+    ...all, landscape: true,
+    scale: Math.min(PAGE.landscape.w / Math.max(1, all.placed.width), PAGE.landscape.h / Math.max(1, all.placed.height), MAX_SCALE),
+  };
 
   // Floors and their rooms in project order, holding the chart's devices.
   const shown = new Set(boxes.map((b) => b.id));
@@ -297,7 +314,7 @@ export async function paginate(boxes: Box[], wires: Wire[], where?: Map<number, 
   for (const [id, p] of where) if (shown.has(id)) add(id, p);
   for (const b of boxes) if (!where.has(b.id)) add(b.id, undefined);
 
-  const out: Sheet[] = [];
+  const out: Sheet[] = [overview];
   for (const [fid, f] of floors) {
     if (many) {
       const s = await sheet(f.name, slice(boxes, wires, new Set([...f.rooms.values()].flatMap((r) => [...r.ids]))), fid);
