@@ -5,7 +5,7 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type { Channel, ChannelChange, LogSource, ConnectionRow, DriverDocs, LuaLine, ReportKind,
+import type { Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
@@ -420,6 +420,9 @@ function itemDetail(id: number): ItemDetail {
   };
 }
 
+/** Composer's diagnostics ignore list, as the mock project holds it. */
+let diagnosticsIgnored: number[] = [];
+
 // ---- media channels ----------------------------------------------------------------------------
 
 /** The receiver's FM tuner keeps a channel list in the media database, as a real one would. */
@@ -495,6 +498,9 @@ function describe(op: Op): string {
     case "update_driver": return `Update driver ${op.filename} from ${op.source}${op.restart ? "; Director will restart" : ""}`;
     case "remove_driver_file": return `Delete driver file ${op.filename} from the controller`;
     case "start_os_update": return `Update ${op.changes.length ? op.changes.join(", ") : "devices"} to OS ${op.release}; they restart`;
+    case "zwave_control": return `Z-Wave ${op.action.zwave.replace(/_/g, " ")}${"operation" in op.action ? ` (${op.action.operation})` : ""} (untested)`;
+    case "reset_zigbee_counters": return `Reset the Zigbee node health counters on ${item(op.server).name} (untested)`;
+    case "set_diagnostics_ignored": return op.devices.length ? `Leave ${op.devices.map((d) => item(d).name).join(", ")} out of Composer's diagnostics` : "Leave no device out of Composer's diagnostics";
     case "media_channel": return describeChannel(op.device, op.change);
     case "media_scan": return op.action.scan === "stop" ? "Stop the media scan (untested)" : op.action.scan === "scan_now" ? "Scan storage for media now (untested)" : "Set the media scan settings (untested)";
     case "cancel_os_update": return "Cancel the OS update waiting to start (untested)";
@@ -681,6 +687,9 @@ function predict(ops: Op[]): Change[] {
       case "run_action":
       case "send_command":
       case "zigbee_control":
+      case "zwave_control":
+      case "reset_zigbee_counters":
+      case "set_diagnostics_ignored":
       case "media_channel":
       case "media_scan":
       case "cancel_os_update":
@@ -818,8 +827,13 @@ function apply(op: Op): number[] {
       if (op.action.zigbee === "permit_join") zigbeeJoinOpen.set(op.iddevice, op.action.seconds);
       return [];
     case "start_os_update":
+    case "zwave_control":
+    case "reset_zigbee_counters":
     case "media_scan":
     case "cancel_os_update":
+      return [];
+    case "set_diagnostics_ignored":
+      diagnosticsIgnored = [...op.devices];
       return [];
     case "media_channel":
       applyChannel(op.device, op.change);
@@ -2020,8 +2034,31 @@ async function act(name: string, a: Args): Promise<unknown> {
           address_type: n.address_type, address: n.address, uuid: n.uuid, search_type: n.search_type, status: n.status })),
         discovered: found,
         discovered_not_in_project: found.filter((f) => !bound.has(f.uuid) && !bound.has(f.address) && !f.device_type.startsWith("c4:director")),
+        diagnostics_ignored: diagnosticsIgnored,
       };
     }
+    case "zwave":
+      await sleep(400);
+      return {
+        agent: 100123,
+        controllers: [{ device: 5, name: "Main Controller", status: "secureS2", detail: "noDetail", enabled: true, home_id: "c0ffee01", roles: ["suc", "realPrimary"], nodes: 1, s2: true }],
+        error: null, can_change_mesh: true, why_not: null,
+        nodes: [{ device: 22, name: item(22).name, room: roomOf(22)?.name ?? null, binding: 6002, node: "zw:c0ffee01:02", label: "0x02", status: "online" }],
+        waiting_for: null,
+        recent: [{ command: "DeviceStatusMsg", result: "success", operation: "", actor: "daemon", node: "zw:c0ffee01:02", says: "Device 0x02 is ready." }],
+        note: "Z-Wave matches what Composer sends but is untested: no controller with Z-Wave has answered it yet.",
+      };
+    case "zwave_control": {
+      const o = await propose([{ op: "zwave_control", agent: 100123, action: a.action as ZwaveAction }], (a.reason as string) ?? null, "You (openComposer)");
+      return { ...o, answers: [] };
+    }
+    case "diagnostics_ignore": {
+      const ids = a.devices as number[];
+      const next = a.ignore ? [...new Set([...diagnosticsIgnored, ...ids])] : diagnosticsIgnored.filter((d) => !ids.includes(d));
+      return propose([{ op: "set_diagnostics_ignored", devices: next }], null, "You (openComposer)");
+    }
+    case "reset_zigbee_counters":
+      return propose([{ op: "reset_zigbee_counters", server: Number(a.server ?? 5) }], null, "You (openComposer)");
     case "zigbee":
       await sleep(500);
       return ZIGBEE[String(a.query)] ?? "";

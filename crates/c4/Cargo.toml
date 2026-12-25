@@ -16,6 +16,7 @@ hex = "0.4.3"
 c4-media = { path = "../c4-media" }
 c4-sysman = { path = "../c4-sysman" }
 c4-zigbee = { path = "../c4-zigbee" }
+c4-zwave = { path = "../c4-zwave" }
 md-5 = "0.10"
 # Controller takeover: MAC-derived stock root password (older OS) uses PBKDF2-HMAC-SHA384
 # over the sha2 0.10 digest traits (sha2_10 below), and the cert-chain swap parses X.509

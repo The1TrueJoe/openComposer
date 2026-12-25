@@ -93,7 +93,8 @@ impl PropertyLists {
 
 /// `(device, command, params)` from an `OnDataToUI` event, other than Lua output. The Update
 /// Manager agent pushes `<updateagent><status>…</status>…</updateagent>` instead: its status is
-/// the command, its single-valued fields the params, and the whole element is `xml`.
+/// the command, its single-valued fields the params, and the whole element is `xml`. The Z-Wave
+/// agent pushes `<zwave><command>…</command>…</zwave>`, kept the same way.
 pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, String>)> {
     let doc = roxmltree::Document::parse(raw).ok()?;
     let device = doc
@@ -112,6 +113,18 @@ pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, Stri
         let status = params.remove("status")?;
         params.insert("xml".into(), raw[u.range()].to_string());
         return Some((device, status, params));
+    }
+    if let Some(z) = doc.descendants().find(|n| n.has_tag_name("zwave")) {
+        let xml = raw[z.range()].to_string();
+        let p = c4_zwave::parse_push(&xml)?;
+        let mut params = p.fields;
+        for (k, v) in [("result", p.result), ("actor", p.actor), ("operation", p.operation), ("role", p.role)] {
+            if !v.is_empty() {
+                params.insert(k.into(), v);
+            }
+        }
+        params.insert("xml".into(), xml);
+        return Some((device, p.command, params));
     }
     let cmd = doc.descendants().find(|n| n.has_tag_name("devicecommand")).and_then(DeviceCommand::from_node)?;
     if cmd.command == "LUA_OUTPUT" {
@@ -140,6 +153,15 @@ mod tests {
         assert_eq!((device, command.as_str()), (100200, "device_status"));
         assert_eq!((params["deviceid"].as_str(), params["devicestate"].as_str()), ("52", "Updating"));
         assert!(params["xml"].starts_with("<updateagent>") && params["xml"].ends_with("</updateagent>"));
+    }
+
+    #[test]
+    fn reads_zwave_agent_pushes() {
+        let raw = r#"<c4soap async="1" name="OnDataToUI" result="0"><param name="iddevice" type="ulong">100123</param><param name="data" type="xml"><zwave><command>AddRemoveNodeMsg</command><result>success</result><actor>agent</actor><operation>add</operation><timeout>60</timeout><abort>false</abort><uuid/></zwave></param></c4soap>"#;
+        let (device, command, params) = parse_ui_message(raw).unwrap();
+        assert_eq!((device, command.as_str()), (100123, "AddRemoveNodeMsg"));
+        assert_eq!((params["result"].as_str(), params["operation"].as_str(), params["timeout"].as_str()), ("success", "add", "60"));
+        assert!(params["xml"].starts_with("<zwave>"));
     }
 
     #[test]

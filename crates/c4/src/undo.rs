@@ -629,6 +629,13 @@ fn inverse(
         Op::RelayEnrol { .. } => skip("the relay enrolment (unenrol the controller instead)".to_string()),
         Op::RelayUnenrol => skip("taking the controller out of the relay (enrol it again instead)".to_string()),
         Op::LoadProject { label, .. } => skip(format!("loading {label} (load the restore point instead)")),
+        Op::ZwaveControl { action, .. } => skip(action.describe().to_lowercase()),
+        Op::ResetZigbeeCounters { .. } => skip("resetting the Zigbee node health counters".into()),
+        // Put the list back as it was; one made by this change is emptied.
+        Op::SetDiagnosticsIgnored { .. } => match crate::ops::diagnostics_ignored(a.project) {
+            (Some(id), _) => u.ops.push(Op::SetDiagnosticsIgnored { devices: crate::ops::diagnostics_ignored(bp).1, variable: Some(id) }),
+            (None, _) => skip("the diagnostics ignore list".into()),
+        },
     }
 }
 

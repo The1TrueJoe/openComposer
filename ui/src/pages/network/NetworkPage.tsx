@@ -10,8 +10,9 @@ import { indexTree, ofKind } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { Zigbee } from "./Zigbee";
+import { ZWave } from "./ZWave";
 
-type Tab = "project" | "sddp" | "zigbee";
+type Tab = "project" | "sddp" | "zigbee" | "zwave";
 
 /** Network bindings a device's driver usually declares for its IP identity. Used when the
  *  driver doesn't show one we can read. */
@@ -23,12 +24,13 @@ export function NetworkPage({ shell }: { shell: Shell }) {
   return (
     <div className="page">
       <Tabs className="page-tabs" value={tab} onChange={setTab}
-            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "zigbee", label: "Zigbee" }]} />
+            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }]} />
       {/* Zigbee is panes, like Design; the other tabs are a scrolling page. */}
       {tab === "zigbee" ? <div className="page-fill"><Zigbee shell={shell} /></div> : (
         <div className="page-body">
           {tab === "project" && <ProjectNetwork shell={shell} onScan={() => setTab("sddp")} />}
           {tab === "sddp" && <Scan shell={shell} />}
+          {tab === "zwave" && <ZWave shell={shell} />}
         </div>
       )}
     </div>
@@ -39,20 +41,36 @@ function ProjectNetwork({ shell, onScan }: { shell: Shell; onScan: () => void })
   const res = useLoad(() => api.network(), [shell.rev, shell.director?.id]);
   if (!res.data) return res.error ? <Failure error={res.error} retry={res.reload} /> : <Loading what="Asking Director" />;
   const n = res.data;
+  const ignored = new Set(n.diagnostics_ignored ?? []);
+  // Composer's diagnostics pages leave these devices out; the list is shared with it.
+  const toggleIgnored = async (id: number) => {
+    try {
+      const o = await api.diagnosticsIgnore([id], !ignored.has(id));
+      if (o.status !== "applied" && o.message) toast.message(o.message);
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  };
   return (
     <>
       <h3 className="h">Identified <span className="n">{n.identified.length}</span></h3>
       <table className="grid-table">
-        <thead><tr><th>Device</th><th>Type</th><th>Address</th><th>UUID</th><th>Search type</th><th>Status</th></tr></thead>
+        <thead><tr><th>Device</th><th>Type</th><th>Address</th><th>UUID</th><th>Search type</th><th>Status</th><th>Diagnostics</th></tr></thead>
         <tbody>
           {n.identified.map((x, i) => (
             <tr key={i}>
               <td><b>{x.device.name}</b><div className="dim small">{x.device.path.split(" › ").slice(0, -1).join(" › ")}</div></td>
-              <td>{x.address_type === 1 ? "IP / SDDP" : x.address_type === 3 ? "Zigbee" : `type ${x.address_type}`}</td>
+              <td>{x.address_type === 1 ? "IP / SDDP" : x.address_type === 3 ? "Zigbee" : x.address_type === 8 ? "Z-Wave" : `type ${x.address_type}`}</td>
               <td className="mono">{x.address}</td>
               <td className="mono dim">{x.uuid}</td>
               <td className="mono">{x.search_type || "—"}</td>
               <td>{x.status ? <span className={cx("tag", x.status === "online" ? "on" : "warn")}>{x.status}</span> : "—"}</td>
+              <td>
+                <Tip text={ignored.has(x.device.id) ? "Composer's diagnostics leave this device out; include it again" : "Leave this device out of Composer's diagnostics pages"}>
+                  <button className={cx("act small quiet", ignored.has(x.device.id) && "on")} disabled={!shell.writable} aria-pressed={ignored.has(x.device.id)}
+                          onClick={() => void toggleIgnored(x.device.id)}>{ignored.has(x.device.id) ? "Ignored" : "Ignore"}</button>
+                </Tip>
+              </td>
             </tr>
           ))}
         </tbody>
