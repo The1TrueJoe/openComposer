@@ -140,6 +140,17 @@ impl OpenComposerMcp {
         self.run("detect_sidecar", String::new(), actions::detect_sidecar()).await
     }
 
+    #[tool(description = "Check which of a controller's services answer from here over the current network path: \
+        Director (5021 or the given port), the web API (443) and the system manager (5810). Use it for a controller \
+        reached through a path to its site (site VPN, WireGuard or Tailscale route, SSH or port forward, Composer \
+        remote session) before connecting, or when a connection fails, to tell a path that's down from one that \
+        forwards only some ports. Give host (and web_api_addr for a forwarded Director), or a saved director. Plain \
+        TCP connects only: no TLS, no certificate, nothing written, no remote session opened.", annotations(read_only_hint = true))]
+    async fn check_reach(&self, Parameters(a): Parameters<ReachArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.host.clone().or_else(|| a.director.clone()).unwrap_or_default();
+        self.run("check_reach", s, actions::check_reach(&self.app, a)).await
+    }
+
     #[tool(description = "Every Zigbee mesh in the project: one per controller that runs a Zigbee server. For each: \
         the server's state, channel and PAN ids, its access points, and its nodes with the project device bound to \
         each (by Zigbee address), firmware, online state, signal (RSSI/LQI), counters, failure and reboot rates, \

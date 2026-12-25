@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Remote sites
+- Assistants can check which of a controller's services answer over a VPN, tunnel or port forward to its site (Director, the web API and the system manager) before connecting, and get told what won't work if a port isn't forwarded.
+
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
 
