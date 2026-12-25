@@ -323,7 +323,8 @@ pub fn plan(p: &Project, cat: &Catalog, old: u32, new: u32, overrides: &Override
 
 fn collect_code(lines: &[crate::model::CodeItem], fam: &[u32], on_old: bool, key: &str, out: &mut Vec<CodeRef>) {
     for l in lines {
-        if on_old || fam.contains(&l.device) {
+        // An If counts when one of its AND/OR parts tests the old device.
+        if on_old || fam.contains(&l.device) || l.expression.iter().any(|x| fam.contains(&x.device)) {
             out.push(CodeRef { event: key.to_string(), line: l.display.clone(), on_old });
         }
         collect_code(&l.children, fam, on_old, key, out);
