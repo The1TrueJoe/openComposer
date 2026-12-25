@@ -28,8 +28,8 @@ const about = (): SysAbout => {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
   return {
-    common_name: "control4_core3_000FFF0A1B2C", model: "CORE3", mac: "00:0F:FF:0A:1B:2C", uuid: "Example-CORE3-000FFF0A1B2C",
-    service_tag: "1234567", system_version: "3.4.3.741513-res", hostname: "Example-CORE3", nameservers: ["192.168.1.1"], director_host: true,
+    common_name: "control4_ea5_000FFF0A1B2C", model: "EA5", mac: "00:0F:FF:0A:1B:2C", uuid: "Main-House-EA5-000FFF0A1B2C",
+    service_tag: "1234567", system_version: "3.4.3.741215-res", hostname: "Main-House-EA5", nameservers: ["192.168.1.1"], director_host: true,
     date: `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()}`, time: `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`, timezone,
   };
 };
@@ -57,7 +57,7 @@ function live(): ProcPoll {
 function sysinfo(): SysInfo {
   const p = live();
   return {
-    uname: "Linux Example-CORE3 4.9.0 #1 SMP PREEMPT armv7l GNU/Linux",
+    uname: "Linux Main-House-EA5 4.9.0 #1 SMP PREEMPT armv7l GNU/Linux",
     disks: [
       { filesystem: "/dev/mmcblk0p1", mount: "/", size_kb: 6_061_632, used_kb: 2_978_672, available_kb: 2_752_004, network: false },
       { filesystem: "tmpfs", mount: "/tmp", size_kb: 32_768, used_kb: 32, available_kb: 32_736, network: false },
@@ -78,10 +78,10 @@ function sysinfo(): SysInfo {
         proto: "tcp", local_address: "192.168.1.20", local_port: 40000 + Number(port) % 999, remote_address: String(a), remote_port: Number(port), state: "ESTABLISHED",
       })),
     ],
-    hosts: ["127.0.0.1     localhost Example-CORE3", "192.168.1.21 Garage-EA1", "", "###UserDefined", "127.0.0.1     director"].filter(Boolean),
+    hosts: ["127.0.0.1     localhost Main-House-EA5", "192.168.1.21 Garage-EA1", "", "###UserDefined", "127.0.0.1     director"].filter(Boolean),
     processes: p.processes.map((x) => ({ pid: x.pid, user: "root", vsz_kb: x.kernel ? 0 : x.rss_kb * 3, state: x.kernel ? "SW" : x.cpu ? "R" : "S", command: x.kernel ? `[${x.name}]` : `/usr/sbin/${x.name}` })),
     packages: [
-      ["busybox", "1.27.1-8.10", "Busybox - base system utilities"], ["director", "3.4.3.741513-res", "Project runtime"], ["mosquitto", "1.6.12-3", "MQTT broker"],
+      ["busybox", "1.27.1-8.10", "Busybox - base system utilities"], ["director", "3.4.3.741215-res", "Project runtime"], ["mosquitto", "1.6.12-3", "MQTT broker"],
       ["nginx", "1.18.0-2", "Web server"], ["openssl", "1.1.1w-1", "Secure sockets"], ["avahi", "0.7-8.3", "Multicast DNS responder"], ["ntp", "4.2.8p15-1", "Network time"],
       ["samba", "4.12.5-1", "File sharing"], ["zlib", "1.2.11-2", "Compression library"], ["dropbear", "2019.78-1", "SSH server"],
     ].map(([name, version, description]) => ({ name, version, arch: "armhf", description })),
@@ -200,7 +200,7 @@ function line(): string {
   const d = new Date();
   const iso = d.toISOString().replace("T", " ").slice(0, 23);
   const [lvl, msg] = SAMPLE[Math.floor(Math.random() * SAMPLE.length)];
-  return `${iso} -0700 Example-CORE3 [2501] (2490) ${lvl}: ${msg}`;
+  return `${iso} -0700 Main-House-EA5 [2501] (2490) ${lvl}: ${msg}`;
 }
 
 export function logStart(file: string, emit: (e: ControllerLogEvent) => void): number {

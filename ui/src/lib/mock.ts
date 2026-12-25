@@ -11,6 +11,7 @@ import type { ConnectionRow,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
 import changelogText from "../../../CHANGELOG.md?raw";
+import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
 import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
@@ -1866,7 +1867,7 @@ function describeSource(s: string) {
 async function handle(cmd: string, a: Args): Promise<unknown> {
   switch (cmd) {
     case "app_status":
-      return { version: "0.1.0", config, identity, mcp: mcpStatus(), connected: [...connected],
+      return { version: appVersion, config, identity, mcp: mcpStatus(), connected: [...connected],
         stdio_command: "/Applications/openComposer.app/Contents/MacOS/openComposer" };
     case "import_identity_pem":
     case "import_identity_p12": {

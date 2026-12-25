@@ -75,7 +75,7 @@ span.sys-live { cursor: default; }
 .sys-legend dt { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
 .sys-legend dd { margin: 0; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; }
 .sys-legend .sep { border-top: 1px solid var(--divider-2); padding-top: 4px; margin-top: 2px; }
-.sys-legend .swap dd { font-size: 11.5px; }
+.sys-legend .swap dd { font-size: 11.5px; white-space: nowrap; }
 .sys-legend .swap .sys-meter { width: 46px; }
 .sys .dot.ok { background: var(--sys-mem); box-shadow: none; }
 .sys .dot.warn { background: var(--warn); }
@@ -105,9 +105,12 @@ span.sys-live { cursor: default; }
 .sys-meter.mem i { background: var(--sys-mem); }
 .sys-meter.cpu i { background: var(--sys-cpu); }
 
-.sys-disks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sys-disks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.sys-disks li { min-width: 0; }
 .sys-disk-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; min-width: 0; }
-.sys-disk-head .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sys-disk-head .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.sys-disk-head > .small { white-space: nowrap; flex: none; }
+.sys-disk-head .sys-badge { flex: none; }
 
 .sys-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .sys-bars li { display: grid; grid-template-columns: 112px 1fr 64px; align-items: center; gap: 8px; font-size: 12px; }

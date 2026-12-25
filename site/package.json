@@ -1,0 +1,15 @@
+{
+  "name": "opencomposer-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.2.1",
+    "astro": "^5.1.0",
+    "marked": "^15.0.4"
+  }
+}

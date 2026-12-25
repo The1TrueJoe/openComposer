@@ -6,7 +6,8 @@ name: release
 # updater, which reads the latest.json the last job writes.
 #   push to main   -> the rolling "dev" pre-release, rebuilt at every commit, always
 #                     downloadable: releases/tag/dev
-#   push a v* tag  -> a draft release for that version, published by hand
+#   push a v* tag  -> a draft release for that version, published by hand, with framed
+#                     screenshots attached (screenshots.yml) for the README and the site
 #   Run workflow   -> same as a push to main
 on:
   push:
@@ -111,6 +112,14 @@ jobs:
           prerelease: ${{ github.ref_type != 'tag' }}
           # updater-manifest writes it once all builds are up.
           includeUpdaterJson: false
+
+  # Into the draft, so they go public with it and become releases/latest/download/*.png.
+  screenshots:
+    needs: build
+    if: ${{ !cancelled() && github.ref_type == 'tag' }}
+    uses: ./.github/workflows/screenshots.yml
+    with:
+      tag: ${{ github.ref_name }}
 
   updater-manifest:
     needs: build

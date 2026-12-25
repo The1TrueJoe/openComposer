@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://the1truejoe.github.io/openComposer/sitemap-index.xml
