@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! The fastest way is **Help → Report a bug** in the app: it fills in the version and system details and saves a diagnostics file with names, addresses and keys taken out, for you to attach below.
+        Thanks for reporting! The fastest way is the **bug button** in the app's top bar (or Settings → Help → Report a bug): it fills in the version and system details and saves a diagnostics file with names, addresses and keys taken out, for you to attach below.
   - type: textarea
     id: what
     attributes:
@@ -44,4 +44,4 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: Drag the diagnostics file from Help → Report a bug here, or paste anything from the Activity page or logs. Check it first; it shouldn't hold anything you'd rather not share.
+      description: Drag the diagnostics file the app saved here, or paste anything from the Activity page or logs. Check it first; it shouldn't hold anything you'd rather not share.
