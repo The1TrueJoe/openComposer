@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use c4::c4p::{self, Backup, NewBackup};
+use c4::c4p::{self, Backup, Extras, NewBackup};
 use c4::director::Snapshot;
 use c4::Project;
 use serde::Serialize;
@@ -25,6 +25,8 @@ pub struct BackupInfo {
     pub director: String,
     pub size: u64,
     pub drivers: usize,
+    /// The media and identity databases, images and wallpapers it holds.
+    pub extras: Extras,
 }
 
 pub fn list(app: &App) -> Vec<BackupInfo> {
@@ -52,6 +54,7 @@ pub fn info(path: &Path) -> anyhow::Result<BackupInfo> {
         director: b.meta.get("Director").unwrap_or_default().into(),
         size,
         drivers: b.drivers().len(),
+        extras: b.extras(),
     })
 }
 
@@ -77,7 +80,7 @@ pub fn read_project(path: &Path) -> anyhow::Result<(String, Project)> {
 /// Restore points: the project only (they are taken before every approved change, so
 /// they stay fast; driver files don't change when a project does).
 pub fn save_snapshot(app: &App, saved: &SavedDirector, version: &str, snap: &Snapshot, label: &str) -> anyhow::Result<PathBuf> {
-    save(app, saved, version, snap, label, BTreeMap::new())
+    save(app, saved, version, snap, label, BTreeMap::new(), BTreeMap::new())
 }
 
 pub fn save(
@@ -87,6 +90,7 @@ pub fn save(
     snap: &Snapshot,
     label: &str,
     drivers: BTreeMap<String, Vec<u8>>,
+    extras: BTreeMap<String, Vec<u8>>,
 ) -> anyhow::Result<PathBuf> {
     let now = chrono::Local::now();
     let safe = |s: &str| s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect::<String>();
@@ -107,7 +111,7 @@ pub fn save(
             created: &created,
             project_xml: &snap.xml,
             drivers,
-            extras: BTreeMap::new(),
+            extras,
         },
     )?;
     app.emit("backups", list(app));

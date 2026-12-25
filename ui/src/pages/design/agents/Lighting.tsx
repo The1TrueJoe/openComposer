@@ -1,13 +1,17 @@
 /** The Advanced Lighting agent's own tab, in place of Composer's scene editor: a table of
  *  scenes; the picked scene's lights in a second table, with what each does step by step; the
  *  picked light's steps in an editor under that. Scenes are made, renamed and removed, and
- *  lights added, set and removed, as approvals (*_lighting_scene, set/remove_scene_light). */
+ *  lights added, set and removed, as approvals (*_lighting_scene, set/remove_scene_light). A
+ *  scene's keypad LEDs, hold rates, toggle and tracking, and each light's flash, ramp and
+ *  tracking options, go the same way (set_scene_settings, set_scene_member_options). */
 
 import { createColumnHelper } from "@tanstack/react-table";
-import { FileDown, FileUp, Lightbulb, Plus, Trash2, Type } from "lucide-react";
+import { FileDown, FileUp, Lightbulb, Plus, Settings2, Trash2, Type } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type LightColor, type LightStep, type LightingData, type LightingSceneView, type NamedRef, type Op } from "../../../api";
+import {
+  api, errText, type LightColor, type LightStep, type LightingData, type LightingSceneView, type MemberOptions, type NamedRef, type Op, type SceneLeds, type SceneSettings,
+} from "../../../api";
 import { DataTable } from "../../../components/DataTable";
 import { Tip, useDialog } from "../../../components/Dialogs";
 import { WithDetail } from "../../../components/Panes";
@@ -155,6 +159,7 @@ function SceneDetail({ agent, scene: s, data, w, shell, onSelect, light, onLight
   light: number | null; onLight: (id: number | null) => void; adding: boolean; onAdding: (on: boolean) => void; onRename: () => void; onRemove: () => void;
 }) {
   const member = s.members.find((m) => m.device.id === light) ?? null;
+  const [settings, setSettings] = useState(false);
   const columns = useMemo(() => [
     lightCol.accessor((m) => m.device.name, {
       id: "light", header: "Light",
@@ -184,10 +189,17 @@ function SceneDetail({ agent, scene: s, data, w, shell, onSelect, light, onLight
         {SCENE_EVENTS.map(([n, label]) => (
           <ProgramLink key={n} lines={0} label={label} onClick={() => shell.program({ device: agent, event: s.id * 5 + n })} />
         ))}
+        <IconAct label="Scene settings: keypad LEDs, hold rates, toggle, tracking" why={w.why} disabled={w.busy} onClick={() => setSettings(!settings)}><Settings2 size={13} strokeWidth={1.8} /></IconAct>
         <IconAct label="Add lights" why={w.why} disabled={w.busy} onClick={() => onAdding(!adding)}><Plus size={13} strokeWidth={1.8} /></IconAct>
         <IconAct label="Rename" why={w.why} disabled={w.busy} onClick={onRename}><Type size={13} strokeWidth={1.8} /></IconAct>
         <IconAct label="Remove the scene" why={w.why} disabled={w.busy} danger onClick={onRemove}><RemoveIcon /></IconAct>
       </>}>
+      {settings && (
+        <SceneSettingsEditor scene={s} scenes={data.scenes} busy={w.busy} onCancel={() => setSettings(false)}
+          onSave={async (next) => {
+            if (await w.propose([{ op: "set_scene_settings", agent, scene: s.id, settings: next }], `Change the settings of the lighting scene “${s.name}”.`)) setSettings(false);
+          }} />
+      )}
       {adding && (
         <AddLights scene={s} lights={data.lights} busy={w.busy} onCancel={() => onAdding(false)}
           onAdd={async (ids) => {
@@ -201,8 +213,9 @@ function SceneDetail({ agent, scene: s, data, w, shell, onSelect, light, onLight
             <div className="ag-steps-ro">
               <div className="ag-detail-head"><Ref r={member.device} onSelect={onSelect} /></div>
               <div className="ag-pad">{member.steps.map((st, i) => <div key={i}><StepText step={st} /></div>)}</div>
+              <p className="ag-pad dim small">{optionsText(member.options)}</p>
             </div>
-          ) : (
+          ) : (<>
             <StepsEditor key={`${s.id}:${member.device.id}`} light={member.device} steps={member.steps} busy={w.busy} onCancel={() => onLight(null)}
               aside={<>
                 <Tip text="Show it in the project"><button type="button" className="act small quiet" onClick={() => onSelect(member.device.id)}>Go to light</button></Tip>
@@ -216,7 +229,10 @@ function SceneDetail({ agent, scene: s, data, w, shell, onSelect, light, onLight
               </>}
               onSave={(steps) => w.propose([{ op: "set_scene_light", agent, scene: s.id, light: member.device.id, steps }],
                 `Change what “${member.device.name}” does in the lighting scene “${s.name}”.`)} />
-          )}
+            <MemberOptionsEditor key={`o${s.id}:${member.device.id}`} options={member.options} busy={w.busy}
+              onSave={(options) => w.propose([{ op: "set_scene_member_options", agent, scene: s.id, light: member.device.id, options }],
+                `Change how the lighting scene “${s.name}” treats “${member.device.name}”.`)} />
+          </>)}
         </div>
       )}>
         <DataTable data={s.members} columns={columns} rowId={(m) => String(m.device.id)} label={`Lights in ${s.name}`} sort={[{ id: "light", desc: false }]}
@@ -261,6 +277,83 @@ function AddLights({ scene, lights, busy, onCancel, onAdd }: {
 }
 
 const secs = (msv: number) => +(msv / 1000).toFixed(2);
+
+const optionsText = (o: MemberOptions) =>
+  `Level tracking ${o.level_tracking} at ${o.track_level}%, colour tracking ${o.color_tracking}${o.flash ? ", flashes" : ""}${o.ignore_ramp ? ", ignores ramp" : ""}.`;
+
+const LED_ROWS: [string, keyof SceneLeds, keyof SceneLeds][] = [
+  ["Top button", "top_active", "top_inactive"], ["Bottom button", "bottom_active", "bottom_inactive"], ["Toggle button", "toggle_active", "toggle_inactive"],
+];
+
+/** A scene's properties besides its lights: the keypad LEDs while it is active and not, how fast a
+ *  held button ramps, the scene a toggle button switches to, and scene tracking. */
+function SceneSettingsEditor({ scene, scenes, busy, onCancel, onSave }: {
+  scene: LightingSceneView; scenes: LightingSceneView[]; busy: boolean; onCancel: () => void; onSave: (s: SceneSettings) => void;
+}) {
+  const [st, setSt] = useState<SceneSettings>(() => structuredClone(scene.settings));
+  const led = (k: keyof SceneLeds, v: string) => setSt((x) => ({ ...x, leds: { ...x.leds, [k]: v.replace(/^#/, "").toLowerCase() } }));
+  const problem = st.hold_rate_up_ms > 3_600_000 || st.hold_rate_down_ms > 3_600_000 ? "Hold rates are at most an hour." : null;
+  return (
+    <EditorCard icon={<Settings2 size={15} strokeWidth={1.8} />} title={`Settings of “${scene.name}”`} problem={problem} busy={busy} saveLabel="Save"
+      onCancel={onCancel} onSave={() => onSave(st)}
+      aside={<label className="ag-check"><input type="checkbox" checked={st.track} onChange={(e) => setSt({ ...st, track: e.target.checked })} />Scene tracking</label>}>
+      <label>Toggles to</label>
+      <select value={st.toggle ?? ""} onChange={(e) => setSt({ ...st, toggle: e.target.value === "" ? null : Number(e.target.value) })}>
+        <option value="">No toggle scene</option>
+        {scenes.filter((x) => x.id !== scene.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
+      <label>Hold rates</label>
+      <div className="ag-row">
+        <span className="dim small">up</span>
+        <input className="narrow" type="number" min={0} step={0.1} value={secs(st.hold_rate_up_ms)} aria-label="Hold rate up (s)"
+          onChange={(e) => setSt({ ...st, hold_rate_up_ms: Math.max(0, Math.round((Number(e.target.value) || 0) * 1000)) })} />
+        <span className="dim small">s, down</span>
+        <input className="narrow" type="number" min={0} step={0.1} value={secs(st.hold_rate_down_ms)} aria-label="Hold rate down (s)"
+          onChange={(e) => setSt({ ...st, hold_rate_down_ms: Math.max(0, Math.round((Number(e.target.value) || 0) * 1000)) })} />
+        <span className="dim small">s</span>
+      </div>
+      {LED_ROWS.map(([name, on, off]) => [
+        <label key={`${on}l`}>{name}</label>,
+        <div key={on} className="ag-row">
+          <span className="dim small">active</span>
+          <input type="color" value={`#${st.leds[on]}`} aria-label={`${name} LED when active`} onChange={(e) => led(on, e.target.value)} />
+          <span className="dim small">inactive</span>
+          <input type="color" value={`#${st.leds[off]}`} aria-label={`${name} LED when inactive`} onChange={(e) => led(off, e.target.value)} />
+        </div>,
+      ])}
+    </EditorCard>
+  );
+}
+
+/** How the scene treats one light. The tracking codes are the agent's own numbers. */
+function MemberOptionsEditor({ options, busy, onSave }: { options: MemberOptions; busy: boolean; onSave: (o: MemberOptions) => void }) {
+  const [o, setO] = useState<MemberOptions>(options);
+  const changed = JSON.stringify(o) !== JSON.stringify(options);
+  const num = (v: string, max: number) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+  return (
+    <div className="ag-card ag-pick">
+      <div className="ag-row">
+        <label className="ag-check"><input type="checkbox" checked={o.flash} onChange={(e) => setO({ ...o, flash: e.target.checked })} />Flash</label>
+        <label className="ag-check"><input type="checkbox" checked={o.ignore_ramp} onChange={(e) => setO({ ...o, ignore_ramp: e.target.checked })} />Ignore ramp</label>
+      </div>
+      <div className="ag-row">
+        <span className="dim small">level tracking</span>
+        <select value={o.level_tracking} aria-label="Level tracking" onChange={(e) => setO({ ...o, level_tracking: Number(e.target.value) })}>
+          {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <span className="dim small">at</span>
+        <input className="narrow" type="number" min={0} max={100} value={o.track_level} aria-label="Tracked level (%)" onChange={(e) => setO({ ...o, track_level: num(e.target.value, 100) })} />
+        <span className="dim small">%, colour tracking</span>
+        <select value={o.color_tracking} aria-label="Colour tracking" onChange={(e) => setO({ ...o, color_tracking: Number(e.target.value) })}>
+          {[0, 1, 2].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <span className="spread" />
+        <button type="button" className="act small primary" disabled={!changed || busy} onClick={() => onSave(o)}>Save options</button>
+      </div>
+      <span className="dim small">Tracking codes are the agent's own numbers; new lights get level 4 and colour 2.</span>
+    </div>
+  );
+}
 
 /** Composer's scene editor for one light: its steps (elements), each with a delay, level,
  *  colour and ramp. */

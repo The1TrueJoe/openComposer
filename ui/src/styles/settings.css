@@ -65,6 +65,7 @@
 .backup-warn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 10px 12px 4px; padding: 8px 10px; border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--warn) 26.7%, transparent); background: color-mix(in srgb, var(--warn) 5%, transparent); color: var(--warn); font-size: 12px; }
 .backup-warn b { color: var(--text); }
+.page-fill > .panel { flex: 1; }
 
 .conn-state { display: inline-flex; color: var(--dim); }
 .conn-state.on { color: var(--on); }

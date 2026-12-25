@@ -1,12 +1,12 @@
-/** Driver files from three places — the controller, the library on this computer, Control4's
- *  online database — as one kind of row, so the Add devices pane can search them together and
+/** Driver files from four places — the controller, the library on this computer, Control4's
+ *  online database and the Open C4 Drivers registry — as one kind of row, so the Add devices pane can search them together and
  *  say where each one can come from. No components here. */
 
 import type { ControllerDriver, DriverDoc, LibraryDriver } from "../../api";
 
-/** Where a driver file can be had, best first: already installed, on this computer, or in
- *  Control4's database (downloaded when it's added). */
-export type Where = "controller" | "library" | "online";
+/** Where a driver file can be had, best first: already installed, on this computer, in
+ *  Control4's database or in the Open C4 Drivers registry (downloaded when it's added). */
+export type Where = "controller" | "library" | "online" | "registry";
 
 export interface DriverRow {
   filename: string;
@@ -24,6 +24,10 @@ export interface DriverRow {
   /** The controller's own category for it, when it gives one. */
   category: string | null;
   primary_proxy: string | null;
+  /** `add_driver`'s `from` for a file only the registry has (`registry:<id>`); null otherwise. */
+  from: string | null;
+  /** A registry driver's GitHub repository. */
+  repo_url: string | null;
 }
 
 const key = (filename: string) => filename.toLowerCase();
@@ -42,7 +46,7 @@ export function fromController(d: ControllerDriver): DriverRow {
     filename: d.filename, name: d.name || d.filename, manufacturer: d.manufacturer ?? "", model: d.model ?? "",
     version: d.version == null || d.version === "" ? null : String(d.version), control_method: "",
     proxies: names(d.proxies), search_types: d.searchTypes ?? [], certified: !!d.certified, where: ["controller"], library: null,
-    category: d.category ?? null, primary_proxy: d.primaryProxy || null,
+    category: d.category ?? null, primary_proxy: d.primaryProxy || null, from: null, repo_url: null,
   };
 }
 
@@ -51,15 +55,19 @@ export function fromLibrary(d: LibraryDriver): DriverRow {
     filename: d.filename, name: d.name || d.filename, manufacturer: d.manufacturer, model: d.model,
     version: d.version == null ? null : String(d.version), control_method: d.control_method, proxies: d.proxies,
     search_types: d.search_types, certified: false, where: ["library"], library: d, category: null, primary_proxy: d.proxies[0] ?? null,
+    from: null, repo_url: null,
   };
 }
 
+/** A `search_drivers` result: from Control4's database, or the registry when its `source` says so. */
 export function fromOnline(d: DriverDoc): DriverRow {
+  const registry = d.source === "openc4drivers";
   return {
-    filename: d.filename, name: d.name || d.filename, manufacturer: d.manufacturer, model: d.model,
-    version: d.version == null ? null : String(d.version), control_method: d.control_method, proxies: d.proxies,
-    search_types: d.search_types, certified: d.certified, where: ["online"], library: null, category: null,
-    primary_proxy: d.primary_proxy || d.proxies[0] || null,
+    filename: d.filename, name: d.name || d.filename, manufacturer: d.manufacturer ?? "", model: d.model ?? "",
+    version: d.version == null ? null : String(d.version), control_method: d.control_method ?? "", proxies: d.proxies ?? [],
+    search_types: d.search_types ?? [], certified: !!d.certified, where: [registry ? "registry" : "online"], library: null, category: null,
+    primary_proxy: d.primary_proxy || d.proxies?.[0] || null, from: registry ? d.install_from ?? `registry:${d.filename.replace(/\.c4z$/i, "")}` : null,
+    repo_url: d.repo_url ?? null,
   };
 }
 
@@ -82,13 +90,16 @@ export function merge(...lists: DriverRow[][]): DriverRow[] {
     if (!had.search_types.length) had.search_types = r.search_types;
     had.certified ||= r.certified;
     had.library ??= r.library;
+    had.from ??= r.from;
+    had.repo_url ??= r.repo_url;
     for (const w of r.where) if (!had.where.includes(w)) had.where.push(w);
   }
-  return [...out.values()];
+  // A file at hand or in Control4's database is added the usual way; `from` only for registry-only files.
+  return [...out.values()].map((r) => (best(r) === "registry" ? r : { ...r, from: null }));
 }
 
 export const best = (r: DriverRow): Where =>
-  r.where.includes("controller") ? "controller" : r.where.includes("library") ? "library" : "online";
+  r.where.includes("controller") ? "controller" : r.where.includes("library") ? "library" : r.where.includes("online") ? "online" : "registry";
 
 /** Every word somewhere in the row, like the tree's filter. */
 export function matchesText(r: DriverRow, text: string): boolean {

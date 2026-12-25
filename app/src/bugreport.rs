@@ -163,6 +163,9 @@ fn rules() -> &'static [(&'static str, Regex)] {
             // Secrets first, so nothing inside them is matched as something milder.
             ("secret", r(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}|\bBasic\s+[A-Za-z0-9+/]{16,}={0,2}")),
             ("secret", r(r#"(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|authorization|cookie|pin)\b(\s*[=:]\s*|"\s*:\s*")("[^"]*"|[^\s,;&"'}]+)"#)),
+            // PINs and codes an agent stores as XML, plain or escaped inside another reply.
+            ("secret", r(r"(?i)(<(?:password|passwd|pin|pin_?code|passcode|user_?code|access_?code|code)\b[^>/]*)(>)([^<]+)")),
+            ("secret", r(r"(?i)(&lt;(?:password|passwd|pin|pin_?code|passcode|user_?code|access_?code|code)\b[^&]*?)(&gt;)([^&]+)")),
             ("secret", r(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
             ("secret", r(r"-----BEGIN [A-Z ]+-----[\s\S]*?-----END [A-Z ]+-----")),
             ("email", r(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
@@ -305,6 +308,13 @@ mod tests {
         let out = red(r#"Authorization: Bearer abcdef0123456789 password=hunter22 {"token":"xyz123"}"#);
         assert!(!out.contains("abcdef0123456789") && !out.contains("hunter22") && !out.contains("xyz123"), "{out}");
         assert!(out.contains("password=<removed>"), "{out}");
+    }
+
+    #[test]
+    fn agent_codes_are_removed() {
+        let out = red("<control4_agent_access><code>4821</code><hide_digits>True</hide_digits></control4_agent_access> &lt;pin_code&gt;9911&lt;/pin_code&gt;");
+        assert!(!out.contains("4821") && !out.contains("9911"), "{out}");
+        assert!(out.contains("<code><removed></code>") && out.contains("<hide_digits>True"), "{out}");
     }
 
     #[test]

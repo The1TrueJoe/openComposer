@@ -298,6 +298,8 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "driver_status" => actions::driver_status(app, req(a)?).await,
         "install_driver" => actions::install_driver(app, req(a)?, UI_SOURCE).await,
         "update_driver" => actions::update_driver(app, req(a)?, UI_SOURCE).await,
+        "check_driver_updates" => actions::check_driver_updates(app, self::args(a)?).await,
+        "update_drivers" => actions::update_drivers(app, self::args(a)?, UI_SOURCE).await,
         "lua_output" => actions::lua_output(app, req(a)?).await,
         "keypad_buttons" => actions::keypad_buttons(app, req(a)?).await,
         "watch_variables" => actions::watch_variables(app, req(a)?).await,
@@ -318,6 +320,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "device_state" => actions::device_state(app, req(a)?).await,
         "driver_tabs" => actions::driver_tabs(app, req(a)?).await,
         "agent_view" => actions::agent_view(app, req(a)?).await,
+        "agent_catalog" => actions::agent_catalog(app, self::args(a)?).await,
         "room_navigator" => actions::room_navigator(app, req(a)?).await,
         "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,
         "room_live_menus" => actions::room_live_menus(app, req(a)?).await,
@@ -335,7 +338,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "start_os_update" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)
@@ -547,6 +550,19 @@ pub async fn revert_takeover(
         return Err("reverting changes the controller and reboots it — confirm it first".into());
     }
     crate::takeover::revert(app.inner(), params).await.map_err(err)
+}
+
+/// Scheduled driver updates (see `driver_updates`): on or off, and how often.
+#[tauri::command]
+pub async fn set_driver_auto_update(app: S<'_>, enabled: bool, every_hours: Option<u32>) -> R<()> {
+    app.update_config(|c| {
+        c.driver_updates.auto = enabled;
+        if let Some(h) = every_hours {
+            c.driver_updates.every_hours = h.clamp(1, 24 * 30);
+        }
+    })
+    .map(|_| ())
+    .map_err(err)
 }
 
 // ---- self-update (see `updates`) ------------------------------------------------------------

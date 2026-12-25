@@ -14,6 +14,7 @@ pub mod certs;
 #[cfg(feature = "desktop")]
 pub mod commands;
 pub mod config;
+pub mod driver_updates;
 pub mod keypad_leds;
 pub mod library;
 pub mod light_leds;
@@ -86,6 +87,7 @@ pub fn run() {
             app.unlock_identity();
             tauri_app.manage(updates::Updates::new(tauri_app.handle()));
             updates::spawn_auto_check(tauri_app.handle().clone(), app.clone());
+            tauri::async_runtime::spawn(driver_updates::run(app.clone(), false));
             updates::note_version(tauri_app.handle(), &app);
             // Windows' WebView2 doesn't reliably report the OS dark mode to the page's
             // `prefers-color-scheme`, so an app that themes from CSS alone stays light with
@@ -152,6 +154,7 @@ pub fn run() {
             commands::set_auto_update,
             commands::set_report_branding,
             commands::print_window,
+            commands::set_driver_auto_update,
             commands::skip_update,
             commands::whats_new,
             commands::dismiss_whats_new,
