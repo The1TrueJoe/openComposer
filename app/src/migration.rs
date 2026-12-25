@@ -642,7 +642,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
     let r = approvals::propose_preapproved(app, Some(target), vec![Op::RefreshNavigators], Some("Project move: refresh every navigator".into()), source).await?;
     match not_applied(&r) {
         None => run.set(StepKind::Refresh, "done", ""),
-        Some(why) => run.set(StepKind::Refresh, "failed", format!("{why}; refresh them from Navigators once the controller's web API answers")),
+        Some(why) => run.set(StepKind::Refresh, "failed", format!("{why}; refresh them from Navigators")),
     }
     Ok(())
 }
