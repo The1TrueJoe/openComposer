@@ -343,7 +343,9 @@ fn best(c: &Conn, cands: &[Conn]) -> Option<(Confidence, Conn, String)> {
             return Some((Confidence::Same, n.clone(), "same id, and the only one of its kind".into()));
         }
     }
-    if named.len() == 1 {
+    // A combo driver repeats a connection on device and proxy: one id is one match, and the
+    // first owner listed (the device) takes it while it's free.
+    if !named.is_empty() && named.iter().all(|n| n.id == named[0].id) {
         let n = named[0];
         let why = if n.id == c.id { "same name".to_string() } else { format!("same name (id {} on the new driver)", n.id) };
         return Some((Confidence::Name, n.clone(), why));

@@ -1215,6 +1215,25 @@ mod tests {
     }
 
     #[test]
+    fn a_port_on_device_and_proxy_is_one_row_and_moves_on_both() {
+        let mut p = source();
+        add(&mut p, 800, "Digital Media", ItemKind::Device, Some(95), "x.c4i");
+        bind(&mut p, 800, 1, 30, 3000, "DIGITAL_AUDIO_CLIENT");
+        bind(&mut p, 800, 2, 31, 3000, "DIGITAL_AUDIO_CLIENT");
+        let mut old = ea1();
+        old.connections.push(def(3000, "Digital Audio Client", false, 6, &["DIGITAL_AUDIO_CLIENT"]));
+        let mut new = ea5();
+        new.connections.push(def(3004, "Digital Audio Client", false, 6, &["DIGITAL_AUDIO_CLIENT"]));
+        let mut i = input(&p, "3.3.3", target("3.3.3", 0), new);
+        i.old_model = Some(old);
+        let plan = plan(&i);
+        let rows: Vec<_> = plan.ports.iter().filter(|m| m.from_id == 3000).collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].to_id, Some(3004));
+        assert_eq!(rows[0].links.len(), 2);
+    }
+
+    #[test]
     fn same_model_only_rebinds() {
         let p = source();
         let plan = plan(&input(&p, "3.3.3", target("3.3.3", 0), ea1()));
