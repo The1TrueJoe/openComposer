@@ -12,17 +12,13 @@
   box-shadow: inset 0 1px 0 var(--rm-rim), inset 0 -2px 0 var(--rm-shell-edge), 0 0 0 1px var(--rm-shell-edge),
     0 26px 50px -24px var(--rm-drop), 0 6px 14px -6px var(--rm-drop);
   user-select: none; -webkit-user-select: none; }
-@media (prefers-color-scheme: dark) {
-  .rm-body { --rm-shell: #23262b; --rm-shell-edge: #0f1012; --rm-rim: rgba(255,255,255,.09); --rm-drop: rgba(0,0,0,.7); }
-}
+:root[data-theme="dark"] .rm-body { --rm-shell: #23262b; --rm-shell-edge: #0f1012; --rm-rim: rgba(255,255,255,.09); --rm-drop: rgba(0,0,0,.7); }
 .rm-body.sr260 { width: 236px; }
 .rm-body.sr250 { width: 226px; border-radius: 30px 30px 40px 40px; }
 .rm-body.halo { width: 244px; border-radius: 30px; padding-top: 20px; }
 .rm-body.neeo { width: 250px; border-radius: 26px; padding: 14px 14px 22px;
   --rm-shell: #c9ccd1; --rm-shell-edge: #9ea2a9; --rm-key: #2b2e33; --rm-key-hover: #383c43; --rm-key-down: #1f2125; --rm-rim: rgba(255,255,255,.6); }
-@media (prefers-color-scheme: dark) {
-  .rm-body.neeo { --rm-shell: #3b3e44; --rm-shell-edge: #1c1d20; --rm-rim: rgba(255,255,255,.12); }
-}
+:root[data-theme="dark"] .rm-body.neeo { --rm-shell: #3b3e44; --rm-shell-edge: #1c1d20; --rm-rim: rgba(255,255,255,.12); }
 
 .rm-model { align-self: center; margin-top: 2px; font-size: 9px; font-weight: 650; letter-spacing: .18em; color: var(--rm-ink-dim); }
 
