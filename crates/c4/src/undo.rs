@@ -119,10 +119,23 @@ fn inverse(
             }
         }
         Op::RefreshNavigators => skip("refreshing the navigators (nothing to put back)".into()),
-        Op::AddButtonMenu { agent, menu } => u.ops.push(Op::RemoveButtonMenu { agent: *agent, room: menu.room, name: menu.name.clone() }),
-        Op::ModifyButtonMenu { name, .. } | Op::RemoveButtonMenu { name, .. } => {
-            skip(format!("Custom Buttons menu “{name}” (what it was isn't read yet)"))
-        }
+        Op::AddButtonMenu { agent, menu, .. } => u.ops.push(Op::RemoveButtonMenu { agent: *agent, room: menu.room, name: menu.name.clone(), was: None }),
+        Op::ModifyButtonMenu { agent, room, menu, screens, .. } => match screens {
+            Some((was, now)) => {
+                if was.buttons.iter().any(|b| !now.buttons.iter().any(|n| n.id == b.id)) {
+                    skip(format!("programming on the buttons removed from Custom Buttons menu “{}”", was.name));
+                }
+                u.ops.push(Op::ModifyButtonMenu { agent: *agent, room: *room, name: menu.name.clone(), menu: was.menu(), screens: None });
+            }
+            None => skip(format!("Custom Buttons menu “{}” (it wasn't read)", menu.name)),
+        },
+        Op::RemoveButtonMenu { agent, name, was, .. } => match was {
+            Some(was) => {
+                skip(format!("programming on the buttons of Custom Buttons menu “{name}”"));
+                u.ops.push(Op::AddButtonMenu { agent: *agent, menu: was.menu(), screen: None });
+            }
+            None => skip(format!("Custom Buttons menu “{name}” (it wasn't read)")),
+        },
         Op::SetFavorites { room, favorites, before } => u.ops.push(Op::SetFavorites { room: *room, favorites: before.clone(), before: favorites.clone() }),
         Op::RenameItem { id, .. } => {
             if let Some(it) = bp.item(*id) {

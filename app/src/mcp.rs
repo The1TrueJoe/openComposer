@@ -706,10 +706,13 @@ impl OpenComposerMcp {
         self.run("refresh_navigators", String::new(), crate::navigators::refresh_navigators(&self.app, a, self.source)).await
     }
 
-    #[tool(description = "The Custom Buttons agent (custom screens of up to six buttons on navigators, per room or for every \
-        room): its id, the menus openComposer can read and its stored data as Director keeps it. Menus aren't read yet, \
-        and the add_button_menu, modify_button_menu and remove_button_menu ops are refused until Composer's calls are \
-        captured. `agent` is null when the project has no Custom Buttons agent.", annotations(read_only_hint = true))]
+    #[tool(description = "The Custom Buttons agent (custom menus of up to six buttons on navigators, up to four per room, \
+        for one room or every room): its id and its menus, each button with its press_event and release_event (events of \
+        the agent that programming can use; add_code with device = the agent). Change them with the add_button_menu \
+        {agent, menu: {room (null: every room), name, buttons: [up to six names, \"\" leaves a place empty]}}, \
+        modify_button_menu {agent, room, name, menu} (buttons keep their events by place; a cleared one goes with its \
+        programming) and remove_button_menu {agent, room, name} ops. Names are up to 30 characters. To add the agent, \
+        propose add_agent with kind custom_buttons. `agent` is null when the project has none.", annotations(read_only_hint = true))]
     async fn custom_buttons(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
         self.run("custom_buttons", String::new(), crate::navigators::custom_buttons(&self.app, a)).await
     }

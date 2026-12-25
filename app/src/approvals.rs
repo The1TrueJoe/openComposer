@@ -412,6 +412,7 @@ async fn propose_with(
     check_drivers(app, &session, &ops).await?;
     check_keypads(&session, &ops, &base).await?;
     crate::agent_views::check_live(&session.director, &base, &ops).await.map_err(AppError::Other)?;
+    crate::navigators::resolve_button_menus(&session.director, &mut ops).await.map_err(AppError::Other)?;
     let names = catalog.names();
     let mut predicted = base.clone();
     let mut predicted_agents = before.agents.clone();
