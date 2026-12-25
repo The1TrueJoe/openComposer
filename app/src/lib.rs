@@ -11,6 +11,7 @@ pub mod bridge;
 pub mod bugreport;
 pub mod cameras;
 pub mod certs;
+#[cfg(feature = "desktop")]
 pub mod commands;
 pub mod config;
 pub mod keypad_leds;
@@ -22,18 +23,21 @@ pub mod proc;
 pub mod state;
 pub mod system;
 pub mod takeover;
+#[cfg(feature = "desktop")]
 pub mod updates;
 pub mod views;
 pub mod webui;
 
+#[cfg(feature = "desktop")]
 use tauri::{Emitter, Manager};
+#[cfg(feature = "desktop")]
 use tauri_plugin_notification::NotificationExt;
 use tracing_subscriber::prelude::*;
 
 /// Send logs to stderr (for a terminal launch) and to a rolling daily file under the data
 /// dir, so a packaged build still keeps a log the UI can hand back for support. Returns the
 /// writer guard, which must stay alive for the file to keep flushing.
-fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::WorkerGuard {
+pub fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::WorkerGuard {
     let filter = tracing_subscriber::EnvFilter::try_from_env("OPENCOMPOSER_LOG")
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     let (file_writer, guard) =
@@ -46,6 +50,7 @@ fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::Worker
     guard
 }
 
+#[cfg(feature = "desktop")]
 pub fn run() {
     let paths = config::Paths::resolve().expect("app data directory");
     let _log_guard = init_logging(&paths);
@@ -152,6 +157,7 @@ pub fn run() {
             commands::open_logs_dir,
             commands::bug_report,
             commands::save_bug_report,
+            commands::export_identity,
         ])
         .build(tauri::generate_context!())
         .expect("error while building openComposer")

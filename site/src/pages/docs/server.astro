@@ -1,0 +1,135 @@
+---
+import Base from "../../layouts/Base.astro";
+
+const repo = "https://github.com/The1TrueJoe/openComposer";
+const image = "ghcr.io/the1truejoe/opencomposer-server";
+
+const sites = `{
+  "sites": [
+    { "id": "smith", "name": "Smith residence", "host": "10.20.0.11", "mode": "bypass" },
+    { "id": "lake-cabin", "name": "Lake cabin", "host": "cabin-core3.vpn.example", "mode": "read_only" }
+  ]
+}`;
+
+const run = `docker run -d --name opencomposer --restart unless-stopped \\
+  -p 127.0.0.1:7710:7710 \\
+  -v opencomposer-data:/data \\
+  -v "$PWD/sites.json:/config/sites.json:ro" \\
+  -v "$PWD/secrets:/run/secrets:ro" \\
+  -e OC_SITES=/config/sites.json \\
+  -e C4_CERT=/run/secrets/client.pem -e C4_KEY=/run/secrets/client.key \\
+  -e OC_MCP_TOKEN_FILE=/run/secrets/mcp-token \\
+  ${image}:latest`;
+
+const k8s = `apiVersion: apps/v1
+kind: Deployment
+metadata: { name: opencomposer }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: opencomposer } }
+  template:
+    metadata: { labels: { app: opencomposer } }
+    spec:
+      securityContext: { runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: server
+          image: ${image}:latest
+          ports: [{ containerPort: 7710 }]
+          env:
+            - { name: OC_SITES, value: /config/sites.json }
+            - { name: C4_CERT, value: /secrets/client.pem }
+            - { name: C4_KEY, value: /secrets/client.key }
+            - { name: OC_MCP_TOKEN_FILE, value: /secrets/mcp-token }
+          livenessProbe: { exec: { command: [opencomposer-server, health] }, periodSeconds: 30 }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: sites, mountPath: /config }
+            - { name: secrets, mountPath: /secrets, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: opencomposer-data } }
+        - { name: sites, configMap: { name: opencomposer-sites } }
+        - { name: secrets, secret: { secretName: opencomposer, defaultMode: 0400 } }`;
+
+const claude = `claude mcp add --transport http opencomposer http://opencomposer.internal:7710/mcp \\
+  --header "Authorization: Bearer $(cat secrets/mcp-token)"`;
+---
+<Base title="Run openComposer as a server" description="Run openComposer in a container with no window, so agents, ticketing systems and other automation can work on Control4 projects over MCP.">
+  <div class="page wrap">
+    <h1>Run it as a server</h1>
+    <p class="lede" style="margin:0 0 12px;text-align:left">The same openComposer, without the window. It runs in a container, keeps a list of controllers, and lets AI agents and other automation work on them through its MCP server. Use it to hook openComposer up to your email or ticketing system, so a support request can be looked at and fixed without anyone opening a laptop.</p>
+
+    <div class="prose">
+      <h2>What you need</h2>
+      <ul>
+        <li>Docker, Podman or Kubernetes on a machine that can reach your controllers.</li>
+        <li>The client certificate and key openComposer uses. In the desktop app, open Settings, then Automation server, then Export certificate for the server. That writes <code>client.pem</code> and <code>client.key</code> into a folder you pick. A <code>.p12</code> works too.</li>
+        <li>A network path from the container to each controller: the same LAN, a site-to-site VPN, or a WireGuard or Tailscale tunnel to the client's network. The server talks to Director on port 5021, the system manager on 5810, and the web API on 443.</li>
+      </ul>
+
+      <h2>1. List the controllers</h2>
+      <p>Write a <code>sites.json</code>. Agents pass a site's <code>id</code> to pick it, so keep the id the same when an address changes.</p>
+      <pre><code>{sites}</code></pre>
+      <h3>Modes</h3>
+      <ul>
+        <li><code>read_only</code>: agents can look at everything and change nothing.</li>
+        <li><code>bypass</code>: every change applies straight away with no approval, including undo, driver swaps and scene imports. This is the one for automation. Treat the ticket as the homeowner's OK, and keep a backup first (agents have <code>backup_project</code>).</li>
+        <li><code>auto</code>: like bypass, but undo, driver swaps and scene imports still wait for an approval.</li>
+        <li><code>approve</code>: every change waits for an approval. Nobody can click one on a server, so changes expire. Use <code>bypass</code> or <code>read_only</code> here.</li>
+      </ul>
+      <p>Each controller's certificate is pinned the first time the server connects, and a changed certificate is refused afterwards. To pin it up front, add <code>"fingerprint"</code> with its SHA-256.</p>
+
+      <h2>2. Make a token</h2>
+      <p>MCP clients send a bearer token. Make a long random one and keep it with the certificate:</p>
+      <pre><code>mkdir -p secrets && openssl rand -hex 32 &gt; secrets/mcp-token && chmod 600 secrets/*</code></pre>
+      <p>If you leave the token out, the server makes one and writes it to <code>/data/mcp-token</code>.</p>
+
+      <h2>3. Start it</h2>
+      <p>Check the setup first. This reads the certificate and the sites file, prints the sites and exits:</p>
+      <pre><code>docker run --rm -v "$PWD/sites.json:/config/sites.json:ro" -v "$PWD/secrets:/run/secrets:ro" -e OC_SITES=/config/sites.json -e C4_CERT=/run/secrets/client.pem -e C4_KEY=/run/secrets/client.key {image} check</code></pre>
+      <p>Then run it:</p>
+      <pre><code>{run}</code></pre>
+      <p>There's a ready <a href={`${repo}/blob/main/server/compose.yaml`}>compose file</a> in the repository. Images are built for amd64 and arm64. <code>:latest</code> follows releases, <code>:edge</code> follows <code>main</code>.</p>
+      <h3>Kubernetes</h3>
+      <p>One replica: the server keeps pinned certificates and backups in its data folder.</p>
+      <pre><code>{k8s}</code></pre>
+
+      <h2>4. Connect an agent</h2>
+      <p>The MCP endpoint is <code>http://&lt;host&gt;:7710/mcp</code>. For Claude Code:</p>
+      <pre><code>{claude}</code></pre>
+      <p>Any MCP client that can send a header works the same way. The agent gets the same tools as in the desktop app: <code>list_directors</code> shows your sites, and the rest take a <code>director</code> argument with the site's id.</p>
+
+      <h2>Dealer automation</h2>
+      <p>A typical setup: your ticketing or email system starts an agent when a ticket comes in, with the ticket text and the client's site id. The agent connects to the server, looks at the project and the controller (System page data, logs, driver output), and makes the fix on a <code>bypass</code> site. Then it replies on the ticket with what it changed.</p>
+      <ul>
+        <li>The ticket is the homeowner's permission. Keep sites the agent shouldn't change on <code>read_only</code>.</li>
+        <li>Every tool call and every change is logged to the container's output (target <code>opencomposer::activity</code>), with who asked and what changed. Ship it to your log system as the audit trail.</li>
+        <li>Have the agent take a backup before it changes anything, so a bad fix can be loaded back.</li>
+      </ul>
+      <p>Commercial use, such as a dealer using openComposer for paid work, needs a commercial license. See the <a href={`${repo}/blob/main/LICENSE`}>license</a> and get in touch.</p>
+
+      <h2>Keep it private</h2>
+      <ul>
+        <li>The token and the certificate can change client systems. Store them as secrets, not in the image or the sites file.</li>
+        <li>Don't publish port 7710 to the internet. Keep it on your VPN or put it behind a reverse proxy with TLS.</li>
+        <li>To rotate the token, change the secret and restart the container.</li>
+      </ul>
+
+      <h2>Settings</h2>
+      <ul>
+        <li><code>OPENCOMPOSER_DATA</code>: data folder, <code>/data</code> in the image.</li>
+        <li><code>C4_CERT</code> and <code>C4_KEY</code>, or <code>C4_P12</code> and <code>C4_P12_PASSWORD</code>: the client certificate.</li>
+        <li><code>OC_SITES</code>: the sites file, default <code>/data/sites.json</code>.</li>
+        <li><code>OC_MCP_TOKEN</code>: the bearer token.</li>
+        <li><code>OC_MCP_PORT</code>: default 7710.</li>
+        <li><code>OC_LISTEN</code>: <code>all</code> (default in the image) or <code>loopback</code>.</li>
+        <li><code>OPENCOMPOSER_LOG</code>: log filter, such as <code>info</code> or <code>debug</code>.</li>
+      </ul>
+      <p>Secrets also take a <code>_FILE</code> form (<code>OC_MCP_TOKEN_FILE</code>, <code>C4_P12_PASSWORD_FILE</code>) that reads the value from a file. Other commands: <code>check</code>, <code>health</code> (used by the image's healthcheck) and <code>version</code>.</p>
+    </div>
+  </div>
+</Base>
+
+<style>
+  pre { background: var(--code); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 14px; line-height: 1.5; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+</style>

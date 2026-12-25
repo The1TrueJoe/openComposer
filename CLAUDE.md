@@ -273,3 +273,9 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   to the draft release. The README and the site use `releases/latest/download/<page>-<scheme>.png`,
   so they show what the latest published release looks like. A new page in the tour needs a shot
   in `SHOTS` and fixture data that looks real.
+- Server: `app/src/bin/opencomposer-server.rs` is the windowless build (`cargo build -p opencomposer
+  --no-default-features --bin opencomposer-server`; the `desktop` feature gates Tauri, `commands.rs`
+  and `updates.rs`). `server/Dockerfile` + `server-image.yml` publish it to GHCR. Sites come from
+  `OC_SITES` (JSON); the guide is `site/src/pages/docs/server.astro`. `AccessMode::Bypass` skips every
+  approval, `always_ask` batches included; `App::log` also writes each tool call to tracing
+  (`opencomposer::activity`) as the server's audit trail.

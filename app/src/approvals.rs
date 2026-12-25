@@ -182,6 +182,9 @@ pub fn redact(mut d: Diff) -> Diff {
 }
 
 /// Propose ops on a Director, wait for a decision, apply, verify.
+/// The source name for clicks in the window itself (those changes skip the card).
+pub const UI_SOURCE: &str = "You (openComposer)";
+
 pub async fn propose(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
     propose_with(app, director, ops, reason, source, None, false).await
 }
@@ -352,9 +355,13 @@ async fn propose_with(
     // The user's own UI actions apply straight away, as a trusted ("auto") Director does; an
     // agent's change waits for its approval card — the card is there to review what an agent
     // proposed, not what the user did themselves. The `always_ask` batches (an undo, a driver
-    // swap, a scene import) still show a card first so their diff can be checked, whoever asked.
-    let from_ui = source == crate::commands::UI_SOURCE;
-    let (approved, note) = if (saved.mode == AccessMode::Auto || from_ui) && !always_ask {
+    // swap, a scene import) still show a card first so their diff can be checked, whoever asked,
+    // except on a Bypass Director, which nobody is watching.
+    let from_ui = source == UI_SOURCE;
+    let (approved, note) = if saved.mode == AccessMode::Bypass || ((saved.mode == AccessMode::Auto || from_ui) && !always_ask) {
+        if saved.mode == AccessMode::Bypass {
+            tracing::info!(target: "opencomposer::activity", director = %saved.name, %source, "bypass: applying without approval: {:?}", approval.descriptions);
+        }
         (true, None)
     } else {
         let (tx, rx) = oneshot::channel();

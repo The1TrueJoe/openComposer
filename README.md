@@ -40,6 +40,7 @@ Looking after your own Control4 system usually means waiting on a dealer for sma
 - **Network and Zigbee.** IP devices and bindings, devices found on the network, and the Zigbee mesh.
 - **Controller health.** Memory, CPU and storage live, every process and service, and the controller's logs as they're written.
 - **AI assistants.** Claude Code, Codex and other MCP clients read the project and propose changes. There's an agent chat built in too.
+- **Automation server.** Run it in a container with no window, so agents and a ticketing system can work on client controllers over MCP.
 - **Open C4 Drivers.** Driver search covers the [Open C4 Drivers](https://github.com/openc4drivers) registry next to Control4's own database, and a community driver goes into your project with one approval.
 - **Backups.** Back up the project and its driver files to your computer and load them again.
 - **Local only.** No account, no cloud, no telemetry. Updates come from GitHub releases.
@@ -84,6 +85,10 @@ openComposer updates itself (Settings → Updates). Builds of every commit to `m
 ## Use it from an AI assistant
 
 openComposer runs an MCP server while it's open. Settings → MCP server shows its address and the clients you've allowed, like Claude Code or Codex. Assistants get the same tools the UI uses: read the project, devices, programming, logs and the controller's health, and propose changes. Proposals land in the approvals drawer like any other change, and every call shows up on the Activity page.
+
+## Run it as a server
+
+`ghcr.io/the1truejoe/opencomposer-server` is openComposer with no window: the MCP server and a list of controllers from a sites file, for agents, ticketing systems and other automation. See the [setup guide](https://the1truejoe.github.io/openComposer/docs/server/) and [`server/`](server/).
 
 ## Building from source
 

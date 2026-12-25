@@ -1,0 +1,23 @@
+# docker compose -f server/compose.yaml up -d
+services:
+  opencomposer:
+    image: ghcr.io/the1truejoe/opencomposer-server:latest
+    restart: unless-stopped
+    ports:
+      # Put this behind your VPN or a reverse proxy with TLS; don't expose it to the internet.
+      - "127.0.0.1:7710:7710"
+    environment:
+      C4_CERT: /run/secrets/c4_cert
+      C4_KEY: /run/secrets/c4_key
+      OC_MCP_TOKEN_FILE: /run/secrets/mcp_token
+      OC_SITES: /config/sites.json
+    volumes:
+      - data:/data
+      - ./sites.json:/config/sites.json:ro
+    secrets: [c4_cert, c4_key, mcp_token]
+secrets:
+  c4_cert: { file: ./secrets/client.pem }
+  c4_key: { file: ./secrets/client.key }
+  mcp_token: { file: ./secrets/mcp-token }
+volumes:
+  data: {}
