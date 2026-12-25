@@ -307,7 +307,7 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "An installed driver's own documentation, read from its file (the controller's copy, else \
-        the driver library): `documentation` {path, format html | markdown | text, content} as the driver wrote it \
+        the driver library): `documentation` {path, format html | markdown | text | pdf, content (empty for a PDF)} as the driver wrote it \
         (RTF comes back as simple HTML), or null with a `hint` when it has none. A proxy reads its device's driver. \
         For a driver from Open C4 Drivers, `registry` has its GitHub repo_url, issues_url and releases_url.",
         annotations(read_only_hint = true))]

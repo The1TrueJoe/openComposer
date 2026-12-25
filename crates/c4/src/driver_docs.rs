@@ -16,6 +16,8 @@ pub enum DocFormat {
     Html,
     Markdown,
     Text,
+    /// A PDF: `content` is empty (it isn't shown in the app).
+    Pdf,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -26,8 +28,8 @@ pub struct DriverDocs {
     /// The driver shipped RTF; `content` is the HTML made from it (its pictures are dropped).
     pub from_rtf: bool,
     pub content: String,
-    /// Pictures the page may show (under `www/`, `doc/`, `docs/` or beside the page), by their
-    /// path in the package. Empty unless asked for.
+    /// Pictures the page names (under `www/`, `doc/`, `docs/` or beside the page), by their path
+    /// in the package. Empty unless asked for.
     #[serde(skip)]
     pub images: Vec<DocImage>,
 }
@@ -39,9 +41,10 @@ pub struct DocImage {
     pub bytes: Vec<u8>,
 }
 
-const MAX_DOC: u64 = 4 << 20;
+// RTF pages carry their pictures inline: a real driver's runs to 7 MB.
+const MAX_DOC: u64 = 16 << 20;
 const MAX_IMAGE: u64 = 2 << 20;
-const MAX_IMAGES: u64 = 16 << 20;
+const MAX_IMAGES: u64 = 8 << 20;
 
 /// The documentation in a driver file, if it has any.
 pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDocs> {
@@ -51,16 +54,23 @@ pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDoc
 
     let (path, raw) = match (declared, zip.as_mut()) {
         (Some(Declared::Inline(text)), _) => ("driver.xml".to_string(), text),
-        (Some(Declared::File(file)), Some(z)) => {
+        (declared, Some(z)) => {
             let names: Vec<String> = z.file_names().map(str::to_string).collect();
-            let path = find_entry(&names, &file).or_else(|| find_entry(&names, &format!("www/{file}"))).or_else(|| guess(&names))?;
-            let text = entry_text(z, &path)?;
-            (path, text)
-        }
-        (None, Some(z)) => {
-            let names: Vec<String> = z.file_names().map(str::to_string).collect();
-            let path = guess(&names)?;
-            let text = entry_text(z, &path)?;
+            let mut path = match declared {
+                Some(Declared::File(file)) => find_entry(&names, &file).or_else(|| find_entry(&names, &format!("www/{file}"))).or_else(|| guess(&names)),
+                _ => guess(&names),
+            }?;
+            if ext_of(&path) == "pdf" {
+                return Some(DriverDocs { path, format: DocFormat::Pdf, from_rtf: false, content: String::new(), images: vec![] });
+            }
+            let mut text = entry_text(z, &path)?;
+            // Some drivers' page is a script app (a React build in www/documentation/), which shows
+            // nothing once sanitised; they ship the same text as Markdown beside it.
+            if matches!(ext_of(&path).as_str(), "html" | "htm") && text.to_ascii_lowercase().contains("<script") {
+                if let Some((md, t)) = markdown_in(&names).and_then(|md| entry_text(z, &md).map(|t| (md, t))) {
+                    (path, text) = (md, t);
+                }
+            }
             (path, text)
         }
         _ => return None,
@@ -68,7 +78,7 @@ pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDoc
     if raw.trim().is_empty() {
         return None;
     }
-    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let ext = ext_of(&path);
     let looks_rtf = raw.trim_start().starts_with("{\\rtf");
     let (format, from_rtf, content) = if looks_rtf || ext == "rtf" {
         (DocFormat::Html, true, rtf_to_html(&raw)?)
@@ -81,11 +91,28 @@ pub fn read(filename: &str, bytes: &[u8], with_images: bool) -> Option<DriverDoc
         };
         (format, false, raw)
     };
-    let images = match (with_images, zip.as_mut()) {
-        (true, Some(z)) => images(z, &path),
+    let images = match (with_images && !from_rtf, zip.as_mut()) {
+        (true, Some(z)) => images(z, &path, &content),
         _ => vec![],
     };
     Some(DriverDocs { path, format, from_rtf, content, images })
+}
+
+fn ext_of(path: &str) -> String {
+    path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// A Markdown documentation file in the package, the shallowest first.
+fn markdown_in(names: &[String]) -> Option<String> {
+    names
+        .iter()
+        .filter(|n| {
+            let l = n.to_ascii_lowercase();
+            let base = l.rsplit('/').next().unwrap_or(&l);
+            base == "documentation.md" || base == "readme.md"
+        })
+        .min_by_key(|n| (!n.to_ascii_lowercase().ends_with("documentation.md"), n.matches('/').count()))
+        .cloned()
 }
 
 enum Declared {
@@ -127,6 +154,7 @@ fn guess(names: &[String]) -> Option<String> {
                 "md" | "markdown" => 1,
                 "rtf" => 2,
                 "txt" => 3,
+                "pdf" => 4,
                 _ => return None,
             };
             Some(((stem != "documentation") as u8, rank, lower.matches('/').count(), n.clone()))
@@ -157,14 +185,20 @@ fn image_mime(path: &str) -> Option<&'static str> {
     })
 }
 
-/// Pictures near the documentation, within size limits.
-fn images<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, doc_path: &str) -> Vec<DocImage> {
+/// Pictures near the documentation whose file name it mentions (a www folder also holds the
+/// driver's icons and web pages), within size limits.
+fn images<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, doc_path: &str, content: &str) -> Vec<DocImage> {
     let dir = doc_path.rsplit_once('/').map(|(d, _)| format!("{}/", d.to_ascii_lowercase())).unwrap_or_default();
+    let text = content.to_ascii_lowercase();
     let names: Vec<String> = z
         .file_names()
         .filter(|n| {
             let l = n.to_ascii_lowercase();
-            image_mime(&l).is_some() && (l.starts_with("www/") || l.starts_with("doc/") || l.starts_with("docs/") || (!dir.is_empty() && l.starts_with(&dir)))
+            let base = l.rsplit('/').next().unwrap_or(&l);
+            image_mime(&l).is_some()
+                && !base.is_empty()
+                && text.contains(base)
+                && (l.starts_with("www/") || l.starts_with("doc/") || l.starts_with("docs/") || (!dir.is_empty() && l.starts_with(&dir)))
         })
         .map(str::to_string)
         .collect();
@@ -287,6 +321,7 @@ mod tests {
             ("driver.xml", xml),
             ("www/documentation.html", b"<h1>Setup</h1><img src=\"images/a.png\">"),
             ("www/images/a.png", b"\x89PNG"),
+            ("www/icons/device.png", b"\x89PNG"),
             ("driver.lua", b"print(1)"),
         ]);
         let d = read("x.c4z", &z, true).unwrap();
@@ -310,6 +345,21 @@ mod tests {
         let d = read("x.c4z", &md, false).unwrap();
         assert_eq!(d.format, DocFormat::Markdown);
         assert!(read("x.c4z", &c4z(&[("driver.xml", b"<devicedata/>")]), false).is_none());
+    }
+
+    #[test]
+    fn a_script_app_page_gives_way_to_its_markdown() {
+        let xml = br#"<devicedata><documentation file = 'www/documentation/index.html'/></devicedata>"#;
+        let z = c4z(&[
+            ("driver.xml", xml),
+            ("www/documentation/index.html", b"<div id=\"root\"></div><script src=\"static/js/main.js\"></script>"),
+            ("www/documentation.md", b"# Real docs"),
+        ]);
+        let d = read("x.c4z", &z, false).unwrap();
+        assert_eq!((d.path.as_str(), d.format), ("www/documentation.md", DocFormat::Markdown));
+        let pdf = c4z(&[("driver.xml", br#"<devicedata><documentation file="www/documentation.pdf" /></devicedata>"#), ("www/documentation.pdf", b"%PDF-1.4")]);
+        let d = read("x.c4z", &pdf, false).unwrap();
+        assert_eq!((d.format, d.content.as_str()), (DocFormat::Pdf, ""));
     }
 
     #[test]

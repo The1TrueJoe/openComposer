@@ -67,7 +67,7 @@ export function docHtml(doc: NonNullable<DriverDocs["documentation"]>): string {
  *  C4 Drivers where to see its code, report a problem and get a release. */
 export function DocsTab({ d }: { d: ItemDetail }) {
   const docs = useLoad(() => api.driverDocs(d.id), [d.id]);
-  const html = useMemo(() => (docs.data?.documentation ? docHtml(docs.data.documentation) : null), [docs.data]);
+  const html = useMemo(() => (docs.data?.documentation && docs.data.documentation.format !== "pdf" ? docHtml(docs.data.documentation) : null), [docs.data]);
   if (!docs.data) return docs.error ? <Failure error={docs.error} retry={docs.reload} /> : <Loading what="Reading the driver's documentation" />;
   const { documentation: doc, registry: reg, hint } = docs.data;
   return (
@@ -90,7 +90,7 @@ export function DocsTab({ d }: { d: ItemDetail }) {
       ) : (
         <div className="placeholder">
           <BookOpen size={22} strokeWidth={1.5} />
-          <p>{hint ?? "This driver has no documentation."}</p>
+          <p>{doc?.format === "pdf" ? <>This driver's documentation is a PDF (<code>{doc.path}</code>), which openComposer can't show yet.</> : hint ?? "This driver has no documentation."}</p>
           {reg?.repo_url && <p className="dim small">Its repository may have more: <a href={reg.repo_url}>{reg.repo_url} <ExternalLink size={11} strokeWidth={1.8} /></a></p>}
         </div>
       )}

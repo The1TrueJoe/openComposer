@@ -206,7 +206,8 @@ export interface DriverDocs {
   driver: string;
   documentation: {
     path: string;
-    format: "html" | "markdown" | "text";
+    /** A PDF has no `content`: the app names the file instead. */
+    format: "html" | "markdown" | "text" | "pdf";
     from_rtf: boolean;
     content: string;
     /** Pictures by their path in the package, as data URLs. */
