@@ -928,7 +928,15 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
             _ => None,
         };
         let op = &ops[i];
+        // A channel change as sent, with the id Director gave it or what it was, for undo.
+        let mut filled: Option<Op> = None;
         let result = match op {
+            Op::MediaChannel { device, change } => {
+                let mut change = change.clone();
+                let r = session.director.channel_change(*device, &mut change).await.map_err(|e| e.to_string());
+                filled = Some(Op::MediaChannel { device: *device, change });
+                r
+            }
             Op::InstallDriver { filename, bytes, .. } => match app.broker(session).await {
                 Ok(b) => b
                     .install_driver(filename, bytes.clone())
@@ -1063,6 +1071,9 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                         }
                         None => {}
                     }
+                }
+                if let Some(f) = filled.take() {
+                    ops[i] = f;
                 }
                 applied.push(a)
             }
