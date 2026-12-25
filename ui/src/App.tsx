@@ -16,6 +16,7 @@ import { useBackendEvent } from "./lib/ui";
 // don't need to be parsed before the project tree can draw.
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
 const NetworkPage = lazy(() => import("./pages/network/NetworkPage").then((m) => ({ default: m.NetworkPage })));
+const SystemPage = lazy(() => import("./pages/system/SystemPage").then((m) => ({ default: m.SystemPage })));
 const ProgrammingPage = lazy(() => import("./pages/programming/ProgrammingPage").then((m) => ({ default: m.ProgrammingPage })));
 const AgentPage = lazy(() => import("./pages/agent/AgentPage").then((m) => ({ default: m.AgentPage })));
 const BackupsPage = lazy(() => import("./pages/backups/BackupsPage").then((m) => ({ default: m.BackupsPage })));
@@ -27,6 +28,7 @@ const SettingsPage = lazy(() => import("./pages/settings/SettingsPage").then((m)
 const VIEWS: { id: View; label: string }[] = [
   { id: "design", label: "Design" },
   { id: "network", label: "Network" },
+  { id: "system", label: "System" },
   { id: "programming", label: "Programming" },
   { id: "agent", label: "Agent" },
   { id: "backups", label: "Backups" },
@@ -221,6 +223,7 @@ export default function App() {
             <Suspense fallback={<Loading />}>
               {view === "design" ? <DesignPage shell={shell} />
                 : view === "network" ? <NetworkPage shell={shell} />
+                : view === "system" ? <SystemPage shell={shell} />
                 : view === "programming" ? <ProgrammingPage shell={shell} />
                 : view === "agent" ? <AgentPage shell={shell} />
                 : view === "backups" ? <BackupsPage shell={shell} />

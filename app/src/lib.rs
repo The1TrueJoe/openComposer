@@ -19,6 +19,7 @@ pub mod mcp;
 pub mod oauth;
 pub mod proc;
 pub mod state;
+pub mod system;
 pub mod takeover;
 pub mod updates;
 pub mod views;
@@ -114,6 +115,8 @@ pub fn run() {
             commands::disconnect_director,
             commands::discover_controllers,
             commands::action,
+            commands::controller_log_start,
+            commands::controller_log_stop,
             commands::set_ui_context,
             commands::mcp_auth_pending,
             commands::mcp_auth_decide,

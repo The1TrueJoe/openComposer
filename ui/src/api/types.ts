@@ -1064,6 +1064,7 @@ export interface Events {
   update: UpdateStatus;
   "update-progress": { downloaded: number; total: number | null };
   "takeover-progress": TakeoverProgress;
+  "controller-log": ControllerLogEvent;
 }
 
 // ---- built-in agents' own views (app/src/agent_views.rs, crates/c4/src/agents.rs) --------------
@@ -1311,3 +1312,46 @@ export interface RoomNavigator {
   stored: boolean;
   menus: NavigatorMenu[];
 }
+
+// ---- the controller itself (crates/c4/src/sysinfo.rs, app/src/system.rs) ------------------------
+
+export interface SysMemory {
+  total_kb: number; free_kb: number; available_kb: number; used_kb: number;
+  buffers_kb: number; cached_kb: number; swap_total_kb: number; swap_free_kb: number;
+}
+export interface SysLoad { one: number; five: number; fifteen: number; running: number; tasks: number }
+export interface SysProcess { pid: number; name: string; rss_kb: number; cpu: number; kernel: boolean }
+export interface ProcPoll { load: SysLoad | null; memory: SysMemory; processes: SysProcess[] }
+export interface SysService { name: string; enabled: boolean; state: string }
+export interface SysDisk { filesystem: string; mount: string; size_kb: number; used_kb: number; available_kb: number; network: boolean }
+export interface SysInterface {
+  name: string; mac: string | null; ipv4: string | null; netmask: string | null; ipv6: string[];
+  up: boolean; running: boolean; loopback: boolean; mtu: number | null;
+  rx_bytes: number; tx_bytes: number; rx_errors: number; tx_errors: number;
+}
+export interface SysSocket { proto: string; local_address: string; local_port: number; remote_address: string; remote_port: number; state: string }
+export interface PsRow { pid: number; user: string; vsz_kb: number; state: string; command: string }
+export interface SysPackage { name: string; version: string; arch: string; description: string }
+export interface SysInfo {
+  uname: string; disks: SysDisk[]; memory: SysMemory; interfaces: SysInterface[]; sockets: SysSocket[];
+  hosts: string[]; processes: PsRow[]; packages: SysPackage[]; kernel: string; wireless: string;
+}
+export interface SysAbout {
+  common_name: string; model: string | null; mac: string | null; uuid: string; service_tag: string;
+  system_version: string; hostname: string; nameservers: string[]; director_host: boolean;
+  date: string; time: string; timezone: string;
+}
+export interface SysOverview {
+  about: SysAbout; load: SysLoad | null; memory: SysMemory; processes: number;
+  most_memory: SysProcess[]; most_cpu: SysProcess[]; services: SysService[] | null;
+  uname: string | null; disks: SysDisk[] | null; interfaces: SysInterface[] | null;
+}
+export interface SysLogger { logger: string; type: string; level: string; status: string; appender: string; destination: string }
+export interface SysLogs { files: string[]; loggers: SysLogger[]; levels: string[] }
+/** What the controller's system manager may be asked to do (crates/c4/src/sysman.rs). */
+export type SysmanAction =
+  | { action: "start_service" | "stop_service" | "restart_service" | "enable_service" | "disable_service"; service: string }
+  | { action: "sync_time" }
+  | { action: "set_timezone"; timezone: string }
+  | { action: "reboot" };
+export interface ControllerLogEvent { id: number; lines: string[]; ended?: boolean; error?: string | null }

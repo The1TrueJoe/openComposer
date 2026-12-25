@@ -14,6 +14,7 @@ import changelogText from "../../../CHANGELOG.md?raw";
 import { splitContext } from "./agent.ts";
 import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
+import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
   type MItem, type MProject,
@@ -1485,6 +1486,11 @@ function ensureSession(): string {
 
 async function act(name: string, a: Args): Promise<unknown> {
   switch (name) {
+    case "controller_system":
+    case "controller_action":
+    case "controller_net_test":
+    case "log_level":
+      return systemAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
     case "discover_sddp": {
       await sleep(Math.min(Number(a.seconds ?? 4), 4) * 400);
       return { devices: SDDP.map((s): Announcement => ({ kind: "200 OK", primary_proxy: "", proxies: [], config_url: "", max_age: 1800,
@@ -1951,6 +1957,11 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       }));
     case "action":
       return act(String(a.name), (a.args as Args | null) ?? {});
+    case "controller_log_start":
+      return logStart(String(a.file), (e) => emit("controller-log", e));
+    case "controller_log_stop":
+      logStop(Number(a.id));
+      return null;
     case "set_ui_context":
       uiContext = a.context as UiContext;
       return null;

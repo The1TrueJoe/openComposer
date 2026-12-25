@@ -336,6 +336,35 @@ impl OpenComposerMcp {
         self.run("log_level", s, actions::log_level(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "How the controller itself is doing, from its system manager: `overview` (default: model, \
+        OS version, clock, load, memory, disks, services and the busiest processes), `live` (load, memory, every \
+        process with its memory and CPU), `about`, `services` (each service and whether it starts at boot), \
+        `system` (disks, interfaces, sockets, process details, installed packages, kernel log), `timezones`, or \
+        `logs` (loggers and log files). Reads only.",
+        annotations(read_only_hint = true))]
+    async fn controller_system(&self, Parameters(a): Parameters<crate::system::SystemArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.part.clone().unwrap_or_default();
+        self.run("controller_system", s, crate::system::controller_system(&self.app, a)).await
+    }
+
+    #[tool(description = "Ask the controller's system manager to start, stop or restart a service, start it at boot \
+        or not, set the clock from its time server, change the time zone, or restart the controller. Needs \
+        approval; changes no project data and can't be undone from here. Stopping director stops the project; a \
+        restart takes the controller away for a few minutes.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn controller_action(&self, Parameters(a): Parameters<crate::system::ControllerActionArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.change.describe();
+        self.run("controller_action", s, crate::system::controller_action(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Whether the controller itself can reach a host (and TCP port), in its own words. With no \
+        host it checks its own default targets. Changes nothing.",
+        annotations(read_only_hint = true))]
+    async fn controller_net_test(&self, Parameters(a): Parameters<crate::system::NetTestArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.host.clone().unwrap_or_default();
+        self.run("controller_net_test", s, crate::system::controller_net_test(&self.app, a)).await
+    }
+
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
         annotations(read_only_hint = true))]
     async fn library_drivers(&self) -> Result<CallToolResult, McpError> {

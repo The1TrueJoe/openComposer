@@ -1,26 +1,30 @@
 //! The controller's system manager (sysmand): a line-at-a-time text service on TCP 5810, over
 //! the same mutual TLS as Director's port 5021 and with the same certificate, so Director's pin
-//! applies. Composer's controller Logging tab uses it to show and set log levels, and that is
-//! all openComposer uses it for: it also starts, stops and reboots things, which nothing here
-//! sends.
+//! applies. Composer's controller Logging tab uses it to show and set log levels; openComposer's
+//! System page also reads the machine's health from it ([`crate::sysinfo`]), follows log files
+//! live, and runs the few actions in [`SysmanAction`]. Its `help` lists more (network setup,
+//! backups, killing every daemon); nothing here sends those.
 //!
 //! A command is one line. The answer is lines ending in `OK`, or an `ERROR: <why>` line and
 //! then `ERROR` (`OK` seen on OS 3.4 and 4.3, `ERROR` on 3.4). `log` answers with a table: a
 //! header, then one row per logger (name, type, level, status, appender, destination; a named
 //! logger with no destination of its own leaves the last two empty). One name can have more
 //! than one row: `director` is both a syslog and a program logger, and setting it changes only
-//! the program row (seen on OS 3.4).
+//! the program row (seen on OS 3.4). `tail <file>` never ends: it sends the file's last lines,
+//! then each new one, until the connection closes (seen on OS 3.3); a file that doesn't exist
+//! answers `Usage: tail <file>` and `OK`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use rustls::pki_types::ServerName;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
+use tokio_rustls::{TlsConnector, client::TlsStream};
 
 use crate::soap::{Identity, SoapError, tls_config};
+use crate::sysinfo::{self, About, ProcPoll, Service, SysInfo};
 
 pub const PORT: u16 = 5810;
 
@@ -138,17 +142,18 @@ fn took(rows: &[Logger], level: &str) -> bool {
     rows.iter().any(|r| if level == "default" { r.status == "defaulted" } else { r.level == level })
 }
 
+/// A connection of its own to the system manager.
+async fn open(host: &str, identity: &Identity, pin: Option<&str>) -> Result<TlsStream<TcpStream>> {
+    let (config, _) = tls_config(identity, pin)?;
+    let tcp = connect_any(host).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
+    let name = ServerName::try_from(host.to_string()).map_err(|e| SysmanError::Connect { host: host.into(), source: std::io::Error::other(e) })?;
+    TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|source| SysmanError::Connect { host: host.into(), source })
+}
+
 /// Send one command on a connection of its own and return the answer's lines before `OK`.
 pub async fn command(host: &str, identity: &Identity, pin: Option<&str>, line: &str) -> Result<Vec<String>> {
-    let (config, _) = tls_config(identity, pin)?;
     let run = async {
-        let tcp = connect_any(host).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
-        let name = ServerName::try_from(host.to_string())
-            .map_err(|e| SysmanError::Connect { host: host.into(), source: std::io::Error::other(e) })?;
-        let mut tls = TlsConnector::from(Arc::new(config))
-            .connect(name, tcp)
-            .await
-            .map_err(|source| SysmanError::Connect { host: host.into(), source })?;
+        let mut tls = open(host, identity, pin).await?;
         let read_err = |source| SysmanError::Read { command: line.into(), source };
         tls.write_all(format!("{line}\n").as_bytes()).await.map_err(read_err)?;
         read_answer(&mut BufReader::new(tls)).await.map_err(read_err)
@@ -161,6 +166,237 @@ pub async fn command(host: &str, identity: &Identity, pin: Option<&str>, line: &
             let reason: Vec<&str> = lines.iter().map(|l| l.strip_prefix("ERROR:").unwrap_or(l).trim()).filter(|l| !l.is_empty()).collect();
             Err(SysmanError::Refused { command: line.into(), reason: reason.join("; ") })
         }
+    }
+}
+
+// ---- the machine --------------------------------------------------------------------------------
+
+/// Every service the system manager runs and whether it starts at boot.
+pub async fn services(host: &str, identity: &Identity, pin: Option<&str>) -> Result<Vec<Service>> {
+    Ok(sysinfo::parse_services(&command(host, identity, pin, "status").await?))
+}
+
+/// Load, memory and processes: cheap enough to ask every few seconds.
+pub async fn procpoll(host: &str, identity: &Identity, pin: Option<&str>) -> Result<ProcPoll> {
+    Ok(sysinfo::parse_procpoll(&command(host, identity, pin, "procpoll").await?.join("\n")))
+}
+
+/// Disks, interfaces, sockets, processes, packages and the kernel log (about 60 KB; the
+/// controller runs `dpkg -l` and `netstat` for it, so ask on demand, not on a timer).
+pub async fn sysinfo(host: &str, identity: &Identity, pin: Option<&str>) -> Result<SysInfo> {
+    Ok(sysinfo::parse_sysinfo(&command(host, identity, pin, "sysinfo").await?.join("\n")))
+}
+
+/// Who the controller is and what its clock says. Each part is its own command, asked
+/// together; a part the controller refuses is left empty rather than failing the rest.
+pub async fn about(host: &str, identity: &Identity, pin: Option<&str>) -> Result<About> {
+    let one = |line: &'static str| async move { command(host, identity, pin, line).await.map(|l| l.join(" ").trim().to_string()) };
+    let (cn, uuid, tag, version, date, time, zone) =
+        tokio::join!(one("commonname"), one("uuid"), one("servicetag"), one("systemversion"), one("date"), one("time"), one("timezone"));
+    let (net, director) = tokio::join!(command(host, identity, pin, "net real"), command(host, identity, pin, "net director"));
+    // A controller that can't be reached fails every part; say so instead of showing blanks.
+    let common_name = match (cn, &version) {
+        (Err(e), Err(_)) => return Err(e),
+        (cn, _) => cn.unwrap_or_default(),
+    };
+    let net = sysinfo::key_values(&net.unwrap_or_default());
+    let (model, mac) = sysinfo::model_and_mac(&common_name);
+    Ok(About {
+        model,
+        mac,
+        common_name,
+        uuid: uuid.unwrap_or_default(),
+        service_tag: tag.unwrap_or_default(),
+        system_version: version.unwrap_or_default(),
+        hostname: net.get("hostname").cloned().unwrap_or_default(),
+        nameservers: ["nameserver1", "nameserver2", "nameserver3"].iter().filter_map(|k| net.get(*k)).filter(|v| !v.is_empty()).cloned().collect(),
+        director_host: director.map(|l| l.join("").trim() == "1").unwrap_or(false),
+        date: date.unwrap_or_default(),
+        time: time.unwrap_or_default(),
+        timezone: zone.unwrap_or_default(),
+    })
+}
+
+/// The zone names `timezone` accepts.
+pub async fn timezones(host: &str, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
+    Ok(command(host, identity, pin, "timezones").await?.into_iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
+}
+
+/// Whether the controller can reach `host` (and `port`), in its own words. With no host it
+/// checks its own default targets.
+pub async fn net_test(host: &str, identity: &Identity, pin: Option<&str>, target: Option<&str>, port: Option<u16>) -> Result<Vec<String>> {
+    let line = match target {
+        Some(t) => {
+            check_host(t)?;
+            match port {
+                Some(p) => format!("net test {t} {p}"),
+                None => format!("net test {t}"),
+            }
+        }
+        None => "net test".into(),
+    };
+    command(host, identity, pin, &line).await
+}
+
+/// A host name or address to test: letters, digits, dots, dashes and colons only, so it can't
+/// carry a second argument or command.
+pub fn check_host(h: &str) -> Result<()> {
+    if h.is_empty() || h.len() > 253 || !h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
+        return Err(SysmanError::BadArgument(format!("“{h}” isn't a host name or address")));
+    }
+    Ok(())
+}
+
+// ---- following a log ------------------------------------------------------------------------
+
+/// A file `tail` may follow: an absolute path of plain characters, never `..`. The System page
+/// offers the files `log` lists.
+pub fn check_file(path: &str) -> Result<()> {
+    let ok = path.starts_with('/')
+        && path.len() < 512
+        && !path.split('/').any(|p| p == "..")
+        && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.'));
+    if !ok {
+        return Err(SysmanError::BadArgument(format!("“{path}” isn't a log file path")));
+    }
+    Ok(())
+}
+
+/// Follow `file` until the connection drops or `lines` returns false. Lines come in batches
+/// (at most every quarter second) so a busy log doesn't flood the caller. Returns an error if
+/// the file doesn't exist.
+pub async fn tail(host: &str, identity: &Identity, pin: Option<&str>, file: &str, mut lines: impl FnMut(Vec<String>) -> bool + Send) -> Result<()> {
+    check_file(file)?;
+    let command = format!("tail {file}");
+    let mut tls = tokio::time::timeout(TIMEOUT, open(host, identity, pin)).await.map_err(|_| SysmanError::Timeout { command: command.clone() })??;
+    let read_err = |source| SysmanError::Read { command: command.clone(), source };
+    tls.write_all(format!("{command}\n").as_bytes()).await.map_err(read_err)?;
+    let mut r = BufReader::new(tls);
+    let mut batch: Vec<String> = Vec::new();
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    // `read_until` keeps what it read if the timer wins the select; `read_line` may not.
+    let mut buf: Vec<u8> = Vec::new();
+    let mut first = true;
+    loop {
+        tokio::select! {
+            n = r.read_until(b'\n', &mut buf) => {
+                if n.map_err(read_err)? == 0 {
+                    break;
+                }
+                let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
+                buf.clear();
+                if first && line.starts_with("Usage: tail") {
+                    return Err(SysmanError::Refused { command: command.clone(), reason: format!("{file} doesn't exist on the controller") });
+                }
+                first = false;
+                batch.push(line);
+            }
+            _ = tick.tick() => {
+                if !batch.is_empty() && !lines(std::mem::take(&mut batch)) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    if !batch.is_empty() {
+        lines(batch);
+    }
+    Ok(())
+}
+
+// ---- actions ----------------------------------------------------------------------------------
+
+/// What openComposer may ask the system manager to do. A closed set, so every approval card
+/// says exactly what will happen. Network setup, backups, `kill`, `shutdown` and the rest of
+/// `help` are left out on purpose: they can take a controller off the network or stop it for
+/// good, and nothing here could put it back.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SysmanAction {
+    /// Start a stopped service (`resume`).
+    StartService { service: String },
+    /// Stop a service until it is started again or the controller restarts (`suspend`).
+    StopService { service: String },
+    /// Stop a service and start it again.
+    RestartService { service: String },
+    /// Start a service at boot (`enable`).
+    EnableService { service: String },
+    /// Don't start a service at boot (`disable`).
+    DisableService { service: String },
+    /// Set the clock from its time server now (`ntpsync`).
+    SyncTime,
+    /// Change the controller's time zone (`timezone <zone>`), a name from `timezones`.
+    SetTimezone { timezone: String },
+    /// Restart the controller. Everything on it stops for a few minutes.
+    Reboot,
+}
+
+impl SysmanAction {
+    /// The command lines, sent in order on their own connections.
+    pub fn lines(&self) -> Vec<String> {
+        match self {
+            Self::StartService { service } => vec![format!("resume {service}")],
+            Self::StopService { service } => vec![format!("suspend {service}")],
+            Self::RestartService { service } => vec![format!("suspend {service}"), format!("resume {service}")],
+            Self::EnableService { service } => vec![format!("enable {service}")],
+            Self::DisableService { service } => vec![format!("disable {service}")],
+            Self::SyncTime => vec!["ntpsync".into()],
+            Self::SetTimezone { timezone } => vec![format!("timezone {timezone}")],
+            Self::Reboot => vec!["reboot".into()],
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let service = match self {
+            Self::StartService { service } | Self::StopService { service } | Self::RestartService { service } | Self::EnableService { service } | Self::DisableService { service } => service,
+            Self::SetTimezone { timezone } => {
+                let ok = !timezone.is_empty() && timezone.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'));
+                return if ok { Ok(()) } else { Err(format!("“{timezone}” isn't a time zone name")) };
+            }
+            Self::SyncTime | Self::Reboot => return Ok(()),
+        };
+        if service.is_empty() || !service.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) {
+            return Err(format!("“{service}” isn't a service name"));
+        }
+        // It answers every command here, so once stopped nothing could start it again.
+        if service == "sysmand" {
+            return Err("the system manager can't be stopped or changed from itself".into());
+        }
+        Ok(())
+    }
+
+    pub fn describe(&self) -> String {
+        let warn = |s: &str| match s {
+            "director" => " (the project stops running until it's back)",
+            "dropbear" | "sshd" => " (SSH logins)",
+            "nginx" | "broker" => " (the controller's web API)",
+            "mosquitto" => " (the controller's MQTT broker)",
+            _ => "",
+        };
+        match self {
+            Self::StartService { service } => format!("Start the controller's {service} service"),
+            Self::StopService { service } => format!("Stop the controller's {service} service{}", warn(service)),
+            Self::RestartService { service } => format!("Restart the controller's {service} service{}", warn(service)),
+            Self::EnableService { service } => format!("Start the controller's {service} service at boot"),
+            Self::DisableService { service } => format!("Don't start the controller's {service} service at boot{}", warn(service)),
+            Self::SyncTime => "Set the controller's clock from its time server".into(),
+            Self::SetTimezone { timezone } => format!("Set the controller's time zone to {timezone}"),
+            Self::Reboot => "Restart the controller (everything on it stops for a few minutes)".into(),
+        }
+    }
+
+    /// Send it. A restart closes the connection before it answers, which counts as sent.
+    pub async fn run(&self, host: &str, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
+        self.validate().map_err(SysmanError::BadArgument)?;
+        let mut out = Vec::new();
+        for line in self.lines() {
+            match command(host, identity, pin, &line).await {
+                Ok(l) => out.extend(l),
+                Err(SysmanError::Read { .. } | SysmanError::Timeout { .. }) if matches!(self, Self::Reboot) => out.push("the controller closed the connection to restart".into()),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -254,6 +490,32 @@ mod tests {
         assert!(check_level("default").is_ok());
         assert!(check_level("verbose").is_err());
         assert!(check_level("DEBUG").is_err());
+    }
+
+    #[test]
+    fn actions_are_one_command_each_and_refuse_extra_words() {
+        assert_eq!(SysmanAction::RestartService { service: "director".into() }.lines(), vec!["suspend director", "resume director"]);
+        assert_eq!(SysmanAction::SetTimezone { timezone: "America/New_York".into() }.lines(), vec!["timezone America/New_York"]);
+        assert!(SysmanAction::SetTimezone { timezone: "Etc/GMT+5".into() }.validate().is_ok());
+        for bad in ["", "a b", "a\nreboot", "x;y"] {
+            assert!(SysmanAction::StopService { service: bad.into() }.validate().is_err(), "{bad:?}");
+            assert!(SysmanAction::SetTimezone { timezone: bad.into() }.validate().is_err(), "{bad:?}");
+        }
+        assert!(SysmanAction::StopService { service: "sysmand".into() }.validate().is_err());
+        assert!(SysmanAction::Reboot.validate().is_ok());
+        let json = serde_json::to_value(SysmanAction::StartService { service: "ntpd".into() }).unwrap();
+        assert_eq!(json, serde_json::json!({ "action": "start_service", "service": "ntpd" }));
+    }
+
+    #[test]
+    fn log_files_and_hosts_are_plain() {
+        assert!(check_file("/var/log/debug/director.log").is_ok());
+        for bad in ["var/log/x", "/var/../etc/shadow", "/var/log/a b", "/x\nreboot"] {
+            assert!(check_file(bad).is_err(), "{bad:?}");
+        }
+        assert!(check_host("192.168.1.1").is_ok());
+        assert!(check_host("example.com").is_ok());
+        assert!(check_host("a b").is_err());
     }
 
     #[tokio::test]

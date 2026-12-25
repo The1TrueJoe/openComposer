@@ -232,6 +232,21 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   changes only its program row, not its syslog row (OS 3.4). Not reachable for a Director
   behind a forwarded port. `log <name> add|remove` and sysmand's other commands (reboot,
   daemons) are deliberately not sent.
+- System page (`app/src/system.rs`, `crates/c4/src/sysinfo.rs`, `sysman::SysmanAction`; tools
+  `controller_system`/`controller_action`/`controller_net_test`; System tab): everything comes from
+  sysmand on 5810 with the Director's identity and pin, no SSH. Read on a 3.3.3 EA-1: `help`,
+  `status` (`NAME STATE`, enabled/disabled = boot flag, not running), `procpoll` (`<load>`,
+  `<memory>` meminfo, `<procs>` PID/name/RSS, `<cpu>` PID/name/%CPU), `sysinfo` (`<uname>`,
+  `<diskfree>` df -k, `<mounts>`, `<memory>`, `<netstat>`, `<ifconfig>`, `<hosts>`, `<procs>` busybox
+  ps, `<wireless>`, `<kernel>` dmesg, `<packages>` dpkg -l; entities escaped), `commonname`,
+  `uuid`, `servicetag`, `systemversion`, `date`, `time`, `timezone`, `timezones`, `net real`,
+  `net director`, `net iface <n> real`, `net test`, `locales`. `tail <file>` streams the file's
+  last lines and then each new one until the connection closes; a missing file answers
+  `Usage: tail <file>` + `OK`. Actions (`resume`/`suspend`/`enable`/`disable` a daemon, `ntpsync`,
+  `timezone <zone>`, `reboot`) are built and unit-tested but **none has been sent to a
+  controller yet**; sysmand itself is refused. Not sent on purpose: `kill`, `nice`, `shutdown`,
+  `restart` (all daemons), `net` writes, `backup`, `snapshot`, `setupvpnhost`, `date`/`time` set.
+  Only the primary controller (Director's host); secondaries would need their own pins.
 - Driver swap (`crates/c4/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
   Swap driver…): moves one device's wiring, same-named settings and name onto a device running a
   different driver. Two approvals: add the new device, then one card that unwires the old, wires
