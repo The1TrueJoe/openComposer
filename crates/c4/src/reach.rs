@@ -46,7 +46,7 @@ pub fn targets(host: &str, web_api_addr: Option<&str>) -> Vec<Target> {
     vec![
         Target { service: "director", host: dhost.clone(), port: dport },
         Target { service: "web_api", host: whost, port: wport },
-        Target { service: "sysman", host: dhost, port: crate::sysman::PORT },
+        Target { service: "sysman", host: dhost, port: c4_sysman::PORT },
     ]
 }
 
