@@ -12,6 +12,7 @@ import { DirectorPicker, Failure, Loading, Logo, StatusBar } from "./components/
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
 import { useBackendEvent } from "./lib/ui";
+import { useResolvedMode } from "./lib/appearance";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
@@ -41,6 +42,7 @@ const UI_SOURCE = "You (openComposer)";
 
 export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
+  const mode = useResolvedMode();
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>("design");
   const [info, setInfo] = useState<Map<string, DirectorInfo>>(new Map());
@@ -243,7 +245,7 @@ export default function App() {
         <UpdateToasts skipped={shell.status.config.updates?.skipped ?? null} />
         {whatsNew.news && <Suspense fallback={null}><WhatsNewDialog news={whatsNew.news} onClose={whatsNew.dismiss} /></Suspense>}
           <BugReportDialog open={bug} onOpenChange={setBug} />
-          <Toaster theme="system" richColors position="bottom-right" closeButton />
+          <Toaster theme={mode} richColors position="bottom-right" closeButton />
       </div>
     </Dialogs>
   );

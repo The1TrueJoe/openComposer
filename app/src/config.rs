@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 
 pub const DEFAULT_MCP_PORT: u16 = 7710;
 
@@ -97,6 +99,10 @@ pub struct Config {
     /// The app version last seen at launch, to show a one-time "What's new" after an update.
     #[serde(default)]
     pub last_seen_version: Option<String>,
+    /// How the window looks. A part this build can't read falls back to its default rather than
+    /// failing the whole config.
+    #[serde(default, deserialize_with = "lenient")]
+    pub appearance: Appearance,
     /// Scheduled driver updates (off unless turned on).
     #[serde(default)]
     pub driver_updates: DriverUpdatesConfig,
@@ -140,6 +146,100 @@ impl Default for UpdatesConfig {
     }
 }
 
+/// Settings › Appearance. The window reads it before its first paint (see
+/// `commands::appearance_init_script`), so it never flashes the wrong mode. Each field is read
+/// leniently: a value from a newer build falls back to that field's default.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Appearance {
+    #[serde(default, deserialize_with = "lenient")]
+    pub mode: ThemeMode,
+    /// `#rrggbb`, or none for the built-in blue. The UI derives the hover, selection and text
+    /// shades from it, adjusted to keep text readable in each mode.
+    #[serde(default, deserialize_with = "lenient")]
+    pub accent: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub density: Density,
+    #[serde(default, deserialize_with = "lenient")]
+    pub text_size: TextSize,
+    /// Connection colours by kind (`hdmi`, `ir`, ...) as `#rrggbb`; a kind not listed keeps its
+    /// default colour in each mode.
+    #[serde(default, deserialize_with = "lenient")]
+    pub connection_colors: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    /// Follow the operating system, live.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TextSize {
+    Small,
+    #[default]
+    Default,
+    Large,
+}
+
+impl Appearance {
+    /// Keep only real colours and plausible kind names, lower-cased.
+    pub fn normalized(self) -> Self {
+        let connection_colors = self
+            .connection_colors
+            .into_iter()
+            .filter(|(k, _)| !k.is_empty() && k.len() <= 24 && k.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+            .filter_map(|(k, v)| hex_color(&v).map(|v| (k, v)))
+            .collect();
+        Self { accent: self.accent.as_deref().and_then(hex_color), connection_colors, ..self }
+    }
+
+    /// The webview zoom for the text size. Zoom rather than a root font size, because the UI
+    /// sizes its text in px.
+    pub fn zoom(&self) -> f64 {
+        match self.text_size {
+            TextSize::Small => 0.9,
+            TextSize::Default => 1.0,
+            TextSize::Large => 1.15,
+        }
+    }
+}
+
+/// `#rgb` or `#rrggbb` (any case) as lower-case `#rrggbb`.
+pub fn hex_color(s: &str) -> Option<String> {
+    let h = s.trim().strip_prefix('#')?;
+    if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match h.len() {
+        6 => Some(format!("#{}", h.to_ascii_lowercase())),
+        3 => Some(h.chars().flat_map(|c| [c, c]).fold(String::from("#"), |mut s, c| {
+            s.push(c.to_ascii_lowercase());
+            s
+        })),
+        _ => None,
+    }
+}
+
+/// Deserialize a field, or fall back to its default when the value doesn't fit (an option a
+/// newer build added), so an older build still starts with the rest of the config.
+fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(T::deserialize(v).unwrap_or_default())
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -147,6 +247,7 @@ impl Default for Config {
             active_director: None,
             mcp: McpConfig { port: DEFAULT_MCP_PORT, lan: true, token: new_token(), grants: vec![] },
             agent: AgentConfig { provider: Provider::Claude, claude_path: None, codex_path: None, model: None },
+            appearance: Appearance::default(),
             updates: UpdatesConfig::default(),
             last_seen_version: None,
             driver_updates: DriverUpdatesConfig::default(),
@@ -239,4 +340,50 @@ pub fn restrict(path: &Path) {
     }
     #[cfg(not(unix))]
     let _ = path;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appearance_defaults_when_absent() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v.as_object_mut().unwrap().remove("appearance");
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert_eq!(c.appearance, Appearance::default());
+    }
+
+    #[test]
+    fn appearance_from_a_newer_build_keeps_what_it_can() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v["appearance"] = serde_json::json!({ "mode": "dark", "density": "cosy", "text_size": 3, "accent": "#0D9488", "future": true });
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert_eq!(c.appearance.mode, ThemeMode::Dark);
+        assert_eq!(c.appearance.density, Density::Comfortable);
+        assert_eq!(c.appearance.text_size, TextSize::Default);
+        assert_eq!(c.appearance.accent.as_deref(), Some("#0D9488"));
+        // Something that isn't an object at all still leaves the config readable.
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v["appearance"] = serde_json::json!("purple");
+        assert_eq!(serde_json::from_value::<Config>(v).unwrap().appearance, Appearance::default());
+    }
+
+    #[test]
+    fn appearance_normalized() {
+        let a = Appearance {
+            accent: Some("#0D9".into()),
+            connection_colors: [("hdmi", "#AABBCC"), ("ir", "red"), ("Bad Key", "#000000"), ("zwave", "#12345")]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(a.accent.as_deref(), Some("#00dd99"));
+        assert_eq!(a.connection_colors.len(), 1);
+        assert_eq!(a.connection_colors["hdmi"], "#aabbcc");
+        assert_eq!(Appearance { accent: Some("blue".into()), ..Default::default() }.normalized().accent, None);
+        assert_eq!(hex_color(" #FfF "), Some("#ffffff".into()));
+    }
 }

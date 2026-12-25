@@ -35,5 +35,6 @@ jobs:
         run: |
           npm ci --prefix ui
           npm --prefix ui run build
+          node --experimental-strip-types ui/src/lib/theme.check.ts
       - name: Rust tests
         run: cargo test --workspace

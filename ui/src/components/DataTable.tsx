@@ -12,6 +12,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useAppearance } from "../lib/appearance";
 import { cx } from "../lib/ui";
 
 declare module "@tanstack/react-table" {
@@ -33,6 +34,8 @@ export type { ColumnDef } from "@tanstack/react-table";
 /** Row count past which only the rows on screen are drawn. */
 const VIRTUAL_OVER = 80;
 const ROW_HEIGHT = 27;
+/** Compact density's rows (styles/appearance.css). */
+const ROW_HEIGHT_COMPACT = 23;
 
 export function DataTable<T>({
   data, columns, rowId, selected, onSelect, onActivate, rowClass, empty, sort, label, className, scroll = true, autoFocus,
@@ -79,7 +82,9 @@ export function DataTable<T>({
   });
   const rows = table.getRowModel().rows;
   const virtual = scroll && rows.length > VIRTUAL_OVER;
-  const v = useVirtualizer({ count: virtual ? rows.length : 0, getScrollElement: () => box.current, estimateSize: () => ROW_HEIGHT, overscan: 12 });
+  const rowHeight = useAppearance().density === "compact" ? ROW_HEIGHT_COMPACT : ROW_HEIGHT;
+  const v = useVirtualizer({ count: virtual ? rows.length : 0, getScrollElement: () => box.current, estimateSize: () => rowHeight, overscan: 12 });
+  useEffect(() => { v.measure(); }, [v, rowHeight]);
   const items = v.getVirtualItems();
   // Positions in the sorted list, which is what the keyboard moves through.
   const shown = virtual ? items.map((i) => ({ r: rows[i.index], at: i.index })) : rows.map((r, at) => ({ r, at }));

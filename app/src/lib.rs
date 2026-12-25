@@ -69,6 +69,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // The saved appearance, in the page before it paints (index.html reads it).
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("appearance").js_init_script(commands::appearance_init_script(&app.config().appearance)).build())
         .manage(app.clone())
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
@@ -88,20 +90,24 @@ pub fn run() {
             updates::spawn_auto_check(tauri_app.handle().clone(), app.clone());
             tauri::async_runtime::spawn(driver_updates::run(app.clone(), false));
             updates::note_version(tauri_app.handle(), &app);
+            // Text size and a chosen light or dark mode, before the window is first shown in use.
+            if let Some(win) = tauri_app.get_webview_window("main") {
+                commands::apply_appearance(&win, &app.config().appearance);
+            }
             // Windows' WebView2 doesn't reliably report the OS dark mode to the page's
-            // `prefers-color-scheme`, so an app that themes from CSS alone stays light with
-            // Windows in dark mode. Force the webview to the window's OS theme and keep it in
-            // sync when the OS theme changes. Windows-only — macOS/Linux webviews already follow
-            // the OS, and forcing a theme there would just pin what's already correct.
+            // `prefers-color-scheme`, which the "System" mode follows, so it stays light with
+            // Windows in dark mode. `apply_appearance` pins the webview to the OS theme; this keeps
+            // it in sync when the OS theme changes, unless a mode was chosen. Windows-only:
+            // macOS/Linux webviews already follow the OS.
             if cfg!(target_os = "windows") {
                 if let Some(win) = tauri_app.get_webview_window("main") {
-                    if let Ok(theme) = win.theme() {
-                        let _ = win.set_theme(Some(theme));
-                    }
                     let follow = win.clone();
+                    let app = app.clone();
                     win.on_window_event(move |event| {
                         if let tauri::WindowEvent::ThemeChanged(theme) = event {
-                            let _ = follow.set_theme(Some(*theme));
+                            if app.config().appearance.mode == config::ThemeMode::System {
+                                let _ = follow.set_theme(Some(*theme));
+                            }
                         }
                     });
                 }
@@ -155,6 +161,7 @@ pub fn run() {
             commands::skip_update,
             commands::whats_new,
             commands::dismiss_whats_new,
+            commands::set_appearance,
             commands::open_url,
             commands::get_logs,
             commands::open_logs_dir,

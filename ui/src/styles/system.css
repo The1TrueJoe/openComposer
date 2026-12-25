@@ -7,7 +7,7 @@
   --sys-cache: color-mix(in srgb, var(--accent) 30%, transparent);
   --sys-card: color-mix(in srgb, var(--side) 70%, var(--bg));
 }
-@media (prefers-color-scheme: dark) { .sys { --sys-cpu: #b69cff; } }
+:root[data-theme="dark"] .sys { --sys-cpu: #b69cff; }
 
 /* ---- the header -------------------------------------------------------------------------- */
 .sys-hero { display: flex; align-items: center; gap: var(--s4); padding: 14px var(--pad-page) 12px; flex: none; flex-wrap: wrap;
