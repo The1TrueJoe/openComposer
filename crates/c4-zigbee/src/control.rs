@@ -1,12 +1,12 @@
 //! Zigbee network management (Composer Pro's Network → Zigbee tools).
 //!
-//! The read side lives in [`crate::director::ZigbeeQuery`]: `GetZigbeeZserverInfo`,
-//! `GetZigbeeMeshInfo`, `GetAllZigbeeNodes` and `GetZigbeeZaps`, each answered by an
-//! event. This module is the *config* side — the actions that change the live mesh:
-//! opening the join window to pair a device, dropping a node, flashing an access point,
-//! and enabling/disabling a device as an access point ("zap"). They carry no project data,
-//! so, like [`crate::ops::Op::SendCommand`], they change nothing in the snapshot and are
-//! approved only because they act on real hardware.
+//! The read side is the rest of this crate: `GetZigbeeZserverInfo`, `GetZigbeeMeshInfo`,
+//! `GetAllZigbeeNodes` and `GetZigbeeZaps`, each answered by an event, parsed by
+//! [`crate::parse_server`] and friends. This module is the *config* side — the actions that
+//! change the live mesh: opening the join window to pair a device, dropping a node, flashing
+//! an access point, and enabling/disabling a device as an access point ("zap"). It builds
+//! the c4soap calls; sending them, and asking first, is the caller's. They carry no project
+//! data, so they change nothing in a project snapshot.
 //!
 //! `iddevice` is the device the action targets. For permit-join / remove-node / identify
 //! that is the controller's own Zigbee server (the Director's device id — 15 on the EA-3
@@ -31,7 +31,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::soap::Call;
+use control4_soap::devicecommand::DeviceCommand;
+use control4_soap::soap::Call;
 
 /// A Zigbee mesh management action. Closed set (not an arbitrary RPC) so every approval
 /// card says exactly what will happen.
@@ -79,14 +80,13 @@ impl ZigbeeAction {
             // inferred from the broker JS; confirm against a live accept.
             Self::EnableZap { coordinator, idowner } => {
                 let owner = idowner.unwrap_or(iddevice);
-                let cmd = crate::agents::device_command(
-                    "ENABLE_ZAP",
-                    &[("coordinator", "INT", if *coordinator { "1" } else { "0" }), ("idowner", "INT", &owner.to_string())],
-                );
+                let cmd = DeviceCommand::new("ENABLE_ZAP")
+                    .param("coordinator", "INT", if *coordinator { "1" } else { "0" })
+                    .param("idowner", "INT", owner.to_string());
                 vec![Call::new("SendToDevice").num("iddevice", iddevice).xml("data", cmd)]
             }
             Self::DisableZap => {
-                let cmd = crate::agents::device_command("DISABLE_ZAP", &[]);
+                let cmd = DeviceCommand::new("DISABLE_ZAP");
                 vec![Call::new("SendToDevice").num("iddevice", iddevice).xml("data", cmd)]
             }
         }

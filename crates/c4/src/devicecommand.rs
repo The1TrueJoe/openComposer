@@ -1,10 +1,9 @@
-//! The `<devicecommand>` wire format openComposer's agents and proxies take over `SendToDevice`,
-//! and the small pieces that read its replies.
+//! The `<devicecommand>` wire format agents and proxies take over `SendToDevice`, and the small
+//! pieces that read its replies.
 //!
-//! What this module is: the protocol-level request builder and reply reader. What it is **not**:
-//! agent-feature logic — the Announcements / Advanced Lighting / notification editors live in
-//! [`crate::agents`]. Keeping these apart lets the Director client build and interpret device
-//! commands without depending on that app-domain module.
+//! ponytail: superseded by `control4_soap::devicecommand` (same bytes, tests pin both). The
+//! callers left here (ops, director, agents, agent_ops, program, driver_update, the app's agent
+//! views) switch in crate split stage B, and this module goes.
 
 use crate::xml::escape;
 

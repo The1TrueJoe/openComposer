@@ -21,10 +21,15 @@
 //! them, and the typed records never hold them. Anyone with the network key can read and inject
 //! traffic on the owner's mesh, and these answers otherwise end up in MCP replies and logs.
 //!
-//! What this crate is NOT: a client (it parses answers the caller fetched over c4soap), anything
-//! that changes the mesh, or a copy of Composer's health score. The verdict in [`Node::health`]
+//! [`control::ZigbeeAction`] is the other direction: the calls that change the mesh (permit-join,
+//! remove a node, identify or enable an access point), built but not sent.
+//!
+//! What this crate is NOT: a client (it parses answers the caller fetched over c4soap and builds
+//! calls the caller sends), or a copy of Composer's health score. The verdict in [`Node::health`]
 //! is its own, from plain thresholds on the node's counters. Naming nodes after project devices
 //! is the caller's: fill [`Node::device`] and [`Zap::device`] from its project.
+
+pub mod control;
 
 use serde::Serialize;
 use serde_json::Value;

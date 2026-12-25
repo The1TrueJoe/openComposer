@@ -180,7 +180,7 @@ fn load_manifest(file: &Path, pkg_root: &Path) -> Result<Option<ProxyDef>, Strin
         return Ok(None);
     };
 
-    let control = c4::xml::child_text(dd, "control").unwrap_or_default().trim().to_string();
+    let control = control4_soap::xml::child_text(dd, "control").unwrap_or_default().trim().to_string();
     // The proxy a device binds is a direct `<proxy>name</proxy>` child (the package's device
     // drivers do not wrap it in `<proxies>` the way a live project's `GetItems` does).
     let binds: Vec<String> = dd
