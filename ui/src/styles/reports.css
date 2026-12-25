@@ -16,7 +16,8 @@
 .report-brand { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 24px; border-top: 1px solid var(--line); margin-top: 6px; }
 .report-brand h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .report-brand .hint { padding: 0; }
-.report-brand label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
+.report-brand label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim);
+  text-transform: none; letter-spacing: normal; font-weight: 500; }
 .report-brand input { width: 100%; }
 .report-brand > .act { align-self: flex-start; }
 .report-logo { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 12px; }
