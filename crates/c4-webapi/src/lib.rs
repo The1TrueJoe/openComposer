@@ -311,12 +311,26 @@ impl Broker {
     /// Tools › Device Logs › Download sends the same request, with `timeout=600` (seen in a
     /// controller's broker.log). Returns the file name and the bytes.
     pub async fn snapshot(&self) -> Result<(String, Vec<u8>)> {
-        const TIMEOUT_SECS: u64 = 600; // what Composer gives the controller
         let uuid = self.director_uuid().await?;
+        self.device_snapshot(None, &uuid).await
+    }
+
+    /// Another device's snapshot, which the controller fetches from that device's system
+    /// manager and passes on: the same route with the device's `ip` and `uuid`
+    /// (`c4:<model>-<mac>`, from its network identity), as Composer's Device Logs sends for a
+    /// touch screen. `ip` is left out for the controller itself. Untested for a device other
+    /// than the controller (no touch screen to try it on).
+    pub async fn device_snapshot(&self, ip: Option<&str>, uuid: &str) -> Result<(String, Vec<u8>)> {
+        const TIMEOUT_SECS: u64 = 600; // what Composer gives the controller
+        let mut query = vec![("timeout", TIMEOUT_SECS.to_string())];
+        if let Some(ip) = ip.filter(|ip| !ip.trim().is_empty()) {
+            query.push(("ip", ip.trim().to_string()));
+        }
+        query.push(("uuid", uuid.to_string()));
         let r = self
             .http
             .get(format!("{}/api/v1/sysman/snapshot", self.base))
-            .query(&[("timeout", TIMEOUT_SECS.to_string()), ("uuid", uuid.clone())])
+            .query(&query)
             .bearer_auth(&self.token)
             // The controller's whole window, plus the transfer.
             .timeout(Duration::from_secs(TIMEOUT_SECS + 60))
@@ -328,7 +342,7 @@ impl Broker {
         }
         let disposition = r.headers().get(reqwest::header::CONTENT_DISPOSITION).and_then(|v| v.to_str().ok()).map(String::from);
         let bytes = r.bytes().await.map_err(|e| self.http_err(e))?.to_vec();
-        Ok((snapshot_file_name(disposition.as_deref(), &uuid), bytes))
+        Ok((snapshot_file_name(disposition.as_deref(), uuid), bytes))
     }
 
     fn http_err(&self, source: reqwest::Error) -> BrokerError {

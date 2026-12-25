@@ -317,7 +317,10 @@ impl OpenComposerMcp {
         (passwords and codes are never shown back), add_agent {kind (agent_catalog lists them), name} (one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
-        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), and zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}). \
+        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}), \
+        media_channel {device (the tuner, from media_channels), change: {action: add, kind: audio|video, channel: {name, channel (the number, e.g. 101.1 or 7.1), genre?, description?}} | \
+        {action: modify, id, kind, channel} | {action: remove, id, kind}} (a tuner's channel list; a name and number the tuner already has is refused; the new id comes back in notes), \
+        and media_scan {action: {scan: set_schedule, schedule} | {scan: scan_now, schedule} | {scan: stop}} (schedule as media_scan_settings returns it; untested). \
         For add_code take the event id from the device's events and the command from the target's commands (both in get_item); \
         for \"When the variable … changes\", device is 100001 and event is the variable's id (get_variables). \
         Programming: lines go at `before` (a line id, 0 = the end) under `parent` (an If/While/Else id, 0 = top level). add_conditional adds an If (`loop`: true for a While) \
@@ -446,7 +449,9 @@ impl OpenComposerMcp {
 
     #[tool(description = "Download a controller snapshot: a zip of its logs (director.log, driver_debug.log, broker.log and their \
         rotated copies), the file Composer's Tools > Device Logs > Download saves. Logs in RAM are lost on a reboot, so take it first. \
-        The controller builds it on request (about 15-20 s). Saved under logs/ in openComposer's data folder; returns the path.",
+        The controller builds it on request (about 15-20 s). With `device` (from log_sources), another device's logs instead (a \
+        touch screen, a secondary controller): the controller fetches them from that device and passes them on (untested on a \
+        touch screen). Saved under logs/ in openComposer's data folder; returns the path.",
         annotations(read_only_hint = true))]
     async fn download_logs(&self, Parameters(mut a): Parameters<DownloadLogsArgs>) -> Result<CallToolResult, McpError> {
         a.path = None; // MCP clients get logs/ in the data folder; only the app's Save dialog picks a path.
@@ -459,6 +464,46 @@ impl OpenComposerMcp {
     async fn os_updates(&self, Parameters(a): Parameters<OsUpdatesArgs>) -> Result<CallToolResult, McpError> {
         let s = a.release.clone().unwrap_or_default();
         self.run("os_updates", s, actions::os_updates(&self.app, a)).await
+    }
+
+    #[tool(description = "The devices download_logs can fetch logs from: the controller, and every controller and touch \
+        screen identified in the project, with its address, system-manager id and whether it's online.",
+        annotations(read_only_hint = true))]
+    async fn log_sources(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        self.run("log_sources", String::new(), actions::device_log_sources(&self.app, a)).await
+    }
+
+    #[tool(description = "Before start_os_update: ask the controller's Update Manager agent whether the system can move to \
+        `release` (from os_updates' `available`), as Composer does. Returns can_update, each check it ran, and the drivers \
+        the release doesn't allow, with their devices. Changes nothing. Untested: no controller has answered it yet, so \
+        `answered: false` can mean the controller doesn't know the question.", annotations(read_only_hint = true))]
+    async fn os_update_check(&self, Parameters(a): Parameters<OsUpdateCheckArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.release.clone();
+        self.run("os_update_check", s, actions::os_update_check(&self.app, a)).await
+    }
+
+    #[tool(description = "Cancel an OS update that is waiting to start (Composer's Update Manager Cancel). Needs \
+        approval. Untested on a controller.", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn cancel_os_update(&self, Parameters(a): Parameters<CancelOsUpdateArgs>) -> Result<CallToolResult, McpError> {
+        self.run("cancel_os_update", String::new(), actions::cancel_os_update(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "A tuner's channel list (AM/FM radio, cable, satellite or UHF/VHF TV), as Composer's Media > \
+        Channels shows it: each channel's id, number (`channel`), name, genre, description and kind (audio = stations, \
+        video = TV channels), from Director's media database. `device` is the tuner, or a device whose only proxy is one; \
+        get_item says `channels` for items that keep a list. Change it with propose_changes op media_channel.",
+        annotations(read_only_hint = true))]
+    async fn media_channels(&self, Parameters(a): Parameters<MediaChannelsArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("#{}", a.device);
+        self.run("media_channels", s, actions::media_channels(&self.app, a)).await
+    }
+
+    #[tool(description = "The controller's digital-media scan settings (Composer's Media > Scanning): when it scans, \
+        which storage devices, file extensions and options, plus the storage devices it could scan. Change them, scan now \
+        or stop with propose_changes op media_scan. Untested on a controller (a Virtual Director doesn't serve it).",
+        annotations(read_only_hint = true))]
+    async fn media_scan_settings(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        self.run("media_scan_settings", String::new(), actions::media_scan_settings(&self.app, a)).await
     }
 
     #[tool(description = "Install a controller OS release from os_updates' `available` on every device not already on \

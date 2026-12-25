@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/c4", "crates/c4-director", "crates/c4-mgmt-package", "crates/c4-sysman", "crates/c4-webapi", "crates/c4-zigbee", "crates/c4-zwave", "app"]
+members = ["crates/c4", "crates/c4-director", "crates/c4-media", "crates/c4-mgmt-package", "crates/c4-sysman", "crates/c4-webapi", "crates/c4-zigbee", "crates/c4-zwave", "app"]
 resolver = "3"
 
 [workspace.package]

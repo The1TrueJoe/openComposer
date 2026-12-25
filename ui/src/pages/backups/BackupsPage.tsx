@@ -1,7 +1,8 @@
 import { ArrowRight, Archive, FileDown, GitCompareArrows, HardDriveUpload, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type BackupInfo, type BackupResult, type Diff } from "../../api";
+import { api, errText, type BackupInfo, type BackupResult, type Diff, type LogSource } from "../../api";
+import { ContextMenu, type MenuItem } from "../../components/ContextMenu";
 import { DiffView } from "../../components/DiffView";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
@@ -81,14 +82,22 @@ export function BackupsPage({ shell }: { shell: Shell }) {
   // The controller's logs, as Composer's Tools › Device Logs › Download saves them. Logs kept in
   // RAM are gone after a reboot, so this is the way to keep them.
   const [fetchingLogs, setFetchingLogs] = useState(false);
-  const downloadLogs = async () => {
-    const who = (shell.director?.name ?? "Controller").replace(/[\\/:*?"<>|]+/g, "_");
-    const path = await pickSavePath("Save controller logs", `${who} logs ${new Date().toISOString().slice(0, 10)}.zip`, ["zip"]);
+  // Other controllers and touch screens can give their logs too, through the controller.
+  const [logMenu, setLogMenu] = useState<{ x: number; y: number; sources: LogSource[] } | null>(null);
+  const chooseLogs = async (e: React.MouseEvent) => {
+    const at = { x: e.clientX, y: e.clientY };
+    const sources = await api.logSources().then((r) => r.sources, () => [] as LogSource[]);
+    if (sources.filter((s) => !s.controller).length === 0) return downloadLogs();
+    setLogMenu({ ...at, sources });
+  };
+  const downloadLogs = async (src?: LogSource) => {
+    const who = (src && !src.controller ? src.name : shell.director?.name ?? "Controller").replace(/[\\/:*?"<>|]+/g, "_");
+    const path = await pickSavePath(src && !src.controller ? `Save ${src.name}'s logs` : "Save controller logs", `${who} logs ${new Date().toISOString().slice(0, 10)}.zip`, ["zip"]);
     if (!path) return;
     setFetchingLogs(true);
     try {
-      const r = await api.downloadLogs(path);
-      toast.success(`Saved the controller's logs (${bytes(r.kb * 1024)}, ${r.files} files)`, { description: r.path, duration: 12_000 });
+      const r = await api.downloadLogs(path, src && !src.controller ? src.device : undefined);
+      toast.success(`Saved ${r.device ? `${r.device}'s` : "the controller's"} logs (${bytes(r.kb * 1024)}, ${r.files} files)`, { description: r.path, duration: 12_000 });
     } catch (e) {
       toast.error(errText(e));
     } finally {
@@ -128,12 +137,19 @@ export function BackupsPage({ shell }: { shell: Shell }) {
     }
   };
 
+  const logItems: MenuItem[] = (logMenu?.sources ?? []).map((src) => ({
+    label: src.controller ? `${src.name} (this controller)` : `${src.name}${src.room ? ` · ${src.room}` : ""}${src.online ? "" : " · offline"}`,
+    disabled: !src.online,
+    onSelect: () => void downloadLogs(src),
+  }));
+
   return (
     <Panes id="backups">
+      {logMenu && <ContextMenu x={logMenu.x} y={logMenu.y} items={logItems} onClose={() => setLogMenu(null)} />}
       <SidePane id="library" side="left" title="Library" defaultSize={380} minSize={280} maxSize={620}
                 actions={<>
-                  <Tip text="The controller builds a zip of its logs, as Composer's Device Logs download does; it takes about 20 seconds">
-                    <button className="act small" disabled={fetchingLogs} onClick={downloadLogs}>
+                  <Tip text="The controller builds a zip of its logs, or a touch screen's, as Composer's Device Logs download does; it takes about 20 seconds">
+                    <button className="act small" disabled={fetchingLogs} onClick={chooseLogs}>
                       {fetchingLogs ? <Spinner /> : <FileDown size={13} strokeWidth={1.8} />}Download logs…</button>
                   </Tip>
                   <Tip text="Have the controller save its Z-Wave memory first, as Composer's full backup does. It stays on the controller; one approval. Untested.">
