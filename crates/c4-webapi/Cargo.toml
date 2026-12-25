@@ -1,0 +1,16 @@
+# A client for a Control4 controller's REST web API (the "broker", HTTPS 443): driver files,
+# log snapshots, wallpapers and the navigators' room menus. Depends only on the c4soap library
+# for the mutual-TLS identity.
+[package]
+name = "c4-webapi"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+control4-soap.workspace = true
+percent-encoding = "2.3.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"

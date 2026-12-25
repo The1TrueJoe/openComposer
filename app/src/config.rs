@@ -97,6 +97,32 @@ pub struct Config {
     /// The app version last seen at launch, to show a one-time "What's new" after an update.
     #[serde(default)]
     pub last_seen_version: Option<String>,
+    /// Scheduled driver updates (off unless turned on).
+    #[serde(default)]
+    pub driver_updates: DriverUpdatesConfig,
+}
+
+/// Check every Director's drivers for updates on a schedule and propose them in one approval
+/// (applied at once on an Auto or Bypass Director). See `driver_updates.rs`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DriverUpdatesConfig {
+    #[serde(default)]
+    pub auto: bool,
+    #[serde(default = "default_driver_update_hours")]
+    pub every_hours: u32,
+    /// When the last scheduled check ran, so a restart doesn't run it again early.
+    #[serde(default)]
+    pub last_run: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+fn default_driver_update_hours() -> u32 {
+    24
+}
+
+impl Default for DriverUpdatesConfig {
+    fn default() -> Self {
+        Self { auto: false, every_hours: default_driver_update_hours(), last_run: None }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -123,6 +149,7 @@ impl Default for Config {
             agent: AgentConfig { provider: Provider::Claude, claude_path: None, codex_path: None, model: None },
             updates: UpdatesConfig::default(),
             last_seen_version: None,
+            driver_updates: DriverUpdatesConfig::default(),
         }
     }
 }

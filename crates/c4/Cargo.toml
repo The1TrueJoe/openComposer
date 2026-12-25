@@ -8,9 +8,12 @@ license-file.workspace = true
 # The c4soap wire protocol and SDDP discovery come from shared crates, not copies.
 # c4 re-exports control4-soap as `c4::soap` / `c4::xml`; `c4::sddp` is openComposer's
 # serializable projection plus the Control4-controller heuristic on top of sddp.
-control4-soap = { git = "https://github.com/The1TrueJoe/control4-soap", rev = "c815176" }
+control4-soap.workspace = true
 sddp = { git = "https://github.com/The1TrueJoe/sddp", rev = "f1cbff62e434eec6558a2f83b07dd4b62cd60576" }
 hex = "0.4.3"
+# Split-out leaf crates that c4's own modules still call (ops.rs, director.rs).
+c4-sysman = { path = "../c4-sysman" }
+c4-zigbee = { path = "../c4-zigbee" }
 md-5 = "0.10"
 # Controller takeover: MAC-derived stock root password (older OS) uses PBKDF2-HMAC-SHA384
 # over the sha2 0.10 digest traits (sha2_10 below), and the cert-chain swap parses X.509
@@ -41,6 +44,8 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.0", features = ["net", "io-util", "sync", "time", "rt", "macros"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tracing = "0.1.44"
+# Media folders come off the controller as a tar stream (controller_files).
+tar = { version = "0.4", default-features = false }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 # In-process SSH for the controller takeover, so it needs no external sshpass/plink
 # helper on any platform. `ring` to match the rest of c4's crypto (and because it

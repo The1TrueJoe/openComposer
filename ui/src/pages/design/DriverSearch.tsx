@@ -1,8 +1,8 @@
-/** Items › Search: one search across the controller's drivers, the library and Control4's
- *  online database, as a table, with the picked driver's details and "Add to room…" below. */
+/** Items › Search: one search across the controller's drivers, the library, Control4's
+ *  online database and the Open C4 Drivers registry, as a table, with the picked driver's details and "Add to room…" below. */
 
 import { createColumnHelper } from "@tanstack/react-table";
-import { BadgeCheck, CircleHelp, FileUp, Globe, HardDrive, Plus, Search, Server, X, type LucideIcon } from "lucide-react";
+import { BadgeCheck, CircleHelp, ExternalLink, FileUp, Globe, HardDrive, Package, Plus, Search, Server, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { DataTable } from "../../components/DataTable";
@@ -25,6 +25,7 @@ const AVAIL: Record<Where | "unknown", [label: string, icon: LucideIcon, cls: st
   controller: ["controller", Server, "on", "Installed on this controller"],
   library: ["library", HardDrive, "accent", "In openComposer's library on this computer: installed as part of the add"],
   online: ["online", Globe, "warn", "In Control4's driver database, not on this computer: adding downloads it (checked against the database's checksum) and installs it in the same approval"],
+  registry: ["registry", Package, "warn", "In the Open C4 Drivers registry, not on this computer: adding downloads it from its author's GitHub release (checked against the registry's checksum) and installs it in the same approval"],
   unknown: ["no driver", CircleHelp, "", "No driver for this device was found here or online"],
 };
 
@@ -34,7 +35,7 @@ export function Avail({ where }: { where: Where | "unknown" }) {
   return <Tip text={tip}><span className={cx("tag avail", cls)}><Icon size={11} strokeWidth={1.8} />{label}</span></Tip>;
 }
 
-const RANK: Record<Where, number> = { controller: 0, library: 1, online: 2 };
+const RANK: Record<Where, number> = { controller: 0, library: 1, online: 2, registry: 3 };
 const col = createColumnHelper<DriverRow>();
 
 export function DriverSearch({ shell, local, controllerError, query, onQuery, picked, onPick, room, add, focus, onImport }: {
@@ -108,7 +109,7 @@ export function DriverSearch({ shell, local, controllerError, query, onQuery, pi
       </div>
       {(!searching || (local.controller == null && controllerError) || online.error) && (
         <div className="notes">
-          {!searching && <p className="hint pad-t">Your drivers are listed; type to search Control4's online database too (~25,000 drivers).</p>}
+          {!searching && <p className="hint pad-t">Your drivers are listed; type to search Control4's online database (~25,000 drivers) and the Open C4 Drivers registry too.</p>}
           {local.controller == null && controllerError && <p className="hint pad-t warn">Couldn't list the controller's drivers: {controllerError}</p>}
           {online.error && <p className="hint pad-t err">Online search failed: {online.error}</p>}
         </div>
@@ -130,6 +131,7 @@ export function Detail({ d, shell, room, add, onImport }: {
 }) {
   const why = shell.writable ? undefined : `${shell.director?.name ?? "This Director"} is read-only`;
   const onlineOnly = best(d) === "online";
+  const registryOnly = best(d) === "registry";
   return (
     <div className="drv-detail">
       <div className="drv-detail-head">
@@ -148,6 +150,10 @@ export function Detail({ d, shell, room, add, onImport }: {
         {!!d.search_types.length && <><span className="k">SDDP</span><span className="mono">{d.search_types.join(", ")}</span></>}
       </div>
       {onlineOnly && <p className="dim small flush-p">Not on this computer yet: adding downloads it from Control4's database. If the database won't hand it over (some dealer-only drivers), import the file instead.</p>}
+      {registryOnly && (
+        <p className="dim small flush-p">From the Open C4 Drivers registry: adding downloads its author's release and checks it against the registry.
+          {d.repo_url && <> <button className="act small quiet" onClick={() => void api.openUrl(d.repo_url!).catch(() => undefined)}>Source<ExternalLink size={11} strokeWidth={1.8} /></button></>}</p>
+      )}
       <div className="row">
         <Tip text={why}>
           <span><button className="act small primary" disabled={!!why} onClick={() => void add(d)}>
