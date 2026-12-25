@@ -1,0 +1,48 @@
+/* Settings > Appearance (lib/appearance.ts, pages/settings/Appearance.tsx): compact density, the
+   browser build's text size, and the card's own pieces. Light/dark and the accent are tokens in
+   base.css, switched by <html data-theme> and inline overrides; nothing here picks a colour. */
+
+/* ---- compact ---- the shared ramp a step tighter, and rows shorter. */
+:root[data-density="compact"] {
+  --s3: 10px; --s4: 12px; --s5: 16px; --s6: 20px; --s7: 26px; --s8: 32px;
+  --band: 31px; --pad-band: 12px; --pad-page: 18px;
+}
+:root[data-density="compact"] .dt th, :root[data-density="compact"] .dt td { height: 23px; }   /* DataTable reads the same 23 */
+:root[data-density="compact"] .grid-table td { padding-top: 3px; padding-bottom: 3px; }
+:root[data-density="compact"] .grid-table th { padding-top: 5px; padding-bottom: 5px; }
+:root[data-density="compact"] .tw-row { min-height: 21px; padding-top: 1px; padding-bottom: 1px; }
+:root[data-density="compact"] .tabs > button { padding: 7px 12px 5px; }
+:root[data-density="compact"] .card { padding: var(--s4) var(--s5); }
+
+/* ---- text size, browser build only ---- the app zooms its webview instead. */
+:root[data-zoom="small"] { --zoom: .9; }
+:root[data-zoom="large"] { --zoom: 1.15; }
+:root[data-zoom="small"], :root[data-zoom="large"] { zoom: var(--zoom); }
+:root[data-zoom="small"] :is(body, #root, .app, .boot), :root[data-zoom="large"] :is(body, #root, .app, .boot) { height: calc(100vh / var(--zoom)); }
+
+/* ---- the card ---- */
+#appearance .kv > .select-trigger { justify-self: start; min-width: 220px; }
+.ap-accent { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.ap-swatches { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ap-swatch { width: 22px; height: 22px; padding: 0; border-radius: var(--r-sm); border: 1px solid var(--swatch-line); background: var(--sw); cursor: pointer; flex: none; }
+.ap-swatch[aria-checked="true"], .ap-color.on { box-shadow: 0 0 0 2px var(--side), 0 0 0 3.5px var(--text); }
+.ap-swatch:focus-visible { outline-offset: 4px; }
+.ap-custom { display: inline-flex; align-items: center; gap: 6px; margin-left: var(--s2); }
+.ap-color { width: 30px; height: 22px; padding: 0; border: 1px solid var(--swatch-line); border-radius: var(--r-sm); background: none; cursor: pointer; flex: none; }
+.ap-color::-webkit-color-swatch-wrapper { padding: 0; }
+.ap-color::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.ap-color::-moz-color-swatch { border: 0; border-radius: 5px; }
+.ap-hex { width: 86px; font-family: var(--mono); font-size: 12px; padding: 3px 8px; }
+.ap-note { display: flex; align-items: baseline; gap: 7px; margin: 0; font-size: 12px; color: var(--dim); line-height: 1.5; max-width: 620px; }
+.ap-chip { width: 10px; height: 10px; border-radius: 3px; flex: none; border: 1px solid var(--swatch-line); transform: translateY(1px); }
+
+.ap-preview { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--bg); margin-top: var(--s2); }
+.ap-preview .page-tabs { padding: 0 var(--s2); }
+.ap-preview-body { padding: var(--s3) var(--s4) var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
+.ap-preview .dt { border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--side); }
+.ap-preview .dt tr:last-child td { border-bottom: 0; }
+.ap-preview-controls { gap: var(--s3); }
+
+.ap-conn { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px var(--s6); }
+.ap-conn-row { display: flex; align-items: center; gap: var(--s2); min-height: 30px; font-size: 12.5px; border-bottom: 1px solid var(--divider-2); }
+.ap-warn { display: inline-flex; }

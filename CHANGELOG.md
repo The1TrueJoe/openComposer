@@ -79,6 +79,13 @@ What changed in each openComposer release. Every release gets a section here bef
 - Before an OS update, assistants can ask the controller whether the system can move to a release (os_update_check): the checks it runs and any driver the release won't allow, with its device. Untested on a controller.
 - An OS update waiting to start can be cancelled (cancel_os_update, one approval). Untested on a controller.
 
+### Appearance
+- Settings > Appearance: choose light or dark mode, or keep following the system.
+- Pick an accent colour from the presets or any colour you like. Hover, selection and text shades are made from it, and openComposer uses a lighter or darker shade where the colour itself would be hard to read, and tells you when it does.
+- Compact density fits more rows on screen, and the text size can be smaller or larger.
+- Recolour each kind of connection (HDMI, IR, Zigbee and the rest) in the connections table and graph, with a warning for a colour that is hard to see, and reset them to the defaults in one click.
+- Changes show as you make them, with no restart. They are saved with your other settings, and the app opens in your chosen mode without a flash of the other one.
+
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
 
