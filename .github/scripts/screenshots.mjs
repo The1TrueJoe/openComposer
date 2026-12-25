@@ -20,6 +20,7 @@ const SHOTS = [
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
+  { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
 ];
 
@@ -131,6 +132,26 @@ for (const scheme of ["light", "dark"]) {
     } catch (e) {
       if (e instanceof Skip && s.optional) console.log(`skipped ${s.name}: ${e.message}`);
       else { console.error(`[${scheme}] ${s.name}: ${e.message}`); failed.push(`${s.name}-${scheme}`); }
+    }
+  }
+  // Each report as it prints (Chromium's print path), to check the print layout before merging.
+  if (scheme === "light" && (await page.locator(".tabs > button", { hasText: /^Reports$/ }).count())) {
+    try {
+      // The approvals drawer from the last shot would take the click.
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+      await tab(page, "Reports");
+      for (const kind of ["Connections", "Programming", "Lighting", "System"]) {
+        await page.getByRole("option", { name: new RegExp(`^${kind}`) }).click();
+        await page.locator(".report-print h1", { hasText: `${kind} report` }).waitFor({ state: "attached", timeout: 20_000 });
+        if (kind === "Connections") await page.locator(".report-print .r-figure").first().waitFor({ state: "attached", timeout: 20_000 });
+        await settle(page, 1000);
+        await page.pdf({ path: join(out, `report-${kind.toLowerCase()}.pdf`), format: "Letter", printBackground: true, preferCSSPageSize: true });
+        made.push(`report-${kind.toLowerCase()}.pdf`);
+      }
+    } catch (e) {
+      console.error(`[${scheme}] report PDFs: ${e.message}`);
+      failed.push(`report-pdfs-${scheme}`);
     }
   }
   await ctx.close();

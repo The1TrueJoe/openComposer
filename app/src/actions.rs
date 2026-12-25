@@ -252,7 +252,7 @@ pub struct ImportDriverArgs {
 
 #[derive(Debug, Default, Deserialize, JsonSchema, serde::Serialize)]
 pub struct UiShowArgs {
-    /// design, network, system, programming, agent, backups, activity or settings.
+    /// design, network, system, programming, agent, backups, reports, activity or settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// Select this item in the project tree (opens Design).
@@ -514,7 +514,16 @@ pub async fn zigbee(app: &Arc<App>, a: ZigbeeArgs) -> AppResult<Value> {
 pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
-    let servers = match a.server {
+    let overview = zigbee_overview_of(&s, &snap.project, a.server).await;
+    let mut v = serde_json::to_value(overview).map_err(|e| AppError::Other(e.to_string()))?;
+    // Composer's Zigbee Health page leaves these out; say which, don't hide them.
+    v["diagnostics_ignored"] = json!(c4::ops::diagnostics_ignored(&snap.project).1);
+    Ok(v)
+}
+
+/// The meshes of every Zigbee server (or just `server`), with the project's devices named.
+pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: Option<u32>) -> c4::zigbee_status::Overview {
+    let servers = match server {
         Some(id) => vec![id],
         None => s.director.zigbee_servers().await,
     };
@@ -525,10 +534,7 @@ pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult
     for id in servers {
         meshes.push(s.director.zigbee_mesh(id, now).await);
     }
-    let mut v = serde_json::to_value(c4::zigbee_status::overview(meshes, &snap.project)).map_err(|e| AppError::Other(e.to_string()))?;
-    // Composer's Zigbee Health page leaves these out; say which, don't hide them.
-    v["diagnostics_ignored"] = json!(c4::ops::diagnostics_ignored(&snap.project).1);
-    Ok(v)
+    c4::zigbee_status::overview(meshes, p)
 }
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {
