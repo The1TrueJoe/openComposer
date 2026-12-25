@@ -1,0 +1,127 @@
+import { Activity, Clock, Cpu, HardDrive, Pause, Play, Power, RefreshCw, Server } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useSysAction } from "./act";
+import { api, type SysInfo } from "../../api";
+import { Tip } from "../../components/Dialogs";
+import { Spinner, Tabs } from "../../components/controls";
+import { Failure, Loading } from "../../components/shell";
+import type { Shell } from "../../lib/shell";
+import { cx, useLoad } from "../../lib/ui";
+import { LIVE_EVERY_MS, useLive } from "./live";
+import { Logs } from "./Logs";
+import { NetInfo } from "./NetInfo";
+import { Overview } from "./Overview";
+import { Processes } from "./Processes";
+import { Services } from "./Services";
+import { Kernel, Software } from "./Software";
+
+type Tab = "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "processes", label: "Processes" },
+  { id: "services", label: "Services" },
+  { id: "logs", label: "Logs" },
+  { id: "network", label: "Network" },
+  { id: "software", label: "Software" },
+  { id: "kernel", label: "Kernel" },
+];
+
+/** The controller itself: how it's doing (memory, load, disks, processes), its services, its
+ *  logs as they're written, its network and software. Read from the controller's system
+ *  manager with the Director's certificate, so it works on any controller openComposer can
+ *  connect to, no SSH needed. Changes (a service, the clock, a restart) are approved like any. */
+export function SystemPage({ shell }: { shell: Shell }) {
+  const [tab, setTab] = useState<Tab>("overview");
+  const key = shell.director?.id;
+  const overview = useLoad(() => api.systemOverview(), [key, shell.rev]);
+  const live = useLive(key);
+  // Disks, sockets, packages and the kernel log: one larger read, asked when a tab needs it.
+  const [info, setInfo] = useState<{ data?: SysInfo; error?: string; loading: boolean }>({ loading: false });
+  const loadInfo = useCallback(() => {
+    setInfo((s) => ({ ...s, loading: true }));
+    api.systemInfo().then((data) => setInfo({ data, loading: false }), (e) => setInfo((s) => ({ ...s, error: String(e), loading: false })));
+  }, []);
+  const needInfo = tab === "processes" || tab === "network" || tab === "software" || tab === "kernel";
+  useEffect(() => { setInfo({ loading: false }); }, [key]);
+  useEffect(() => {
+    if (needInfo && !info.data && !info.loading && !info.error) loadInfo();
+  }, [needInfo, info, loadInfo]);
+  const act = useSysAction(shell);
+
+  if (!overview.data) {
+    return overview.error
+      ? <div className="page"><div className="page-body"><Failure error={overview.error} retry={overview.reload} /></div></div>
+      : <Loading what="Asking the controller's system manager" />;
+  }
+  const o = overview.data;
+  const a = o.about;
+
+  return (
+    <div className="page sys">
+      <header className="sys-hero">
+        <div className="sys-hero-icon"><Server size={22} strokeWidth={1.6} /></div>
+        <div className="sys-hero-title">
+          <div className="sys-hero-name">
+            <b>{a.hostname || a.common_name || "Controller"}</b>
+            {a.model && <span className="sys-badge">{a.model}</span>}
+            {a.director_host && <span className="sys-badge accent">Runs Director</span>}
+          </div>
+          <div className="sys-hero-sub">
+            <span><HardDrive size={12} strokeWidth={1.8} />OS {a.system_version || "unknown"}</span>
+            {a.mac && <span className="mono">{a.mac}</span>}
+            {a.timezone && <span><Clock size={12} strokeWidth={1.8} />{a.date} {a.time} · {a.timezone}</span>}
+          </div>
+        </div>
+        <span className="grow" />
+        <div className="sys-hero-stats">
+          <Stat icon={<Activity size={13} strokeWidth={1.8} />} label="Load" value={live.now?.load ? live.now.load.one.toFixed(2) : "–"} />
+          <Stat icon={<Cpu size={13} strokeWidth={1.8} />} label="Memory" value={live.now ? `${Math.round((live.now.memory.used_kb / Math.max(1, live.now.memory.total_kb)) * 100)}%` : "–"} />
+          <Stat label="Processes" value={live.now ? String(live.now.processes.length) : String(o.processes)} />
+        </div>
+        <div className="sys-hero-acts">
+          <Tip text={live.paused ? "Resume live readings" : `Live: read every ${LIVE_EVERY_MS / 1000} s while this page is open`}>
+            <button className={cx("sys-live", live.paused && "paused", live.error && "bad")} onClick={() => live.setPaused(!live.paused)} aria-pressed={!live.paused}>
+              <i />{live.paused ? <><Play size={11} strokeWidth={2} />Paused</> : <><Pause size={11} strokeWidth={2} />Live</>}
+            </button>
+          </Tip>
+          <Tip text="Read everything again">
+            <button className="icon-btn" aria-label="Read everything again" onClick={() => { overview.reload(); live.refresh(); if (info.data) loadInfo(); }}>
+              {overview.loading ? <Spinner /> : <RefreshCw size={13} strokeWidth={1.8} />}
+            </button>
+          </Tip>
+          {shell.writable && (
+            <>
+              <button className="act small" onClick={() => void act({ action: "sync_time" }).then(() => overview.reload())}><Clock size={13} strokeWidth={1.8} />Sync clock</button>
+              <button className="act small danger" onClick={() => void act({ action: "reboot" }, {
+                title: "Restart the controller?",
+                description: "Everything on it stops for a few minutes: the project, music, remotes and touch screens. openComposer reconnects when it's back.",
+                label: "Restart",
+              })}><Power size={13} strokeWidth={1.8} />Restart</button>
+            </>
+          )}
+        </div>
+      </header>
+      <Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS} />
+      <div className={cx("sys-body", (tab === "logs" || tab === "kernel" || tab === "processes" || tab === "software") && "fill")}>
+        {tab === "overview" && <Overview o={o} live={live} shell={shell} onChanged={overview.reload} go={setTab} />}
+        {tab === "processes" && <Processes live={live} info={info.data} />}
+        {tab === "services" && <Services shell={shell} live={live} initial={o.services} />}
+        {tab === "logs" && <Logs shell={shell} />}
+        {needInfo && tab !== "processes" && !info.data && (info.error ? <Failure error={info.error} retry={loadInfo} /> : <Loading what="Reading the controller's details" />)}
+        {tab === "network" && info.data && <NetInfo info={info.data} about={a} />}
+        {tab === "software" && info.data && <Software info={info.data} />}
+        {tab === "kernel" && info.data && <Kernel text={info.data.kernel} />}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ icon, label, value }: { icon?: React.ReactNode; label: string; value: string }) {
+  return (
+    <div className="sys-stat">
+      <span className="sys-stat-label">{icon}{label}</span>
+      <b>{value}</b>
+    </div>
+  );
+}

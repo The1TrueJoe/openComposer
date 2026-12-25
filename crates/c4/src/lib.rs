@@ -24,6 +24,7 @@ pub mod scenes;
 pub mod sddp;
 pub mod sidecar;
 pub mod swap;
+pub mod sysinfo;
 pub mod sysman;
 // The c4soap protocol and its XML helpers come from the shared `control4-soap` crate.
 pub use control4_soap::{soap, xml};

@@ -3,6 +3,7 @@ import type {
   DirectorInfo, DriverDoc, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, AgentView, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers,
+  ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 
@@ -119,6 +120,22 @@ export const api = {
   zigbee: (query: ZigbeeQuery, server?: number) => action<unknown>("zigbee", { query, server }),
   /** Every Zigbee mesh, decoded, with the bound devices and a health verdict per node. */
   zigbeeOverview: (server?: number) => action<ZigbeeOverview>("zigbee_overview", { server }),
+
+  /** The controller itself, from its system manager (the System page). */
+  systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
+  systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
+  systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),
+  systemServices: () => action<{ services: SysService[] }>("controller_system", { part: "services" }),
+  systemInfo: () => action<SysInfo>("controller_system", { part: "system" }),
+  systemTimezones: () => action<{ timezones: string[] }>("controller_system", { part: "timezones" }),
+  systemLogs: () => action<SysLogs>("controller_system", { part: "logs" }),
+  systemAction: (change: SysmanAction, reason?: string) => action<Outcome>("controller_action", { change, reason: reason ?? null }),
+  systemNetTest: (host: string | null, port: number | null) => action<{ answer: string[] }>("controller_net_test", { host, port }),
+  /** Set a controller logger's level (one approved change). */
+  setLogLevel: (logger: string, level: string) => action<Outcome>("log_level", { logger, level }),
+  /** Follow a controller log file; lines arrive as `controller-log` events with this id. */
+  logStart: (file: string) => call<number>("controller_log_start", { director: null, file }),
+  logStop: (id: number) => call<void>("controller_log_stop", { id }),
   searchDrivers: (q: { text?: string; search_type?: string; rows?: number }) =>
     action<{ total: number; drivers: DriverDoc[] }>("search_drivers", { ...q, text: q.text ?? "" }),
   listBackups: () => action<{ backups: BackupInfo[] }>("list_backups"),

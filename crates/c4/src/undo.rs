@@ -393,6 +393,7 @@ fn inverse(
         Op::KeypadButton { keypad, .. } => skip(format!("a button change on “{}” (set it back in its keypad settings)", name(*keypad))),
         Op::StartOsUpdate { release, .. } => skip(format!("the OS update to {release}")),
         Op::SetLogLevel { logger, .. } => skip(format!("the {logger} log level")),
+        Op::ControllerAction { action } => skip(action.describe().to_lowercase()),
         Op::LoadProject { label, .. } => skip(format!("loading {label} (load the restore point instead)")),
     }
 }

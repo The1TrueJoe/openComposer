@@ -6,6 +6,14 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### System
+- A new System page shows how the controller itself is doing: memory, load and CPU with live charts, storage, the busiest processes, its network and who it's talking to, installed software and the kernel's messages.
+- See every process with its memory, CPU, user, state and command line, updated every few seconds.
+- See every service on the controller, whether it's running and whether it starts at boot, and start, stop, restart or turn it on or off at boot.
+- Follow any of the controller's log files live, with filtering, error and warning highlighting, pause and copy, and change log levels in the same place.
+- Ask the controller whether it can reach a host and port, sync its clock, change its time zone or restart it.
+- Assistants can read the controller's health with the new controller_system tool and ask for the same actions with controller_action (each one needs your approval). Live logs stay in the window.
+
 ## 0.3.13 — 2026-12-25
 
 ### Connecting

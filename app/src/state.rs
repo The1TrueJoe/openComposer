@@ -327,13 +327,13 @@ impl App {
     /// Where the controller's system manager is and how to reach it: the Director's own host,
     /// with the Director's identity, pinned to the certificate the live Director connection
     /// presented (the system manager presents the same one).
-    async fn sysman_target(&self, s: &Session) -> AppResult<(String, c4::Identity, Option<String>)> {
+    pub async fn sysman_target(&self, s: &Session) -> AppResult<(String, c4::Identity, Option<String>)> {
         let saved = self.resolve_director(Some(&s.id))?;
         let (host, port) = c4::soap::split_addr(&saved.host, 0);
         // A forwarded Director's port leads only to Director; the system manager isn't there.
         if port != 0 {
             return Err(AppError::Other(format!(
-                "{} is reached through a forwarded port ({}), so its system manager (port {}) can't be; log levels need the controller's own address",
+                "{} is reached through a forwarded port ({}), so its system manager (port {}) can't be; the System page and log levels need the controller's own address",
                 saved.name, saved.host, c4::sysman::PORT
             )));
         }
