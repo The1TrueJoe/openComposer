@@ -234,7 +234,11 @@ const MAX_SCALE = 1;
 
 /** One printed page of a chart: its part of the boxes and wires, laid out, and the scale it
  *  prints at (pt per chart unit). */
-export interface Sheet { title: string | null; boxes: Box[]; wires: Wire[]; placed: Placed; landscape: boolean; scale: number }
+export interface Sheet {
+  title: string | null; boxes: Box[]; wires: Wire[]; placed: Placed; landscape: boolean; scale: number;
+  /** On a room's page: the room's own devices, which need no room line (the others have one). */
+  home?: Set<number>;
+}
 
 /** Only the wires touching `ids`, and the boxes at their ends with just those wires' ports. */
 function slice(boxes: Box[], wires: Wire[], ids: Set<number>) {
@@ -261,12 +265,20 @@ export async function paginate(boxes: Box[], wires: Wire[], where?: Map<number, 
     floor: null,
     room: p.room && { id: p.room.id, name: many && p.floor && p.floor.id !== home ? `${p.room.name} (${p.floor.name})` : p.room.name },
   }]));
-  const sheet = async (title: string | null, part: { boxes: Box[]; wires: Wire[] }, home?: number | null): Promise<Sheet> => {
-    const placed = await layout(part.boxes, part.wires, rooms(home), 80);
+  const sheet = async (title: string | null, part: { boxes: Box[]; wires: Wire[] }, home?: number | null, own?: Set<number>): Promise<Sheet> => {
+    let boxes = part.boxes;
+    let group = rooms(home);
+    if (own) {
+      // A room's page has no frames, which would cost a column each: boxes from elsewhere say
+      // their room instead.
+      boxes = boxes.map((b) => ({ ...b, room: group?.get(b.id)?.room?.name ?? b.room }));
+      group = undefined;
+    }
+    const placed = await layout(boxes, part.wires, group, 80);
     const landscape = placed.width > placed.height;
     const page = landscape ? PAGE.landscape : PAGE.portrait;
     const scale = Math.min(page.w / Math.max(1, placed.width), page.h / Math.max(1, placed.height), MAX_SCALE);
-    return { title, ...part, placed, landscape, scale };
+    return { title, boxes, wires: part.wires, placed, landscape, scale, home: own };
   };
   const all = await sheet(null, { boxes, wires });
   if (!where || all.scale >= MIN_SCALE) return [all];
@@ -292,7 +304,7 @@ export async function paginate(boxes: Box[], wires: Wire[], where?: Map<number, 
       if (s.scale >= MIN_SCALE) { out.push(s); continue; }
     }
     for (const r of f.rooms.values()) {
-      out.push(await sheet(many ? `${r.name} (${f.name})` : r.name, slice(boxes, wires, r.ids), fid));
+      out.push(await sheet(many ? `${r.name} (${f.name})` : r.name, slice(boxes, wires, r.ids), fid, r.ids));
     }
   }
   return out;

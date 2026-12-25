@@ -89,7 +89,7 @@ pub fn connections(p: &Project, wiring: &Value) -> Report {
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     let mut t = Table::new("connections", "Inputs and outputs", &["Room", "Device", "Connection", "Direction", "Type", "Connected to"])
-        .widths(&[0, 19, 19, 9, 13, 40])
+        .widths(&[0, 18, 19, 9, 17, 37])
         .group_by(0)
         .empty("No device in this project declares a connection.");
     let wired = rows.iter().filter(|r| !r.1[5].is_empty()).count();

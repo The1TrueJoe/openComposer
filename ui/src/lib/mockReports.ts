@@ -36,7 +36,7 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
 
   if (kind === "connections") {
     const wiring = table("connections", "Inputs and outputs", ["Room", "Device", "Connection", "Direction", "Type", "Connected to"], "No device in this project declares a connection.", 0);
-    widths(wiring, [0, 19, 19, 9, 13, 40]);
+    widths(wiring, [0, 18, 19, 9, 17, 37]);
     for (const r of c.connections) {
       const here = room(r.device.id);
       const peers = r.connection.connected_to.map((x) => {

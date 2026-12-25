@@ -15,7 +15,7 @@ function fit(s: string, px: number, size: number): string {
 
 const tone = (cls: string) => `var(--conn-${classLook(cls).tone}, var(--paper-dim))`;
 
-export function FlowSvg({ boxes, wires, placed, label, scale }: { boxes: Box[]; wires: Wire[]; placed: Placed; label: string; scale?: number }) {
+export function FlowSvg({ boxes, wires, placed, label, scale, home }: { boxes: Box[]; wires: Wire[]; placed: Placed; label: string; scale?: number; home?: Set<number> }) {
   const tones = [...new Set(wires.map((w) => classLook(w.cls).tone))];
   // Unique per drawing: the screen copy and the print copy are both in the document, and a marker
   // inside a hidden copy doesn't draw.
@@ -56,8 +56,8 @@ export function FlowSvg({ boxes, wires, placed, label, scale }: { boxes: Box[]; 
       {boxes.map((b) => {
         const { x, y } = pos(b.id);
         const rows = Math.max(1, b.inputs.length, b.outputs.length);
-        // Inside a room's frame the room needn't be said again.
-        const room = placed.areas.length ? null : b.room;
+        // Inside a room's frame, or on its own room's page, the room needn't be said again.
+        const room = placed.areas.length || home?.has(b.id) ? null : b.room;
         return (
           <g key={b.id} className="flow-svg-box" transform={`translate(${x},${y})`}>
             <rect width={WIDTH} height={height(b)} rx={8} />
@@ -105,7 +105,7 @@ export function FlowSheets({ sheets, label }: { sheets: Sheet[]; label: string }
       {sheets.map((s, i) => (
         <figure key={i} className={cx("r-figure", s.landscape && "landscape")}>
           {s.title && <h3>{s.title}</h3>}
-          <FlowSvg boxes={s.boxes} wires={s.wires} placed={s.placed} scale={s.scale} label={s.title ? `${label}: ${s.title}` : label} />
+          <FlowSvg boxes={s.boxes} wires={s.wires} placed={s.placed} scale={s.scale} home={s.home} label={s.title ? `${label}: ${s.title}` : label} />
           <FlowLegend wires={s.wires} />
         </figure>
       ))}

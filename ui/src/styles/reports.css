@@ -113,6 +113,7 @@
   .report { font-size: 10pt; }
   .r-table-tools, .r-csv { display: none !important; }
   .r-watermark { position: fixed; right: 0; bottom: 0; opacity: .4; }
+  .report-print.page-marks .r-watermark { display: none !important; }
 
   .r-section { break-before: page; margin-top: 0; }
   .r-section.first, .r-notes { break-before: auto; margin-top: 24px; }
@@ -129,3 +130,6 @@
   .r-figure .flow-svg { width: var(--print-w, 100%); max-width: none; height: var(--print-h, auto); }
 }
 @page diagram { size: landscape; margin: 12mm 12mm 14mm; }
+/* openComposer's mark in every page's corner, landscape pages too. Chromium draws page margin
+   boxes; WebKit doesn't, so there the fixed .r-watermark stands in (see PrintCopy). */
+@page { @bottom-right { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='78' height='12' viewBox='0 0 78 12'%3E%3Cg fill='none' stroke='%231d1d1f' stroke-opacity='.45' stroke-width='1.2' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.9'/%3E%3Cpath d='M3.8 6h4.4M6 3.8v4.4'/%3E%3C/g%3E%3Ctext x='14' y='9.2' font-family='-apple-system, Helvetica Neue, Arial, sans-serif' font-size='8.5' fill='%231d1d1f' fill-opacity='.45'%3Eopen%3Ctspan font-weight='700'%3EComposer%3C/tspan%3E%3C/text%3E%3C/svg%3E"); vertical-align: middle; } }

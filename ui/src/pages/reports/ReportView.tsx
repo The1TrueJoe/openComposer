@@ -161,5 +161,7 @@ export function Watermark() {
 /** What the print dialog sees: a copy at the top of the document, outside the app's scrolling
  *  panes (which would cut it to one page), hidden on screen. See styles/reports.css. */
 export function PrintCopy({ children }: { children: ReactNode }) {
-  return createPortal(<div className="report-print paper-tones">{children}</div>, document.body);
+  // Chromium puts the corner mark in the page margin (styles/reports.css @page); others use the fixed one.
+  const marks = /Chrome\//.test(navigator.userAgent);
+  return createPortal(<div className={cx("report-print paper-tones", marks && "page-marks")}>{children}</div>, document.body);
 }
