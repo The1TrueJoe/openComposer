@@ -280,6 +280,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "network_status" => actions::network(app, self::args(a)?).await,
         "discover_sddp" => actions::discover_sddp(self::args(a)?).await,
         "detect_sidecar" => actions::detect_sidecar().await,
+        "check_reach" => actions::check_reach(app, self::args(a)?).await,
         "zigbee" => actions::zigbee(app, req(a)?).await,
         "zigbee_overview" => actions::zigbee_overview(app, self::args(a)?).await,
         "search_drivers" => actions::search_drivers(app, self::args(a)?).await,

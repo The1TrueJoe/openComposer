@@ -215,6 +215,15 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Verified: the probe reaches a real Director through a host:port loopback relay, and detection
   classification by unit test; untestable here — live detection of an actual 10.123 adapter (no
   Composer remote session was available).
+- Remote sites (`crates/c4/src/reach.rs`, `check_reach` tool): openComposer does not open Control4's
+  own remote-access relay. Control4's my.control4.com terms forbid reaching its services "by
+  means other than through the interface that is provided by Control4", and its dealer policies
+  treat remote-access use as computer access under 18 U.S.C. § 1030. A controller off this LAN is
+  reached through an open Composer session (sidecar) or the dealer's own path to the site (site
+  VPN, a WireGuard or Tailscale subnet route, an SSH or port forward); a Director at a
+  `host:port` and `web_api_addr` already work over any of these. `check_reach` reports which of
+  Director (5021), the web API (443) and sysmand (5810) answer over the path, with plain TCP
+  connects and no TLS. Verified by unit test (localhost listener) only; no real site path yet.
 - Transport parity: the SOAP side already matches a standard client (`category="composer"`,
   mutual TLS with legacy RSA keys, pinned self-signed cert, NUL-terminated XML — unchanged). For
   the HTTP side, the broker and driver-web-tab clients and `App::http` all send

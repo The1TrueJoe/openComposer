@@ -23,6 +23,7 @@ pub mod lua_output;
 pub mod model;
 pub mod ops;
 pub mod program;
+pub mod reach;
 pub mod registry;
 pub mod scenes;
 pub mod sddp;
