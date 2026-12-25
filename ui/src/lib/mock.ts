@@ -5,7 +5,7 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type { ConnectionRow, DriverDocs, LuaLine,
+import type { ConnectionRow, DriverDocs, LuaLine, ReportKind,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
@@ -15,6 +15,7 @@ import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
 import { agentCatalog, agentDriver, agentView, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
+import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -54,6 +55,7 @@ const config: Config = {
   appearance: storedAppearance() ?? structuredClone(DEFAULT_APPEARANCE),
   agent: { provider: "claude", claude_path: null, codex_path: null, model: null },
   updates: { auto_check: true },
+  reports: { dealer: "Northline Home Systems", contact: "(303) 555-0142 · service@northline.example", logo: null },
   driver_updates: { auto: false, every_hours: 24, last_run: null },
 };
 const update: UpdateStatus = {
@@ -273,6 +275,9 @@ const MENU_LABELS: [string, string][] = [
 ];
 /** `room:list:device` → hidden, once someone changes it. */
 const menuOverrides = new Map<string, boolean>();
+/** `room:list` → device ids in the order set by hand (none in the fixture: the backend refuses
+ *  a new order until it is captured, so this stays as Director would have it). */
+const menuOrders = new Map<string, number[]>();
 
 function navigatorOf(room: number): RoomNavigator {
   const r = item(room);
@@ -285,9 +290,11 @@ function navigatorOf(room: number): RoomNavigator {
         const home = roomOf(p.id);
         // Like Director's defaults: a room offers its own devices and hides everyone else's.
         const hidden = menuOverrides.get(`${room}:${list}:${p.id}`) ?? home?.id !== room;
-        return { id: p.id, name: p.name, kind: p.kind, driver: p.driver, room: home?.name ?? null, room_id: home?.id ?? null, hidden };
+        const order = menuOrders.get(`${room}:${list}`)?.indexOf(p.id) ?? -1;
+        return { id: p.id, name: p.name, kind: p.kind, driver: p.driver, room: home?.name ?? null, room_id: home?.id ?? null, hidden, order: order < 0 ? null : order };
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      // Hand-ordered first, the rest by name, as navigators list them.
+      .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name));
     return { list, label, entries };
   });
   return { room, name: r.name, hidden: false, stored: true, menus };
@@ -325,6 +332,9 @@ function wallpaperImage(path: string): string {
 }
 
 /** A painted dusk sky for the Living Room, so the preview shows a wallpaper; others have none. */
+const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 48"><rect x="2" y="6" width="36" height="36" rx="6" fill="#1f4e79"/>`
+  + `<path d="M11 32V16l9 9 9-9v16" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>`
+  + `<text x="48" y="31" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f4e79">NORTHLINE</text></svg>`;
 const WALLPAPER = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800">
 <defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b53"/><stop offset=".55" stop-color="#7e4a8c"/><stop offset="1" stop-color="#f29e6d"/></linearGradient></defs>
 <rect width="1280" height="800" fill="url(#s)"/><circle cx="930" cy="560" r="120" fill="#ffd9a0" opacity=".85"/>
@@ -469,6 +479,18 @@ function describe(op: Op): string {
       return `Copy ${one ? `“${one}”` : `${op.ids.length} lines`} into ${n(op.device)} programming`;
     }
     case "load_project": return `Replace the whole project with ${op.label}`;
+    case "set_room_menu_order": {
+      const label = MENU_LABELS.find(([k]) => k === op.list)?.[1] ?? op.list;
+      return `Reorder the ${label} menu of ${n(op.room)}: ${op.devices.slice(0, 3).map(n).join(", ")}${op.devices.length > 3 ? ", …" : ""}`;
+    }
+    case "refresh_navigators": return "Refresh every navigator (touch screens, remotes, on-screen menus and apps)";
+    case "add_button_menu": {
+      const k = op.menu.buttons.filter((b) => b.trim()).length;
+      return `Add Custom Buttons menu “${op.menu.name.trim()}” to ${op.menu.room == null ? "every room" : n(op.menu.room)} (${k} button${k === 1 ? "" : "s"})`;
+    }
+    case "modify_button_menu": return `Change Custom Buttons menu “${op.name.trim()}”${op.menu.name.trim() !== op.name.trim() ? `, now “${op.menu.name.trim()}”` : ""}`;
+    case "remove_button_menu": return `Remove Custom Buttons menu “${op.name.trim()}” from ${op.room == null ? "every room" : n(op.room)}`;
+    case "set_favorites": return `Set the favorites of ${n(op.room)}: ${op.favorites.length} (was ${op.before.length})`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
     case "remove_schedule_entry": return describeSchedule(op, item(op.agent).name);
@@ -1298,8 +1320,19 @@ function mockSwapPlan(old: number, next: number, overrides: SwapOverride[]): Swa
   };
 }
 
+/** Mirrors `Op::not_captured`: ops openComposer models but can't send until Composer's calls are seen. */
+const NOT_CAPTURED: Partial<Record<Op["op"], string>> = {
+  set_room_menu_order: "how Composer stores the order of a navigator menu",
+  add_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
+  modify_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
+  remove_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
+  set_favorites: "how Composer changes the navigators' favorites",
+};
+
 function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string, review = false): Promise<Outcome> {
   if (!ops.length) throw "no changes were given";
+  const uncaptured = ops.map((o) => NOT_CAPTURED[o.op]).find(Boolean);
+  if (uncaptured) throw `openComposer can't send this yet: ${uncaptured} hasn't been captured from Composer, so nothing was sent. Make this change in Composer for now.`;
   const d = config.directors.find((x) => x.id === config.active_director);
   if (!d) throw "no Director is set up — add one in Directors";
   if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to allow changes`;
@@ -1777,6 +1810,25 @@ async function act(name: string, a: Args): Promise<unknown> {
         + `<rect x="${w * .58}" y="${h * .38}" width="${w * .22}" height="${h * .22}" fill="#1b1e22"/><text x="12" y="22" fill="#fff" font-family="monospace" font-size="14">CAM 2  ${new Date().toLocaleString()}</text></svg>`;
       return { image: `data:image/svg+xml;base64,${btoa(svg)}`, width: w, height: h, bytes: svg.length, shown: "http://192.168.1.107:80/wps-cgi/jpg/image.cgi?camera=2&username=viewer&password=••••" };
     }
+    case "project_report": {
+      await sleep(350);
+      const lighting = [...project.items.values()].find((i) => /adv_lighting/.test(i.driver ?? ""));
+      const view = lighting ? agentView(lighting.id, lighting.driver, lighting.name, agentCtx) : null;
+      const r = mockReport(a.kind as ReportKind, {
+        project, roomOf, connections: connectionRows(null),
+        events: ((await act("get_programming", {})) as { events: ReportCtx["events"] }).events,
+        scenes: (view as unknown as { data?: { scenes?: ReportCtx["scenes"] } } | null)?.data?.scenes ?? [],
+        zigbee: zigbeeOverview(),
+        branding: { dealer: config.reports?.dealer || null, contact: config.reports?.contact || null, logo: config.reports?.logo ?? null },
+      });
+      if (a.format === "json") return { report: r };
+      if (a.format === "csv") {
+        const t = r.sections.flatMap((x) => x.blocks).find((b) => b.type === "table" && b.id === a.table);
+        if (!t || t.type !== "table") throw `the ${r.title.toLowerCase()} has no table ${String(a.table)}`;
+        return { table: t.id, title: t.title, rows: t.rows.length, path: a.path ?? null };
+      }
+      return { kind: r.kind, title: r.title, path: a.path ?? null };
+    }
     case "get_item":
       await sleep(120);
       return itemDetail(Number(a.id));
@@ -1911,6 +1963,53 @@ async function act(name: string, a: Args): Promise<unknown> {
       })).filter((m) => m.sources.length);
       return { room: nav.room, menus };
     }
+    case "copy_room_navigator": {
+      await sleep(120);
+      const from = navigatorOf(Number(a.room));
+      const lists = (a.lists as string[] | undefined) ?? [];
+      const rooms = [...new Set((a.rooms as number[]).flatMap((id) => item(id).kind === "room" ? [id] : subtree(id).filter((x) => item(x).kind === "room")))]
+        .filter((r) => r !== from.room);
+      if (!rooms.length) throw "give at least one other room to copy to";
+      const ops: Op[] = [];
+      for (const r of rooms) {
+        const to = navigatorOf(r);
+        for (const m of from.menus.filter((x) => !lists.length || lists.includes(x.list))) {
+          const dst = to.menus.find((x) => x.list === m.list)?.entries ?? [];
+          for (const d of dst) {
+            const src = m.entries.find((x) => x.id === d.id);
+            if (src && src.hidden !== d.hidden) ops.push({ op: "set_room_visibility", room: r, list: m.list, device: d.id, hidden: src.hidden });
+          }
+          const rank = (id: number) => { const i = m.entries.findIndex((x) => x.id === id); return i < 0 ? Infinity : i; };
+          const next = [...dst].sort((x, y) => rank(x.id) - rank(y.id)).map((x) => x.id);
+          if (a.order && next.some((id, i) => id !== dst[i].id)) ops.push({ op: "set_room_menu_order", room: r, list: m.list, devices: next });
+        }
+      }
+      if (!ops.length) return { status: "unchanged", message: `Those rooms' menus already match “${from.name}”.`, skipped: [] };
+      return { ...(await propose(ops, `Copy “${from.name}”'s navigator menus to ${rooms.length} room${rooms.length === 1 ? "" : "s"}`, "You (openComposer)")), skipped: [] };
+    }
+    case "refresh_navigators":
+      return propose([{ op: "refresh_navigators" }], null, "You (openComposer)");
+    case "favorites": {
+      await sleep(140);
+      // As the controller lists them: per room, a device, a menu or wake up.
+      const raw = [
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e01", path: "/v1/rooms/10/items/21", menu: "watch", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e02", path: "/v1/rooms/10/items/25", menu: "watch", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e03", path: "/v1/rooms/10/listen", menu: "listen", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e04", path: "/v1/rooms/11/items/31", locationId: 11 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e05", path: "/v1/rooms/13/wakeup", locationId: 13 },
+      ];
+      const words: Record<string, string> = { wakeup: "Wake up", goodnight: "Good night", scenes: "Lighting scene" };
+      const favorites = raw.filter((f) => a.room == null || f.locationId === Number(a.room)).map((f) => {
+        const m = /\/items\/(\d+)$/.exec(f.path), pin = m ? Number(m[1]) : null, last = f.path.split("/").pop()!;
+        const name = pin != null ? item(pin).name : words[last] ?? last.charAt(0).toUpperCase() + last.slice(1);
+        return { id: f.id, room: f.locationId, path: f.path, ...(f.menu ? { menu: f.menu } : {}), name, room_name: item(f.locationId).name, item: pin };
+      });
+      return { favorites };
+    }
+    case "custom_buttons":
+      await sleep(120);
+      return { agent: null, menus: [], readable: false, stored: null, limits: { menus: 4, buttons: 6 } };
     case "room_wallpaper": {
       await sleep(260);
       const id = Number(a.id), current = roomWallpapers.get(id) ?? null;
@@ -2308,6 +2407,14 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     }
     case "set_auto_update":
       config.updates.auto_check = !!a.enabled;
+      emit("config", config);
+      return null;
+    case "set_report_branding":
+      config.reports = {
+        dealer: String(a.dealer ?? "").trim(), contact: String(a.contact ?? "").trim(),
+        // No file to read in the browser: a plain mark stands in for the chosen image.
+        logo: a.clearLogo ? null : a.logoPath ? `data:image/svg+xml;utf8,${encodeURIComponent(LOGO)}` : config.reports?.logo ?? null,
+      };
       emit("config", config);
       return null;
     case "set_driver_auto_update":

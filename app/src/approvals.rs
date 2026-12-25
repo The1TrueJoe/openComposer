@@ -374,6 +374,11 @@ async fn propose_with(
     if ops.is_empty() {
         return Err(AppError::Other("no changes were given".into()));
     }
+    if let Some(what) = ops.iter().find_map(Op::not_captured) {
+        return Err(AppError::Other(format!(
+            "openComposer can't send this yet: {what} hasn't been captured from Composer, so nothing was sent. Make this change in Composer for now."
+        )));
+    }
     let saved = app.resolve_director(director)?;
     app.ensure_writable(&saved)?;
     let session = app.session(Some(&saved.id)).await?;
@@ -951,6 +956,14 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                     Ok(()) => Ok(Applied { created: vec![], notes: vec![format!("deleted wallpaper {name}")] }),
                     Err(e) => Err(format!("{name} couldn't be deleted, nothing changed: {e}")),
                 },
+                Err(e) => Err(e.to_string()),
+            },
+            Op::RefreshNavigators => match app.broker(session).await {
+                Ok(b) => b
+                    .refresh_navigators()
+                    .await
+                    .map(|_| Applied { created: vec![], notes: vec!["asked every navigator to load its configuration again".into()] })
+                    .map_err(|e| e.to_string()),
                 Err(e) => Err(e.to_string()),
             },
             // Updates for one agent in a row upload one by one, then go to the agent as one call,

@@ -37,6 +37,9 @@
   --add-strong: #12703a; --del-strong: #b4232c; --add-text: #1a6b3c; --del-text: #9e2a2f;
   --add-mark-text: #0b4f28; --del-mark-text: #7d1419; --add-fill: #eaf6ee; --del-fill: #fcecec;
   --syn-key: #1e55c4; --syn-str: #1a7a43; --syn-num: #a65800; --syn-bool: #7b3fc4;
+  /* reports: a sheet of paper in either theme, and what prints */
+  --paper: #ffffff; --paper-ink: #1a1d23; --paper-dim: #5b6270; --paper-rule: #d7dae0; --paper-band: #f3f4f6;
+  --paper-desk: color-mix(in srgb, var(--ink) 6%, var(--bg));
 }
 
 /* ---- dark ---- the original palette, value for value. */

@@ -252,7 +252,7 @@ pub struct ImportDriverArgs {
 
 #[derive(Debug, Default, Deserialize, JsonSchema, serde::Serialize)]
 pub struct UiShowArgs {
-    /// design, network, system, programming, agent, backups, activity or settings.
+    /// design, network, system, programming, agent, backups, reports, activity or settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// Select this item in the project tree (opens Design).
@@ -513,7 +513,13 @@ pub async fn zigbee(app: &Arc<App>, a: ZigbeeArgs) -> AppResult<Value> {
 pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
-    let servers = match a.server {
+    let overview = zigbee_overview_of(&s, &snap.project, a.server).await;
+    Ok(serde_json::to_value(overview).map_err(|e| AppError::Other(e.to_string()))?)
+}
+
+/// The meshes of every Zigbee server (or just `server`), with the project's devices named.
+pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: Option<u32>) -> c4::zigbee_status::Overview {
+    let servers = match server {
         Some(id) => vec![id],
         None => s.director.zigbee_servers().await,
     };
@@ -524,7 +530,7 @@ pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult
     for id in servers {
         meshes.push(s.director.zigbee_mesh(id, now).await);
     }
-    Ok(serde_json::to_value(c4::zigbee_status::overview(meshes, &snap.project)).map_err(|e| AppError::Other(e.to_string()))?)
+    c4::zigbee_status::overview(meshes, p)
 }
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {
@@ -2377,7 +2383,8 @@ pub async fn media_sources(app: &Arc<App>, a: MediaArgs) -> AppResult<Value> {
 }
 
 /// What a room's navigators show and hide, menu by menu (Watch, Listen, Lights, Comfort,
-/// Security, Cameras…), from the project. Change one with the `set_room_visibility` op.
+/// Security, Cameras…), from the project, each menu in the order navigators list it. Change one
+/// with the `set_room_visibility` op; `copy_room_navigator` copies a room's menus to others.
 pub async fn room_navigator(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
@@ -2578,15 +2585,6 @@ pub async fn room_live_menus(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let b = app.broker(&s).await?;
     let ui = b.ui_configuration().await.map_err(|e| AppError::Other(e.to_string()))?;
     Ok(json!({ "room": a.id, "menus": c4_webapi::room_menus(&ui, a.id) }))
-}
-
-/// Saved favorites from the controller (a user's pinned stations/menus — e.g. TuneIn favorites).
-/// Each has a `path` that is a menu or a `/rooms/:r/items/:i` pin. Read-only.
-pub async fn favorites(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
-    let s = app.session(a.director.as_deref()).await?;
-    let b = app.broker(&s).await?;
-    let favs = b.favorites().await.map_err(|e| AppError::Other(e.to_string()))?;
-    Ok(json!({ "favorites": favs }))
 }
 
 /// A room's live state over the REST API — now-playing and the selected source (the variable

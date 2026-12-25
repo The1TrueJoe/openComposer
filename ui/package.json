@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "check": "tsc -b && node --experimental-strip-types src/lib/diff.check.ts && node --experimental-strip-types src/lib/theme.check.ts"
+    "check": "tsc -b && node --experimental-strip-types src/lib/diff.check.ts && npm test",
+    "test": "node --experimental-strip-types src/lib/flow.check.ts && node --experimental-strip-types src/lib/theme.check.ts"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "1.2.1",

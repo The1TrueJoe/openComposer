@@ -6,6 +6,18 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Reports
+- A new Reports page with four reports, each laid out for paper: Connections (every device's inputs and outputs and what each is wired to, by room, with network addresses), Programming (every programmed event with its script), Lighting (loads, keypad buttons with their names and LED colours, scenes) and System (controllers, OS version, devices and drivers with versions, Zigbee and agents).
+- The Connections report opens with a flowchart of the whole house: every device wired by video, audio or control, in its room, coloured by connector. Each diagram prints on a page of its own, landscape when it is wide, and a house too big for one page gets an overview page of the whole house followed by a page per floor or per room, large enough to read.
+- Print any report or save it as PDF. Each section starts on a new page, table headings repeat on every page, rows never split across pages, and you can start each room on its own page.
+- Export any table as CSV, including the keycap engraving list from the Lighting report for ordering engraved buttons, or save a whole report as Markdown.
+- Put your company name, a contact line and your logo at the top of every report. Printed pages carry a small openComposer mark in a corner.
+- Assistants can produce the same reports with the new `project_report` tool, as Markdown or CSV.
+
+### Design
+- The Connections graph's whole-project view groups devices into their rooms, and floors when there is more than one.
+- Print the Connections graph or save it as PDF from its toolbar.
+
 ### Agents
 - A new Macros tab lists the project's macros: add and remove them, run one now, and open a macro's steps in Programming. Programming can run a macro too.
 - Advanced Lighting scenes have settings: keypad LED colours while active and inactive, hold rates, the toggle scene and scene tracking. Each light in a scene can flash, ignore the ramp and set its tracking.
@@ -20,6 +32,14 @@ What changed in each openComposer release. Every release gets a section here bef
 - A new Bypass access mode applies every change without an approval, including undo, driver swaps and scene imports, for unattended automation. Every tool call and change is logged.
 - Settings > Automation server exports the certificate and key for the server.
 - Assistants can check which of a controller's services answer over a VPN, tunnel or port forward to its site (Director, the web API and the system manager) before connecting, and get told what won't work if a port isn't forwarded.
+
+### Navigators
+- Apply a room's menus to other rooms: pick the menus and the rooms (or whole floors), and every device both rooms list is shown or hidden there as it is in this room, in one approval.
+- Refresh navigators from a room's Navigator tab, so touch screens, remotes, on-screen menus and apps pick up changes at once.
+- See the order each menu lists its devices in, and arrange it. openComposer can't save a new order yet, so make that change in Composer for now.
+- See each room's favorites (devices, menus, wake up and good night, lighting scenes) in order, and arrange, add and remove them. Saving them is not possible yet either.
+- Custom buttons: see whether the project has the Custom Buttons agent and draft a menu of up to six buttons for a room or every room. Adding, changing and removing menus waits on the same capture.
+- Assistants get copy_room_navigator, refresh_navigators and custom_buttons, and favorites now lists each favorite's name, room and device.
 
 ### Backups
 - Backups are now full backups: besides the project and driver files they hold the media database, the identity database, the controller's images (cover art) and announcement sounds, and your custom wallpapers. The databases and images are copied over SSH, so they need openComposer's key from taking over the controller (or, on OS 4.1 and older, the controller's own root login). The backup list shows what each one holds, and a backup that left something out says why.

@@ -43,6 +43,56 @@ export interface Config {
   updates: { auto_check: boolean; skipped?: string | null };
   /** Scheduled driver updates (app/src/driver_updates.rs); off by default. */
   driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
+  /** The header on reports (absent in configs from before reports). */
+  reports?: ReportBranding;
+}
+
+// ---- reports (app/src/reports) --------------------------------------------------------------
+
+export interface ReportBranding {
+  dealer: string;
+  contact: string;
+  /** A data: URL. */
+  logo: string | null;
+}
+
+export type ReportKind = "connections" | "programming" | "lighting" | "system";
+
+export interface ReportFact { label: string; value: string }
+
+export interface ReportTable {
+  id: string;
+  title: string;
+  /** `width`: a share of the table's width, relative to the other columns. */
+  columns: { name: string; color?: boolean; width?: number }[];
+  rows: string[][];
+  /** Rows sharing this column's value are shown under it as a heading. */
+  group_by?: number;
+  empty: string;
+}
+
+export interface ReportScript {
+  title: string;
+  subtitle?: string;
+  lines: { depth: number; text: string; enabled: boolean }[];
+}
+
+export type ReportBlock =
+  | ({ type: "table" } & ReportTable)
+  | ({ type: "script" } & ReportScript)
+  | { type: "facts"; facts: ReportFact[] };
+
+export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[] }
+
+export interface Report {
+  kind: ReportKind;
+  title: string;
+  subject: string;
+  generated: string;
+  branding: { dealer: string | null; contact: string | null; logo: string | null };
+  facts: ReportFact[];
+  sections: ReportSection[];
+  notes: string[];
 }
 
 // ---- self-update (app/src/updates.rs) -------------------------------------------------------
@@ -938,6 +988,16 @@ export type Op =
   | { op: "set_property"; device: number; name: string; value: string }
   /** Show or hide a device in one of a room's navigator menus (`list` as stored, or "ALL"). */
   | { op: "set_room_visibility"; room: number; list: string; device: number; hidden: boolean }
+  /** Put a room's menu in this order: every device it lists, first shown first. Refused until captured. */
+  | { op: "set_room_menu_order"; room: number; list: string; devices: number[] }
+  /** Have every navigator load its configuration again (Composer's File > Refresh Navigators). */
+  | { op: "refresh_navigators" }
+  /** Custom Buttons menus on the Custom Buttons agent. Refused until captured. */
+  | { op: "add_button_menu"; agent: number; menu: ButtonMenu }
+  | { op: "modify_button_menu"; agent: number; room: number | null; name: string; menu: ButtonMenu }
+  | { op: "remove_button_menu"; agent: number; room: number | null; name: string }
+  /** Replace a room's favorites, in order (`before` as read, for undo). Refused until captured. */
+  | { op: "set_favorites"; room: number; favorites: FavoriteRef[]; before: FavoriteRef[] }
   | { op: "add_wallpaper"; name: string }
   | { op: "remove_wallpaper"; name: string }
   | { op: "set_room_wallpaper"; room: number; agent: number; wallpaper: string | null; before?: string | null }
@@ -1476,6 +1536,8 @@ export interface NavigatorEntry {
   room: string | null;
   room_id: number | null;
   hidden: boolean;
+  /** Its place in the menu when set by hand; null when never ordered. */
+  order: number | null;
 }
 
 export interface NavigatorMenu {
@@ -1507,6 +1569,28 @@ export interface RoomNavigator {
   stored: boolean;
   menus: NavigatorMenu[];
 }
+
+/** One of a room's favorites as the controller keeps it and an op carries it
+ *  (crates/c4/src/navigator.rs `Favorite`). `id` is empty for one not stored yet. */
+export interface FavoriteRef { id: string; room: number; path: string; menu?: string | null }
+/** A favorite as `favorites` reads it: a name (the device's, or what it opens), its room's name and the device a pin opens. */
+export interface Favorite extends FavoriteRef { name: string; room_name: string; item: number | null }
+export interface Favorites { favorites: Favorite[] }
+
+/** A Custom Buttons menu: a named screen of up to six buttons, in one room or every room (`room: null`). */
+export interface ButtonMenu { room: number | null; name: string; buttons: string[] }
+/** The Custom Buttons agent (`custom_buttons`). Its stored menus aren't read yet (`readable: false`). */
+export interface CustomButtons {
+  agent: { id: number; name: string } | null;
+  menus: ButtonMenu[];
+  readable: boolean;
+  /** The agent's stored data as Director keeps it. */
+  stored: string | null;
+  limits: { menus: number; buttons: number };
+}
+
+/** What `copy_room_navigator` answers: an outcome, plus rooms with no stored menus to copy onto. */
+export type CopyOutcome = Outcome & { skipped?: { id: number; name: string }[] };
 
 // ---- the controller itself (crates/c4/src/sysinfo.rs, app/src/system.rs) ------------------------
 
