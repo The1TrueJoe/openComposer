@@ -6,8 +6,8 @@
  *  Directors can be read, not changed.
  *
  *  Lines inside a new If go in once Director has given it an id, so an If and its contents are
- *  two approvals. A line is changed in place (`edit_code`), copied and pasted into any event
- *  (`copy_code`), and an If or While can take more tests joined with AND/OR (`add_condition_term`). */
+ *  two approvals. A line is changed in place (`edit_code`), and lines are copied and pasted
+ *  into any event (`copy_code`). */
 
 import { ArrowLeft, ClipboardPaste, Copy, Info, Lock, Search, Trash2, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -23,8 +23,8 @@ import type { ProgramFocus, Shell } from "../../lib/shell";
 import { cx, plural, useLoad } from "../../lib/ui";
 import { ProjectTree } from "../design/ProjectTree";
 import { Actions } from "./Actions";
-import { displayFor, editDraft, editProblem, elseSlot, isBlock, nestedUnder, nodeIndex, roleOf, slotFrom, slotProblem, slotWhere, withName, type Place, type Slot } from "./code";
-import { draftLabel, LineDialog, ready, type Draft, type LineInit, type LineSpec, type TermSpec } from "./Lines";
+import { displayFor, editDraft, editProblem, elseSlot, nestedUnder, nodeIndex, roleOf, slotFrom, slotProblem, slotWhere, withName, type Place, type Slot } from "./code";
+import { draftLabel, LineDialog, ready, type Draft, type LineInit, type LineSpec } from "./Lines";
 import { ParamsDialog } from "./Params";
 import { Script } from "./Script";
 
@@ -62,7 +62,7 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
   // A command's parameters, or another line's values, being asked for: to add a line at `slot`,
   // or with `edit`, to change that line in place.
   const [asking, setAsking] = useState<{ a: Available; slot: Slot; edit?: CodeLineView; initial?: CommandParam[] } | null>(null);
-  const [askingLine, setAskingLine] = useState<{ d: Draft; slot: Slot; edit?: CodeLineView; init?: LineInit; joinTo?: CodeLineView | null } | null>(null);
+  const [askingLine, setAskingLine] = useState<{ d: Draft; slot: Slot; edit?: CodeLineView; init?: LineInit } | null>(null);
   // Why the last thing picked couldn't go where it was meant to.
   const [note, setNote] = useState<string | null>(null);
   const [clip, setClip] = useState<Clip | null>(memory.clip);
@@ -131,13 +131,8 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
     const o = await shell.propose([{ op: "edit_code", device: ev.owner, event: ev.event, id: l.id, line: spec }], `Change “${l.text}” in ${ownerName} › ${opened.name}`);
     if (o?.status === "applied") setNote(null);
   };
-  const commitTerm = async (t: TermSpec, onto: CodeLineView) => {
-    if (!ev || !opened) return;
-    await shell.propose([{ ...t, device: ev.owner, event: ev.event }], `Join a test onto “${onto.text}” with ${t.joiner.toUpperCase()} in ${ownerName} › ${opened.name}`);
-  };
-  /** The dialog's answer: an edit, a test joined onto an If, or a new line at `s`. */
-  const answered = (x: { d: Draft; slot: Slot; edit?: CodeLineView; joinTo?: CodeLineView | null }, spec: LineSpec | TermSpec) => {
-    if (spec.op === "add_condition_term") { if (x.joinTo) void commitTerm(spec, x.joinTo); return; }
+  /** The dialog's answer: an edit, or a new line at `s`. */
+  const answered = (x: { d: Draft; slot: Slot; edit?: CodeLineView }, spec: LineSpec) => {
     if (x.edit && spec.op !== "add_else") void commitEdit(x.edit, spec as EditedLine);
     else void commitLine(spec, x.slot, draftLabel(x.d));
   };
@@ -175,12 +170,9 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
       else void commit(d.a, [], s);
       return;
     }
-    // With an If or While picked, a test can be joined onto it (AND/OR): always ask.
-    const sel = lines.find((l) => l.id === line);
-    const joinTo = (d.kind === "test" || d.kind === "var-test") && sel && isBlock(sel) && roleOf(sel) !== "else" ? sel : null;
     const spec = ready(d);
-    if (spec && !joinTo) void commitLine(spec, s, draftLabel(d));
-    else setAskingLine({ d, slot: s, joinTo });
+    if (spec) void commitLine(spec, s, draftLabel(d));
+    else setAskingLine({ d, slot: s });
   };
   const remove = async (i: number) => {
     const l = lines[i];
@@ -219,7 +211,7 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
     let k = i;
     // An Else goes with its If: copy the If (the line above it at its depth).
     if (roleOf(lines[k]) === "else") { k--; while (k > 0 && lines[k].depth > lines[i].depth) k--; }
-    if (roleOf(lines[k]) === "operator") { setNote("That's part of a compound condition: copy the If or While it belongs to."); return; }
+    if (roleOf(lines[k]) === "operator") { setNote("That's an AND/OR part of a test; copy or change it in Composer."); return; }
     const n = nestedUnder(lines, k);
     setClip({ from: ev, ids: [lines[k].id], label: n ? `“${lines[k].text}” and ${plural(n, "line")} under it` : `“${lines[k].text}”` });
     setNote(null);
@@ -340,7 +332,7 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
                       if (x?.edit) void commitEdit(x.edit, { op: "add_code", target: x.a.target, command: x.a.def.name, params, display: displayFor(x.a.def, params) });
                       else if (x) void commit(x.a, params, x.slot);
                     }} />
-      <LineDialog ask={askingLine?.d ?? null} initial={askingLine?.init} verb={askingLine?.edit ? "Save" : "Add"} joinTo={askingLine?.joinTo}
+      <LineDialog ask={askingLine?.d ?? null} initial={askingLine?.init} verb={askingLine?.edit ? "Save" : "Add"}
                   where={ev && opened && askingLine ? `${ownerName} › ${opened.name}, ${askingLine.edit ? `“${askingLine.edit.text}”` : slotWhere(lines, askingLine.slot)}` : where}
                   onCancel={() => setAskingLine(null)}
                   onAdd={(spec) => { const x = askingLine; setAskingLine(null); if (x) answered(x, spec); }} />

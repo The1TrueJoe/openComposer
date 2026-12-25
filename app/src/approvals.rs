@@ -626,7 +626,6 @@ fn code_event(op: &Op) -> Option<(&u32, &u32)> {
         | Op::AddControl { device, event, .. }
         | Op::AddVariableCommand { device, event, .. }
         | Op::EditCode { device, event, .. }
-        | Op::AddConditionTerm { device, event, .. }
         | Op::CopyCode { device, event, .. } => Some((device, event)),
         _ => None,
     }
@@ -693,8 +692,7 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
         let (Op::RemoveCode { device, event, id }
         | Op::MoveCode { device, event, id, .. }
         | Op::SetCodeEnabled { device, event, id, .. }
-        | Op::EditCode { device, event, id, .. }
-        | Op::AddConditionTerm { device, event, id, .. }) = op
+        | Op::EditCode { device, event, id, .. }) = op
         else {
             continue;
         };

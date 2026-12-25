@@ -209,7 +209,7 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Change the project. Give an ordered list of ops (add_device, add_room, add_location (site/building/floor), remove_item, rename_item, \
-        move_item, add_connection, remove_connection, add_network_binding, remove_network_binding, set_property, run_action, add_code, remove_code, add_conditional, add_else, add_control, add_variable_command, move_code, set_code_enabled, edit_code, copy_code, add_condition_term, \
+        move_item, add_connection, remove_connection, add_network_binding, remove_network_binding, set_property, run_action, add_code, remove_code, add_conditional, add_else, add_control, add_variable_command, move_code, set_code_enabled, edit_code, copy_code, \
         add_schedule_entry, modify_schedule_entry, remove_schedule_entry, add_variable {name, type: boolean|color|device|float|number|string, value?} \
         (a project variable; its new id comes back in created_item_ids), remove_variable {id} (refused while programming uses it), and for other built-in agents (ids and current settings from agent_view): \
         add_lighting_scene, rename_lighting_scene, remove_lighting_scene, set_scene_light, remove_scene_light, add_announcement, modify_announcement, \
@@ -229,9 +229,8 @@ impl OpenComposerMcp {
         to that place, in this or another device's event, in one change: copy and paste. \
         edit_code {device, event, id, line} changes a line in place: `line` is what it becomes, as an add op without device/event/parent/before \
         ({op: add_code, target, command, params, display} | {op: add_conditional, loop, condition} | {op: add_control, control} | {op: add_variable_command, variable, action}); \
-        an If or While stays one and keeps what's inside it and its Else, a disabled line stays disabled, and the line gets a new id (Composer does the same). \
-        add_condition_term {device, event, id, joiner: and|or, condition} joins another test onto If/While `id` (a compound condition; experimental: \
-        check the result in get_programming). The user sees a \
+        an If or While stays one and keeps what's inside it and its Else, a disabled line stays disabled, and the line gets a new id. \
+        Lines of kind 6 are AND/OR parts of the If or While above them: they and the lines they belong to can't be edited, copied or moved here yet. The user sees a \
         project diff and approves or declines; this call waits for that and returns what happened, including new item ids.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn propose_changes(&self, Parameters(a): Parameters<ProposeArgs>) -> Result<CallToolResult, McpError> {

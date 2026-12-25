@@ -7,7 +7,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { api, type CodeLineView, type CommandParam, type Condition, type Control, type Logic, type Op, type VarAction, type VariableRow, type VarRef } from "../../api";
+import { api, type CommandParam, type Condition, type Control, type Logic, type Op, type VarAction, type VariableRow, type VarRef } from "../../api";
 import { Select } from "../../components/controls";
 import { initialValue, paramProblem, type Available } from "../../lib/control";
 import { useLoad } from "../../lib/ui";
@@ -30,9 +30,6 @@ type Placed = "device" | "event" | "parent" | "before";
 type Adding = Extract<Op, { op: "add_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" }>;
 /** An add op without its place: what a draft becomes once its values are known. */
 export type LineSpec = Adding extends infer O ? (O extends Adding ? Omit<O, Placed> : never) : never;
-
-/** AND/OR and another test, joined onto an existing If or While (a compound condition). */
-export type TermSpec = { op: "add_condition_term"; id: number; joiner: "and" | "or"; condition: Condition };
 
 /** A line's current values, to start an edit from (read back by the backend). */
 export interface LineInit {
@@ -70,16 +67,14 @@ export function draftLabel(d: Draft): string {
 
 /** Asking for a line's values. `ask` is a draft that `ready` can't make on its own (a command
  *  with parameters goes to ParamsDialog instead). */
-export function LineDialog({ ask, where, onCancel, onAdd, initial, verb = "Add", joinTo }: {
+export function LineDialog({ ask, where, onCancel, onAdd, initial, verb = "Add" }: {
   ask: Draft | null;
   where: string;
   onCancel: () => void;
-  onAdd: (spec: LineSpec | TermSpec) => void;
+  onAdd: (spec: LineSpec) => void;
   /** Editing: the line's current values. */
   initial?: LineInit;
   verb?: "Add" | "Save";
-  /** An If or While a new test can be joined onto with AND/OR instead of going in as a line. */
-  joinTo?: CodeLineView | null;
 }) {
   const key = ask ? `${ask.kind}:${"t" in ask ? `${ask.t.target}:${ask.t.def.name}` : "v" in ask ? `${ask.v.device}:${ask.v.id}` : ""}` : "";
   return (
@@ -87,7 +82,7 @@ export function LineDialog({ ask, where, onCancel, onAdd, initial, verb = "Add",
       <Dialog.Portal>
         <Dialog.Overlay className="dlg-overlay" />
         <Dialog.Content className="dlg prog-params">
-          {ask && <Form key={key} d={ask} where={where} onCancel={onCancel} onAdd={onAdd} init={initial ?? {}} verb={verb} joinTo={joinTo ?? null} />}
+          {ask && <Form key={key} d={ask} where={where} onCancel={onCancel} onAdd={onAdd} init={initial ?? {}} verb={verb} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -98,7 +93,7 @@ const ALL: Logic[] = ["equal", "not_equal", "less_than", "less_than_or_equal", "
 const numeric = (t: number) => t === 2 || t === 3;
 const logicOptions = (ls: Logic[]) => ls.map((l) => ({ value: l, label: `${LOGIC_SYMBOL[l]}  ${LOGIC_WORDS[l].toLowerCase()}` }));
 
-type FormProps = { where: string; onCancel: () => void; onAdd: (spec: LineSpec | TermSpec) => void; init: LineInit; verb: "Add" | "Save"; joinTo: CodeLineView | null };
+type FormProps = { where: string; onCancel: () => void; onAdd: (spec: LineSpec) => void; init: LineInit; verb: "Add" | "Save" };
 
 /** One form per kind of draft, so each keeps its own state (the dialog is keyed by draft). */
 function Form({ d, ...rest }: FormProps & { d: Draft }) {
@@ -118,44 +113,22 @@ const VarSetForm = ({ v, ...rest }: FormProps & { v: VariableRow }) => <Frame bu
 const DelayForm = (rest: FormProps) => <Frame built={useDelay(rest.init.control)} {...rest} />;
 const CommentForm = (rest: FormProps) => <Frame built={useComment(rest.init.control)} {...rest} />;
 
-type Join = "line" | "and" | "or";
-
-function Frame({ built, where, onCancel, onAdd, verb, joinTo }: FormProps & { built: Built }) {
-  // A test can join the If/While picked in the script instead of going in as its own line.
-  const cond = built.spec?.op === "add_conditional" ? built.spec.condition : null;
-  const canJoin = !!joinTo && verb === "Add" && !!cond;
-  const [join, setJoin] = useState<Join>("line");
-  const joined = canJoin && join !== "line";
+function Frame({ built, where, onCancel, onAdd, verb }: FormProps & { built: Built }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (built.problem || !built.spec) return;
-    if (joined && cond && joinTo) onAdd({ op: "add_condition_term", id: joinTo.id, joiner: join as "and" | "or", condition: cond });
-    else onAdd(built.spec);
+    if (!built.problem && built.spec) onAdd(built.spec);
   };
-  const preview = joined ? `${join.toUpperCase()} ${built.preview.replace(/^(If|While) /, "")}` : built.preview;
   return (
     <form onSubmit={submit}>
       <Dialog.Title className="dlg-title">{built.title}</Dialog.Title>
-      <Dialog.Description className="dlg-desc">
-        {joined ? <>Joined onto “{joinTo?.text}”.</> : <>{verb === "Save" ? "In" : "To"} {where}.</>} You'll see the change before anything is sent to the Director.
-      </Dialog.Description>
-      <div className="pp-fields">
-        {canJoin && (
-          <div className="pp-field">
-            <span className="pp-name"><span className="mono">JOIN</span><span className="dim small">compound test</span></span>
-            <Select value={join} onValueChange={setJoin} label="Join"
-                    options={[{ value: "line", label: "A new line" }, { value: "and", label: `AND with “${joinTo!.text}”` }, { value: "or", label: `OR with “${joinTo!.text}”` }]} />
-          </div>
-        )}
-        {built.fields}
-      </div>
-      <div className="pp-preview"><span>{preview}</span></div>
-      {joined && <p className="dim small">Compound conditions are new in openComposer: check the line in Composer after the first one you add.</p>}
+      <Dialog.Description className="dlg-desc">{verb === "Save" ? "In" : "To"} {where}. You'll see the change before anything is sent to the Director.</Dialog.Description>
+      <div className="pp-fields">{built.fields}</div>
+      <div className="pp-preview"><span>{built.preview}</span></div>
       <div className="dlg-row">
         <span className="pp-why err small">{built.problem ?? ""}</span>
         <button type="button" className="act" onClick={onCancel}>Cancel</button>
         <button type="submit" className="act primary" disabled={!!built.problem}>
-          {verb === "Save" ? "Save" : <><Plus size={13} strokeWidth={2} />{joined ? "Add to the test" : "Add line"}</>}
+          {verb === "Save" ? "Save" : <><Plus size={13} strokeWidth={2} />Add line</>}
         </button>
       </div>
     </form>

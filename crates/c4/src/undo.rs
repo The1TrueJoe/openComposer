@@ -173,7 +173,6 @@ fn inverse(
         | Op::AddElse { device, event, .. }
         | Op::AddControl { device, event, .. }
         | Op::AddVariableCommand { device, event, .. }
-        | Op::AddConditionTerm { device, event, .. }
         | Op::CopyCode { device, event, .. } => {
             if gone(*device) || !code_events.insert((*device, *event)) {
                 return;
@@ -463,7 +462,6 @@ fn adds_lines(op: &Op) -> bool {
             | Op::AddElse { .. }
             | Op::AddControl { .. }
             | Op::AddVariableCommand { .. }
-            | Op::AddConditionTerm { .. }
             | Op::CopyCode { .. }
             | Op::EditCode { .. }
     )

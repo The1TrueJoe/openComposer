@@ -372,7 +372,7 @@ export function editProblem(l: CodeLineView): string | null {
     case "delay": case "comment": return null;
     case "else": return "An Else has nothing to change.";
     case "stop": case "break": return "Nothing to change on this line.";
-    case "operator": return "Remove this part of the condition and add the new one.";
+    case "operator": return "That's an AND/OR part of a test; change it in Composer.";
     default: return "Remove this line and add the new one to change it.";
   }
 }

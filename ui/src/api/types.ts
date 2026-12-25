@@ -355,7 +355,7 @@ export interface CodeLineView {
   display?: string;
   command?: string | null;
   params?: { name: string; type: string; value: string }[];
-  /** What an If/While (or a compound part) tests, read back so it can be edited. */
+  /** What an If/While tests, read back so it can be edited. */
   condition?: Condition | null;
   /** A Delay's length or a comment's text, read back so it can be edited. */
   control?: Control | null;
@@ -837,8 +837,6 @@ export type Op =
   | { op: "set_code_enabled"; device: number; event: number; id: number; enabled: boolean }
   /** Change line `id` in place: what it becomes, in an add op's terms without a place. */
   | { op: "edit_code"; device: number; event: number; id: number; line: EditedLine }
-  /** AND/OR and another test, joined onto If/While `id` (a compound condition). */
-  | { op: "add_condition_term"; device: number; event: number; id: number; joiner: "and" | "or"; condition: Condition; display?: string }
   /** Copy lines (with what's nested under them; an If brings its Else) from any event to `before` under `parent`. */
   | { op: "copy_code"; device: number; event: number; parent: number; before: number; from_device: number; from_event: number; ids: number[] }
   /** Scheduler events (Composer's Scheduler agent). Modify keeps the entry's creator/category. */

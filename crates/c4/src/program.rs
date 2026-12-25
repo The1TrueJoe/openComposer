@@ -3,8 +3,9 @@
 //! for each, the line text Composer stores, and where in a script each may go.
 //!
 //! Formats are checked against the 3.3.3 Virtual Director, which stores them verbatim and
-//! answers `EnableCodeItem`/`MoveCodeItem` as noted below. Not here: compound conditions (Composer's AND/OR expression builder,
-//! `AddCodeItemToExpression`), conditionals on Device/Room/Media/Color variables, and the
+//! answers `EnableCodeItem`/`MoveCodeItem` as noted below. Not here: adding AND/OR parts
+//! (`AddCodeItemToExpression`; parts already there are read, see [`has_compound`]),
+//! conditionals on Device/Room/Media/Color variables, and the
 //! value-taking conditionals of Control4's built-in proxies (see [`shape`]).
 
 use serde::{Deserialize, Serialize};
@@ -244,24 +245,6 @@ impl LineSpec {
                 let shown = if display.is_empty() { action.display(variable, *var_type) } else { display.clone() };
                 (kind::COMMAND, variable.device, shown, action.xml(variable, *var_type))
             }
-        }
-    }
-}
-
-/// How a compound condition joins another test onto an If or While.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Joiner {
-    And,
-    Or,
-}
-
-impl Joiner {
-    /// The word a compound part's line starts with.
-    pub fn word(self) -> &'static str {
-        match self {
-            Joiner::And => "AND",
-            Joiner::Or => "OR",
         }
     }
 }
@@ -874,9 +857,6 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
         Op::AddConditional { r#loop, condition, display, .. } => {
             complete_condition(condition, display, if *r#loop { "While" } else { "If" }, p, cat)?;
         }
-        Op::AddConditionTerm { joiner, condition, display, .. } => {
-            complete_condition(condition, display, joiner.word(), p, cat)?;
-        }
         Op::EditCode { device, event, line, .. } => {
             let mut op = line.to_op(*device, *event);
             complete(&mut op, p, cat)?;
@@ -924,7 +904,7 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
 }
 
 /// Check a test against the device's conditional or the variable, and write its line's text
-/// (`word` first: If, While, AND, OR) when `display` is empty.
+/// (`word` first: If or While) when `display` is empty.
 fn complete_condition(condition: &mut Condition, display: &mut String, word: &str, p: &Project, cat: &Catalog) -> Result<(), String> {
     match condition {
         Condition::Device { target, name, logic, params } => {
@@ -1013,9 +993,6 @@ pub fn condition_display(c: &Condition, word: &str, def: Option<&ConditionalDef>
 pub fn variable_devices(op: &Op) -> Vec<u32> {
     match op {
         Op::EditCode { device, event, line, .. } => variable_devices(&line.to_op(*device, *event)),
-        Op::AddConditionTerm { condition: Condition::Variable { variable, other, .. }, .. } => {
-            std::iter::once(variable.device).chain(other.iter().map(|o| o.device)).collect()
-        }
         Op::AddConditional { condition: Condition::Variable { variable, other, .. }, .. } => {
             std::iter::once(variable.device).chain(other.iter().map(|o| o.device)).collect()
         }
@@ -1240,7 +1217,7 @@ pub fn copy_lines(code: &[CodeItem], ids: &[u32]) -> Result<Vec<CodeItem>, Strin
         let line = find(code, *id).ok_or_else(|| format!("no programming line #{id} under that event"))?;
         match line.kind {
             kind::ELSE => return Err(format!("line #{id} is an Else: copy its If, which brings the Else along")),
-            kind::OPERATOR => return Err(format!("line #{id} is part of a compound condition: copy the If or While it belongs to")),
+            kind::OPERATOR => return Err(COMPOUND.into()),
             _ => {}
         }
     }
@@ -1262,6 +1239,9 @@ pub fn copy_lines(code: &[CodeItem], ids: &[u32]) -> Result<Vec<CodeItem>, Strin
     }
     let mut out = Vec::new();
     walk(code, ids, &mut out);
+    if has_compound(&out) {
+        return Err(COMPOUND.into());
+    }
     Ok(out)
 }
 
@@ -1323,8 +1303,11 @@ pub fn edit_basis(code: &[CodeItem], id: u32, spec: &LineSpec) -> Result<EditBas
     let parent = parent_of(code, 0, id).unwrap_or(0);
     match line.kind {
         kind::ELSE => return Err("an Else has nothing to change; change its If".into()),
-        kind::OPERATOR => return Err("that's part of a compound condition: remove it and join the new test".into()),
+        kind::OPERATOR => return Err(COMPOUND.into()),
         _ => {}
+    }
+    if has_compound(std::slice::from_ref(line)) {
+        return Err(COMPOUND.into());
     }
     let (new_kind, ..) = spec.parts();
     let block = |k: u32| matches!(k, kind::CONDITIONAL | kind::LOOP);
@@ -1356,20 +1339,13 @@ pub fn apply_edit(code: &mut Vec<CodeItem>, was: &EditBasis, spec: &LineSpec) ->
     Ok(())
 }
 
-/// A compound part as a line: AND/OR and the test, filed under the device it tests.
-pub fn term_line(id: u32, condition: &Condition, display: String) -> CodeItem {
-    CodeItem { id, kind: kind::OPERATOR, device: condition.device(), display, enabled: true, cmdcond: condition.xml(), children: vec![] }
-}
+/// Why lines with AND/OR parts aren't copied or changed here: Director keeps the parts in the
+/// If's `<expression>`, and the call that adds one isn't known yet.
+pub const COMPOUND: &str = "that If or While has AND/OR parts, which openComposer can't rebuild yet; change or copy it in Composer";
 
-/// Join `term` onto If or While `into`, after the parts it already has.
-pub fn add_term(code: &mut [CodeItem], into: u32, term: CodeItem) -> Result<(), String> {
-    let it = find_mut(code, into).ok_or_else(|| format!("no programming line #{into} under that event"))?;
-    if !matches!(it.kind, kind::CONDITIONAL | kind::LOOP) {
-        return Err(format!("AND/OR joins onto an If or While; #{into} “{}” is neither", it.display));
-    }
-    let at = it.children.iter().take_while(|c| c.kind == kind::OPERATOR).count();
-    it.children.insert(at, term);
-    Ok(())
+/// Whether any of these lines (or what's inside them) is an AND/OR part.
+pub fn has_compound(lines: &[CodeItem]) -> bool {
+    lines.iter().any(|l| l.kind == kind::OPERATOR || has_compound(&l.children))
 }
 
 /// The highest line id in a script (0 for none).
