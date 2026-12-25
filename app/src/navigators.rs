@@ -130,7 +130,8 @@ pub async fn favorites(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let b = app.broker(&s).await?;
     let raw = b.favorites().await.map_err(|e| AppError::Other(e.to_string()))?;
-    let p = s.snapshot(false).await?.project;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
     let list: Vec<Value> = navigator::parse_favorites(&raw)
         .into_iter()
         .map(|f| {
@@ -154,9 +155,10 @@ fn button_agent(p: &Project) -> Option<(u32, String)> {
 /// stores them hasn't been captured) and its stored data as Director keeps it, plus the limits.
 pub async fn custom_buttons(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
-    let p = s.snapshot(false).await?.project;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
     let limits = json!({ "menus": MAX_MENUS, "buttons": MAX_BUTTONS });
-    let Some((id, name)) = button_agent(&p) else {
+    let Some((id, name)) = button_agent(p) else {
         return Ok(json!({ "agent": null, "menus": [], "readable": false, "stored": null, "limits": limits }));
     };
     let stored = s.director.item_state(id).await?;
