@@ -3596,6 +3596,7 @@ dependencies = [
  "md5",
  "p12-keystore",
  "rand 0.10.3",
+ "regex",
  "reqwest",
  "rmcp",
  "rustls",

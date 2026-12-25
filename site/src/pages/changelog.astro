@@ -1,0 +1,24 @@
+---
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { marked } from "marked";
+import Base from "../layouts/Base.astro";
+
+// The repository's CHANGELOG.md, read when the site is built (from site/, so one level up).
+const text = readFileSync(join(process.cwd(), "..", "CHANGELOG.md"), "utf8");
+const sections = text.split(/^## /m).slice(1)
+  .map((s) => { const [head, ...rest] = s.split("\n"); return { head: head.trim(), body: rest.join("\n").trim() }; })
+  .filter((s) => s.body && !/^unreleased$/i.test(s.head));
+// "0.3.13 — 2026-12-25" becomes the version as the heading and the date under it.
+const html = sections.map((s) => {
+  const [version, date] = s.head.split(/\s+[—–-]\s+/);
+  const when = date ? new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) : "";
+  return `<h2 id="v${version}">${version}</h2>${when ? `<p class="date">${when}</p>` : ""}${marked.parse(s.body, { async: false })}`;
+}).join("");
+---
+<Base title="Changelog" description="What changed in each openComposer release.">
+  <div class="page wrap">
+    <h1>Changelog</h1>
+    <div class="prose" set:html={html} />
+  </div>
+</Base>

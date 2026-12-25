@@ -11,6 +11,7 @@ import type { ConnectionRow,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
 import changelogText from "../../../CHANGELOG.md?raw";
+import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
 import { agentView, applyAgentOp, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
@@ -1866,7 +1867,7 @@ function describeSource(s: string) {
 async function handle(cmd: string, a: Args): Promise<unknown> {
   switch (cmd) {
     case "app_status":
-      return { version: "0.1.0", config, identity, mcp: mcpStatus(), connected: [...connected],
+      return { version: appVersion, config, identity, mcp: mcpStatus(), connected: [...connected],
         stdio_command: "/Applications/openComposer.app/Contents/MacOS/openComposer" };
     case "import_identity_pem":
     case "import_identity_p12": {
@@ -1957,6 +1958,19 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       }));
     case "action":
       return act(String(a.name), (a.args as Args | null) ?? {});
+    case "bug_report": {
+      const text = [
+        "openComposer 0.3.13", "macOS 15.2 (aarch64)", "", "## Controllers",
+        "- <controller-1> at <controller-2>: connected, approve, OS 3.3.3.660628 (active)", "", "## Recent activity",
+        ...activity.slice(-30).map((x) => `${x.at.slice(0, 19).replace("T", " ")} ${x.ok ? "ok  " : "FAIL"} ${x.source} ${x.tool} (${x.ms} ms): ${x.summary}`),
+        ...(a.includeLog ? ["", "## App log", "2026-12-25T15:06:01Z  INFO opencomposer: openComposer starting version=\"0.3.13\"",
+          "2026-12-25T15:06:02Z  INFO opencomposer::state: connected to <controller-1> at <ip-1>:5021",
+          "2026-12-25T15:06:09Z  WARN c4::broker: web API token refused by <ip-1>: 401"] : []),
+      ].join("\n");
+      return { text, version: "0.3.13", os: "macOS 15.2 (aarch64)", controller: "OS 3.3.3.660628", removed: [["addresses", 1], ["controller names", 2]] };
+    }
+    case "save_bug_report":
+      return "/Users/you/Downloads/openComposer-diagnostics.txt";
     case "controller_log_start":
       return logStart(String(a.file), (e) => emit("controller-log", e));
     case "controller_log_stop":

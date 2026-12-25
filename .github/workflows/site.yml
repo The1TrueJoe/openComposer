@@ -1,0 +1,70 @@
+name: site
+
+# The project site (site/, Astro) on GitHub Pages. Screenshots come from the latest published
+# release (attached by screenshots.yml), so the site shows what people download.
+#   pull request touching site/ -> build only
+#   push to main touching site/ or CHANGELOG.md, a published release, Run workflow -> deploy,
+#   once Pages is on and the repository variable SITE_DEPLOY is "true"
+on:
+  pull_request:
+    paths: ["site/**", ".github/workflows/site.yml"]
+  push:
+    branches: [main]
+    paths: ["site/**", "CHANGELOG.md", ".github/workflows/site.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Screenshots from the latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p site/public/shots
+          gh release download -R "$GITHUB_REPOSITORY" --pattern '*-light.png' --pattern '*-dark.png' --pattern 'social.png' -D site/public/shots --clobber \
+            || echo "::warning::The latest release has no screenshots yet"
+          ls site/public/shots
+      - name: Build
+        working-directory: site
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      # A pull request's build, to look at before merging.
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: site
+          path: site/dist
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && vars.SITE_DEPLOY == 'true'
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && vars.SITE_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

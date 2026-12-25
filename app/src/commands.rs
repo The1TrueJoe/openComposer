@@ -615,6 +615,29 @@ pub async fn open_url(url: String) -> R<()> {
 
 // ---- diagnostics / logs ---------------------------------------------------------------------
 
+/// Everything "Report a bug" attaches, anonymized, for the person to read first.
+#[tauri::command]
+pub async fn bug_report(app: S<'_>, handle: tauri::AppHandle, include_log: bool) -> R<crate::bugreport::BugReport> {
+    let version = handle.package_info().version.to_string();
+    Ok(crate::bugreport::collect(&app, &version, include_log).await)
+}
+
+/// Save the report where the person picks; returns the path, or None if they cancelled.
+#[tauri::command]
+pub async fn save_bug_report(handle: tauri::AppHandle, text: String) -> R<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let name = format!("openComposer-diagnostics-{}.txt", chrono::Local::now().format("%Y-%m-%d-%H%M"));
+    let picked = tokio::task::spawn_blocking(move || {
+        handle.dialog().file().set_title("Save diagnostics").set_file_name(&name).add_filter("Text", &["txt"]).blocking_save_file()
+    })
+    .await
+    .map_err(err)?;
+    let Some(path) = picked else { return Ok(None) };
+    let path = path.into_path().map_err(err)?;
+    std::fs::write(&path, text).map_err(err)?;
+    Ok(Some(path.display().to_string()))
+}
+
 /// The tail of the diagnostic log (the newest rolling files), for the UI's "copy logs" so a
 /// tester can hand back what happened on a packaged build. Account passwords never reach the
 /// log — the takeover path keeps them out.

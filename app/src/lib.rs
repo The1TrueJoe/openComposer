@@ -8,6 +8,7 @@ pub mod agent_views;
 pub mod approvals;
 pub mod backups;
 pub mod bridge;
+pub mod bugreport;
 pub mod cameras;
 pub mod certs;
 #[cfg(feature = "desktop")]
@@ -154,6 +155,8 @@ pub fn run() {
             commands::open_url,
             commands::get_logs,
             commands::open_logs_dir,
+            commands::bug_report,
+            commands::save_bug_report,
         ])
         .build(tauri::generate_context!())
         .expect("error while building openComposer")

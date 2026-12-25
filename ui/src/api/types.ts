@@ -1354,4 +1354,7 @@ export type SysmanAction =
   | { action: "sync_time" }
   | { action: "set_timezone"; timezone: string }
   | { action: "reboot" };
+/** "Report a bug": the anonymized diagnostics and what goes in the issue's fields. */
+export interface BugReport { text: string; version: string; os: string; controller: string | null; removed: [string, number][] }
+
 export interface ControllerLogEvent { id: number; lines: string[]; ended?: boolean; error?: string | null }

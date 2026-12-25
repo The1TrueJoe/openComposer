@@ -1,60 +1,118 @@
+<div align="center">
+
+<img src="app/icons/icon.svg" alt="" width="96" height="96">
+
 # openComposer
 
-An independent desktop app for Control4 systems. Browse the project, drivers, connections,
-network, Zigbee and programming; back up and load projects; and use it from AI assistants
-over MCP, with an in-app agent chat.
+**Your Control4 project, on every computer.**
 
-Nothing changes on a controller until a person approves the change on a diff.
+Browse and program the project, watch the controller's health, back it up,<br>and let AI assistants help. Nothing changes until you approve it.
 
-> **Not affiliated with or endorsed by Control4 or Snap One.** "Control4" and "Composer" are
-> their trademarks, used here only to describe what this software works with. openComposer
-> ships no Control4 software, certificates, keys or drivers — you supply your own, for
-> controllers you own or are authorised to manage.
+[![Latest release](https://img.shields.io/github/v/release/The1TrueJoe/openComposer?label=release&color=2563eb)](https://github.com/The1TrueJoe/openComposer/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/The1TrueJoe/openComposer/total?color=0ca678)](https://github.com/The1TrueJoe/openComposer/releases)
+[![CI](https://github.com/The1TrueJoe/openComposer/actions/workflows/ci.yml/badge.svg)](https://github.com/The1TrueJoe/openComposer/actions/workflows/ci.yml)
+[![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-555)](https://github.com/The1TrueJoe/openComposer/releases/latest)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-8b5cf6)](LICENSE)
+
+[**Website**](https://the1truejoe.github.io/openComposer/) ·
+[**Download**](https://github.com/The1TrueJoe/openComposer/releases/latest) ·
+[**Changelog**](CHANGELOG.md) ·
+[**Report a bug**](https://github.com/The1TrueJoe/openComposer/issues/new/choose)
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/design-dark.png">
+  <img alt="openComposer showing a project's rooms and devices, with a TV's driver properties open" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/design-light.png">
+</picture>
+
+</div>
+
+## Why
+
+Looking after your own Control4 system usually means waiting on a dealer for small changes, or working blind. openComposer is an independent desktop app that talks straight to your controller on your network, shows you everything in the project, and lets you change it safely. Every change is shown as a plain-language diff and applied only after you approve it, whether it came from you, an MCP client or the built-in agent.
+
+## Features
+
+- **Approve every change.** Each change is a readable diff with an undo history. Nothing reaches the controller until you say so.
+- **The whole project.** Rooms, devices, drivers, properties, driver actions and connections, with search everywhere.
+- **Programming.** Events, conditionals, variables, timers and keypad buttons. Move code around and switch lines off while you test.
+- **Network and Zigbee.** IP devices and bindings, devices found on the network, and the Zigbee mesh.
+- **Controller health.** Memory, CPU and storage live, every process and service, and the controller's logs as they're written.
+- **AI assistants.** Claude Code, Codex and other MCP clients read the project and propose changes. There's an agent chat built in too.
+- **Open C4 Drivers.** Driver search covers the [Open C4 Drivers](https://github.com/openc4drivers) registry next to Control4's own database, and a community driver goes into your project with one approval.
+- **Backups.** Back up the project and its driver files to your computer and load them again.
+- **Local only.** No account, no cloud, no telemetry. Updates come from GitHub releases.
 
 ## Screenshots
 
-Every write is shown as a plain-language diff and applied only after you approve it —
-whether the change comes from you, an MCP client or the agent:
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/approvals-dark.png"><img alt="Approvals: a diff of pending changes" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/approvals-light.png"></picture><p align="center"><b>Approvals</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/programming-dark.png"><img alt="Programming: events and the code under them" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/programming-light.png"></picture><p align="center"><b>Programming</b></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/system-dark.png"><img alt="The System page: memory, load, storage and processes" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/system-light.png"></picture><p align="center"><b>Controller health</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/agent-dark.png"><img alt="The agent chat answering a question about the project" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/agent-light.png"></picture><p align="center"><b>Agent</b></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/network-dark.png"><img alt="The Network page listing IP devices" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/network-light.png"></picture><p align="center"><b>Network</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/connect-dark.png"><img alt="The connect screen listing controllers on the network" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/connect-light.png"></picture><p align="center"><b>Connect</b></p></td>
+  </tr>
+</table>
 
-![Approvals: a semantic diff of pending changes, with approve and decline](docs/images/approvals.jpg)
+<sub>Screenshots use built-in example data, not a real house. They're taken automatically for every release.</sub>
 
-| Browse the project | Programming |
-|---|---|
-| ![The project tree, a device and its driver pages](docs/images/project.jpg) | ![Events, conditionals and scheduled actions](docs/images/programming.jpg) |
+## Get started
 
-Connecting is a short wizard; it uses a client certificate your controller trusts, which
-you provide.
+1. **Download** the installer for your computer from the [latest release](https://github.com/The1TrueJoe/openComposer/releases/latest): macOS `.dmg` (Apple silicon and Intel), Windows installer, or Linux `.AppImage` / `.deb` / `.rpm` for x86_64 and ARM64.
+2. **Connect.** openComposer finds controllers on your network. Pick yours and give it a client certificate the controller trusts; the wizard walks you through it.
+3. **Back up** the project before you change anything.
+4. **Explore.** Browse, program, watch the controller, or ask the agent.
 
-![Connect screen listing controllers found on the network](docs/images/connect.jpg)
+openComposer updates itself (Settings → Updates). Builds of every commit to `main` are on the [dev release](https://github.com/The1TrueJoe/openComposer/releases/tag/dev).
 
-> Screenshots use built-in fixture data, not a real system.
+<details>
+<summary>Platform notes</summary>
 
-## Platforms
+- **macOS:** the app isn't notarized yet. The first time, right-click it in Applications and choose Open.
+- **Windows:** the installer isn't code-signed yet, so SmartScreen may warn. Choose More info, then Run anyway.
+- **Linux:** the certificate's key lives in the desktop's Secret Service keyring (GNOME Keyring or KWallet), so one has to be running and unlocked.
 
-macOS, Windows and Linux. Builds of the latest `main` (macOS `.dmg`, Windows installer,
-Linux `.deb` / `.rpm` / `.AppImage` for x86_64 and ARM64) are on the [dev release](https://github.com/The1TrueJoe/openComposer/releases/tag/dev).
-Once installed, openComposer finds newer builds itself (Settings → Updates) and installs one
-when you choose to restart.
+</details>
 
-On Linux the certificate's key is kept in the desktop's Secret Service keyring (GNOME Keyring
-or KWallet), so one has to be running and unlocked.
+## Use it from an AI assistant
 
-## Building
+openComposer runs an MCP server while it's open. Settings → MCP server shows its address and the clients you've allowed, like Claude Code or Codex. Assistants get the same tools the UI uses: read the project, devices, programming, logs and the controller's health, and propose changes. Proposals land in the approvals drawer like any other change, and every call shows up on the Activity page.
 
-Needs Rust (stable) and Node 22. On Linux, also the WebKitGTK development packages; on
-Debian/Ubuntu:
+## Building from source
+
+Needs Rust (stable) and Node 22. On Linux, also the WebKitGTK development packages; on Debian/Ubuntu:
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
 ```
 
-Windows 10/11 needs the MSVC build tools (Visual Studio "Desktop development with C++") and
-the WebView2 runtime, which current Windows already has.
+Windows 10/11 needs the MSVC build tools (Visual Studio "Desktop development with C++") and the WebView2 runtime, which current Windows already has.
 
 ```bash
 npm ci --prefix ui
 npx @tauri-apps/cli@2.12.3 dev --config app/tauri.conf.json
 ```
+
+`npm --prefix ui run dev` alone runs the UI in a browser on built-in example data, with no controller needed.
+
+| Path | What's there |
+|---|---|
+| `app/` | The Tauri app: state, approvals, the MCP server and the agent |
+| `crates/c4/` | Talking to Control4: Director, the system manager, the web API, project model and diffs |
+| `crates/c4-mgmt-package/` | Reading driver packages |
+| `ui/` | The React interface |
+| `site/` | The website (Astro) |
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Please [open an issue](https://github.com/The1TrueJoe/openComposer/issues/new/choose) first for anything big. Read [CLAUDE.md](CLAUDE.md) for how the code fits together and the rules it follows: writes go through approvals, and everything is learned clean-room from what controllers send and store.
 
 ## License
 
@@ -71,3 +129,7 @@ Because it's licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE),
 Contributions are accepted under the same license, and contributors agree that I may also offer them under a commercial license. These terms cover every version of openComposer back to the first commit.
 
 Copyright © 2024–2026 Joseph Telaak.
+
+---
+
+<sub>**Not affiliated with or endorsed by Control4 or Snap One.** "Control4" and "Composer" are their trademarks, used here only to describe what this software works with. openComposer ships no Control4 software, certificates, keys or drivers. You supply your own, for controllers you own or are authorised to manage.</sub>

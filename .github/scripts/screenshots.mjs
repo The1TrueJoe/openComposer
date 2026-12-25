@@ -1,0 +1,133 @@
+// Screenshots of the UI on its built-in fixture data (the browser build runs on ui/src/lib/mock.ts),
+// each framed in a macOS window, in light and dark, plus a 1280x640 social card.
+//   node .github/scripts/screenshots.mjs <url of a served ui/dist> <out dir>
+// Needs the `playwright` package and its Chromium (see .github/workflows/screenshots.yml).
+
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const [base = "http://localhost:4173/", out = "shots"] = process.argv.slice(2);
+const W = 1440, H = 900;
+
+/** Each page to capture: how to get there from the open project. A shot whose page isn't in
+ *  this build (a tab that doesn't exist yet) is skipped, not failed. */
+const SHOTS = [
+  { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
+  { name: "programming", go: (p) => tab(p, "Programming") },
+  { name: "network", go: (p) => tab(p, "Network") },
+  { name: "system", go: (p) => tab(p, "System"), optional: true },
+  { name: "agent", go: (p) => tab(p, "Agent") },
+  { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
+];
+
+async function tab(p, label) {
+  const b = p.locator(".tabs > button", { hasText: new RegExp(`^${label}$`) });
+  if (!(await b.count())) throw new Skip(`no ${label} tab`);
+  await b.click();
+}
+class Skip extends Error {}
+
+/** Let the page settle: fonts, lazy pages, spinners, charts that need a couple of samples. */
+async function settle(p, ms = 1200) {
+  await p.waitForLoadState("networkidle").catch(() => {});
+  await p.evaluate(() => document.fonts.ready);
+  await p.waitForTimeout(ms);
+  await p.mouse.move(W - 2, H - 2);
+}
+
+const CALM = `
+  *, *::before, *::after { transition: none !important; animation-duration: 0s !important; caret-color: transparent !important; }
+  [data-sonner-toaster], [data-mock-notice] { display: none !important; }
+`;
+
+async function frame(browser, png, dark, title = "openComposer") {
+  const page = await browser.newPage({ viewport: { width: W + 160, height: H + 200 }, deviceScaleFactor: 2 });
+  const bar = dark ? "#2c2c30" : "#e9e9eb";
+  const ink = dark ? "#c9c9cf" : "#4a4a50";
+  const edge = dark ? "rgba(255,255,255,.10)" : "rgba(0,0,0,.14)";
+  await page.setContent(`<!doctype html><html><body style="margin:0;background:transparent">
+    <div id="w" style="display:inline-block;padding:56px 80px 104px">
+      <div style="border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px ${edge},0 28px 70px rgba(0,0,0,${dark ? ".55" : ".28"}),0 8px 22px rgba(0,0,0,.14)">
+        <div style="height:38px;background:${bar};display:flex;align-items:center;position:relative;border-bottom:1px solid ${edge}">
+          ${["#ff5f57", "#febc2e", "#28c840"].map((c, i) => `<span style="position:absolute;left:${16 + i * 20}px;width:12px;height:12px;border-radius:50%;background:${c};box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18)"></span>`).join("")}
+          <span style="margin:auto;font:600 13px -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;color:${ink}">${title}</span>
+        </div>
+        <img src="data:image/png;base64,${png.toString("base64")}" style="display:block;width:${W}px;height:${H}px">
+      </div>
+    </div></body></html>`);
+  await page.waitForLoadState("load");
+  const shot = await page.locator("#w").screenshot({ omitBackground: true });
+  await page.close();
+  return shot;
+}
+
+/** The 1280x640 card for link previews and the repository's social preview. */
+async function social(browser, framed) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 1 });
+  await page.setContent(`<!doctype html><html><body style="margin:0">
+    <div style="width:1280px;height:640px;overflow:hidden;position:relative;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;
+                background:linear-gradient(#16171b,#0f1013);color:#fff">
+      <div style="position:absolute;left:64px;top:220px;width:470px">
+        <div style="font-size:64px;font-weight:800;letter-spacing:-.03em">openComposer</div>
+        <div style="font-size:28px;line-height:1.35;margin-top:18px;color:#c8cdd8">A desktop app for your Control4 system, on macOS, Windows and Linux.</div>
+      </div>
+      <img src="data:image/png;base64,${framed.toString("base64")}" style="position:absolute;left:548px;top:96px;width:720px">
+    </div></body></html>`);
+  await page.waitForLoadState("load");
+  const shot = await page.screenshot({ type: "png" });
+  await page.close();
+  return shot;
+}
+
+const browser = await chromium.launch();
+await mkdir(out, { recursive: true });
+const made = [];
+const failed = [];
+for (const scheme of ["light", "dark"]) {
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, colorScheme: scheme, reducedMotion: "reduce", locale: "en-US", timezoneId: "America/Denver" });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.error(`[${scheme}] page error: ${e.message}`));
+  await page.goto(base);
+  await page.addStyleTag({ content: CALM });
+  const save = async (name) => {
+    const raw = await page.screenshot({ type: "png" });
+    const framed = await frame(browser, raw, scheme === "dark");
+    await writeFile(join(out, `${name}-${scheme}.png`), framed);
+    made.push(`${name}-${scheme}.png`);
+    return framed;
+  };
+  // The connect screen: pick "On your network", wait for the found controllers, then open
+  // the fixture project. A failure here leaves a picture of where it got stuck.
+  try {
+    await page.getByRole("button", { name: /On your network/ }).first().click({ timeout: 30_000 });
+    await page.getByRole("button", { name: /^Open$/ }).first().waitFor({ timeout: 30_000 });
+    await page.getByText(/Looking for controllers/).waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {});
+  } catch (e) {
+    await page.screenshot({ path: join(out, `stuck-${scheme}.png`) });
+    throw e;
+  }
+  await settle(page);
+  await save("connect");
+  await page.getByRole("button", { name: /^Open$/ }).first().click();
+  await page.locator(".tabs > button", { hasText: /^Design$/ }).waitFor();
+  for (const s of SHOTS) {
+    try {
+      await page.keyboard.press("Escape");
+      await s.go(page);
+      await settle(page, s.name === "system" ? 11_000 : 1500);
+      const framed = await save(s.name);
+      if (s.name === "design" && scheme === "dark") await writeFile(join(out, "social.png"), await social(browser, framed));
+    } catch (e) {
+      if (e instanceof Skip && s.optional) console.log(`skipped ${s.name}: ${e.message}`);
+      else { console.error(`[${scheme}] ${s.name}: ${e.message}`); failed.push(`${s.name}-${scheme}`); }
+    }
+  }
+  await ctx.close();
+}
+await browser.close();
+console.log(`made ${made.length}: ${made.join(", ")}`);
+if (failed.length) {
+  console.error(`failed: ${failed.join(", ")}`);
+  process.exit(1);
+}

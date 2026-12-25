@@ -72,7 +72,7 @@ export function Overview({ o, live, shell, onChanged, go }: { o: SysOverview; li
               return (
                 <li key={d.mount}>
                   <div className="sys-disk-head">
-                    <span className="mono">{d.mount}</span>
+                    <span className="mono" title={d.mount}>{d.mount}</span>
                     {d.network && <span className="sys-badge"><Share2 size={10} strokeWidth={2} />share</span>}
                     <span className="grow" />
                     <span className="dim small">{kb(d.used_kb)} of {kb(d.size_kb)}</span>

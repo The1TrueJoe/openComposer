@@ -265,3 +265,11 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Health verdicts are our own thresholds (`judge`), not Composer's score. Verified read-only on
   the real EA-1 (3 meshes). Permit-join, remove node, identify AP and ENABLE/DISABLE_ZAP are
   built but unverified: the 3.3.3 Virtual Director has no Zigbee server.
+- Website and screenshots: `site/` is the Astro site, deployed to GitHub Pages by `site.yml`
+  (only when the repository variable `SITE_DEPLOY` is `true`). `screenshots.yml` builds the UI,
+  serves it on its fixture data (`ui/src/lib/mock.ts`) and runs `.github/scripts/screenshots.mjs`
+  (Playwright on macOS): each page in light and dark, framed as a macOS window, plus
+  `social.png`. Pull requests that touch `ui/` get them as an artifact; a `v*` tag attaches them
+  to the draft release. The README and the site use `releases/latest/download/<page>-<scheme>.png`,
+  so they show what the latest published release looks like. A new page in the tour needs a shot
+  in `SHOTS` and fixture data that looks real.
