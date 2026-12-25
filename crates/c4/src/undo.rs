@@ -104,15 +104,29 @@ fn inverse(
                     room: *room,
                     list: list.clone(),
                     devices: crate::navigator::display_order(es, |d| bp.name_of(d)),
+                    hidden: vec![],
                 }),
                 None => skip(format!("the order of “{}”'s {} menu (it had none)", name(*room), crate::model::room_menu_label(list))),
             }
         }
         Op::RefreshNavigators => skip("refreshing the navigators (nothing to put back)".into()),
-        Op::AddButtonMenu { agent, menu } => u.ops.push(Op::RemoveButtonMenu { agent: *agent, room: menu.room, name: menu.name.clone() }),
-        Op::ModifyButtonMenu { name, .. } | Op::RemoveButtonMenu { name, .. } => {
-            skip(format!("Custom Buttons menu “{name}” (what it was isn't read yet)"))
-        }
+        Op::AddButtonMenu { agent, menu, .. } => u.ops.push(Op::RemoveButtonMenu { agent: *agent, room: menu.room, name: menu.name.clone(), was: None }),
+        Op::ModifyButtonMenu { agent, room, menu, screens, .. } => match screens {
+            Some((was, now)) => {
+                if was.buttons.iter().any(|b| !now.buttons.iter().any(|n| n.id == b.id)) {
+                    skip(format!("programming on the buttons removed from Custom Buttons menu “{}”", was.name));
+                }
+                u.ops.push(Op::ModifyButtonMenu { agent: *agent, room: *room, name: menu.name.clone(), menu: was.menu(), screens: None });
+            }
+            None => skip(format!("Custom Buttons menu “{}” (it wasn't read)", menu.name)),
+        },
+        Op::RemoveButtonMenu { agent, name, was, .. } => match was {
+            Some(was) => {
+                skip(format!("programming on the buttons of Custom Buttons menu “{name}”"));
+                u.ops.push(Op::AddButtonMenu { agent: *agent, menu: was.menu(), screen: None });
+            }
+            None => skip(format!("Custom Buttons menu “{name}” (it wasn't read)")),
+        },
         Op::SetFavorites { room, favorites, before } => u.ops.push(Op::SetFavorites { room: *room, favorites: before.clone(), before: favorites.clone() }),
         Op::RenameItem { id, .. } => {
             if let Some(it) = bp.item(*id) {
@@ -412,6 +426,58 @@ fn inverse(
             }
             _ => skip(format!("intercom group #{id}")),
         },
+        Op::SetIntercomGroupMembers { agent, group, .. } | Op::SetIntercomRingType { agent, group, .. } => {
+            let was = match b.agents.agent_data.get(agent) {
+                Some(AgentData::Intercom(i)) => i.groups.iter().find(|g| g.name.trim().eq_ignore_ascii_case(group.trim())),
+                _ => None,
+            };
+            match (op, was) {
+                (Op::SetIntercomGroupMembers { .. }, Some(crate::agents::IntercomGroup { members: Some(m), .. })) => {
+                    u.ops.push(Op::SetIntercomGroupMembers { agent: *agent, group: group.clone(), devices: m.clone() })
+                }
+                (Op::SetIntercomRingType { .. }, Some(g)) => {
+                    u.ops.push(Op::SetIntercomRingType { agent: *agent, group: group.clone(), ring_type: g.ring_type.unwrap_or_default() })
+                }
+                _ => skip(format!("the intercom group “{}” (how it was isn't known)", group.trim())),
+            }
+        }
+        Op::RenameIntercomGroup { agent, id, .. } => match b.agents.agent_data.get(agent) {
+            Some(AgentData::Intercom(i)) if i.groups.iter().any(|g| g.id == *id) => {
+                let g = &i.groups[i.groups.iter().position(|g| g.id == *id).unwrap_or_default()];
+                u.ops.push(Op::RenameIntercomGroup { agent: *agent, id: *id, name: g.name.clone() });
+            }
+            _ => skip(format!("the name of intercom group #{id}")),
+        },
+        Op::SetIntercomTimeout { agent, seconds, before } => match before {
+            Some(was) => u.ops.push(Op::SetIntercomTimeout { agent: *agent, seconds: *was, before: Some(*seconds) }),
+            None => skip("the intercom answer timeout (its value before isn't known)".into()),
+        },
+        Op::IntercomSetting { change, .. } => skip(format!("{} (the earlier setting isn't kept)", change.describe().to_lowercase())),
+        Op::AddMediaScene { agent, name: scene } => match new_record(b, a, *agent, scene) {
+            Some(id) => u.ops.push(Op::RemoveMediaScene { agent: *agent, id }),
+            None => skip(format!("the media scene “{}”", scene.trim())),
+        },
+        Op::ModifyMediaScene { agent, id, .. } | Op::RemoveMediaScene { agent, id } | Op::SetMediaSceneOptions { agent, id, .. } => {
+            let was = match b.agents.agent_data.get(agent) {
+                Some(AgentData::MediaScenes { scenes }) => scenes.iter().find(|x| x.id == *id),
+                _ => None,
+            };
+            match (op, was) {
+                (Op::ModifyMediaScene { .. }, Some(x)) => {
+                    u.ops.push(Op::ModifyMediaScene { agent: *agent, id: *id, scene: crate::agents::MediaSceneSpec { name: x.name.clone(), rooms: x.rooms.clone() } })
+                }
+                (Op::SetMediaSceneOptions { .. }, Some(x)) => u.ops.push(Op::SetMediaSceneOptions {
+                    agent: *agent,
+                    id: *id,
+                    options: crate::agents::MediaSceneOptions { always_active: x.always_active, discrete_volume: x.discrete_volume, initial_volume: x.initial_volume.clamp(0, 100) as u32 },
+                }),
+                (Op::RemoveMediaScene { .. }, Some(x)) => skip(format!("the media scene “{}” (add it again by hand)", x.name)),
+                _ => skip(format!("media scene #{id}")),
+            }
+        }
+        Op::SetAccess { change, user, .. } => skip(format!("{} (the earlier setting isn't kept)", change.describe(user).to_lowercase())),
+        Op::IdentityUser { change, .. } => skip(change.describe().to_lowercase()),
+        Op::SetTouchScreenUi { device, setting } => skip(format!("“{}” set to {} (the earlier setting isn't kept)", name(*device), setting.describe())),
         Op::SetMediaSessionVolume { agent, .. } => match b.agents.agent_data.get(agent) {
             Some(AgentData::MediaSessions(crate::agents::MediaSessions { upper_volume: Some(v), .. })) => {
                 u.ops.push(Op::SetMediaSessionVolume { agent: *agent, upper_volume: *v })
@@ -677,6 +743,7 @@ fn new_record(b: &State<'_>, a: &State<'_>, agent: u32, name: &str) -> Option<u3
             Some(AgentData::Macros { macros, .. }) => macros.iter().map(|x| (x.id, x.name.clone())).collect(),
             Some(AgentData::MediaSessions(m)) => m.groups.iter().map(|x| (x.id, x.name.clone())).collect(),
             Some(AgentData::Intercom(i)) => i.groups.iter().map(|x| (x.id, x.name.clone())).collect(),
+            Some(AgentData::MediaScenes { scenes }) => scenes.iter().map(|x| (x.id, x.name.clone())).collect(),
             _ => vec![],
         }
     };

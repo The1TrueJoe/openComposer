@@ -251,11 +251,23 @@ impl OpenComposerMcp {
         remove_announcement, add_wake_sleep_room, modify_wake_sleep_room, remove_wake_sleep_room, add/modify/remove_push_notification, \
         add/modify/remove_email_template, add_timer {agent, timer: {name, interval_ms, repeating?}}, modify_timer {agent, id, timer} (the whole spec, from agent_view), \
         remove_timer {agent, id} (refused while programming uses it), set_scene_settings {agent, scene, settings: {toggle?, track, hold_rate_up_ms, hold_rate_down_ms, leds: {top_active, top_inactive, bottom_active, bottom_inactive, toggle_active, toggle_inactive} (rrggbb)}}, \
-        set_scene_member_options {agent, scene, light, options: {flash, ignore_ramp, level_tracking 0-4, track_level 0-100, color_tracking 0-2}}, \
-        add_macro {agent, name} (its steps are add_code on the Macros agent with event = the macro's id; EXECUTE_MACRO {id} runs it), remove_macro {agent, id} (takes its steps along), \
+        set_scene_member_options {agent, scene, light, options: {flash, ignore_ramp, level_tracking (0 don't track, 1 is off, 2 is on, 3 on at track_level, 4 at the scene's final level), track_level 1-100, color_tracking (0 don't track, 1 a specific colour, 2 the scene's final colour), track_color? ({kelvin} or {hue, saturation}, for color_tracking 1)}} (set_scene_settings track: true = the scene is active when any light matches, false = when every light does), \
+        add_macro {agent, name} (its steps are add_code on the Macros agent with event = the macro's id; EXECUTE_MACRO {id} runs it), remove_macro {agent, id} (takes its steps along; \
+        the Macros agent has no rename: to rename, add a new macro, copy_code its steps over, point lines that run the old one at the new one, then remove the old one), \
         set_media_session_volume {agent, upper_volume}, add_room_group {agent (Media Sessions), name, rooms: [room ids]}, modify_room_group {agent, id, name, rooms} \
-        (the result notes say if the agent kept different rooms), remove_room_group {agent, id}, add_intercom_group {agent (Communication), name} (empty; members are set in Composer), \
-        remove_intercom_group {agent, id}, add_agent {kind (agent_catalog lists them), name} (one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
+        (only rooms agent_view marks eligible: ones that play Control4 digital media; others are refused), remove_room_group {agent, id}, \
+        Communication agent (verified on the Virtual Director): add_intercom_group {agent, name}, remove_intercom_group {agent, id}, rename_intercom_group {agent, id, name}, \
+        set_intercom_group_members {agent, group (its name), devices: [intercom device ids from agent_view, in ring order]}, set_intercom_ring_type {agent, group, ring_type: RING_ALL | HUNT}, \
+        set_intercom_timeout {agent, seconds 10-120, before?}; and, matching Composer but not yet tried on a controller: intercom_setting {agent, change: {setting: comm_server_mode, mode: disabled|client|server} | \
+        {setting: comm_server_address, address} | {setting: add_comm_server_controller, controller: {name, address, extension, group}} | {setting: edit_comm_server_controller, original, controller} | \
+        {setting: remove_comm_server_controller, name} | {setting: add/remove_comm_server_event, name} | {setting: edit_comm_server_event, original, name} | {setting: option, option: gateway_tls|gateway_srtp|strict_security|new_alt_camera_mode|snapshot_on_doorbell, on} | \
+        {setting: refresh_gateway} | {setting: add_external_device, device: {caller_id, sip_aor, password, email?, door_station?, mobile_user?, exclude_from_nav?, alt_camera?, custom_button1?, custom_button2?}} | \
+        {setting: edit_external_device, id, device} | {setting: remove_external_device, id}}, add_media_scene {agent, name}, modify_media_scene {agent, id, scene: {name, rooms: [{room, volume, selections_linked, volume_linked, mute_linked, room_off_linked, set_initial_volume}]}}, \
+        remove_media_scene {agent, id}, set_media_scene_options {agent, id, options: {always_active, discrete_volume, initial_volume}}, \
+        set_access {agent, user? (default primaryuser), change: {setting: active|hide_digits, on} | {setting: code, code} | {setting: lock_timeout, value} | {setting: feature, feature, mode: Unlocked|Locked|Hidden}}, \
+        identity_user {agent (Identity), change: {action: add_user|set_password, username, password} | {action: remove_user|clear_preferences|clear_favorites, username}}, \
+        set_touch_screen_ui {device (a navigator, uidevice.c4i), setting: {setting: default_user, username} | {setting: return_home_timeout, seconds} | {setting: screensaver_mode, mode} | {setting: screensaver_start_time, seconds}} \
+        (passwords and codes are never shown back), add_agent {kind (agent_catalog lists them), name} (one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
         in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), and zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}). \
@@ -652,8 +664,8 @@ impl OpenComposerMcp {
     #[tool(description = "What a room's navigators (touch screens, on-screen, the app) show and hide, menu by menu: \
         Watch, Listen, Lights, Lighting scenes, Comfort, Security, Cameras, Shades… Each menu lists its devices in the order \
         navigators show them; each entry has `hidden` and `order` (null when never ordered by hand). To show or hide one, \
-        propose the `set_room_visibility` op with the menu's `list` (or ALL). The `set_room_menu_order` op models a new order \
-        but is refused until Composer's way of storing it is captured. Pass the room id.",
+        propose the `set_room_visibility` op with the menu's `list` (or ALL). To reorder a menu, propose `set_room_menu_order` \
+        {room, list, devices: every device it lists, first shown first}; hidden ones stay hidden and go last. Pass the room id.",
         annotations(read_only_hint = true))]
     async fn room_navigator(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("room #{}", a.id);
@@ -710,8 +722,8 @@ impl OpenComposerMcp {
     #[tool(description = "The navigators' favorites, room by room in order: what each room's touch screens and apps pin \
         (a device, a room menu like watch or lights, wake up / good night, or a lighting scene). Each has the controller's \
         id, its room, path, menu and a name. Pass `room` for one room. The `set_favorites` op models an edit of one room's \
-        list (add, remove, reorder; pass `before` as read here) but is refused until Composer's way of changing favorites \
-        is captured.", annotations(read_only_hint = true))]
+        list (add, remove, reorder; pass `before` as read here) but stays refused: Composer has no per-room favorites edit (the \
+        navigators save their own), and the format for writing one room's list hasn't been seen.", annotations(read_only_hint = true))]
     async fn favorites(&self, Parameters(a): Parameters<crate::navigators::FavoritesArgs>) -> Result<CallToolResult, McpError> {
         let s = a.room.map(|r| format!("room #{r}")).unwrap_or_default();
         self.run("favorites", s, crate::navigators::favorites(&self.app, a)).await
@@ -719,8 +731,7 @@ impl OpenComposerMcp {
 
     #[tool(description = "Copy one room's navigator menus to other rooms in one approval, as Composer's Apply To does: each \
         device both rooms list takes the room's shown/hidden setting. `rooms` may name floors, buildings or the project for \
-        every room in them; `lists` picks menus (empty: all). `order` copies the display order too, which is refused until \
-        Composer's way of storing a menu's order is captured. Rooms Director has stored no menus for are skipped and listed.",
+        every room in them; `lists` picks menus (empty: all). `order` copies the display order too. Rooms Director has stored no menus for are skipped and listed.",
         annotations(read_only_hint = false, destructive_hint = false))]
     async fn copy_room_navigator(&self, Parameters(a): Parameters<crate::navigators::CopyNavigatorArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("room #{} to {:?}", a.room, a.rooms);
@@ -735,10 +746,13 @@ impl OpenComposerMcp {
         self.run("refresh_navigators", String::new(), crate::navigators::refresh_navigators(&self.app, a, self.source)).await
     }
 
-    #[tool(description = "The Custom Buttons agent (custom screens of up to six buttons on navigators, per room or for every \
-        room): its id, the menus openComposer can read and its stored data as Director keeps it. Menus aren't read yet, \
-        and the add_button_menu, modify_button_menu and remove_button_menu ops are refused until Composer's calls are \
-        captured. `agent` is null when the project has no Custom Buttons agent.", annotations(read_only_hint = true))]
+    #[tool(description = "The Custom Buttons agent (custom menus of up to six buttons on navigators, up to four per room, \
+        for one room or every room): its id and its menus, each button with its press_event and release_event (events of \
+        the agent that programming can use; add_code with device = the agent). Change them with the add_button_menu \
+        {agent, menu: {room (null: every room), name, buttons: [up to six names, \"\" leaves a place empty]}}, \
+        modify_button_menu {agent, room, name, menu} (buttons keep their events by place; a cleared one goes with its \
+        programming) and remove_button_menu {agent, room, name} ops. Names are up to 30 characters. To add the agent, \
+        propose add_agent with kind custom_buttons. `agent` is null when the project has none.", annotations(read_only_hint = true))]
     async fn custom_buttons(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
         self.run("custom_buttons", String::new(), crate::navigators::custom_buttons(&self.app, a)).await
     }

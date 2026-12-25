@@ -20,6 +20,7 @@ pub mod driver_update;
 pub mod driver_docs;
 pub mod driver_updates;
 pub mod drivers;
+pub mod intercom;
 pub mod keypad;
 pub mod lua_output;
 pub mod migrate;
@@ -44,6 +45,7 @@ pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"))
 pub mod takeover;
 pub mod ui_events;
 pub mod undo;
+pub mod user_access;
 pub mod updates;
 pub mod variable_events;
 pub mod zigbee_status;

@@ -41,6 +41,46 @@ pub fn set_order(entries: &mut [RoomListEntry], devices: &[u32]) -> Result<(), S
     Ok(())
 }
 
+/// The room command that stores a menu's order, by the list the room keeps it in.
+pub fn order_command(list: &str) -> Option<&'static str> {
+    Some(match list {
+        "OrderedWatchList" => "SET_WATCH_DEVICE_ORDER",
+        "OrderedListenList" => "SET_LISTEN_DEVICE_ORDER",
+        "OrderedLightList" => "SET_LIGHT_DEVICE_ORDER",
+        "OrderedLightSceneList" => "SET_LIGHT_SCENE_ORDER",
+        "OrderedComfortList" => "SET_COMFORT_DEVICE_ORDER",
+        "OrderedSecurityList" => "SET_SECURITY_DEVICE_ORDER",
+        "OrderedCameraList" => "SET_CAMERA_DEVICE_ORDER",
+        "OrderedBlindList" => "SET_BLIND_DEVICE_ORDER",
+        "OrderedContactRelayList" => "SET_CONTACTRELAY_DEVICE_ORDER",
+        "OrderedPoolList" => "SET_POOL_DEVICE_ORDER",
+        "OrderedMovieList" => "SET_MOVIE_DEVICE_ORDER",
+        "OrderedMusicList" => "SET_MUSIC_DEVICE_ORDER",
+        "OrderedTVList" => "SET_TV_DEVICE_ORDER",
+        "OrderedRadioList" => "SET_RADIO_DEVICE_ORDER",
+        "OrderedThermostatList" => "SET_THERMOSTAT_DEVICE_ORDER",
+        _ => return None,
+    })
+}
+
+/// A menu's devices in the order they're sent: the shown ones as `devices` orders them, then
+/// the hidden ones (as Composer sends them), with their 1-based place.
+pub fn sent_order(devices: &[u32], hidden: &[u32]) -> Vec<(u32, u32, bool)> {
+    let shown = devices.iter().filter(|d| !hidden.contains(d)).map(|d| (*d, false));
+    let rest = devices.iter().filter(|d| hidden.contains(d)).map(|d| (*d, true));
+    shown.chain(rest).enumerate().map(|(i, (d, h))| (d, i as u32 + 1, h)).collect()
+}
+
+/// `DEVICE_DATA_XML` for a menu's order: `<devicedata><device><deviceid>…</deviceid><order>1
+/// </order><hidden>0</hidden></device>…</devicedata>`.
+pub fn order_xml(devices: &[u32], hidden: &[u32]) -> String {
+    let inner: String = sent_order(devices, hidden)
+        .iter()
+        .map(|(d, order, h)| format!("<device><deviceid>{d}</deviceid><order>{order}</order><hidden>{}</hidden></device>", u8::from(*h)))
+        .collect();
+    format!("<devicedata>{inner}</devicedata>")
+}
+
 /// What copying one menu from a room to another changes in the other room.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ListCopy {
@@ -180,7 +220,147 @@ impl ButtonMenu {
         if self.buttons.iter().all(|b| b.trim().is_empty()) {
             return Err(format!("“{}” needs at least one named button", self.name.trim()));
         }
+        if let Some(long) = std::iter::once(&self.name).chain(&self.buttons).find(|n| n.trim().chars().count() > MAX_NAME) {
+            return Err(format!("“{}” is longer than {MAX_NAME} characters", long.trim()));
+        }
         Ok(())
+    }
+}
+
+/// Longest menu or button name the agent takes.
+pub const MAX_NAME: usize = 30;
+
+/// One button of a stored menu: its id (its Press event; Release is `id + 1`), label and slot
+/// (`button1`…`button6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ScreenButton {
+    pub id: u32,
+    pub name: String,
+    pub title: String,
+}
+
+/// A menu as the agent stores it (`GET_ALL_SCREENS`): `room` 0 is every room, `id` 1-4.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Screen {
+    pub room: u32,
+    pub id: u32,
+    pub name: String,
+    pub buttons: Vec<ScreenButton>,
+}
+
+impl Screen {
+    /// The menu as an op carries it.
+    pub fn menu(&self) -> ButtonMenu {
+        let mut buttons = vec![String::new(); MAX_BUTTONS];
+        for b in &self.buttons {
+            match slot(&b.title) {
+                Some(n) if n <= MAX_BUTTONS => buttons[n - 1] = b.name.clone(),
+                _ => {}
+            }
+        }
+        while buttons.last().is_some_and(|b| b.is_empty()) {
+            buttons.pop();
+        }
+        ButtonMenu { room: (self.room != 0).then_some(self.room), name: self.name.clone(), buttons }
+    }
+
+    /// `SCREEN_XML` for `ADD_SCREEN` / `EDIT_SCREEN`.
+    pub fn to_xml(&self) -> String {
+        let buttons: String = self
+            .buttons
+            .iter()
+            .map(|b| format!("<button><id>{}</id><name>{}</name><title>{}</title></button>", b.id, xml_escape(&b.name), xml_escape(&b.title)))
+            .collect();
+        format!(r#"<screen roomid="{}"><id>{}</id><name>{}</name><buttons>{buttons}</buttons></screen>"#, self.room, self.id, xml_escape(&self.name))
+    }
+
+    /// Whether this is the menu an op names: same room (none = every room), same name (case ignored).
+    pub fn is(&self, room: Option<u32>, name: &str) -> bool {
+        self.room == room.unwrap_or(0) && self.name.trim().eq_ignore_ascii_case(name.trim())
+    }
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// `button3` → 3.
+fn slot(title: &str) -> Option<usize> {
+    title.strip_prefix("button")?.parse().ok().filter(|n| *n >= 1)
+}
+
+/// A button's id from its room (0: every room), menu and slot (1-6): room × 1000 + menu × 100 +
+/// slot × 2, as Composer numbers them. Its Release event is the id + 1.
+pub fn button_id(room: u32, screen: u32, slot: usize) -> u32 {
+    room * 1000 + screen * 100 + slot as u32 * 2
+}
+
+/// The agent's menus from `GET_ALL_SCREENS` / `GET_ROOM_SCREENS`.
+pub fn parse_screens(xml: &str) -> Vec<Screen> {
+    let Ok(d) = roxmltree::Document::parse(xml) else { return vec![] };
+    let text = |n: roxmltree::Node<'_, '_>, tag: &str| n.children().find(|c| c.has_tag_name(tag)).and_then(|c| c.text()).unwrap_or_default().trim().to_string();
+    d.descendants()
+        .filter(|n| n.has_tag_name("screen"))
+        .filter_map(|n| {
+            let buttons = n
+                .descendants()
+                .filter(|b| b.has_tag_name("button"))
+                .filter_map(|b| Some(ScreenButton { id: text(b, "id").parse().ok()?, name: text(b, "name"), title: text(b, "title") }))
+                .collect();
+            Some(Screen { room: n.attribute("roomid")?.trim().parse().ok()?, id: text(n, "id").parse().ok()?, name: text(n, "name"), buttons })
+        })
+        .collect()
+}
+
+/// The menu `menu` becomes when added next to `screens`: the first free slot (1-4) of its room
+/// that no every-room menu takes either. An every-room menu takes a slot no room uses: Director
+/// would delete the room menus in that slot, and their programming, to make room for it.
+pub fn new_screen(screens: &[Screen], menu: &ButtonMenu) -> Result<Screen, String> {
+    menu.validate()?;
+    let room = menu.room.unwrap_or(0);
+    if screens.iter().any(|s| s.is(menu.room, &menu.name)) {
+        return Err(format!("there is already a Custom Buttons menu “{}” {}", menu.name.trim(), where_(menu.room)));
+    }
+    let taken = |id: u32| screens.iter().any(|s| s.id == id && (s.room == 0 || s.room == room || room == 0));
+    let Some(id) = (1..=MAX_MENUS as u32).find(|id| !taken(*id)) else {
+        return Err(if room == 0 {
+            format!("every one of the {MAX_MENUS} menu places is used by a room's or every room's menu; adding one for every room would delete a room's menu and its programming, so remove one first")
+        } else {
+            format!("{} already has {MAX_MENUS} Custom Buttons menus (its own and every room's); remove one first", where_(menu.room))
+        });
+    };
+    Ok(Screen { room, id, name: menu.name.trim().to_string(), buttons: buttons_for(room, id, menu, None) })
+}
+
+/// `old` changed to `menu`: buttons keep their ids by slot, new ones get theirs, cleared ones go.
+pub fn edited_screen(screens: &[Screen], old: &Screen, menu: &ButtonMenu) -> Result<Screen, String> {
+    menu.validate()?;
+    if menu.room.unwrap_or(0) != old.room {
+        return Err("a Custom Buttons menu can't move to another room; add it there and remove this one".into());
+    }
+    if screens.iter().any(|s| s != old && s.is(menu.room, &menu.name)) {
+        return Err(format!("there is already a Custom Buttons menu “{}” {}", menu.name.trim(), where_(menu.room)));
+    }
+    Ok(Screen { room: old.room, id: old.id, name: menu.name.trim().to_string(), buttons: buttons_for(old.room, old.id, menu, Some(old)) })
+}
+
+fn buttons_for(room: u32, screen: u32, menu: &ButtonMenu, old: Option<&Screen>) -> Vec<ScreenButton> {
+    menu.buttons
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| !b.trim().is_empty())
+        .map(|(i, b)| {
+            let title = format!("button{}", i + 1);
+            let id = old.and_then(|o| o.buttons.iter().find(|x| x.title == title)).map_or_else(|| button_id(room, screen, i + 1), |x| x.id);
+            ScreenButton { id, name: b.trim().to_string(), title }
+        })
+        .collect()
+}
+
+fn where_(room: Option<u32>) -> String {
+    match room {
+        Some(r) => format!("in room #{r}"),
+        None => "for every room".into(),
     }
 }
 
@@ -211,6 +391,16 @@ mod tests {
             _ => "Zone",
         }
         .to_string()
+    }
+
+    #[test]
+    fn an_order_goes_out_shown_first_then_hidden() {
+        assert_eq!(
+            order_xml(&[5, 6, 7], &[6]),
+            "<devicedata><device><deviceid>5</deviceid><order>1</order><hidden>0</hidden></device><device><deviceid>7</deviceid><order>2</order><hidden>0</hidden></device><device><deviceid>6</deviceid><order>3</order><hidden>1</hidden></device></devicedata>"
+        );
+        assert_eq!(order_command("OrderedLightSceneList"), Some("SET_LIGHT_SCENE_ORDER"));
+        assert_eq!(order_command("OrderedMediaWallDeviceList"), None);
     }
 
     #[test]
@@ -266,6 +456,24 @@ mod tests {
         assert!(check_favorites(14, &room14).is_ok());
         assert!(check_favorites(14, &f).unwrap_err().contains("room #71"));
         assert!(check_favorites(14, &[f[0].clone(), f[0].clone()]).unwrap_err().contains("twice"));
+    }
+
+    #[test]
+    fn menus_take_a_free_place_and_keep_their_button_ids() {
+        let xml = r#"<screens><screen roomid="71"><id>1</id><name>Patio</name><buttons><button><id>71102</id><name>Fan</name><title>button1</title></button><button><id>71106</id><name>Heat</name><title>button3</title></button></buttons></screen></screens>"#;
+        let screens = parse_screens(xml);
+        assert_eq!(screens.len(), 1);
+        assert_eq!(screens[0].menu(), ButtonMenu { room: Some(71), name: "Patio".into(), buttons: vec!["Fan".into(), "".into(), "Heat".into()] });
+        let add = new_screen(&screens, &ButtonMenu { room: Some(71), name: "Pool".into(), buttons: vec!["Lights".into()] }).unwrap();
+        assert_eq!((add.id, add.buttons[0].id), (2, 71202));
+        assert!(new_screen(&screens, &ButtonMenu { room: Some(71), name: "patio".into(), buttons: vec!["X".into()] }).is_err(), "names are unique per room");
+        let all = new_screen(&screens, &ButtonMenu { room: None, name: "House".into(), buttons: vec!["A".into()] }).unwrap();
+        assert_eq!((all.room, all.id, all.buttons[0].id), (0, 2, 202), "every-room menus avoid a room's place");
+        let ed = edited_screen(&screens, &screens[0], &ButtonMenu { room: Some(71), name: "Patio".into(), buttons: vec!["Fan 2".into(), "Mist".into()] }).unwrap();
+        assert_eq!(ed.buttons.iter().map(|b| (b.id, b.title.as_str())).collect::<Vec<_>>(), [(71102, "button1"), (71104, "button2")]);
+        assert!(ed.to_xml().starts_with(r#"<screen roomid="71"><id>1</id><name>Patio</name><buttons><button><id>71102</id><name>Fan 2</name>"#));
+        let full: Vec<Screen> = (1..=4).map(|id| Screen { room: 71, id, name: format!("M{id}"), buttons: vec![] }).collect();
+        assert!(new_screen(&full, &ButtonMenu { room: Some(71), name: "Five".into(), buttons: vec!["A".into()] }).is_err());
     }
 
     #[test]
