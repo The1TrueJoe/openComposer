@@ -40,6 +40,7 @@ Looking after your own Control4 system usually means waiting on a dealer for sma
 - **Network and Zigbee.** IP devices and bindings, devices found on the network, and the Zigbee mesh.
 - **Controller health.** Memory, CPU and storage live, every process and service, and the controller's logs as they're written.
 - **AI assistants.** Claude Code, Codex and other MCP clients read the project and propose changes. There's an agent chat built in too.
+- **Open C4 Drivers.** Driver search covers the [Open C4 Drivers](https://github.com/openc4drivers) registry next to Control4's own database, and a community driver goes into your project with one approval.
 - **Backups.** Back up the project and its driver files to your computer and load them again.
 - **Local only.** No account, no cloud, no telemetry. Updates come from GitHub releases.
 

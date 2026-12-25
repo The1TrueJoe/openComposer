@@ -36,6 +36,7 @@ const tour = [
 ];
 
 const more = [
+  ["Open C4 Drivers", "Search the <a href=\"https://github.com/openc4drivers\">Open C4 Drivers</a> registry next to Control4's own database, and add a community driver to your project with one approval. Downloads are checked against the registry's checksum."],
   ["Project tree", "Rooms, devices, drivers, properties and driver actions, searchable."],
   ["Connections", "Make and break bindings, with checks for ones Director would quietly ignore."],
   ["Driver swaps", "Move a device onto a different driver, keeping its connections, settings and name."],
@@ -93,7 +94,7 @@ const jsonld = [
     <div class="wrap">
       <h2>Also in there</h2>
       <dl class="more">
-        {more.map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}
+        {more.map(([k, v]) => <div><dt>{k}</dt><dd set:html={v} /></div>)}
       </dl>
     </div>
   </section>
