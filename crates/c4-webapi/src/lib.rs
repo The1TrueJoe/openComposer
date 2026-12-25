@@ -230,6 +230,26 @@ impl Broker {
         }
     }
 
+    /// Zero a Zigbee server's node health counters (reboots, outbound and inbound route
+    /// failures), as Composer's Zigbee Health page does: `DELETE /api/v1/zigbee/:server/node_health`
+    /// with the counters named in the body. Approval required. Untested on a controller.
+    pub async fn reset_zigbee_counters(&self, server: u32) -> Result<()> {
+        let body = serde_json::json!({ "counters": ZIGBEE_COUNTERS });
+        let r = self
+            .http
+            .delete(format!("{}/api/v1/zigbee/{server}/node_health", self.base))
+            .bearer_auth(&self.token)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| self.http_err(e))?;
+        if r.status().is_success() {
+            Ok(())
+        } else {
+            Err(BrokerError::Status { what: "resetting the Zigbee counters".into(), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) })
+        }
+    }
+
     /// A file the controller serves (a wallpaper image): its content type and bytes.
     pub async fn get_file(&self, path: &str, what: &str) -> Result<(Option<String>, Vec<u8>)> {
         let r = self.http.get(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await.map_err(|e| self.http_err(e))?;
@@ -413,6 +433,9 @@ const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'
 fn encode(name: &str) -> String {
     utf8_percent_encode(name, SEGMENT).to_string()
 }
+
+/// The node health counters Composer resets.
+pub const ZIGBEE_COUNTERS: [&str; 3] = ["reboot.cumulative_count", "outbound_route_failures.cumulative_count", "inbound_route_failures.cumulative_count"];
 
 fn trim(s: &str) -> String {
     s.chars().take(300).collect()

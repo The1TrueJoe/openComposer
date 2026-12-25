@@ -462,6 +462,33 @@ pub enum Op {
         #[schemars(skip)]
         xml: String,
     },
+    /// Change the Z-Wave mesh through the controller's Z-Wave agent (add, remove, remove a
+    /// failed node, neighbour update, Z-Wave memory). Changes no project data. Untested: no
+    /// controller with Z-Wave has answered it. See [`c4_zwave`].
+    ZwaveControl { agent: u32, action: c4_zwave::ZwaveAction },
+    /// Zero a Zigbee server's node health counters (reboots, outbound and inbound route
+    /// failures), as Composer's Zigbee Health page does. Sent to the controller's web API by
+    /// the app. Changes no project data. Untested on a controller.
+    ResetZigbeeCounters { server: u32 },
+    /// The devices Composer's diagnostics pages leave out (its Network and Zigbee Health
+    /// pages): a JSON list of device ids in the Variables agent's hidden variable
+    /// `CP-DiagnosticsIgnoredDevices`. `variable` is that variable's id; none creates it.
+    SetDiagnosticsIgnored {
+        devices: Vec<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        variable: Option<u32>,
+    },
+}
+
+/// The hidden variable Composer keeps its diagnostics ignore list in (Variables agent).
+pub const DIAGNOSTICS_IGNORED: &str = "CP-DiagnosticsIgnoredDevices";
+
+/// The devices in Composer's diagnostics ignore list, as the project holds it now.
+pub fn diagnostics_ignored(p: &Project) -> (Option<u32>, Vec<u32>) {
+    match p.variables.iter().find(|v| v.device == crate::program::VARIABLES_AGENT && v.name == DIAGNOSTICS_IGNORED) {
+        Some(v) => (Some(v.id), serde_json::from_str::<Vec<u32>>(v.value.trim()).unwrap_or_default()),
+        None => (None, vec![]),
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
@@ -617,6 +644,8 @@ impl Op {
                 | Op::RefreshNavigators
                 // Kept by the controller's web API, not the project; undo uses `before`.
                 | Op::SetFavorites { .. }
+                | Op::ZwaveControl { .. }
+                | Op::ResetZigbeeCounters { .. }
         )
     }
 
@@ -809,6 +838,13 @@ impl Op {
                 format!("Update {} to OS {release}; they restart", if changes.is_empty() { "devices".to_string() } else { changes.join(", ") })
             }
             Op::LoadProject { label, .. } => format!("Replace the whole project with {label}"),
+            Op::ZwaveControl { action, .. } => action.describe(),
+            Op::ResetZigbeeCounters { server } => format!("Reset the Zigbee node health counters on {} (untested)", n(*server)),
+            Op::SetDiagnosticsIgnored { devices, .. } if devices.is_empty() => "Leave no device out of Composer's diagnostics".into(),
+            Op::SetDiagnosticsIgnored { devices, .. } => {
+                let names: Vec<String> = devices.iter().map(|d| n(*d)).collect();
+                format!("Leave {} out of Composer's diagnostics", names.join(", "))
+            }
             Op::SetLogLevel { logger, level } => format!("Set the controller's {logger} log level to {level}"),
             Op::ControllerAction { action } => action.describe(),
         }
@@ -1287,6 +1323,38 @@ impl Op {
             Op::LoadProject { xml, .. } => {
                 *p = Project::parse(xml).map_err(|e| OpError::BadProject(e.to_string()))?;
             }
+            Op::ZwaveControl { agent, action } => {
+                p.item(*agent).ok_or(OpError::NoSuchItem(*agent))?;
+                action.validate().map_err(OpError::BadAgentChange)?;
+            }
+            Op::ResetZigbeeCounters { server } => {
+                p.item(*server).ok_or(OpError::NoSuchItem(*server))?;
+            }
+            Op::SetDiagnosticsIgnored { devices, variable } => {
+                let agent = crate::program::VARIABLES_AGENT;
+                if let Some(d) = devices.iter().find(|d| p.item(**d).is_none()) {
+                    return Err(OpError::NoSuchItem(*d));
+                }
+                let value = diagnostics_value(devices);
+                match (variable, p.variables.iter_mut().find(|v| v.device == agent && v.name == DIAGNOSTICS_IGNORED)) {
+                    (Some(id), Some(v)) if v.id == *id => v.value = value,
+                    (Some(id), _) => return Err(OpError::NoSuchVariable(*id)),
+                    (None, Some(_)) => return Err(OpError::BadVariable(format!("the project already has {DIAGNOSTICS_IGNORED}; change it by its id"))),
+                    (None, None) => {
+                        let id = p.variables.iter().filter(|v| v.device == agent).map(|v| v.id).max().unwrap_or(0) + 1;
+                        p.variables.push(crate::model::Variable {
+                            device: agent,
+                            id,
+                            name: DIAGNOSTICS_IGNORED.into(),
+                            var_type: 1,
+                            readonly: false,
+                            hidden: true,
+                            description: DIAGNOSTICS_DESCRIPTION.into(),
+                            value,
+                        });
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -1505,6 +1573,21 @@ impl Op {
             Op::StartOsUpdate { .. } => vec![],
             // Not Director's: the app sends it to the controller's system manager.
             Op::SetLogLevel { .. } | Op::ControllerAction { .. } => vec![],
+            // Sent by the app: Z-Wave goes async to the agent, the counters to the web API.
+            Op::ZwaveControl { .. } | Op::ResetZigbeeCounters { .. } => vec![],
+            // What Composer sends (it creates the list the first time a device is left out).
+            Op::SetDiagnosticsIgnored { devices, variable: Some(id) } => {
+                vec![Call::new("ModifyVariable").num("idvariable", *id).str("value", diagnostics_value(devices))]
+            }
+            Op::SetDiagnosticsIgnored { devices, variable: None } => vec![
+                Call::new("AddVariable")
+                    .str("name", DIAGNOSTICS_IGNORED)
+                    .str("value", diagnostics_value(devices))
+                    .num("type", 1)
+                    .num("readonly", 0)
+                    .num("hidden", 1)
+                    .str("description", DIAGNOSTICS_DESCRIPTION),
+            ],
             Op::LoadProject { xml, .. } => {
                 let body = xml.trim_start();
                 let body = match body.strip_prefix("<?xml") {
@@ -1952,6 +2035,16 @@ async fn run_code_steps(director: &Director, device: u32, event: u32, steps: &[C
     Ok(applied)
 }
 
+const DIAGNOSTICS_DESCRIPTION: &str = "Used for Composer Pro Diagnostics";
+
+/// The list as Composer writes it: a JSON array of device ids, no spaces.
+fn diagnostics_value(devices: &[u32]) -> String {
+    let mut d = devices.to_vec();
+    d.sort_unstable();
+    d.dedup();
+    format!("[{}]", d.iter().map(u32::to_string).collect::<Vec<_>>().join(","))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2128,6 +2221,46 @@ mod tests {
             device: 100001, id, name: name.into(), var_type, readonly: false, hidden: false,
             description: String::new(), value: value.into(),
         });
+    }
+
+    #[test]
+    fn the_diagnostics_ignore_list_is_made_then_changed() {
+        let mut p = sample();
+        let ids: Vec<u32> = p.items.keys().copied().take(2).collect();
+        let make = Op::SetDiagnosticsIgnored { devices: vec![ids[1], ids[0], ids[1]], variable: None };
+        make.predict(&mut p, &mut AgentState::default()).unwrap();
+        let (var, list) = diagnostics_ignored(&p);
+        let mut want = ids.clone();
+        want.sort_unstable();
+        assert_eq!(list, want);
+        let v = p.variables.iter().find(|v| v.name == DIAGNOSTICS_IGNORED).unwrap();
+        assert!(v.hidden && v.device == crate::program::VARIABLES_AGENT);
+        let call = make.calls(None)[0].encode(false);
+        assert!(call.contains(r#"name="AddVariable""#) && call.contains(&format!("[{},{}]", want[0], want[1])), "{call}");
+        assert!(call.contains(r#"<param name="hidden" type="number">1</param>"#) && call.contains("Used for Composer Pro Diagnostics"), "{call}");
+        // A second list is refused; the existing one changes by id.
+        assert!(make.predict(&mut p.clone(), &mut AgentState::default()).is_err());
+        let change = Op::SetDiagnosticsIgnored { devices: vec![], variable: var };
+        change.predict(&mut p, &mut AgentState::default()).unwrap();
+        assert!(diagnostics_ignored(&p).1.is_empty());
+        let call = change.calls(None)[0].encode(false);
+        assert!(call.contains(r#"name="ModifyVariable""#) && call.contains(r#"<param name="value" type="string">[]</param>"#), "{call}");
+        assert!(change.changes_project(), "a project variable");
+        assert!(Op::SetDiagnosticsIgnored { devices: vec![999_999], variable: None }.predict(&mut sample(), &mut AgentState::default()).is_err());
+    }
+
+    #[test]
+    fn zwave_and_counter_resets_change_no_project_data() {
+        let p = sample();
+        let id = *p.items.keys().next().unwrap();
+        let z = Op::ZwaveControl { agent: id, action: c4_zwave::ZwaveAction::NeighborUpdate { node: "zw:c0ffee01:1a".into() } };
+        assert!(!z.changes_project());
+        z.predict(&mut p.clone(), &mut AgentState::default()).unwrap();
+        assert!(z.describe(&p, &AgentState::default()).contains("untested"));
+        let bad = Op::ZwaveControl { agent: id, action: c4_zwave::ZwaveAction::NeighborUpdate { node: "nope".into() } };
+        assert!(bad.predict(&mut p.clone(), &mut AgentState::default()).is_err());
+        let reset = Op::ResetZigbeeCounters { server: id };
+        assert!(!reset.changes_project() && reset.calls(None).is_empty());
     }
 
     #[test]

@@ -589,6 +589,19 @@ impl Director {
         Ok(self.conn.send_async(&crate::updates::start_call(agent, release, catalog)).await?)
     }
 
+    /// Ask the Z-Wave agent for its controllers; it answers with a `GET_CONTROLLER_STATUS`
+    /// push in [`Self::ui`]. Changes nothing.
+    pub async fn zwave_status(&self, agent: u32) -> Result<()> {
+        Ok(self.conn.send_async(&c4_zwave::status_call(agent)).await?)
+    }
+
+    /// Send the Z-Wave agent a mesh change, as Composer does (async); its progress arrives as
+    /// pushes in [`Self::ui`]. Untested: no controller with Z-Wave has answered it.
+    pub async fn zwave(&self, agent: u32, action: &c4_zwave::ZwaveAction) -> Result<()> {
+        action.validate().map_err(DirectorError::Other)?;
+        Ok(self.conn.send_async(&action.call(agent)).await?)
+    }
+
     /// The whole project, as a backup would capture it.
     pub async fn snapshot(&self) -> Result<Snapshot> {
         let r = self

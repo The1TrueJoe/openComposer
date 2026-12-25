@@ -49,6 +49,19 @@ What changed in each openComposer release. Every release gets a section here bef
 - Assistants can do the same with the new edit_code and copy_code changes.
 - AND/OR parts of an If or While made in Composer now show in the script, under the line they belong to. openComposer leaves them as they are: such a line can't be changed, copied or moved here yet.
 
+### Z-Wave
+- Network › Z-Wave shows the Z-Wave agent's controllers (status, whether Z-Wave is on, the mesh id and node count) and the devices bound to Z-Wave nodes.
+- Add and remove Z-Wave devices, cancel add or remove mode, enter an S2 device's PIN when asked (it's never shown or logged), remove a failed node, ask a node to update its neighbours, and save the controller's Z-Wave memory. Each is one approval, and openComposer makes Composer's checks first.
+- Assistants get the zwave, zwave_control and zwave_bind tools; zwave_bind ties a joined node to its project device.
+- All of Z-Wave is untested: none of our controllers has a Z-Wave module.
+
+### Network and Zigbee
+- Leave a device out of Composer's diagnostics pages, or put it back, from Network › In the project. The list is the same one Composer uses. Assistants use diagnostics_ignore, and network_status and zigbee_overview show the list.
+- Reset a Zigbee mesh's node health counters (reboots and route failures) from the Zigbee page, as Composer's Zigbee Health page does. Untested on a controller.
+
+### Backups
+- Back up now can have the controller save its Z-Wave memory first, as Composer's full backup does (the Z-Wave switch, one approval). The memory stays on the controller. Untested.
+
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
 

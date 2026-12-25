@@ -4,7 +4,7 @@ import type {
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites,
   ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
-  TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
+  ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -145,7 +145,13 @@ export const api = {
   updateDrivers: (drivers: { filename: string; from: string }[], reason?: string) =>
     action<UpdateDriversOutcome>("update_drivers", { drivers, reason }),
   listBackups: () => action<{ backups: BackupInfo[] }>("list_backups"),
-  backupNow: () => action<BackupResult>("backup_project"),
+  backupNow: (zwave_memory = false) => action<BackupResult>("backup_project", { zwave_memory }),
+  /** The Z-Wave agent's controllers, bound nodes and recent pushes (untested). */
+  zwave: () => action<ZwaveView>("zwave"),
+  /** One approval, then the agent's answers. */
+  zwaveControl: (change: ZwaveAction, reason?: string) => action<Outcome & { answers?: ZwaveView["recent"] }>("zwave_control", { action: change, reason }),
+  diagnosticsIgnore: (devices: number[], ignore: boolean) => action<Outcome>("diagnostics_ignore", { devices, ignore }),
+  resetZigbeeCounters: (server?: number) => action<Outcome>("reset_zigbee_counters", { server }),
   /** The controller's logs as a snapshot zip, as Composer's Device Logs › Download saves it. */
   downloadLogs: (path?: string) => action<LogsResult>("download_logs", { path }),
   compare: (from: string, to: string, runtime = false) => action<{ from: string; to: string; diff: Diff }>("compare_projects", { from, to, runtime }),

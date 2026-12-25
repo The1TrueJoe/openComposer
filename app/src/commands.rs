@@ -286,7 +286,12 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "search_drivers" => actions::search_drivers(app, self::args(a)?).await,
         "registry_driver" => actions::registry_driver(app, self::args(a)?).await,
         "list_backups" => Ok(actions::list_backups(app)),
-        "backup_project" => actions::backup_now(app, self::args(a)?).await,
+        "backup_project" => actions::backup_now(app, self::args(a)?, UI_SOURCE).await,
+        "zwave" => actions::zwave(app, self::args(a)?).await,
+        "zwave_control" => actions::zwave_control(app, req(a)?, UI_SOURCE).await,
+        "zwave_bind" => actions::zwave_bind(app, req(a)?, UI_SOURCE).await,
+        "diagnostics_ignore" => actions::diagnostics_ignore(app, req(a)?, UI_SOURCE).await,
+        "reset_zigbee_counters" => actions::reset_zigbee_counters(app, self::args(a)?, UI_SOURCE).await,
         "compare_projects" => actions::compare(app, req(a)?).await,
         "director_read" => actions::director_read(app, req(a)?).await,
         "propose_changes" => actions::propose(app, req(a)?, UI_SOURCE).await,
@@ -344,7 +349,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "zwave_control" | "zwave_bind" | "diagnostics_ignore" | "reset_zigbee_counters" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)

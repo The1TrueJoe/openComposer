@@ -223,10 +223,57 @@ impl OpenComposerMcp {
     #[tool(description = "Save the live project to the backup library as a .c4p (only reads). It holds the project, \
         the driver files and custom wallpapers (web API), and the media database (mm.db), identity database \
         (identity.db), images and announcements, copied over SSH when openComposer can log in as root (its key from a \
-        takeover, or the stock login on OS 4.1 and older). `extras_notes` says what was left out and why.",
+        takeover, or the stock login on OS 4.1 and older). `extras_notes` says what was left out and why. \
+        With zwave_memory, the controller first saves its Z-Wave memory, as Composer's full backup does (one approval; \
+        the memory stays on the controller; untested).",
         annotations(read_only_hint = true))]
-    async fn backup_project(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
-        self.run("backup_project", String::new(), actions::backup_now(&self.app, a)).await
+    async fn backup_project(&self, Parameters(a): Parameters<BackupArgs>) -> Result<CallToolResult, McpError> {
+        self.run("backup_project", String::new(), actions::backup_now(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Z-Wave, as Composer's Z-Wave view shows it: the Z-Wave agent's controllers (status, whether \
+        Z-Wave is enabled, mesh id, node count, S2), whether the mesh can be changed and why not, the nodes bound to \
+        project devices, what the agent pushed lately (each with what it means) and what it is waiting for (an S2 PIN, or \
+        whether to restore a saved network). Changes nothing. Untested: no controller with Z-Wave has answered it.",
+        annotations(read_only_hint = true))]
+    async fn zwave(&self, Parameters(a): Parameters<ZwaveArgs>) -> Result<CallToolResult, McpError> {
+        self.run("zwave", String::new(), actions::zwave(&self.app, a)).await
+    }
+
+    #[tool(description = "Change the Z-Wave mesh through the Z-Wave agent, one approval each: action = \
+        {zwave: add_to_mesh, operation: enter|abort} (include a device), {zwave: remove_from_mesh, operation: enter|abort} \
+        (exclude one), {zwave: add_dsk, pin, remainder} (the 5-digit S2 PIN printed on the device, while zwave says it is \
+        waiting for one; remainder as zwave shows it), {zwave: remove_failed, node} (a failed node no device uses; it must be \
+        factory reset to join again), {zwave: neighbor_update, node}, {zwave: manage_nvm, operation: save|restore} (the \
+        controller's Z-Wave memory) or {zwave: authorize_nvm, restore} (answer the agent's restore question). Returns the \
+        agent's answers. Bind a joined node to its device with zwave_bind. Untested on a controller with Z-Wave.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn zwave_control(&self, Parameters(a): Parameters<ZwaveControlArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.action.command().to_string();
+        self.run("zwave_control", s, actions::zwave_control(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Bind a Z-Wave node (its address from zwave or network_status) to a project device, as Composer's \
+        identify does: a network binding of address type 8. One approval. A node already bound is refused. Untested.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn zwave_bind(&self, Parameters(a): Parameters<ZwaveBindArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("#{} {}", a.device, a.node);
+        self.run("zwave_bind", s, actions::zwave_bind(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Leave devices out of Composer's diagnostics pages (Network, Zigbee Health), or put them back \
+        (ignore false). The list is Composer's own hidden project variable CP-DiagnosticsIgnoredDevices; network_status and \
+        zigbee_overview show it. One approval.", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn diagnostics_ignore(&self, Parameters(a): Parameters<DiagnosticsIgnoreArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{:?} {}", a.devices, a.ignore);
+        self.run("diagnostics_ignore", s, actions::diagnostics_ignore(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Zero a Zigbee server's node health counters (reboots, outbound and inbound route failures), as \
+        Composer's Zigbee Health page does. One approval. Untested on a controller.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn reset_zigbee_counters(&self, Parameters(a): Parameters<ResetZigbeeCountersArgs>) -> Result<CallToolResult, McpError> {
+        self.run("reset_zigbee_counters", String::new(), actions::reset_zigbee_counters(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Semantic diff between two projects: `live`, `live:<director>` or `backup:<file>`.",

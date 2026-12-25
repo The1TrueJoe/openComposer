@@ -519,6 +519,13 @@ fn inverse(
         Op::SetLogLevel { logger, .. } => skip(format!("the {logger} log level")),
         Op::ControllerAction { action } => skip(action.describe().to_lowercase()),
         Op::LoadProject { label, .. } => skip(format!("loading {label} (load the restore point instead)")),
+        Op::ZwaveControl { action, .. } => skip(action.describe().to_lowercase()),
+        Op::ResetZigbeeCounters { .. } => skip("resetting the Zigbee node health counters".into()),
+        // Put the list back as it was; one made by this change is emptied.
+        Op::SetDiagnosticsIgnored { .. } => match crate::ops::diagnostics_ignored(a.project) {
+            (Some(id), _) => u.ops.push(Op::SetDiagnosticsIgnored { devices: crate::ops::diagnostics_ignored(bp).1, variable: Some(id) }),
+            (None, _) => skip("the diagnostics ignore list".into()),
+        },
     }
 }
 

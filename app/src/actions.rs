@@ -419,7 +419,8 @@ pub async fn network(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
         .filter(|d| !bound.contains(d.uuid.as_str()) && !bound.contains(d.address.as_str()))
         .filter(|d| !d.device_type.starts_with("c4:director"))
         .collect();
-    Ok(json!({ "identified": identified, "discovered": found, "discovered_not_in_project": unidentified }))
+    let ignored = c4::ops::diagnostics_ignored(p).1;
+    Ok(json!({ "identified": identified, "discovered": found, "discovered_not_in_project": unidentified, "diagnostics_ignored": ignored }))
 }
 
 pub async fn discover_sddp(a: SddpArgs) -> AppResult<Value> {
@@ -524,7 +525,10 @@ pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult
     for id in servers {
         meshes.push(s.director.zigbee_mesh(id, now).await);
     }
-    Ok(serde_json::to_value(c4::zigbee_status::overview(meshes, &snap.project)).map_err(|e| AppError::Other(e.to_string()))?)
+    let mut v = serde_json::to_value(c4::zigbee_status::overview(meshes, &snap.project)).map_err(|e| AppError::Other(e.to_string()))?;
+    // Composer's Zigbee Health page leaves these out; say which, don't hide them.
+    v["diagnostics_ignored"] = json!(c4::ops::diagnostics_ignored(&snap.project).1);
+    Ok(v)
 }
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {
@@ -614,9 +618,20 @@ pub fn list_backups(app: &App) -> Value {
 /// Save the live project to the library, with the driver files it uses and the custom
 /// wallpapers when the web API is available, and the media and identity databases and the
 /// image and announcement folders when openComposer's SSH key logs in. Only reads.
-pub async fn backup_now(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct BackupArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Also have the controller save its Z-Wave memory (the mesh) first, as Composer's full
+    /// backup does: one approval. The memory stays on the controller. Untested.
+    #[serde(default)]
+    pub zwave_memory: bool,
+}
+
+pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let saved = app.resolve_director(Some(&s.id))?;
+    let zwave_note = if a.zwave_memory { Some(save_zwave_memory(app, &s, source).await?) } else { None };
     let snap = s.snapshot(true).await?;
     let mut drivers = std::collections::BTreeMap::new();
     let mut extras = std::collections::BTreeMap::new();
@@ -674,8 +689,32 @@ pub async fn backup_now(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let mut v = serde_json::to_value(backups::info(&path)?).unwrap_or_default();
     v["drivers_missing"] = json!(missing);
     v["note"] = json!(note);
+    extras_notes.extend(zwave_note);
     v["extras_notes"] = json!(extras_notes);
     Ok(v)
+}
+
+/// Have the controller save its Z-Wave memory (approved), and wait for it to finish. Says how
+/// it went; an error only when there's no Z-Wave agent or the change wasn't approved.
+async fn save_zwave_memory(app: &Arc<App>, s: &Arc<crate::state::Session>, source: &str) -> AppResult<String> {
+    let snap = s.snapshot(false).await?;
+    let agent = zwave_agent(&snap.project)
+        .ok_or_else(|| AppError::Other("this project has no Z-Wave agent, so there's no Z-Wave memory to save".into()))?;
+    let op = Op::ZwaveControl { agent, action: c4_zwave::ZwaveAction::ManageNvm { operation: c4_zwave::Nvm::Save } };
+    let mark = s.director.ui.mark();
+    let r = approvals::propose(app, Some(&s.id), vec![op], Some("Save the Z-Wave memory before the backup".into()), source).await?;
+    if r.status != Status::Applied {
+        return Err(AppError::Other(format!("the Z-Wave memory save wasn't applied, so no backup was taken: {}", outcome(&r)["message"].as_str().unwrap_or_default())));
+    }
+    let done = |m: &c4::ui_events::UiMessage| {
+        m.command == "ManageNvmMsg" && m.params.get("operation").is_some_and(|o| o == "save") && m.params.get("result").is_some_and(|r| r != "inProgress")
+            || m.command == "MANAGE_NVM" && m.params.get("result").is_some_and(|r| r != "success" && r != "inProgress")
+    };
+    let pushes = wait_for_ui(s, agent, mark, Duration::from_secs(120), &done).await;
+    Ok(match pushes.iter().rev().find(|m| done(m)).and_then(|m| c4_zwave::parse_push(m.params.get("xml")?)) {
+        Some(p) => format!("Z-Wave memory: {} (kept on the controller)", c4_zwave::explain(&p).unwrap_or_else(|| p.result.clone())),
+        None => "Z-Wave memory: the agent didn't say it finished within 2 minutes (untested on a controller)".into(),
+    })
 }
 
 pub async fn driver_status(app: &Arc<App>, a: DriverArgs) -> AppResult<Value> {
@@ -1442,6 +1481,264 @@ pub async fn director_read(app: &Arc<App>, a: ReadArgs) -> AppResult<Value> {
 }
 
 /// What a caller learns about its proposal.
+/// The project's Z-Wave agent.
+pub fn zwave_agent(p: &Project) -> Option<u32> {
+    p.items.values().find(|i| i.driver.as_deref().is_some_and(|d| d.to_ascii_lowercase().contains(c4_zwave::AGENT_DRIVER))).map(|i| i.id)
+}
+
+/// A device's UI pushes from `mark` on, until one passes `done` or `wait` runs out.
+async fn wait_for_ui(
+    s: &crate::state::Session,
+    device: u32,
+    mark: u64,
+    wait: Duration,
+    done: impl Fn(&c4::ui_events::UiMessage) -> bool,
+) -> Vec<c4::ui_events::UiMessage> {
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        let got = s.director.ui.since(device, mark);
+        if got.iter().any(&done) || tokio::time::Instant::now() >= deadline {
+            return got;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+}
+
+/// The Z-Wave agent's controllers, asked fresh (it answers within a few seconds).
+async fn zwave_controllers(s: &crate::state::Session, agent: u32) -> AppResult<Vec<c4_zwave::Controller>> {
+    let mark = s.director.ui.mark();
+    s.director.zwave_status(agent).await?;
+    let got = wait_for_ui(s, agent, mark, Duration::from_secs(8), |m| m.command == "GET_CONTROLLER_STATUS").await;
+    let Some(p) = got.iter().rev().find(|m| m.command == "GET_CONTROLLER_STATUS").and_then(|m| c4_zwave::parse_push(m.params.get("xml")?)) else {
+        return Err(AppError::Other("the Z-Wave agent didn't answer; this controller may have no Z-Wave module".into()));
+    };
+    if !p.ok() {
+        return Err(AppError::Other(format!("the Z-Wave agent couldn't list its controllers ({})", p.result)));
+    }
+    Ok(p.controllers.unwrap_or_default())
+}
+
+/// What the agent pushed lately, newest last, each with what it means.
+fn zwave_log(messages: &[c4::ui_events::UiMessage]) -> Vec<Value> {
+    messages
+        .iter()
+        .filter_map(|m| c4_zwave::parse_push(m.params.get("xml")?))
+        .map(|p| json!({ "command": p.command, "result": p.result, "operation": p.operation, "actor": p.actor,
+            "node": p.fields.get("uuid"), "says": c4_zwave::explain(&p) }))
+        .collect()
+}
+
+/// What the agent is waiting for an answer to: the S2 PIN, or whether to restore a saved network.
+fn zwave_prompt(messages: &[c4::ui_events::UiMessage]) -> Option<Value> {
+    let last = messages.iter().rev().filter_map(|m| c4_zwave::parse_push(m.params.get("xml")?)).find(|p| {
+        p.command == "AddRemoveNodeMsg" || p.command == "ADD_DSK" || p.command == "ManageNvmMsg" || p.command == "MANAGE_NVM" || p.command == "ConfigurationMsg"
+    })?;
+    match (last.command.as_str(), last.operation.as_str()) {
+        ("AddRemoveNodeMsg", "input_dsk") if last.ok() => Some(json!({
+            "kind": "s2_pin", "node": last.field("uuid"), "remainder": c4_zwave::dsk_remainder(last.field("display_dsk")), "timeout": last.field("timeout"),
+        })),
+        ("ManageNvmMsg", "authorize") if last.actor != "daemon" => Some(json!({ "kind": "restore_network" })),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ZwaveArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+}
+
+/// The Z-Wave picture, as Composer's Z-Wave view shows it: the agent's controllers (status,
+/// whether Z-Wave is on, the mesh id, node count), whether the mesh can be changed and why
+/// not, the nodes bound to project devices, what the agent pushed lately, and anything it is
+/// waiting for. Changes nothing. Untested: no controller with Z-Wave has answered it.
+pub async fn zwave(app: &Arc<App>, a: ZwaveArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
+    let untested = "Z-Wave matches what Composer sends but is untested: no controller with Z-Wave has answered it yet.";
+    let Some(agent) = zwave_agent(p) else {
+        return Ok(json!({ "agent": null, "controllers": [], "nodes": [], "note": "This project has no Z-Wave agent." }));
+    };
+    let (controllers, error) = match zwave_controllers(&s, agent).await {
+        Ok(c) => (c, None),
+        Err(e) => (vec![], Some(e.to_string())),
+    };
+    let ready = c4_zwave::ready(&controllers).map(|c| c.device);
+    let nodes: Vec<Value> = p
+        .network_bindings
+        .iter()
+        .filter(|b| b.address_type == c4_zwave::ADDRESS_TYPE)
+        .map(|b| json!({ "device": b.device, "name": p.name_of(b.device), "room": p.room_of(b.device).map(|r| r.name.clone()), "binding": b.binding,
+            "node": b.address, "label": c4_zwave::NodeAddress::parse(&b.address).map(|n| n.label()), "status": b.status }))
+        .collect();
+    let log = s.director.ui.since(agent, 0);
+    Ok(json!({
+        "agent": agent,
+        "controllers": controllers.iter().map(|c| json!({
+            "device": c.device, "name": p.name_of(c.device), "status": c.status, "detail": c.detail, "enabled": c.selected,
+            "home_id": c.home_id(), "roles": c.roles, "nodes": c.node_count, "s2": c.s2(),
+        })).collect::<Vec<_>>(),
+        "error": error,
+        "can_change_mesh": ready.is_ok(),
+        "why_not": ready.err(),
+        "nodes": nodes,
+        "waiting_for": zwave_prompt(&log),
+        "recent": zwave_log(&log[log.len().saturating_sub(30)..]),
+        "note": untested,
+    }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ZwaveControlArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    pub action: c4_zwave::ZwaveAction,
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Seconds to collect the agent's answers after it's applied, up to 60. Default 5.
+    #[serde(default = "five")]
+    pub wait_secs: u64,
+}
+
+fn five() -> u64 {
+    5
+}
+
+/// Change the Z-Wave mesh: one approval, then the agent's answers as they arrive. Composer's
+/// checks come first: add, remove, remove failed and neighbour update need a selected, secure,
+/// primary controller; the S2 PIN only goes while the agent is asking for it.
+pub async fn zwave_control(app: &Arc<App>, a: ZwaveControlArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let snap = s.snapshot(false).await?;
+    let p = &snap.project;
+    let agent = zwave_agent(p).ok_or_else(|| AppError::Other("this project has no Z-Wave agent".into()))?;
+    a.action.validate().map_err(AppError::Other)?;
+    if a.action.needs_ready_controller() {
+        let controllers = zwave_controllers(&s, agent).await?;
+        c4_zwave::ready(&controllers).map_err(AppError::Other)?;
+    }
+    let log = s.director.ui.since(agent, 0);
+    let prompt = zwave_prompt(&log);
+    let kind = prompt.as_ref().and_then(|w| w["kind"].as_str());
+    match &a.action {
+        c4_zwave::ZwaveAction::AddDsk { .. } if kind != Some("s2_pin") => {
+            return Err(AppError::Other("the Z-Wave agent isn't asking for an S2 PIN; open add mode first".into()));
+        }
+        c4_zwave::ZwaveAction::AuthorizeNvm { .. } if kind != Some("restore_network") => {
+            return Err(AppError::Other("the Z-Wave agent isn't asking whether to restore a saved network".into()));
+        }
+        c4_zwave::ZwaveAction::RemoveFailed { node } if p.network_bindings.iter().any(|b| b.address_type == c4_zwave::ADDRESS_TYPE && b.address.eq_ignore_ascii_case(node.trim())) => {
+            return Err(AppError::Other("that node is bound to a project device; Composer only removes failed nodes no device uses".into()));
+        }
+        _ => {}
+    }
+    let mark = s.director.ui.mark();
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::ZwaveControl { agent, action: a.action }], a.reason, source).await?;
+    let mut out = outcome(&r);
+    if r.status == Status::Applied {
+        let got = wait_for_ui(&s, agent, mark, Duration::from_secs(a.wait_secs.min(60)), |_| false).await;
+        out["answers"] = json!(zwave_log(&got));
+        out["waiting_for"] = json!(zwave_prompt(&s.director.ui.since(agent, 0)));
+        out["note"] = json!("Untested on a controller with Z-Wave; zwave shows what the agent says next.");
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ZwaveBindArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The project device to bind the node to.
+    pub device: u32,
+    /// The node's address (`prefix:home id:node id`), as the agent reports it.
+    pub node: String,
+    /// The device's network connection to bind on, when it has more than one.
+    #[serde(default)]
+    pub binding: Option<u32>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Bind a Z-Wave node to a project device (Composer's identify): a network binding with
+/// address type 8 and the node's address. One approval. A node already bound is refused.
+pub async fn zwave_bind(app: &Arc<App>, a: ZwaveBindArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    let p = &snap.project;
+    let node = a.node.trim().to_ascii_lowercase();
+    c4_zwave::NodeAddress::parse(&node).ok_or_else(|| AppError::Other(format!("“{}” isn't a Z-Wave node address (prefix:home id:node id)", a.node)))?;
+    if let Some(b) = p.network_bindings.iter().find(|b| b.address_type == c4_zwave::ADDRESS_TYPE && b.address.eq_ignore_ascii_case(&node)) {
+        return Err(AppError::Other(format!("that node is already identified in this project as {}", p.path(b.device))));
+    }
+    let info = cat.devices.get(&a.device).ok_or_else(|| AppError::Other(format!("#{} has no driver definition to bind a node to", a.device)))?;
+    let network: Vec<u32> = info.connections.iter().filter(|c| c.conn_type == 4).map(|c| c.id).collect();
+    let binding = match (a.binding, network.as_slice()) {
+        (Some(b), _) if network.contains(&b) => b,
+        (Some(b), _) => return Err(AppError::Other(format!("“{}” has no network connection #{b}", p.name_of(a.device)))),
+        (None, [one]) => *one,
+        (None, []) => return Err(AppError::Other(format!("“{}” has no network connection to bind a Z-Wave node to", p.name_of(a.device)))),
+        (None, _) => return Err(AppError::Other(format!("“{}” has several network connections ({network:?}); say which with binding", p.name_of(a.device)))),
+    };
+    let op = Op::AddNetworkBinding { device: a.device, binding, address_type: c4_zwave::ADDRESS_TYPE, address: node, search_type: info.search_type.clone() };
+    let r = approvals::propose(app, a.director.as_deref(), vec![op], a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DiagnosticsIgnoreArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    pub devices: Vec<u32>,
+    /// true leaves them out of diagnostics; false puts them back.
+    pub ignore: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Leave devices out of Composer's diagnostics pages (Network and Zigbee Health), or put them
+/// back: the list Composer keeps in a hidden project variable. One approval.
+pub async fn diagnostics_ignore(app: &Arc<App>, a: DiagnosticsIgnoreArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let snap = s.snapshot(false).await?;
+    let (variable, mut devices) = c4::ops::diagnostics_ignored(&snap.project);
+    let before = devices.clone();
+    if a.ignore {
+        devices.extend(a.devices.iter().copied().filter(|d| !before.contains(d)));
+    } else {
+        devices.retain(|d| !a.devices.contains(d));
+    }
+    if devices == before {
+        return Ok(json!({ "status": "not_changed", "ignored": before }));
+    }
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::SetDiagnosticsIgnored { devices, variable }], a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ResetZigbeeCountersArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The Zigbee server (zigbee_overview's server); defaults to the controller's own.
+    #[serde(default)]
+    pub server: Option<u32>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Zero the node health counters (reboots, route failures) on a Zigbee server, as Composer's
+/// Zigbee Health page does. One approval. Untested on a controller.
+pub async fn reset_zigbee_counters(app: &Arc<App>, a: ResetZigbeeCountersArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let server = a.server.unwrap_or(s.director.info.device_id);
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::ResetZigbeeCounters { server }], a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
 pub fn outcome(a: &Approval) -> Value {
     let created: Vec<u32> = a.applied.iter().flat_map(|x| x.created.iter().copied()).collect();
     let verification = a.verification.as_ref().map(|v| json!({

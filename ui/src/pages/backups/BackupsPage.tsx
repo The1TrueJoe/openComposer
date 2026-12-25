@@ -52,10 +52,12 @@ export function BackupsPage({ shell }: { shell: Shell }) {
     ...backups.map((b) => ({ value: `backup:${b.file}`, label: b.file.replace(/\.c4p$/i, "") })),
   ], [backups, shell.director, shell.status.config.directors]);
 
+  // Composer's full backup has the controller save its Z-Wave memory first (untested here).
+  const [zwaveMemory, setZwaveMemory] = useState(false);
   const backupNow = async () => {
     setSaving(true);
     try {
-      const b = await api.backupNow();
+      const b = await api.backupNow(zwaveMemory);
       setLastSaved(b);
       // The library itself updates from the `backups` event the save emits.
       if (b.note) {
@@ -133,6 +135,9 @@ export function BackupsPage({ shell }: { shell: Shell }) {
                   <Tip text="The controller builds a zip of its logs, as Composer's Device Logs download does; it takes about 20 seconds">
                     <button className="act small" disabled={fetchingLogs} onClick={downloadLogs}>
                       {fetchingLogs ? <Spinner /> : <FileDown size={13} strokeWidth={1.8} />}Download logs…</button>
+                  </Tip>
+                  <Tip text="Have the controller save its Z-Wave memory first, as Composer's full backup does. It stays on the controller; one approval. Untested.">
+                    <label className="inline-switch"><Switch checked={zwaveMemory} onCheckedChange={setZwaveMemory} label="Save Z-Wave memory" />Z-Wave</label>
                   </Tip>
                   <button className="act small primary" disabled={saving} onClick={backupNow}>
                     {saving ? <Spinner /> : <HardDriveUpload size={13} strokeWidth={1.8} />}Back up now</button>

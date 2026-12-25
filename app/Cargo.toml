@@ -28,6 +28,7 @@ c4 = { version = "0.3.13", path = "../crates/c4" }
 c4-director = { version = "0.3.13", path = "../crates/c4-director" }
 c4-sysman = { version = "0.3.13", path = "../crates/c4-sysman" }
 c4-webapi = { version = "0.3.13", path = "../crates/c4-webapi" }
+c4-zwave = { version = "0.3.13", path = "../crates/c4-zwave" }
 chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["serde"] }
 directories = "6.0.0"

@@ -550,6 +550,34 @@ export interface NetworkView {
   }[];
   discovered: PhysicalDevice[];
   discovered_not_in_project: PhysicalDevice[];
+  /** Devices Composer's diagnostics pages leave out (its CP-DiagnosticsIgnoredDevices list). */
+  diagnostics_ignored?: number[];
+}
+
+/** A change to the Z-Wave mesh (crates/c4-zwave `ZwaveAction`). */
+export type ZwaveAction =
+  | { zwave: "add_to_mesh"; operation: "enter" | "abort" }
+  | { zwave: "remove_from_mesh"; operation: "enter" | "abort" }
+  | { zwave: "add_dsk"; pin: string; remainder: string }
+  | { zwave: "remove_failed"; node: string }
+  | { zwave: "neighbor_update"; node: string }
+  | { zwave: "manage_nvm"; operation: "save" | "restore" }
+  | { zwave: "authorize_nvm"; restore: boolean };
+
+/** `zwave`: the Z-Wave agent's view. */
+export interface ZwaveView {
+  agent: number | null;
+  controllers: {
+    device: number; name: string; status: string; detail: string; enabled: boolean;
+    home_id: string | null; roles: string[]; nodes: number; s2: boolean;
+  }[];
+  error?: string | null;
+  can_change_mesh?: boolean;
+  why_not?: string | null;
+  nodes: { device: number; name: string; room: string | null; binding: number; node: string; label: string | null; status: string }[];
+  waiting_for?: { kind: "s2_pin"; node: string; remainder: string; timeout: string } | { kind: "restore_network" } | null;
+  recent?: { command: string; result: string; operation: string; actor: string; node?: string | null; says?: string | null }[];
+  note: string;
 }
 
 export interface PhysicalDevice {
@@ -1009,6 +1037,11 @@ export type Op =
   | { op: "update_driver"; filename: string; source: string; agent: number; restart: boolean }
   /** Only ever produced by `start_os_update`: the controller installs `release` on devices not on it. */
   | { op: "start_os_update"; agent: number; release: string; catalog: string; changes: string[] }
+  /** The Z-Wave mesh, through the Z-Wave agent (untested). */
+  | { op: "zwave_control"; agent: number; action: ZwaveAction }
+  /** Zero a Zigbee server's node health counters (untested). */
+  | { op: "reset_zigbee_counters"; server: number }
+  | { op: "set_diagnostics_ignored"; devices: number[]; variable?: number }
   /** Only ever produced by `load_backup`; the XML is not serialized back. */
   | { op: "load_project"; label: string };
 
