@@ -6,7 +6,7 @@ name: refresh lockfile
 on:
   push:
     branches-ignore: [main]
-    paths: ["ui/package.json", "site/package.json"]
+    paths: ["ui/package.json", "site/package.json", ".github/workflows/lockfile.yml"]
 
 permissions:
   contents: write
