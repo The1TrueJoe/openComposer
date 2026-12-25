@@ -868,15 +868,16 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
     if driver.is_some_and(|f| f.eq_ignore_ascii_case("light_v2.c4i")) &&
         enabled("has_button_events") && !enabled("hide_proxy_events")
     {
-        // Director uses different IDs here than on legacy lights. A completed
-        // single click also fired Released in testing, so don't infer separate IDs.
+        // Director uses different IDs here than on legacy lights.
         for (id, label) in [
             (5001, "Top Button Released"),
             (5002, "Top Button Pushed"),
+            (5003, "Top Single Tap"),
             (5004, "Top Double Tap"),
             (5005, "Top Triple Tap"),
             (5006, "Bottom Button Released"),
             (5007, "Bottom Button Pushed"),
+            (5008, "Bottom Single Tap"),
             (5009, "Bottom Double Tap"),
             (5010, "Bottom Triple Tap"),
         ] {
@@ -998,9 +999,11 @@ mod paddle_tests {
             events_for(&xml)
         };
         let events = parse(7, true, false);
-        assert_eq!(events.keys().copied().collect::<Vec<_>>(), [5001, 5002, 5004, 5005, 5006, 5007, 5009, 5010]);
+        assert_eq!(events.keys().copied().collect::<Vec<_>>(), [5001, 5002, 5003, 5004, 5005, 5006, 5007, 5008, 5009, 5010]);
         assert_eq!(events[&5001], "Top Button Released");
         assert_eq!(events[&5002], "Custom push");
+        assert_eq!(events[&5003], "Top Single Tap");
+        assert_eq!(events[&5008], "Bottom Single Tap");
         assert_eq!(events[&5009], "Bottom Double Tap");
         assert_eq!(events[&5010], "Bottom Triple Tap");
         assert_eq!(parse(7, false, false).len(), 1);

@@ -15,6 +15,7 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ### Lighting
 - Assistants can read and change the button LEDs on Control4's older keypads: on color, off color and Follow Bound Color.
+- Light V2 paddles list Top Single Tap and Bottom Single Tap with their other events, so you can program single taps.
 
 ## 0.3.12 — 2026-12-22
 
