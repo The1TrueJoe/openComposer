@@ -145,6 +145,10 @@ function PairButtons({ m, shell }: { m: ZigbeeMesh; shell: Shell }) {
     <span className="seg">
       <Tip text="Let a new device join this mesh for 60 seconds"><button className="act small" onClick={() => join(60)}><RadioTower size={13} strokeWidth={1.8} />Pair a device</button></Tip>
       <Tip text="Stop accepting new devices now"><button className="act small" onClick={() => join(0)}>Stop pairing</button></Tip>
+      <Tip text="Zero the reboot and route failure counters of every node on this mesh, as Composer's Zigbee Health page does (untested)">
+        <button className="act small" disabled={!shell.writable}
+                onClick={() => void shell.propose([{ op: "reset_zigbee_counters", server: m.server }], `Reset the node health counters on the ${m.name} Zigbee mesh`)}>Reset counters</button>
+      </Tip>
     </span>
   );
 }

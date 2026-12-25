@@ -985,6 +985,20 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 },
                 Err(e) => Err(e.to_string()),
             },
+            Op::ResetZigbeeCounters { server } => match app.broker(session).await {
+                Ok(b) => b
+                    .reset_zigbee_counters(*server)
+                    .await
+                    .map(|_| Applied { created: vec![], notes: vec!["the Zigbee node health counters are back at zero".into()] })
+                    .map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            },
+            Op::ZwaveControl { agent, action } => session
+                .director
+                .zwave(*agent, action)
+                .await
+                .map(|_| Applied { created: vec![], notes: vec![format!("sent {} to the Z-Wave agent", action.command())] })
+                .map_err(|e| e.to_string()),
             // Composer's own route first (c4soap PIP); the web API's if Director doesn't take it.
             Op::RefreshNavigators => match session.director.send_calls(op.calls(None)).await {
                 Ok(_) => Ok(Applied { created: vec![], notes: vec!["asked every navigator to load its configuration again".into()] }),
