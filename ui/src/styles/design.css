@@ -419,7 +419,7 @@
 .conn-views button.on { color: var(--text); border-bottom-color: var(--accent); }
 .flow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .flow-bar { display: flex; align-items: center; gap: 18px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; }
-.flow-opt { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); cursor: pointer; }
+.flow-opt { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); cursor: pointer; text-transform: none; letter-spacing: normal; font-weight: 400; }
 .flow-wait { flex: 1; display: grid; place-items: center; }
 .flow .react-flow { flex: 1; --xy-background-color: var(--bg); --xy-background-pattern-color: var(--line);
   --xy-controls-button-background-color: var(--side); --xy-controls-button-border-color: var(--line); --xy-controls-button-color: var(--text);
