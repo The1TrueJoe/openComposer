@@ -5,7 +5,7 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type { ConnectionRow, ReportKind,
+import type { ConnectionRow, DriverDocs, LuaLine, ReportKind,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
@@ -465,6 +465,11 @@ function describe(op: Op): string {
     case "move_code": return `Move “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
     case "set_code_enabled":
       return `${op.enabled ? "Enable" : "Disable"} “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
+    case "edit_code": return `Change “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
+    case "copy_code": {
+      const one = op.ids.length === 1 ? findLine(op.from_device, op.from_event, op.ids[0])?.text : undefined;
+      return `Copy ${one ? `“${one}”` : `${op.ids.length} lines`} into ${n(op.device)} programming`;
+    }
     case "load_project": return `Replace the whole project with ${op.label}`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
@@ -578,7 +583,9 @@ function predict(ops: Op[]): Change[] {
       case "add_control":
       case "add_variable_command":
       case "move_code":
-      case "set_code_enabled": {
+      case "set_code_enabled":
+      case "edit_code":
+      case "copy_code": {
         // Ops on one event build on each other: one change per event.
         const { owner, event, lines } = codeEdit(op, scratch);
         scratch.set(`${owner}:${event}`, lines);
@@ -713,7 +720,9 @@ function apply(op: Op): number[] {
     case "add_control":
     case "add_variable_command":
     case "move_code":
-    case "set_code_enabled": {
+    case "set_code_enabled":
+    case "edit_code":
+    case "copy_code": {
       const { owner, event, lines } = codeEdit(op);
       project.programming.set(`${owner}:${event}`, lines.filter((l) => l.op !== "removed").map(({ op: _, ...l }) => l));
       return [];
@@ -757,8 +766,8 @@ const agentCtx = {
  *  follows Director's rules (crates/c4/src/program.rs): lines nest only in an If, While or Else,
  *  nothing goes between an If and its Else, and an If moves and goes with its Else. */
 type Marked = CodeLineView & { op: "same" | "added" | "removed" };
-type CodeOp = Extract<Op, { op: "add_code" | "remove_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" | "move_code" | "set_code_enabled" }>;
-const roleOfLine = (l: CodeLineView) => l.role ?? (l.kind === 2 ? "if" : l.kind === 3 ? "while" : l.kind === 4 ? "else" : l.kind === 5 ? "comment" : "command");
+type CodeOp = Extract<Op, { op: "add_code" | "remove_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" | "move_code" | "set_code_enabled" | "copy_code" | "edit_code" }>;
+const roleOfLine = (l: CodeLineView) => l.role ?? (l.kind === 2 ? "if" : l.kind === 3 ? "while" : l.kind === 4 ? "else" : l.kind === 5 ? "comment" : l.kind === 6 ? "operator" : "command");
 
 function findLine(device: number, event: number, id: number): CodeLineView | undefined {
   return project.programming.get(`${device}:${event}`)?.find((l) => l.id === id);
@@ -855,6 +864,50 @@ function codeEdit(op: CodeOp, base: Map<string, CodeLineView[]> = project.progra
       lines[i] = { ...lines[i], op: "removed" };
       break;
     }
+    case "edit_code": {
+      const i = must(op.id);
+      const was = lines[i], role = roleOfLine(was), spec = op.line;
+      if (role === "else" || role === "operator") throw "Remove that line and add the new one.";
+      const block = role === "if" || role === "while";
+      if (block !== (spec.op === "add_conditional")) throw "An If or While stays an If or While, and a line stays a line.";
+      let changed: Marked;
+      if (spec.op === "add_code") {
+        changed = { ...was, target: spec.target, text: spec.display.replace(/\bNAME\b/g, item(spec.target).name), display: spec.display, command: spec.command,
+          params: (spec.params ?? []).map((p) => ({ name: p.name, type: p.type ?? "STRING", value: p.value })), role: "command", kind: 1, op: "added" };
+      } else {
+        const full = { ...spec, device: op.device, event: op.event, parent: 0, before: 0 } as Extract<Op, { op: "add_conditional" | "add_control" | "add_variable_command" }>;
+        const kind = spec.op === "add_conditional" ? (spec.loop ? 3 : 2) : spec.op === "add_control" && spec.control.type === "comment" ? 5 : 1;
+        const r = spec.op === "add_conditional" ? (spec.loop ? "while" : "if") : spec.op === "add_variable_command" ? "variable"
+          : spec.control.type === "delay" ? "delay" : spec.control.type;
+        changed = { ...was, text: lineText(full), role: r, kind, op: "added",
+          condition: spec.op === "add_conditional" ? spec.condition : null, control: spec.op === "add_control" ? spec.control : null };
+      }
+      lines.splice(i + 1, 0, { ...changed, id: newId() });
+      lines[i] = { ...was, op: "removed" };
+      break;
+    }
+    case "copy_code": {
+      // Copies of each picked line's rows (an If's Else too), renumbered, at the slot.
+      const src = (base.get(`${op.from_device}:${op.from_event}`) ?? []).filter((l) => (l as Marked).op !== "removed");
+      const rowsOf = (i: number) => {
+        const d = src[i].depth;
+        const end = (k: number) => { let j = k + 1; while (j < src.length && src[j].depth > d) j++; return j; };
+        let j = end(i);
+        if (roleOfLine(src[i]) === "if" && j < src.length && src[j].depth === d && roleOfLine(src[j]) === "else") j = end(j);
+        return src.slice(i, j);
+      };
+      let next = newId();
+      for (const id of op.ids) {
+        const i = src.findIndex((l) => l.id === id);
+        if (i < 0) throw `That event has no programming line #${id}; copy it again`;
+        if (["else", "operator"].includes(roleOfLine(src[i]))) throw "Copy the If or While it belongs to.";
+        const rows = rowsOf(i);
+        const [idx, depth] = placeAt(op.parent, op.before, rows[0].kind ?? 1);
+        const shift = depth - rows[0].depth;
+        lines.splice(idx, 0, ...rows.map((l) => ({ ...l, id: next++, depth: l.depth + shift, op: "added" as const })));
+      }
+      break;
+    }
     case "move_code": {
       const i = must(op.id);
       if (roleOfLine(lines[i]) === "else") throw "An Else moves with its If; move the If instead.";
@@ -884,12 +937,63 @@ function codeEdit(op: CodeOp, base: Map<string, CodeLineView[]> = project.progra
           : op.control.type === "delay" ? "delay" : op.control.type;
         const target = op.op === "add_conditional" ? (op.condition.type === "device" ? op.condition.target : op.condition.variable.device)
           : op.op === "add_variable_command" ? op.variable.device : 100000;
-        line = { ...base, target, text: lineText(op), role, command: null, params: [] };
+        line = { ...base, target, text: lineText(op), role, command: null, params: [],
+          condition: op.op === "add_conditional" ? op.condition : null, control: op.op === "add_control" ? op.control : null };
       }
       lines.splice(idx, 0, line);
     }
   }
   return { owner: op.device, event: op.event, lines };
+}
+
+// ---- driver documentation and Lua output ------------------------------------------------------
+
+const DOC_PICTURE = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="120"><rect width="360" height="120" rx="10" fill="#1f2937"/><rect x="24" y="30" width="120" height="60" rx="6" fill="#374151"/><text x="84" y="65" fill="#e5e7eb" font-family="sans-serif" font-size="13" text-anchor="middle">TV</text><path d="M150 60h60" stroke="#60a5fa" stroke-width="3"/><rect x="216" y="30" width="120" height="60" rx="6" fill="#374151"/><text x="276" y="65" fill="#e5e7eb" font-family="sans-serif" font-size="13" text-anchor="middle">Controller</text></svg>')}`;
+
+function driverDocs(id: number): DriverDocs {
+  let it = item(id);
+  if (it.kind === "proxy" && it.parent != null) it = item(it.parent);
+  const base = { device: it.id, name: it.name, driver: it.driver ?? "" };
+  if (it.id === 20) return { ...base, documentation: { path: "www/documentation.html", format: "html", from_rtf: false, images: { "www/images/wiring.svg": DOC_PICTURE },
+    content: `<h1>Sony BRAVIA IP</h1><p>Controls Sony BRAVIA TVs over the network (IP Control must be on in the TV's settings).</p>
+<h2>Setup</h2><ol><li>On the TV: Settings → Network → Home Network → IP Control → Authentication: <b>Normal and Pre-Shared Key</b>.</li><li>Enter the same key in <b>PIN Code</b>.</li><li>Set <b>IP Address</b>, or identify the TV by SDDP.</li></ol>
+<img src="images/wiring.svg" alt="Wiring"><h2>Properties</h2><table><tr><th>Property</th><th>What it does</th></tr><tr><td>Power On Delay (ms)</td><td>Time the TV needs after power on before it takes commands.</td></tr><tr><td>Debug Mode</td><td>Print shows the driver's messages in the Lua tab.</td></tr></table>
+<p>More at <a href="https://pro-bravia.sony.net/develop/integrate/ip-control/">Sony's IP control guide</a>.</p><script>alert("not run")</script>` } };
+  if (it.id === 22) return { ...base,
+    registry: { id: "denon_avr_x3800h", name: "Denon AVR-X3800H", owner: "openc4drivers", tag: "v1.4.0", repo_url: "https://github.com/openc4drivers/denon-avr", issues_url: "https://github.com/openc4drivers/denon-avr/issues", releases_url: "https://github.com/openc4drivers/denon-avr/releases" },
+    documentation: { path: "README.md", format: "markdown", from_rtf: false, content: "# Denon AVR (Open C4 Drivers)\n\nIP control for 2020 and later Denon receivers.\n\n## Setup\n\n1. Give the receiver a fixed address.\n2. Identify it, or type the address in **IP Address**.\n\n## Known issues\n\n- Zone 3 volume isn't reported back yet.\n\nFound a problem? Open an issue on GitHub." } };
+  if (it.id === 64) return { ...base, documentation: { path: "www/documentation.pdf", format: "pdf", from_rtf: false, content: "", pdf: DOC_PDF } };
+  return { ...base, documentation: null, hint: `${it.driver} has no documentation in it.` };
+}
+
+// A one-page PDF, as a driver's documentation.pdf.
+const DOC_PDF = "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA1IDAgUiA+PiA+PiAvQ29udGVudHMgNCAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAxODAgPj4Kc3RyZWFtCkJUIC9GMSAxOCBUZiA1MCA3NDAgVGQgKERJUkVDVFYgR2VuaWUgSVApIFRqIDAgLTMwIFRkIC9GMSAxMSBUZiAoU2V0IHRoZSByZWNlaXZlcidzIElQIEFkZHJlc3MsIHRoZW4gSWRlbnRpZnkuKSBUaiAwIC0xNiBUZCAoVHVybiBvbiBFeHRlcm5hbCBEZXZpY2UgQ29udHJvbCBvbiB0aGUgcmVjZWl2ZXIuKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDQ3MiAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjU0MgolJUVPRgo=";
+
+const luaLines = new Map<number, LuaLine[]>();
+let luaSeq = 0;
+function luaPush(device: number, text: string) {
+  const l = luaLines.get(device) ?? [];
+  l.push({ seq: ++luaSeq, time: Math.floor(Date.now() / 1000), text, new: true });
+  luaLines.set(device, l.slice(-500));
+}
+luaPush(20, "Sony BRAVIA IP 2024.11.02 initialised");
+luaPush(20, "--> POST http://192.168.1.41/sony/system getPowerStatus");
+luaPush(20, "<-- 200 {\"result\":[{\"status\":\"active\"}],\"id\":3}");
+
+function luaOutput(device: number, after?: number) {
+  // The Sony prints now and then while its Debug Mode is on, as a real driver polling would.
+  const dbg = project.items.get(20)?.properties["Debug Mode"];
+  if (device === 20 && dbg && dbg !== "Off" && Math.random() < 0.35) luaPush(20, `--> POST http://192.168.1.41/sony/audio getVolumeInformation (${new Date().toLocaleTimeString()})`);
+  const all = luaLines.get(device) ?? [];
+  const lines = after == null ? all : all.filter((l) => l.seq > after);
+  return { iddevice: device, waited_seconds: 0, new_lines: 0, last_seq: luaSeq, lines,
+    ...(all.length ? {} : { hint: "Nothing printed since openComposer connected. Most drivers only print with their Debug Mode on." }) };
+}
+
+/** What `print(...)` calls in typed Lua would print (string literals only). */
+function runMockLua(device: number, code: string) {
+  const prints = [...code.matchAll(/print\s*\(\s*(["'])(.*?)\1/g)].map((m) => m[2]);
+  for (const p of prints.length ? prints : ["(ran)"]) luaPush(device, p);
 }
 
 // ---- device control (send_command / device_state) ---------------------------------------------
@@ -1612,6 +1716,10 @@ async function act(name: string, a: Args): Promise<unknown> {
         agents: all.filter((i) => i.kind === "agent").map((x) => ({ id: x.id, name: x.name, driver: x.driver })),
       };
     }
+    case "refresh_project":
+      await sleep(400);
+      emit("project-changed", { director: config.active_director ?? "" });
+      return { project: project.name, items: project.items.size };
     case "project_tree":
       await sleep(150);
       return { tree: tree(1), project: project.name };
@@ -1792,6 +1900,12 @@ async function act(name: string, a: Args): Promise<unknown> {
       const wanted = (a.filenames as string[] | undefined) ?? [...new Set([...project.items.values()].flatMap((i) => (i.driver ? [i.driver] : [])))];
       return { icons: Object.fromEntries(wanted.flatMap((f) => { const i = mockIcon(f); return i ? [[f, i]] : []; })) };
     }
+    case "driver_docs":
+      await sleep(250);
+      return driverDocs(Number(a.device));
+    case "lua_output":
+      await sleep(60);
+      return luaOutput(Number(a.iddevice), a.after == null ? undefined : Number(a.after));
     case "driver_tabs": {
       await sleep(150);
       const id = Number(a.device);
@@ -1861,8 +1975,18 @@ async function act(name: string, a: Args): Promise<unknown> {
       if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to control devices`;
       const id = Number(a.device);
       item(id);
+      const params = (a.params as CommandParam[] | undefined) ?? [];
+      if (String(a.command).toUpperCase() === "LUA_COMMANDS") {
+        // Lua asks on an Approve Director even from the app's own console; Auto and Bypass run it.
+        const code = params.find((p) => p.name.toUpperCase() === "COMMANDS")?.value ?? "";
+        const r = await propose([{ op: "send_command", device: id, command: "LUA_COMMANDS", params }], "Run Lua in the driver", "You (openComposer)", `Run Lua in “${item(id).name}”: ${code}`, undefined, d.mode === "approve");
+        if (r.status !== "applied") return r;
+        runMockLua(id, code);
+        log("You (openComposer)", "send_command", `LUA_COMMANDS → #${id}`);
+        return { status: "sent", reply: [], approval_id: r.approval_id, note: "The project wasn't re-read. If this Lua changed it (C4:Set… and the like), call refresh_project." };
+      }
       await sleep(160);
-      const reply = command(id, String(a.command), (a.params as CommandParam[] | undefined) ?? []);
+      const reply = command(id, String(a.command), params);
       log("You (openComposer)", "send_command", `${a.command} → #${id}`);
       return { status: "sent", reply };
     }

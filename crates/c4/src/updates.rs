@@ -16,9 +16,11 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use control4_soap::devicecommand::DeviceCommand;
+use control4_soap::soap::Call;
+
 use crate::dialect::Version;
 use crate::model::Project;
-use crate::soap::Call;
 
 pub const ENDPOINT: &str = "https://services.control4.com/Updates2x/v2_0/Updates.asmx";
 pub const ENDPOINT_EXPERIENCE: &str = "https://services.control4.com/Updates2x-experience/v2_0/Updates.asmx";
@@ -122,16 +124,13 @@ pub fn find_agent(p: &Project) -> Option<u32> {
 
 /// Asks the agent for one `device_status` event per device. Async, as Composer sends it.
 pub fn status_call(agent: u32) -> Call {
-    let data = crate::devicecommand::device_command("GET_DEVICES_STATUS", &[]);
+    let data = DeviceCommand::new("GET_DEVICES_STATUS");
     Call::new("SendToDeviceAsync").num("iddevice", agent).xml("data", data)
 }
 
 /// Starts the update. `EMAIL` is sent empty, as Composer does.
 pub fn start_call(agent: u32, release: &str, catalog: &str) -> Call {
-    let data = crate::devicecommand::device_command(
-        "START_UPDATE",
-        &[("EMAIL", "STRING", ""), ("VERSION", "STRING", release), ("URL", "STRING", catalog)],
-    );
+    let data = DeviceCommand::new("START_UPDATE").param("EMAIL", "STRING", "").param("VERSION", "STRING", release).param("URL", "STRING", catalog);
     Call::new("SendToDeviceAsync").num("iddevice", agent).xml("data", data)
 }
 
@@ -169,7 +168,7 @@ impl DeviceStatus {
 }
 
 pub fn envelope(op: &str, fields: &[(&str, &str)]) -> String {
-    let inner: String = fields.iter().map(|(k, v)| format!("<{k}>{}</{k}>", crate::xml::escape(v))).collect();
+    let inner: String = fields.iter().map(|(k, v)| format!("<{k}>{}</{k}>", control4_soap::xml::escape(v))).collect();
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\">\
          <soap:Body><{op} xmlns=\"{NAMESPACE}\">{inner}</{op}></soap:Body></soap:Envelope>"

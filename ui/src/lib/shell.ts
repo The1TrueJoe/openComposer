@@ -4,7 +4,7 @@ import type { AddDriverArgs, AppStatus, Approval, DirectorInfo, KindLabel, Op, O
 
 export type View = "design" | "network" | "system" | "programming" | "agent" | "backups" | "reports" | "activity" | "settings";
 
-export const INSPECTOR_TABS = ["properties", "navigator", "connections", "network", "variables", "events"] as const;
+export const INSPECTOR_TABS = ["properties", "navigator", "connections", "network", "variables", "events", "documentation", "lua"] as const;
 export type InspectorTab = (typeof INSPECTOR_TABS)[number];
 
 /** The Design selection, resolved against the tree: what "this" means to an assistant. */

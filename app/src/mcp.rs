@@ -23,13 +23,34 @@ use serde_json::{Value, json};
 use crate::actions::{self, *};
 use crate::state::{App, AppResult};
 
-const INSTRUCTIONS: &str = "openComposer gives you a Control4 system the way Composer Pro sees it. \
+/// How to find, fix and write drivers: in the MCP instructions and the in-app agent's prompt.
+/// The DriverWorks SDK is linked, never copied or summarised here.
+macro_rules! driver_guidance {
+    () => {
+        "Drivers: to support a device, look in Open C4 Drivers first (search_drivers results with \
+source openc4drivers; registry_driver for its docs and versions). Each has repo_url, issues_url and \
+releases_url on GitHub: send the user there to report a problem, and offer a fix as a pull request to \
+that repository. If it isn't there, use Control4's database (source control4). If neither has one, \
+help the user write a driver. An installed driver's own documentation is driver_docs. To debug a \
+driver: turn its Debug Mode property on (propose_changes op set_property), then read lua_output, follow variables with \
+watch_variables, and send_command with watch_seconds to see what a command sets off. send_command \
+LUA_COMMANDS with a COMMANDS param runs Lua inside the driver; on an Approve controller the user \
+approves each run, and the project isn't re-read afterwards (refresh_project if the Lua changed it). For the DriverWorks API, read and link Control4's SDK documentation at \
+https://snap-one.github.io/docs-driverworks/ rather than guessing."
+    };
+}
+pub(crate) use driver_guidance;
+
+const INSTRUCTIONS: &str = concat!(
+    "openComposer gives you a Control4 system the way Composer Pro sees it. \
 Start with project_overview, then get_item for detail (properties, connections, events). \
 Connections are bindings between a provider output and a consumer input of the same class. \
 To change anything call propose_changes with a list of ops; the user reviews a project diff \
 and approves or declines, and the result tells you what happened. Never assume a change \
 was applied until the result says status=applied. Discovered network devices map to drivers \
-through their SDDP search type (search_drivers with search_type).";
+through their SDDP search type (search_drivers with search_type). ",
+    driver_guidance!()
+);
 
 #[derive(Clone)]
 pub struct OpenComposerMcp {
@@ -140,6 +161,17 @@ impl OpenComposerMcp {
         self.run("detect_sidecar", String::new(), actions::detect_sidecar()).await
     }
 
+    #[tool(description = "Check which of a controller's services answer from here over the current network path: \
+        Director (5021 or the given port), the web API (443) and the system manager (5810). Use it for a controller \
+        reached through a path to its site (site VPN, WireGuard or Tailscale route, SSH or port forward, Composer \
+        remote session) before connecting, or when a connection fails, to tell a path that's down from one that \
+        forwards only some ports. Give host (and web_api_addr for a forwarded Director), or a saved director. Plain \
+        TCP connects only: no TLS, no certificate, nothing written, no remote session opened.", annotations(read_only_hint = true))]
+    async fn check_reach(&self, Parameters(a): Parameters<ReachArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.host.clone().or_else(|| a.director.clone()).unwrap_or_default();
+        self.run("check_reach", s, actions::check_reach(&self.app, a)).await
+    }
+
     #[tool(description = "Every Zigbee mesh in the project: one per controller that runs a Zigbee server. For each: \
         the server's state, channel and PAN ids, its access points, and its nodes with the project device bound to \
         each (by Zigbee address), firmware, online state, signal (RSSI/LQI), counters, failure and reboot rates, \
@@ -165,7 +197,7 @@ impl OpenComposerMcp {
         registry (Open C4 Drivers) at once, by text; or by SDDP search type (Control4 only). Returns `drivers` \
         with each result's `source` (control4 | openc4drivers) and `install_from` token to pass to \
         install_driver/add_driver (`online` for Control4, `registry:<id>` for the registry), plus file names, \
-        proxies, and for registry drivers the GitHub `repo_url` and star count. For a registry driver's full \
+        proxies, and for registry drivers the GitHub `repo_url`, `issues_url`, `releases_url` and star count. For a registry driver's full \
         details, version history and bundled docs, call registry_driver with its id.", annotations(read_only_hint = true))]
     async fn search_drivers(&self, Parameters(a): Parameters<DriverSearchArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("“{}” {:?}", a.text, a.search_type);
@@ -174,7 +206,7 @@ impl OpenComposerMcp {
 
     #[tool(description = "Full record of one Open C4 Drivers registry driver, by its id (from a search_drivers \
         result): version history (each with release notes and a download), what it works with and requires, the \
-        bundled documentation (HTML/text), and the GitHub repository it comes from. Install it with \
+        bundled documentation (HTML/text), and its GitHub `repo_url`, `issues_url` and `releases_url`. Install it with \
         install_driver/add_driver using from `registry:<id>` (or `registry:<id>@<tag>` for a specific release).",
         annotations(read_only_hint = true))]
     async fn registry_driver(&self, Parameters(a): Parameters<RegistryDriverArgs>) -> Result<CallToolResult, McpError> {
@@ -212,7 +244,7 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Change the project. Give an ordered list of ops (add_device, add_room, add_location (site/building/floor), remove_item, rename_item, \
-        move_item, add_connection, remove_connection, add_network_binding, remove_network_binding, set_property, run_action, add_code, remove_code, add_conditional, add_else, add_control, add_variable_command, move_code, set_code_enabled, \
+        move_item, add_connection, remove_connection, add_network_binding, remove_network_binding, set_property, run_action, add_code, remove_code, add_conditional, add_else, add_control, add_variable_command, move_code, set_code_enabled, edit_code, copy_code, \
         add_schedule_entry, modify_schedule_entry, remove_schedule_entry, add_variable {name, type: boolean|color|device|float|number|string, value?} \
         (a project variable; its new id comes back in created_item_ids), remove_variable {id} (refused while programming uses it), and for other built-in agents (ids and current settings from agent_view): \
         add_lighting_scene, rename_lighting_scene, remove_lighting_scene, set_scene_light, remove_scene_light, add_announcement, modify_announcement, \
@@ -232,10 +264,13 @@ impl OpenComposerMcp {
         Programming: lines go at `before` (a line id, 0 = the end) under `parent` (an If/While/Else id, 0 = top level). add_conditional adds an If (`loop`: true for a While) \
         testing a device conditional (`{type: device, target, name, logic, params}` from the target's `conditionals` in get_item) or a variable \
         (`{type: variable, variable: {device, id}, logic, value | other}` from get_variables); add_else puts an Else right after an If (parent = the If's parent, before = the line after it); \
-        add_control adds `{type: delay, ms}`, stop, break or `{type: comment, text}`; lines inside a new If go in a later change, once it has an id (get_programming). \
-        To change a line, add_code the new one with parent = the old line's parent and before = the old line's id, then remove_code \
-        the old one, in one change (Composer does the same: there is no in-place edit, and the new line gets a new id); add \
-        set_code_enabled false if the old line was disabled. The user sees a \
+        add_control adds `{type: delay, ms}`, stop, break or `{type: comment, text}`; lines inside a new If go in a later change, once it has an id (created_item_ids or get_programming). \
+        copy_code {device, event, parent, before, from_device, from_event, ids} copies lines (with what's nested under them; an If brings its Else) from any event \
+        to that place, in this or another device's event, in one change: copy and paste. \
+        edit_code {device, event, id, line} changes a line in place: `line` is what it becomes, as an add op without device/event/parent/before \
+        ({op: add_code, target, command, params, display} | {op: add_conditional, loop, condition} | {op: add_control, control} | {op: add_variable_command, variable, action}); \
+        an If or While stays one and keeps what's inside it and its Else, a disabled line stays disabled, and the line gets a new id. \
+        Lines of kind 6 are AND/OR parts of the If or While above them: they and the lines they belong to can't be edited, copied or moved here yet. The user sees a \
         project diff and approves or declines; this call waits for that and returns what happened, including new item ids.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn propose_changes(&self, Parameters(a): Parameters<ProposeArgs>) -> Result<CallToolResult, McpError> {
@@ -303,11 +338,31 @@ impl OpenComposerMcp {
 
     #[tool(description = "What a driver printed (the Lua output Composer shows) for a device id: lines buffered since \
         openComposer connected (up to 500 per device). Answers at once; pass `seconds` (max 60) to also wait for new \
-        lines, which come back with new=true. Optional `contains` filter (any case). Most drivers only print with \
-        their Debug Mode property on.", annotations(read_only_hint = true))]
+        lines, which come back with new=true. Optional `contains` filter (any case); pass `after` = an earlier \
+        answer's `last_seq` to get only what came since. Most drivers only print with their Debug Mode property on.",
+        annotations(read_only_hint = true))]
     async fn lua_output(&self, Parameters(a): Parameters<LuaOutputArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("#{}", a.iddevice);
         self.run("lua_output", s, actions::lua_output(&self.app, a)).await
+    }
+
+    #[tool(description = "Re-read the project from Director now. openComposer doesn't re-read it after Lua run with \
+        send_command LUA_COMMANDS; call this when that Lua may have changed the project (C4:Set… calls and the like) \
+        before reading items, properties or programming again.", annotations(read_only_hint = true))]
+    async fn refresh_project(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        let s = a.director.clone().unwrap_or_default();
+        self.run("refresh_project", s, actions::refresh_project(&self.app, a)).await
+    }
+
+    #[tool(description = "An installed driver's own documentation, read from its file (the controller's copy, else \
+        the driver library): `documentation` {path, format html | markdown | text | pdf, content (empty for a PDF)} as the driver wrote it \
+        (RTF comes back as simple HTML), or null with a `hint` when it has none. A proxy reads its device's driver. \
+        For a driver from Open C4 Drivers, `registry` has its GitHub repo_url, issues_url and releases_url.",
+        annotations(read_only_hint = true))]
+    async fn driver_docs(&self, Parameters(mut a): Parameters<DriverDocsArgs>) -> Result<CallToolResult, McpError> {
+        a.images = false; // data URLs are for the app's Documentation tab, not a model's context
+        let s = format!("#{}", a.device);
+        self.run("driver_docs", s, actions::driver_docs(&self.app, a)).await
     }
 
     #[tool(description = "Variable changes in the order Director reported them, for devices you name (device, \
@@ -654,8 +709,11 @@ impl OpenComposerMcp {
         For GET_*/IS_* reads (media browse, current state) use device_read instead. With watch_seconds it then \
         watches watch_devices (default the device) and returns a `timeline` of the variable changes and Lua output \
         that followed, each with `ms` after sending, to see what a command set off and in what order. \
-        To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its device with the code \
-        in a COMMANDS param; set watch_seconds to get what it prints.",
+        Commands are sent at once. To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its \
+        device with the code in a COMMANDS param; set watch_seconds to get what it prints. Lua can do anything in the \
+        driver, so on an Approve controller it waits for the user's approval (a denied or expired run returns that \
+        status and nothing is sent); on Auto or Bypass it runs at once. The project isn't re-read after Lua: call \
+        refresh_project if it may have changed it.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn send_command(&self, Parameters(a): Parameters<CommandArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);

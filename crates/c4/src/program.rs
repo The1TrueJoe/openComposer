@@ -3,8 +3,9 @@
 //! for each, the line text Composer stores, and where in a script each may go.
 //!
 //! Formats are checked against the 3.3.3 Virtual Director, which stores them verbatim and
-//! answers `EnableCodeItem`/`MoveCodeItem` as noted below. Not here: compound conditions (Composer's AND/OR expression builder,
-//! `AddCodeItemToExpression`), conditionals on Device/Room/Media/Color variables, and the
+//! answers `EnableCodeItem`/`MoveCodeItem` as noted below. Not here: adding AND/OR parts
+//! (`AddCodeItemToExpression`; parts already there are read, see [`has_compound`]),
+//! conditionals on Device/Room/Media/Color variables, and the
 //! value-taking conditionals of Control4's built-in proxies (see [`shape`]).
 
 use serde::{Deserialize, Serialize};
@@ -168,6 +169,84 @@ pub enum VarAction {
     Divide { value: String },
     /// A random number between `min` and `max`.
     Random { min: String, max: String },
+}
+
+/// What a line is changed into (`edit_code`): an add op's own terms, without a place.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum LineSpec {
+    /// A device command, as `add_code` takes it (`display` with NAME for the target).
+    AddCode {
+        target: u32,
+        command: String,
+        #[serde(default)]
+        params: Vec<CodeParam>,
+        display: String,
+    },
+    /// A test, as `add_conditional` takes it; an If stays an If, a While a While.
+    AddConditional {
+        #[serde(default)]
+        r#loop: bool,
+        condition: Condition,
+        #[serde(default)]
+        display: String,
+    },
+    /// A Delay, Stop, Break or comment.
+    AddControl { control: Control },
+    /// A variable change, as `add_variable_command` takes it.
+    AddVariableCommand {
+        variable: VarRef,
+        action: VarAction,
+        #[serde(default)]
+        display: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        #[schemars(skip)]
+        var_type: u32,
+    },
+}
+
+impl LineSpec {
+    /// The add op that makes this line at the top of `device`'s `event`, to complete and check it.
+    pub fn to_op(&self, device: u32, event: u32) -> Op {
+        let (parent, before) = (0, 0);
+        match self.clone() {
+            LineSpec::AddCode { target, command, params, display } => Op::AddCode { device, event, parent, before, target, command, params, display },
+            LineSpec::AddConditional { r#loop, condition, display } => Op::AddConditional { device, event, parent, before, r#loop, condition, display },
+            LineSpec::AddControl { control } => Op::AddControl { device, event, parent, before, control },
+            LineSpec::AddVariableCommand { variable, action, display, var_type } => {
+                Op::AddVariableCommand { device, event, parent, before, variable, action, display, var_type }
+            }
+        }
+    }
+
+    fn from_op(op: Op) -> Option<Self> {
+        Some(match op {
+            Op::AddCode { target, command, params, display, .. } => LineSpec::AddCode { target, command, params, display },
+            Op::AddConditional { r#loop, condition, display, .. } => LineSpec::AddConditional { r#loop, condition, display },
+            Op::AddControl { control, .. } => LineSpec::AddControl { control },
+            Op::AddVariableCommand { variable, action, display, var_type, .. } => LineSpec::AddVariableCommand { variable, action, display, var_type },
+            _ => return None,
+        })
+    }
+
+    /// The line as Director stores it: (kind, the device it's filed under, text, `cmdcond`).
+    pub fn parts(&self) -> (u32, u32, String, String) {
+        match self {
+            LineSpec::AddCode { target, command, params, display } => (kind::COMMAND, *target, display.clone(), crate::ops::line_command(command, params)),
+            LineSpec::AddConditional { r#loop, condition, display } => {
+                let shown = if display.is_empty() { condition.display(if *r#loop { "While" } else { "If" }, None) } else { display.clone() };
+                (if *r#loop { kind::LOOP } else { kind::CONDITIONAL }, condition.device(), shown, condition.xml())
+            }
+            LineSpec::AddControl { control } => {
+                let (k, display, xml) = control.parts();
+                (k, SYSTEM_DEVICE, display, xml)
+            }
+            LineSpec::AddVariableCommand { variable, action, display, var_type } => {
+                let shown = if display.is_empty() { action.display(variable, *var_type) } else { display.clone() };
+                (kind::COMMAND, variable.device, shown, action.xml(variable, *var_type))
+            }
+        }
+    }
 }
 
 /// Variable types programming can use.
@@ -776,81 +855,12 @@ pub fn is_block(kind: u32) -> bool {
 pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
     match op {
         Op::AddConditional { r#loop, condition, display, .. } => {
-            let word = if *r#loop { "While" } else { "If" };
-            match condition {
-                Condition::Device { target, name, logic, params } => {
-                    let who = p.name_of(*target);
-                    let info = cat.devices.get(target).ok_or_else(|| format!("“{who}” has no driver definition to take conditionals from"))?;
-                    let builtin = builtin_conditionals(info);
-                    let def = info.conditionals.iter().chain(&builtin).find(|c| c.name == *name).ok_or_else(|| {
-                        let have: Vec<&str> =
-                            info.conditionals.iter().chain(&builtin).filter(|c| !c.name.is_empty()).map(|c| c.name.as_str()).collect();
-                        if have.is_empty() {
-                            format!("“{who}” has no conditionals")
-                        } else {
-                            format!("“{who}” has no conditional “{name}”; its conditionals are: {}", have.join(", "))
-                        }
-                    })?;
-                    let s = shape(def);
-                    if let Some(why) = s.unsupported {
-                        return Err(why);
-                    }
-                    match (s.logic.is_empty(), *logic) {
-                        (true, Some(_)) => return Err(format!("“{name}” takes no comparison; leave logic out")),
-                        (false, None) => *logic = Some(Logic::Equal),
-                        (false, Some(l)) if !s.logic.contains(&l) => {
-                            return Err(format!("“{name}” can only compare with: {}", s.logic.iter().map(|l| l.driver()).collect::<Vec<_>>().join(", ")));
-                        }
-                        _ => {}
-                    }
-                    let mut out = Vec::new();
-                    for want in &s.params {
-                        let given = params.iter().find(|x| x.name.eq_ignore_ascii_case(&want.name)).ok_or_else(|| {
-                            format!("“{name}” needs a value for {}{}", want.name, if want.items.is_empty() { String::new() } else { format!(" (one of: {})", want.items.join(", ")) })
-                        })?;
-                        check_value(name, want, &given.value)?;
-                        // Composer sends every conditional value as a STRING static.
-                        out.push(CodeParam { name: want.name.clone(), r#type: "STRING".into(), value: given.value.clone() });
-                    }
-                    if let Some(extra) = params.iter().find(|x| !s.params.iter().any(|w| w.name.eq_ignore_ascii_case(&x.name))) {
-                        return Err(format!("“{name}” has no parameter {}", extra.name));
-                    }
-                    *params = out;
-                    if display.trim().is_empty() {
-                        *display = condition_display(condition, word, Some(def));
-                    }
-                }
-                Condition::Variable { variable, logic, value, other, var_type: t } => {
-                    let v = find_var(p, variable)?;
-                    *t = v.var_type;
-                    let allowed: &[Logic] = match v.var_type {
-                        var_type::NUMBER | var_type::FLOAT => &Logic::ALL,
-                        var_type::STRING | var_type::BOOLEAN => &Logic::EQUALITY,
-                        other => return Err(format!("{} variables can't be tested here yet", var_type::label(other))),
-                    };
-                    if !allowed.contains(logic) {
-                        return Err(format!("a {} variable can only be compared with: equal, not_equal", var_type::label(v.var_type)));
-                    }
-                    match (other, value.as_mut()) {
-                        (Some(o), _) => {
-                            find_var(p, o)?;
-                            *value = None;
-                        }
-                        (None, Some(val)) => {
-                            *val = variable_value(v.var_type, val)?;
-                            if v.var_type == var_type::BOOLEAN && *logic == Logic::NotEqual {
-                                // Composer offers "is True" / "is False" only.
-                                *val = if val == "1" { "0".into() } else { "1".into() };
-                                *logic = Logic::Equal;
-                            }
-                        }
-                        (None, None) => return Err(format!("say what to compare “{}” with: a value, or another variable", v.name)),
-                    }
-                    if display.trim().is_empty() {
-                        *display = condition_display(condition, word, None);
-                    }
-                }
-            }
+            complete_condition(condition, display, if *r#loop { "While" } else { "If" }, p, cat)?;
+        }
+        Op::EditCode { device, event, line, .. } => {
+            let mut op = line.to_op(*device, *event);
+            complete(&mut op, p, cat)?;
+            *line = LineSpec::from_op(op).expect("an add op stays one");
         }
         Op::AddVariableCommand { variable, action, display, var_type: t, .. } => {
             let v = find_var(p, variable)?;
@@ -893,6 +903,86 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
     Ok(())
 }
 
+/// Check a test against the device's conditional or the variable, and write its line's text
+/// (`word` first: If or While) when `display` is empty.
+fn complete_condition(condition: &mut Condition, display: &mut String, word: &str, p: &Project, cat: &Catalog) -> Result<(), String> {
+    match condition {
+        Condition::Device { target, name, logic, params } => {
+            let who = p.name_of(*target);
+            let info = cat.devices.get(target).ok_or_else(|| format!("“{who}” has no driver definition to take conditionals from"))?;
+            let builtin = builtin_conditionals(info);
+            let def = info.conditionals.iter().chain(&builtin).find(|c| c.name == *name).ok_or_else(|| {
+                let have: Vec<&str> =
+                    info.conditionals.iter().chain(&builtin).filter(|c| !c.name.is_empty()).map(|c| c.name.as_str()).collect();
+                if have.is_empty() {
+                    format!("“{who}” has no conditionals")
+                } else {
+                    format!("“{who}” has no conditional “{name}”; its conditionals are: {}", have.join(", "))
+                }
+            })?;
+            let s = shape(def);
+            if let Some(why) = s.unsupported {
+                return Err(why);
+            }
+            match (s.logic.is_empty(), *logic) {
+                (true, Some(_)) => return Err(format!("“{name}” takes no comparison; leave logic out")),
+                (false, None) => *logic = Some(Logic::Equal),
+                (false, Some(l)) if !s.logic.contains(&l) => {
+                    return Err(format!("“{name}” can only compare with: {}", s.logic.iter().map(|l| l.driver()).collect::<Vec<_>>().join(", ")));
+                }
+                _ => {}
+            }
+            let mut out = Vec::new();
+            for want in &s.params {
+                let given = params.iter().find(|x| x.name.eq_ignore_ascii_case(&want.name)).ok_or_else(|| {
+                    format!("“{name}” needs a value for {}{}", want.name, if want.items.is_empty() { String::new() } else { format!(" (one of: {})", want.items.join(", ")) })
+                })?;
+                check_value(name, want, &given.value)?;
+                // Composer sends every conditional value as a STRING static.
+                out.push(CodeParam { name: want.name.clone(), r#type: "STRING".into(), value: given.value.clone() });
+            }
+            if let Some(extra) = params.iter().find(|x| !s.params.iter().any(|w| w.name.eq_ignore_ascii_case(&x.name))) {
+                return Err(format!("“{name}” has no parameter {}", extra.name));
+            }
+            *params = out;
+            if display.trim().is_empty() {
+                *display = condition_display(condition, word, Some(def));
+            }
+        }
+        Condition::Variable { variable, logic, value, other, var_type: t } => {
+            let v = find_var(p, variable)?;
+            *t = v.var_type;
+            let allowed: &[Logic] = match v.var_type {
+                var_type::NUMBER | var_type::FLOAT => &Logic::ALL,
+                var_type::STRING | var_type::BOOLEAN => &Logic::EQUALITY,
+                other => return Err(format!("{} variables can't be tested here yet", var_type::label(other))),
+            };
+            if !allowed.contains(logic) {
+                return Err(format!("a {} variable can only be compared with: equal, not_equal", var_type::label(v.var_type)));
+            }
+            match (other, value.as_mut()) {
+                (Some(o), _) => {
+                    find_var(p, o)?;
+                    *value = None;
+                }
+                (None, Some(val)) => {
+                    *val = variable_value(v.var_type, val)?;
+                    if v.var_type == var_type::BOOLEAN && *logic == Logic::NotEqual {
+                        // Composer offers "is True" / "is False" only.
+                        *val = if val == "1" { "0".into() } else { "1".into() };
+                        *logic = Logic::Equal;
+                    }
+                }
+                (None, None) => return Err(format!("say what to compare “{}” with: a value, or another variable", v.name)),
+            }
+            if display.trim().is_empty() {
+                *display = condition_display(condition, word, None);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The text of a new If/While line (what [`complete`] fills in, and predictions fall back to).
 pub fn condition_display(c: &Condition, word: &str, def: Option<&ConditionalDef>) -> String {
     c.display(word, def)
@@ -902,6 +992,7 @@ pub fn condition_display(c: &Condition, word: &str, def: Option<&ConditionalDef>
 /// before it is checked (a driver's own variables aren't in the project file).
 pub fn variable_devices(op: &Op) -> Vec<u32> {
     match op {
+        Op::EditCode { device, event, line, .. } => variable_devices(&line.to_op(*device, *event)),
         Op::AddConditional { condition: Condition::Variable { variable, other, .. }, .. } => {
             std::iter::once(variable.device).chain(other.iter().map(|o| o.device)).collect()
         }
@@ -1020,6 +1111,9 @@ pub(crate) fn position(siblings: &[CodeItem], before: u32, line_kind: u32) -> Re
     if siblings.get(pos).is_some_and(|c| c.kind == kind::ELSE) {
         return Err("nothing can go between an If and its Else".into());
     }
+    if line_kind != kind::OPERATOR && siblings.get(pos).is_some_and(|c| c.kind == kind::OPERATOR) {
+        return Err("lines inside an If or While go after the AND/OR parts of its test".into());
+    }
     if line_kind == kind::ELSE && !pos.checked_sub(1).and_then(|i| siblings.get(i)).is_some_and(|c| c.kind == kind::CONDITIONAL) {
         return Err("an Else goes right after an If (one without an Else already)".into());
     }
@@ -1045,6 +1139,218 @@ pub(crate) fn ids(code: &[CodeItem], out: &mut Vec<u32>) {
         out.push(c.id);
         ids(&c.children, out);
     }
+}
+
+// ---- reading lines back, copying them --------------------------------------------------------
+
+impl Logic {
+    fn from_driver(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.driver() == s)
+    }
+    fn from_symbol(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.symbol() == s)
+    }
+}
+
+/// What a stored If or While (or a compound part) tests, read back from its `cmdcond`: the
+/// inverse of [`Condition::xml`], so a line can be edited with its current values. `None` for
+/// a test this module doesn't write.
+pub fn parse_condition(ci: &CodeItem) -> Option<Condition> {
+    let doc = roxmltree::Document::parse(&ci.cmdcond).ok()?;
+    let c = doc.descendants().find(|n| n.has_tag_name("deviceconditional"))?;
+    fn named<'a, 'i>(n: roxmltree::Node<'a, 'i>, name: &str) -> Option<roxmltree::Node<'a, 'i>> {
+        n.children().find(|p| p.has_tag_name("param") && p.attribute("name") == Some(name))
+    }
+    let num = |name: &str| -> Option<u32> { named(c, name)?.text()?.trim().parse().ok() };
+    if c.attribute("owneridtype") == Some("variable") {
+        let variable = VarRef { device: ci.device, id: c.attribute("owneriditem")?.parse().ok()? };
+        let logic = Logic::from_symbol(c.attribute("name")?)?;
+        let other = num("deviceid").zip(num("variableid")).map(|(device, id)| VarRef { device, id });
+        let value = match other {
+            Some(_) => None,
+            None => Some(named(c, "value")?.text().unwrap_or_default().to_string()),
+        };
+        return Some(Condition::Variable { variable, logic, value, other, var_type: 0 });
+    }
+    let name = crate::xml::child_text(c, "name")?.to_string();
+    let logic = match crate::xml::child_text(c, "conditional") {
+        Some(l) => Some(Logic::from_driver(l.trim())?),
+        None => None,
+    };
+    let params = c
+        .descendants()
+        .filter(|n| n.has_tag_name("param"))
+        .map(|n| {
+            let value = crate::xml::child(n, "value");
+            CodeParam {
+                name: crate::xml::child_text(n, "name").unwrap_or_default().to_string(),
+                r#type: value.and_then(|v| v.attribute("type")).unwrap_or("STRING").to_string(),
+                value: value.and_then(|v| crate::xml::child_text(v, "static")).unwrap_or_default().to_string(),
+            }
+        })
+        .collect();
+    Some(Condition::Device { target: ci.device, name, logic, params })
+}
+
+/// A Delay or comment line's values, read back (the controls that take any).
+pub fn parse_control(ci: &CodeItem) -> Option<Control> {
+    match role(ci) {
+        "comment" => Some(Control::Comment { text: ci.display.clone() }),
+        "delay" => {
+            let (_, params) = code_command(ci)?;
+            Some(Control::Delay { ms: params.iter().find(|p| p.name == "time")?.value.trim().parse().ok()? })
+        }
+        "stop" => Some(Control::Stop),
+        "break" => Some(Control::Break),
+        _ => None,
+    }
+}
+
+/// Copies of lines `ids` of one script, in script order, each with what's nested under it and
+/// an If with its Else (they go together, as Director moves them). A line under another one
+/// picked is already in its copy. An Else or a compound part can't be picked on its own.
+pub fn copy_lines(code: &[CodeItem], ids: &[u32]) -> Result<Vec<CodeItem>, String> {
+    if ids.is_empty() {
+        return Err("say which lines to copy".into());
+    }
+    for id in ids {
+        let line = find(code, *id).ok_or_else(|| format!("no programming line #{id} under that event"))?;
+        match line.kind {
+            kind::ELSE => return Err(format!("line #{id} is an Else: copy its If, which brings the Else along")),
+            kind::OPERATOR => return Err(COMPOUND.into()),
+            _ => {}
+        }
+    }
+    fn walk(lines: &[CodeItem], ids: &[u32], out: &mut Vec<CodeItem>) {
+        let mut i = 0;
+        while i < lines.len() {
+            let l = &lines[i];
+            if ids.contains(&l.id) {
+                out.push(l.clone());
+                if l.kind == kind::CONDITIONAL && lines.get(i + 1).is_some_and(|n| n.kind == kind::ELSE) {
+                    out.push(lines[i + 1].clone());
+                    i += 1;
+                }
+            } else {
+                walk(&l.children, ids, out);
+            }
+            i += 1;
+        }
+    }
+    let mut out = Vec::new();
+    walk(code, ids, &mut out);
+    if has_compound(&out) {
+        return Err(COMPOUND.into());
+    }
+    Ok(out)
+}
+
+/// Give these lines (and what's under them) fresh ids from `next` on, in script order: the
+/// order Director numbers them in as they are added one by one.
+pub fn renumber(lines: &mut [CodeItem], next: &mut u32) {
+    for l in lines {
+        l.id = *next;
+        *next += 1;
+        renumber(&mut l.children, next);
+    }
+}
+
+/// The devices these lines (and what's under them) are filed under.
+pub fn devices_in(lines: &[CodeItem], out: &mut Vec<u32>) {
+    for l in lines {
+        if !out.contains(&l.device) {
+            out.push(l.device);
+        }
+        devices_in(&l.children, out);
+    }
+}
+
+/// Fill in what a copy needs from the project as earlier changes leave it: the lines, read
+/// from their event, numbered as Director is predicted to number them where they go.
+pub fn prepare(op: &mut Op, p: &Project) {
+    if let Op::EditCode { device, event, id, line, was } = op {
+        *was = p.programming.get(&crate::model::event_key(*device, *event)).and_then(|c| edit_basis(c, *id, line).ok());
+    }
+    if let Op::CopyCode { device, event, from_device, from_event, ids: picked, lines, .. } = op {
+        if lines.is_empty() {
+            let from = p.programming.get(&crate::model::event_key(*from_device, *from_event)).map(Vec::as_slice).unwrap_or_default();
+            *lines = copy_lines(from, picked).unwrap_or_default();
+        }
+        let mut next = p.programming.get(&crate::model::event_key(*device, *event)).map(|c| max_id(c)).unwrap_or(0) + 1;
+        renumber(lines, &mut next);
+    }
+}
+
+/// A line about to be changed (`edit_code`), as it is: where it sits, its Else, and the id
+/// the first new line is predicted to get (`next`; an Else rebuilt with it gets `next + 1`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EditBasis {
+    pub parent: u32,
+    pub line: CodeItem,
+    pub else_line: Option<CodeItem>,
+    pub next: u32,
+}
+
+/// The line under `parent` that holds line `id` (0 = the top level).
+fn parent_of(code: &[CodeItem], parent: u32, id: u32) -> Option<u32> {
+    code.iter().find_map(|c| if c.id == id { Some(parent) } else { parent_of(&c.children, c.id, id) })
+}
+
+/// Line `id` as it is, checked that it can become `spec`: an If or While stays one (an If with
+/// an Else stays an If), a line stays a line, and an Else or compound part isn't changed here.
+pub fn edit_basis(code: &[CodeItem], id: u32, spec: &LineSpec) -> Result<EditBasis, String> {
+    let line = find(code, id).ok_or_else(|| format!("no programming line #{id} under that event"))?;
+    let parent = parent_of(code, 0, id).unwrap_or(0);
+    match line.kind {
+        kind::ELSE => return Err("an Else has nothing to change; change its If".into()),
+        kind::OPERATOR => return Err(COMPOUND.into()),
+        _ => {}
+    }
+    if has_compound(std::slice::from_ref(line)) {
+        return Err(COMPOUND.into());
+    }
+    let (new_kind, ..) = spec.parts();
+    let block = |k: u32| matches!(k, kind::CONDITIONAL | kind::LOOP);
+    if block(line.kind) != block(new_kind) {
+        return Err("an If or While can only become an If or While, and a line only another line; remove it and add the new one".into());
+    }
+    let siblings: &[CodeItem] = if parent == 0 { code } else { find(code, parent).map(|p| p.children.as_slice()).unwrap_or_default() };
+    let at = siblings.iter().position(|c| c.id == id).unwrap_or(0);
+    let else_line = (line.kind == kind::CONDITIONAL).then(|| siblings.get(at + 1)).flatten().filter(|c| c.kind == kind::ELSE).cloned();
+    if else_line.is_some() && new_kind == kind::LOOP {
+        return Err("an If with an Else can't become a While; remove the Else first".into());
+    }
+    Ok(EditBasis { parent, line: line.clone(), else_line, next: max_id(code) + 1 })
+}
+
+/// The script after the change `edit_steps` sends: the new line where the old one was, with
+/// what was inside it, and the Else rebuilt after it.
+pub fn apply_edit(code: &mut Vec<CodeItem>, was: &EditBasis, spec: &LineSpec) -> Result<(), String> {
+    let (k, target, display, cmdcond) = spec.parts();
+    let siblings = siblings_mut(code, was.parent)?;
+    let pos = siblings.iter().position(|c| c.id == was.line.id).ok_or_else(|| format!("no programming line #{} there", was.line.id))?;
+    let old = siblings.remove(pos);
+    let enabled = old.enabled || k == kind::COMMENT;
+    siblings.insert(pos, CodeItem { id: was.next, kind: k, device: target, display, enabled, cmdcond, children: old.children });
+    if was.else_line.is_some() && siblings.get(pos + 1).is_some_and(|c| c.kind == kind::ELSE) {
+        let e = siblings.remove(pos + 1);
+        siblings.insert(pos + 1, CodeItem { id: was.next + 1, ..e });
+    }
+    Ok(())
+}
+
+/// Why lines with AND/OR parts aren't copied or changed here: Director keeps the parts in the
+/// If's `<expression>`, and the call that adds one isn't known yet.
+pub const COMPOUND: &str = "that If or While has AND/OR parts, which openComposer can't rebuild yet; change or copy it in Composer";
+
+/// Whether any of these lines (or what's inside them) is an AND/OR part.
+pub fn has_compound(lines: &[CodeItem]) -> bool {
+    lines.iter().any(|l| l.kind == kind::OPERATOR || has_compound(&l.children))
+}
+
+/// The highest line id in a script (0 for none).
+pub fn max_id(code: &[CodeItem]) -> u32 {
+    code.iter().map(|c| c.id.max(max_id(&c.children))).max().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -1119,6 +1425,50 @@ mod tests {
         assert_eq!(c.display("If", None), r#"#!"If {VNAME} is True";VNAME="VNAME:100001,1125""#);
         assert_eq!(VarAction::Toggle.xml(&v, var_type::BOOLEAN), r#"<devicecommand owneridtype="variable" owneriditem="1125" name="toggle"></devicecommand>"#);
         assert_eq!(VarAction::Add { value: "5".into() }.display(&v, var_type::NUMBER), r#"#!"{VNAME} = {VNAME} + 5";VNAME="VNAME:100001,1125""#);
+    }
+
+    #[test]
+    fn stored_tests_read_back_as_written() {
+        let dev = Condition::Device {
+            target: 5,
+            name: "NUMBER_LIGHT_LEVEL".into(),
+            logic: Some(Logic::GreaterThan),
+            params: vec![CodeParam { name: "VALUE".into(), r#type: "STRING".into(), value: "50".into() }],
+        };
+        let simple = Condition::Device { target: 5, name: "LOAD_ON".into(), logic: None, params: vec![] };
+        let v = VarRef { device: 100001, id: 1125 };
+        let val = Condition::Variable { variable: v, logic: Logic::LessThan, value: Some("7".into()), other: None, var_type: 0 };
+        let other = Condition::Variable { variable: v, logic: Logic::NotEqual, value: None, other: Some(VarRef { device: 381, id: 1007 }), var_type: 0 };
+        for c in [dev, simple, val, other] {
+            let mut l = line(&c.xml());
+            l.kind = kind::CONDITIONAL;
+            l.device = c.device();
+            assert_eq!(parse_condition(&l), Some(c));
+        }
+        assert_eq!(parse_condition(&line("<devicecommand><command>ON</command></devicecommand>")), None);
+        let (_, _, delay) = Control::Delay { ms: 1500 }.parts();
+        assert_eq!(parse_control(&line(&delay)), Some(Control::Delay { ms: 1500 }));
+    }
+
+    #[test]
+    fn copies_bring_their_insides_and_else() {
+        let l = |id, kind, children| CodeItem { id, kind, device: 20, display: format!("#{id}"), enabled: true, cmdcond: String::new(), children };
+        let code = vec![
+            l(1, kind::COMMAND, vec![]),
+            l(2, kind::CONDITIONAL, vec![l(3, kind::COMMAND, vec![])]),
+            l(4, kind::ELSE, vec![l(5, kind::COMMAND, vec![])]),
+            l(6, kind::COMMAND, vec![]),
+        ];
+        let got = copy_lines(&code, &[6, 2, 3]).unwrap();
+        // Script order; the If brings its Else; #3 is already inside #2.
+        assert_eq!(got.iter().map(|c| c.id).collect::<Vec<_>>(), [2, 4, 6]);
+        assert_eq!(got[0].children[0].id, 3);
+        assert!(copy_lines(&code, &[4]).is_err(), "an Else alone");
+        assert!(copy_lines(&code, &[9]).is_err());
+        let mut copies = got;
+        let mut next = max_id(&code) + 1;
+        renumber(&mut copies, &mut next);
+        assert_eq!((copies[0].id, copies[0].children[0].id, copies[1].id, copies[1].children[0].id, copies[2].id), (7, 8, 9, 10, 11));
     }
 
     #[test]

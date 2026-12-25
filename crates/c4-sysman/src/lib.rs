@@ -23,9 +23,11 @@ use std::time::Duration;
 
 use rustls::pki_types::ServerName;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream};
+use tokio_stream::StreamExt;
+use tokio_util::codec::{AnyDelimiterCodec, FramedRead, LinesCodec};
 
 use control4_soap::soap::{Identity, SoapError, tls_config};
 
@@ -40,6 +42,8 @@ pub const LEVELS: &[&str] = &["fatal", "emerg", "alert", "crit", "error", "warni
 
 /// Connecting, plus the whole answer (`log` is about 9 KB).
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// The longest line read; a peer can't make one grow without bound.
+const MAX_LINE: usize = 1 << 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SysmanError {
@@ -162,7 +166,7 @@ pub async fn command(host: &str, identity: &Identity, pin: Option<&str>, line: &
         let mut tls = open(host, identity, pin).await?;
         let read_err = |source| SysmanError::Read { command: line.into(), source };
         tls.write_all(format!("{line}\n").as_bytes()).await.map_err(read_err)?;
-        read_answer(&mut BufReader::new(tls)).await.map_err(read_err)
+        read_answer(tls).await.map_err(read_err)
     };
     match tokio::time::timeout(TIMEOUT, run).await {
         Err(_) => Err(SysmanError::Timeout { command: line.into() }),
@@ -277,38 +281,29 @@ pub async fn tail(host: &str, identity: &Identity, pin: Option<&str>, file: &str
     let mut tls = tokio::time::timeout(TIMEOUT, open(host, identity, pin)).await.map_err(|_| SysmanError::Timeout { command: command.clone() })??;
     let read_err = |source| SysmanError::Read { command: command.clone(), source };
     tls.write_all(format!("{command}\n").as_bytes()).await.map_err(read_err)?;
-    let mut r = BufReader::new(tls);
-    let mut batch: Vec<String> = Vec::new();
-    let mut tick = tokio::time::interval(Duration::from_millis(250));
-    // `read_until` keeps what it read if the timer wins the select; `read_line` may not.
-    let mut buf: Vec<u8> = Vec::new();
-    let mut first = true;
-    loop {
-        tokio::select! {
-            n = r.read_until(b'\n', &mut buf) => {
-                if n.map_err(read_err)? == 0 {
-                    break;
-                }
-                let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
-                buf.clear();
-                if first && line.starts_with("Usage: tail") {
-                    return Err(SysmanError::Refused { command: command.clone(), reason: format!("{file} doesn't exist on the controller") });
-                }
-                first = false;
-                batch.push(line);
-            }
-            _ = tick.tick() => {
-                if !batch.is_empty() && !lines(std::mem::take(&mut batch)) {
-                    return Ok(());
-                }
-            }
-        }
+    // Log lines needn't be UTF-8, so they're split as bytes and decoded lossily.
+    let mut frames = FramedRead::new(tls, AnyDelimiterCodec::new_with_max_length(b"\n".to_vec(), Vec::new(), MAX_LINE))
+        .map(|r| r.map(|b| String::from_utf8_lossy(&b).trim_end_matches('\r').to_string()).map_err(std::io::Error::other));
+    let first = match frames.next().await {
+        None => return Ok(()),
+        Some(line) => line.map_err(read_err)?,
+    };
+    if first.starts_with("Usage: tail") {
+        return Err(SysmanError::Refused { command: command.clone(), reason: format!("{file} doesn't exist on the controller") });
     }
-    if !batch.is_empty() {
-        lines(batch);
+    let batches = tokio_stream::once(Ok::<_, std::io::Error>(first)).chain(frames).chunks_timeout(TAIL_BATCH, Duration::from_millis(250));
+    let mut batches = std::pin::pin!(batches);
+    while let Some(batch) = batches.next().await {
+        let batch = batch.into_iter().collect::<std::io::Result<Vec<String>>>().map_err(read_err)?;
+        if !lines(batch) {
+            return Ok(());
+        }
     }
     Ok(())
 }
+
+/// The most lines [`tail`] hands over at once.
+const TAIL_BATCH: usize = 1000;
 
 // ---- actions ----------------------------------------------------------------------------------
 
@@ -427,20 +422,17 @@ async fn connect_any(host: &str) -> std::io::Result<TcpStream> {
 }
 
 /// Lines up to the closing `OK` (`Ok`) or `ERROR` (`Err`), without it.
-async fn read_answer<R: AsyncBufRead + Unpin>(r: &mut R) -> std::io::Result<std::result::Result<Vec<String>, Vec<String>>> {
+async fn read_answer<R: AsyncRead + Unpin>(r: R) -> std::io::Result<std::result::Result<Vec<String>, Vec<String>>> {
+    let mut frames = FramedRead::new(r, LinesCodec::new_with_max_length(MAX_LINE));
     let mut lines = Vec::new();
-    let mut buf = String::new();
-    loop {
-        buf.clear();
-        if r.read_line(&mut buf).await? == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the connection closed before OK or ERROR"));
-        }
-        match buf.trim_end_matches(['\r', '\n']) {
-            "OK" => return Ok(Ok(lines)),
-            "ERROR" => return Ok(Err(lines)),
-            l => lines.push(l.to_string()),
+    while let Some(line) = frames.next().await {
+        match line.map_err(std::io::Error::other)? {
+            l if l == "OK" => return Ok(Ok(lines)),
+            l if l == "ERROR" => return Ok(Err(lines)),
+            l => lines.push(l),
         }
     }
+    Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the connection closed before OK or ERROR"))
 }
 
 #[cfg(test)]
@@ -526,11 +518,11 @@ mod tests {
 
     #[tokio::test]
     async fn an_answer_ends_at_ok_or_error() {
-        let mut ok: &[u8] = b"Logging for director set to debug\r\nOK\n\nleft over";
-        assert_eq!(read_answer(&mut ok).await.unwrap(), Ok(lines("Logging for director set to debug")));
-        let mut err: &[u8] = b"ERROR: Cannot find logger nosuch\nERROR\n";
-        assert_eq!(read_answer(&mut err).await.unwrap(), Err(lines("ERROR: Cannot find logger nosuch")));
-        let mut cut: &[u8] = b"partial\n";
-        assert!(read_answer(&mut cut).await.is_err());
+        let ok: &[u8] = b"Logging for director set to debug\r\nOK\n\nleft over";
+        assert_eq!(read_answer(ok).await.unwrap(), Ok(lines("Logging for director set to debug")));
+        let err: &[u8] = b"ERROR: Cannot find logger nosuch\nERROR\n";
+        assert_eq!(read_answer(err).await.unwrap(), Err(lines("ERROR: Cannot find logger nosuch")));
+        let cut: &[u8] = b"partial\n";
+        assert!(read_answer(cut).await.is_err());
     }
 }

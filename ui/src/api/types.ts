@@ -239,6 +239,53 @@ export interface DriverTab {
   url: string;
 }
 
+/** A driver from Open C4 Drivers: where its code, issues and releases are. */
+export interface RegistryLinks {
+  id: string;
+  name: string;
+  owner: string;
+  tag: string;
+  repo_url: string | null;
+  issues_url: string | null;
+  releases_url: string | null;
+}
+
+/** An installed driver's own documentation (`driver_docs`). HTML and Markdown are as the driver
+ *  wrote them: sanitise before showing. */
+export interface DriverDocs {
+  device: number;
+  name: string;
+  driver: string;
+  documentation: {
+    path: string;
+    /** A PDF has no `content`: it comes in `pdf`. */
+    format: "html" | "markdown" | "text" | "pdf";
+    from_rtf: boolean;
+    content: string;
+    /** Pictures by their path in the package, as data URLs. */
+    images?: Record<string, string>;
+    /** A PDF page, base64. */
+    pdf?: string;
+  } | null;
+  registry?: RegistryLinks;
+  hint?: string;
+}
+
+export interface LuaLine {
+  seq: number;
+  /** Director's timestamp (seconds since 1970), 0 when it gave none. */
+  time: number;
+  text: string;
+  new: boolean;
+}
+
+export interface LuaOutput {
+  iddevice: number;
+  last_seq: number;
+  lines: LuaLine[];
+  hint?: string;
+}
+
 export interface AppStatus {
   version: string;
   config: Config;
@@ -407,6 +454,10 @@ export interface CodeLineView {
   display?: string;
   command?: string | null;
   params?: { name: string; type: string; value: string }[];
+  /** What an If/While tests, read back so it can be edited. */
+  condition?: Condition | null;
+  /** A Delay's length or a comment's text, read back so it can be edited. */
+  control?: Control | null;
 }
 
 export type LineRole = "command" | "if" | "while" | "else" | "comment" | "delay" | "stop" | "break" | "variable" | "operator";
@@ -899,6 +950,13 @@ export interface Diff {
 
 export type LocationKind = "site" | "building" | "floor";
 
+/** What `edit_code` turns a line into. */
+export type EditedLine =
+  | { op: "add_code"; target: number; command: string; params?: { name: string; type?: string; value: string }[]; display: string }
+  | { op: "add_conditional"; loop: boolean; condition: Condition; display?: string }
+  | { op: "add_control"; control: Control }
+  | { op: "add_variable_command"; variable: VarRef; action: VarAction; display?: string };
+
 export type Op =
   | { op: "add_device"; room: number; name: string; driver: string }
   | { op: "add_room"; floor: number; name: string }
@@ -933,6 +991,10 @@ export type Op =
   | { op: "add_variable_command"; device: number; event: number; parent: number; before: number; variable: VarRef; action: VarAction; display?: string }
   | { op: "move_code"; device: number; event: number; id: number; parent: number; before: number }
   | { op: "set_code_enabled"; device: number; event: number; id: number; enabled: boolean }
+  /** Change line `id` in place: what it becomes, in an add op's terms without a place. */
+  | { op: "edit_code"; device: number; event: number; id: number; line: EditedLine }
+  /** Copy lines (with what's nested under them; an If brings its Else) from any event to `before` under `parent`. */
+  | { op: "copy_code"; device: number; event: number; parent: number; before: number; from_device: number; from_event: number; ids: number[] }
   /** Scheduler events (Composer's Scheduler agent). Modify keeps the entry's creator/category. */
   | { op: "add_schedule_entry"; agent: number; entry: ScheduleSpec }
   | { op: "modify_schedule_entry"; agent: number; id: number; entry: ScheduleSpec; creator: number; category: string }

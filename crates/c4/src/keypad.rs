@@ -27,9 +27,9 @@
 
 use std::collections::BTreeMap;
 
+use control4_soap::devicecommand::DeviceCommand;
+use control4_soap::soap::Call;
 use serde::{Deserialize, Serialize};
-
-use crate::soap::Call;
 
 /// What Composer sends as `BUTTON_BEHAVIOR` for every button it adds (see the module note).
 const BUTTON_BEHAVIOR: &str = "3";
@@ -202,18 +202,14 @@ impl KeypadChange {
                 let led = led_behavior.unwrap_or(LedBehavior::PushRelease).code().to_string();
                 let on = on_color.as_deref().and_then(|c| color(c).ok()).unwrap_or_else(|| DEFAULT_ON_COLOR.into());
                 let off = off_color.as_deref().and_then(|c| color(c).ok()).unwrap_or_else(|| DEFAULT_OFF_COLOR.into());
-                crate::devicecommand::device_command(
-                    "NEW_KEYPAD_BUTTON",
-                    &[
-                        ("BUTTON_ID", "INTEGER", &id),
-                        ("NAME", "STRING", name),
-                        ("SLOTS", "INTEGER", &slots.to_string()),
-                        ("LED_BEHAVIOR", "INTEGER", &led),
-                        ("BUTTON_BEHAVIOR", "INTEGER", BUTTON_BEHAVIOR),
-                        ("ON_COLOR", "STRING", &on),
-                        ("OFF_COLOR", "STRING", &off),
-                    ],
-                )
+                DeviceCommand::new("NEW_KEYPAD_BUTTON")
+                    .param("BUTTON_ID", "INTEGER", id.as_str())
+                    .param("NAME", "STRING", name.as_str())
+                    .param("SLOTS", "INTEGER", slots.to_string())
+                    .param("LED_BEHAVIOR", "INTEGER", led)
+                    .param("BUTTON_BEHAVIOR", "INTEGER", BUTTON_BEHAVIOR)
+                    .param("ON_COLOR", "STRING", on)
+                    .param("OFF_COLOR", "STRING", off)
             }
             Self::Set { name, engraving, led_behavior, on_color, off_color, .. } => {
                 let led = led_behavior.map(|l| l.code().to_string());
@@ -236,9 +232,9 @@ impl KeypadChange {
                 if let Some(v) = &off {
                     ps.push(("OFF_COLOR", "STRING", v));
                 }
-                crate::devicecommand::device_command("KEYPAD_BUTTON_INFO", &ps)
+                DeviceCommand::new("KEYPAD_BUTTON_INFO").params(ps)
             }
-            Self::Remove { .. } => crate::devicecommand::device_command("DELETE_KEYPAD_BUTTON", &[("BUTTON_ID", "STRING", &id)]),
+            Self::Remove { .. } => DeviceCommand::new("DELETE_KEYPAD_BUTTON").param("BUTTON_ID", "STRING", id.as_str()),
         };
         vec![Call::new("SendToDevice").num("iddevice", keypad).xml("data", cmd)]
     }

@@ -266,7 +266,9 @@ fn code_lines(p: &Project, code: &[CodeItem], depth: usize, out: &mut Vec<Value>
         let (command, params) = c4::program::code_command(c).unzip();
         out.push(json!({ "depth": depth, "text": c4::program::code_text(c, p), "enabled": c.enabled, "id": c.id, "target": c.device,
             "kind": c.kind, "role": c4::program::role(c), "display": c.display, "command": command,
-            "params": params.unwrap_or_default() }));
+            "params": params.unwrap_or_default(),
+            // What an If/While tests and a Delay/comment holds, so a line can be edited in place.
+            "condition": c4::program::parse_condition(c), "control": c4::program::parse_control(c) }));
         code_lines(p, &c.children, depth + 1, out);
     }
 }

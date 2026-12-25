@@ -5,9 +5,7 @@
 
 use serde::Serialize;
 
-use c4_zigbee::{DeviceRef, Health, Node};
-// What director.rs reaches as `crate::zigbee_status::…`, until it imports c4_zigbee itself.
-pub(crate) use c4_zigbee::{Mesh, apply_mesh, parse_nodes, parse_server, parse_servers, parse_zap_info, parse_zaps, redact_json, redact_text, reply_text};
+use c4_zigbee::{DeviceRef, Health, Mesh, Node};
 
 /// Name the project devices bound to each node and access point (by Zigbee address).
 pub fn attach_devices(m: &mut Mesh, project: &crate::Project) {
