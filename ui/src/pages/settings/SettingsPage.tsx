@@ -6,6 +6,7 @@ import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
 import { UpdatesCard } from "../../components/UpdateWindows";
+import { useProviders } from "../../lib/providers";
 import type { Shell } from "../../lib/shell";
 import { ago, cx, dateTime, useLoad } from "../../lib/ui";
 
@@ -236,10 +237,11 @@ function Grants({ rev }: { rev: unknown }) {
 
 function Agent({ shell }: { shell: Shell }) {
   const a = shell.status.config.agent;
-  const providers = useLoad(() => api.agentProviders(), [a.claude_path, a.codex_path]);
+  const { providers, loading, refresh } = useProviders();
   const [claudePath, setClaudePath] = useState(a.claude_path ?? "");
   const [codexPath, setCodexPath] = useState(a.codex_path ?? "");
   const [model, setModel] = useState(a.model ?? "");
+  useEffect(() => { void refresh(); }, [a.claude_path, a.codex_path, refresh]);
 
   const save = (p: { provider?: Provider; claudePath?: string; codexPath?: string; model?: string }) =>
     api.updateAgent(p).catch((e) => toast.error(errText(e)));
@@ -261,14 +263,18 @@ function Agent({ shell }: { shell: Shell }) {
                 options={[{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }]} />
         <span className="k">Installed</span>
         <span className="providers">
-          {providers.loading && !providers.data && <Spinner />}
-          {providers.data?.map((p) => (
+          {loading && !providers && <Spinner />}
+          {providers?.map((p) => (
             <span key={p.provider} className="row">
               {p.installed ? <CircleCheck size={14} strokeWidth={1.8} className="ok" /> : <CircleX size={14} strokeWidth={1.8} className="dim" />}
               <b>{p.provider === "claude" ? "Claude Code" : "Codex"}</b>
               {p.installed ? <><span className="dim">{p.version}</span><span className="mono dim small">{p.path}</span></> : <span className="dim">not found</span>}
             </span>
           ))}
+          <button type="button" className="act small quiet" onClick={() => void refresh()} disabled={loading}>
+            {loading ? <Spinner /> : <RefreshCw size={12} strokeWidth={1.8} />}
+            Refresh
+          </button>
         </span>
         {field("Claude path", claudePath, setClaudePath, a.claude_path ?? "", "claudePath", "found on PATH")}
         {field("Codex path", codexPath, setCodexPath, a.codex_path ?? "", "codexPath", "found on PATH")}

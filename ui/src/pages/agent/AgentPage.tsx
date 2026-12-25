@@ -2,12 +2,13 @@ import { AlertTriangle, ArrowUp, FileUp, MessageSquarePlus, Sparkles, Square, Tr
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type ConversationInfo, type Provider } from "../../api";
-import { AgentSettings, AttachButton, AttachmentChips, ToolsMissing, useAttachments, useProviders } from "../../components/AgentControls";
+import { AgentSettings, AttachButton, AttachmentChips, ToolsMissing, useAttachments } from "../../components/AgentControls";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Select, Spinner } from "../../components/controls";
 import { Transcript } from "../../components/Transcript";
 import { PROVIDER_NAMES as NAMES, chatTitle, modelLabel, useAgentPrefs, type AgentPrefs } from "../../lib/agent";
+import { useProviders } from "../../lib/providers";
 import { useDropFiles } from "../../lib/drop";
 import type { Shell } from "../../lib/shell";
 import { ago, cx, useBackendEvent } from "../../lib/ui";
@@ -24,11 +25,15 @@ const SUGGESTIONS = [
 export function AgentPage({ shell }: { shell: Shell }) {
   const [convs, setConvs] = useState<ConversationInfo[]>([]);
   const [sel, setSel] = useState<string | null>(null);
-  const providerList = useProviders();
+  const { providers: providerList, refresh: refreshProviders } = useProviders();
   const [prefs, setPrefs] = useAgentPrefs("agent", shell.status.config.agent.provider);
   const provider = prefs.provider;
   const setProvider = (p: Provider) => setPrefs({ provider: p });
   const { confirm } = useDialog();
+
+  useEffect(() => {
+    void refreshProviders();
+  }, [refreshProviders]);
 
   useEffect(() => {
     api.agentList().then((list) => {

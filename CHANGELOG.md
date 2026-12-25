@@ -9,6 +9,9 @@ What changed in each openComposer release. Every release gets a section here bef
 ### Connecting
 - After adopting a CA folder, openComposer connects to the chosen controller without a restart.
 
+### Agent tab
+- Settings > Agent and the agent picker check again for Claude Code and Codex when the window regains focus or you click Refresh, so a CLI installed while openComposer is open is picked up without a restart.
+
 ### Design
 - A device you add from a driver that is only on the controller gets the driver's name instead of its file name.
 
