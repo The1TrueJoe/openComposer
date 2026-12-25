@@ -20,6 +20,7 @@ pub mod model;
 pub mod ops;
 pub mod program;
 pub mod registry;
+pub mod relay;
 pub mod scenes;
 pub mod sddp;
 pub mod sidecar;

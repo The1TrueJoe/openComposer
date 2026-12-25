@@ -63,7 +63,7 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
       <ul>
         <li>Docker, Podman or Kubernetes on a machine that can reach your controllers.</li>
         <li>The client certificate and key openComposer uses. In the desktop app, open Settings, then Automation server, then Export certificate for the server. That writes <code>client.pem</code> and <code>client.key</code> into a folder you pick. A <code>.p12</code> works too.</li>
-        <li>A network path from the container to each controller: the same LAN, a site-to-site VPN, or a WireGuard or Tailscale tunnel to the client's network. The server talks to Director on port 5021, the system manager on 5810, and the web API on 443.</li>
+        <li>A network path from the container to each controller: the same LAN, a site-to-site VPN, a WireGuard or Tailscale tunnel to the client's network, or <a href="../relay/">openComposer's own relay</a>, which controllers dial out to. The server talks to Director on port 5021, the system manager on 5810, and the web API on 443.</li>
       </ul>
 
       <h2>1. List the controllers</h2>

@@ -162,6 +162,21 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Verified: the probe reaches a real Director through a host:port loopback relay, and detection
   classification by unit test; untestable here — live detection of an actual 10.123 adapter (no
   Composer remote session was available).
+- Own relay (`crates/c4/src/relay.rs`, `app/src/relay.rs`, `server/compose.relay.yaml`, tools
+  `relay_status`/`relay_enrol`/`relay_unenrol`, `opencomposer-server relay-init`): an OpenVPN
+  server the dealer runs, with its own CA (`Ca::issue_leaf`, server-only/client-only EKUs, never
+  the takeover CA). Enrol (`Op::RelayEnrol`, approved) logs in with openComposer's SSH key only
+  (`takeover::key_login`) and pipes `relay::install_script` to `sh -s`: a separate client under
+  `/etc/opencomposer-relay` started by `/etc/init.d/opencomposer-relay` + `S99` links, using the
+  controller's own `openvpn`. It never touches `/etc/openvpn`, the `openvpn` service, `raproxyd`
+  or sysmand `setupvpnhost`, and uses no Control4 cert, key or service (Control4's terms forbid
+  reaching its relay outside its own interface). Unenrol removes it and writes `ccd/<cn>` =
+  `disable`. Server: net30, ffdhe2048, CBC fallback, TLS 1.0 floor, because controllers may run
+  OpenVPN 2.0 (the install script swaps `remote-cert-tls` for `ns-cert-type` on 2.0). Seen on the
+  EA-1 (3.3.3, read-only via sysmand): `openvpn` service disabled, package `vpn 2.0release`,
+  TUN/TAP in the kernel, `raproxyd` running. Install/uninstall scripts were run in a fake root
+  only; **nothing has been installed on a controller yet** (unknown: the binary's path and
+  version, SysV runlevel folders, iptables on tun, survival across an OS update).
 - Transport parity: the SOAP side already matches a standard client (`category="composer"`,
   mutual TLS with legacy RSA keys, pinned self-signed cert, NUL-terminated XML — unchanged). For
   the HTTP side, the broker and driver-web-tab clients and `App::http` all send

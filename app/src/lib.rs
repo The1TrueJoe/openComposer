@@ -20,6 +20,7 @@ pub mod light_leds;
 pub mod mcp;
 pub mod oauth;
 pub mod proc;
+pub mod relay;
 pub mod state;
 pub mod system;
 pub mod takeover;
