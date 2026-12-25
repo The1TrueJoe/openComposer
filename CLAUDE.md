@@ -23,6 +23,13 @@
 - Errors are written for the person reading them: what happened and what to do.
 - One registry per concept: tools are the typed functions in `app/src/actions.rs`, wrapped
   for MCP in `mcp.rs` and for the UI in `commands.rs`. Add a capability there, once.
+- Crates: `crates/c4` (Director session, project model, ops, agents, programming, diffs),
+  `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
+  API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-director`
+  (sidecar relay finder for now; the Director client moves here), `crates/c4-mgmt-package`
+  (driver packages). The c4soap wire protocol is the separate `control4-soap` library, pinned
+  once in `[workspace.dependencies]`. A split-out crate is a standalone library: its own docs,
+  no openComposer app types, and consumers depend on it directly (no re-export from `c4`).
 - Every change to a Director is an `Op` (`crates/c4/src/ops.rs`) with `predict` (applies to a
   model, validates) and `calls` (what Composer would send). Writes go through
   `approvals::propose`; nothing else calls `Director::apply`.
@@ -56,12 +63,29 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `GetBindingsByDevice`.
 - Unsigned dev builds make macOS ask for keychain access after every rebuild. The headless
   harness keeps the identity in memory (`App::use_identity`) to avoid that.
-- Driver files go through the controller's web API (`crates/c4/src/broker.rs`): a token
+- Driver files go through the controller's web API (`crates/c4-webapi`): a token
   from `POST /api/v1/localjwt` over mutual TLS, then `/api/v1/drivers/files/<name>`.
   Verified on the Virtual Director (its API is loopback-only; the harness reaches it with
   `ssh -L 18443:127.0.0.1:8443 admin@vd.local` and `VIRTUAL_WEB_API=127.0.0.1:18443`).
-  Not yet used against the real EA-1. Backups still lack mm.db / identity.db / images
-  (served over SMB by the controller).
+  Not yet used against the real EA-1.
+- Full backups (`crates/c4/src/controller_files.rs`, `actions::backup_now`): custom wallpapers
+  come over the web API (`wallpaper/onscreen/custom/` in the .c4p); mm.db, identity.db and the
+  `/media/images` and `/media/announcements` folders come over root SSH (`takeover::read_login`:
+  openComposer's takeover key, else the stock logins on OS ≤4.1). The databases are found by
+  name with `find` (network mounts pruned: an EA-1 mounts the other controllers' media over
+  CIFS); on a 3.3 EA-1 they were `/mnt/internal/db/mm.db` and
+  `/opt/control4/var/director/identity.db`, and `/media/<folder>` are symlinks into
+  `/mnt/internal`, so the tar runs from inside each folder. Read-only: `find`, `stat`, `du`,
+  `cat`, `tar -c`. ponytail: the databases are copied with `cat` while Director runs, not with
+  sqlite's backup API (that would write a temp file on the controller). `load_backup` puts back
+  custom wallpapers only; restoring the databases and media would need daemons stopped and isn't
+  done.
+- Driver updates (`crates/c4/src/driver_updates.rs`, `check_driver_updates` / `update_drivers`,
+  `app/src/driver_updates.rs` for the schedule): installed versions are the catalog's per-device
+  `<version>`, compared with Control4's Solr (`filename:"a" OR …`, checked live) and the registry's
+  `driver_version`. A registry file name several drivers share (forks) is skipped. Several
+  `UpdateDriver` ops for one agent in a row upload one by one, then go to the agent as one
+  `UPDATE_DRIVERS` listing every file (`approvals::apply_all`).
 - Programming (`crates/c4/src/program.rs`): commands, If/While on a device conditional or a
   variable, Else, Delay/Stop/Break, comments, variable set/toggle/math, `move_code` and
   `set_code_enabled`. Checked on the Virtual Director (stored as predicted): If/While on
@@ -136,8 +160,29 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `DeleteTimer`, `StartTimer`…; a timer's event id is its own id plus 100000 (expired), 200000
   (started), 300000 (stopped), 400000 (reset), 500000 (paused) or 600000 (resumed). `GetItems`
   is stale until the next `Upload`, so states come from `GetTimers`.
-  Not done: lighting scene colours/hold rates/tracking/toggle scenes, member flash/ignore-ramp,
-  announcement audio file list (SMB only), notification variable encoding (`[Device:Var]`).
+  Seen on the 3.3.3 Virtual Director (#86): an agent is added with `AddItem` type 9 under the
+  project root, `data` = `<item><itemdata><config_data_file>control4_agent_X.c4i</config_data_file>`
+  (`AddDevice` can't load agent drivers). Advanced Lighting `EDIT_SCENE` takes one of
+  `TOGGLE_ID` (65535 = none), `TRACK_MODE` 0/1, `HOLD_RATE_UP`/`HOLD_RATE_DOWN` (ms) or
+  `BUTTON_ID` 0 top/1 bottom/2 toggle with `ACTIVE_COLOR`/`INACTIVE_COLOR` `rrggbb` (it answers
+  `<success/>` even for names it ignores); `EDIT_MEMBER` takes lowercase `flash`, `ignore_ramp`
+  (True/False), `track_level` 0-100, `track_level_tracking` 0-4, `track_color_tracking` 0-2.
+  Macros (`control4_agent_macros.c4i`): `GET_MACROS`, `ADD_MACRO {name}` → `<id>`,
+  `DELETE_MACRO {id}`, `EXECUTE_MACRO {id}`; a macro's steps are programming under event = its
+  id; ids aren't reused (`last_event_id`). Media Sessions: `GET_AGENT_INFO`,
+  `SET_UPPER_VOLUME_THRESHOLD {upper_volume_threshold}` (raised to the minimum). Media Scenes is
+  `control4_agent_audioscenes.c4i` (`GET_SCENE_LIST`); Access keeps its code as `<code>` in
+  `<state>` (masked at parse, `state_tree.rs`); Identity: `GET_USERS`, `GET_USER_PREFERENCES`.
+  Media Sessions room groups: `GET_GROUPS`, `CREATE_GROUP {name, rooms "14,71"}` → `<group>`,
+  `MODIFY_GROUP {group_id, name, rooms}`, `DELETE_GROUP {group_id}`, errors as
+  `<media_groups_error>`; one `MODIFY_GROUP` dropped a room, so approvals read the group back
+  (`room_group_landed`). Communication (`control4_agent_videointercom.c4i`): `GET_DEVICES`,
+  `GET_DEVICE_LIST`, `GET_GROUPS`, `GET_TIMEOUT`, `CREATE_GROUP {name}`, `DELETE_GROUP {groupId}`;
+  device entries hold SIP passwords (masked). `SET_GROUP_DEVICES` crashed the Virtual Director:
+  never send it.
+  Not done: renaming a macro (no command found), what the tracking codes mean, Media Scenes /
+  Access / Identity writes, announcement audio file list (SMB only), notification variable
+  encoding (`[Device:Var]`).
 - The light colour wheel sends `SET_COLOR_TARGET` with light_v2's `LIGHT_COLOR_TARGET_*`
   params; not yet sent to a real light.
 - The project lives in memory per session (`Session::snapshot`): writes re-read it (`snapshot(true)`).
@@ -145,7 +190,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Desktop reads use the cached copy. `Session::watch` re-reads every 30 s
   while the session was used in the last 5 min and emits `project-changed` when it differs,
   ignoring encrypted values (Director re-encrypts driver passwords on every Upload).
-- Sidecar mode (`crates/c4/src/sidecar.rs`, `actions::detect_sidecar`, `detect_sidecar` tool,
+- Sidecar mode (`crates/c4-director/src/sidecar.rs`, `actions::detect_sidecar`, `detect_sidecar` tool,
   Connect screen): openComposer can run alongside real Composer Pro and reach the owner's own
   controller through Composer's open remote-support session, as another standard client — same
   dealer certificate, same protocol, nothing worked around. While a session is up Composer
@@ -232,7 +277,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   the release itself. Seen from Composer: the agent refused `START_UPDATE` with "component
   operation in progress" until the controller was rebooted. Not yet sent by openComposer. Not
   done: 2026.x, listed only as `+Composer`.
-- Log levels (`crates/c4/src/sysman.rs`, `log_level`): the controller's system manager (sysmand)
+- Log levels (`crates/c4-sysman`, `log_level`): the controller's system manager (sysmand)
   answers one text command per line on TCP 5810, over the same mutual TLS and certificate as
   Director, so Director's pin applies; answers end in `OK` or `ERROR`. `log` lists loggers,
   `log <name> <level>` sets one (levels from its own `log help`). Composer's controller
@@ -241,7 +286,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   changes only its program row, not its syslog row (OS 3.4). Not reachable for a Director
   behind a forwarded port. `log <name> add|remove` and sysmand's other commands (reboot,
   daemons) are deliberately not sent.
-- System page (`app/src/system.rs`, `crates/c4/src/sysinfo.rs`, `sysman::SysmanAction`; tools
+- System page (`app/src/system.rs`, `crates/c4-sysman/src/sysinfo.rs`, `c4_sysman::SysmanAction`; tools
   `controller_system`/`controller_action`/`controller_net_test`; System tab): everything comes from
   sysmand on 5810 with the Director's identity and pin, no SSH. Read on a 3.3.3 EA-1: `help`,
   `status` (`NAME STATE`, enabled/disabled = boot flag, not running), `procpoll` (`<load>`,
@@ -263,7 +308,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
   Not done: moving programming (listed only) and agent references. The planner's ops equal a
   hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.
-- Zigbee (`crates/c4/src/zigbee_status.rs`, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
+- Zigbee (`crates/c4-zigbee` reads the answers, `crates/c4/src/zigbee_status.rs` names devices, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
   every controller running a Zigbee server owns a mesh; `GetZservers` lists their device ids and
   each async read (`GetZigbeeMeshInfo`, `GetZigbeeZaps`, `GetAllZigbeeNodes`,
   `GetZigbeeZserverInfo`) is answered by a broadcast `OnZigbee*Changed` event whose `id` param

@@ -7,6 +7,7 @@ import type { Shell } from "../../../lib/shell";
 import { AnnouncementsView } from "./Announcements";
 import { LightingView } from "./Lighting";
 import { EmailView, PushView } from "./Notifications";
+import { AccessView, CommunicationView, IdentityView, MacrosView, MediaScenesView, MediaSessionsView } from "./Others";
 import { SchedulerView } from "./Scheduler";
 import { TimersView } from "./Timers";
 import { WakeSleepView } from "./WakeSleep";
@@ -27,6 +28,12 @@ export function AgentPanel({ v, shell, onSelect, reload }: {
     case "push_notification": return <PushView {...p} data={v.data} />;
     case "email_notification": return <EmailView agent={v.agent} shell={shell} reload={reload} data={v.data} />;
     case "timer": return <TimersView agent={v.agent} timers={v.data.timers} shell={shell} reload={reload} />;
+    case "macros": return <MacrosView agent={v.agent} macros={v.data.macros} shell={shell} reload={reload} />;
+    case "media_sessions": return <MediaSessionsView agent={v.agent} data={v.data} shell={shell} reload={reload} />;
+    case "media_scenes": return <MediaScenesView scenes={v.data.scenes} />;
+    case "access": return <AccessView data={v.data} />;
+    case "identity": return <IdentityView data={v.data} />;
+    case "communication": return <CommunicationView agent={v.agent} data={v.data} shell={shell} reload={reload} />;
     case "screen_saver": return (
       <div className="ag ag-scroll">
         <dl className="ag-dl ag-card">

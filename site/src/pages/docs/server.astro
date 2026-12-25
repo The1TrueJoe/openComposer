@@ -122,6 +122,7 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
         <li><code>OC_MCP_TOKEN</code>: the bearer token.</li>
         <li><code>OC_MCP_PORT</code>: default 7710.</li>
         <li><code>OC_LISTEN</code>: <code>all</code> (default in the image) or <code>loopback</code>.</li>
+        <li><code>OC_DRIVER_UPDATES</code>: hours between scheduled driver update checks, such as <code>24</code>. Updates are applied on <code>bypass</code> and <code>auto</code> sites and proposed on <code>approve</code> ones; <code>read_only</code> sites are skipped. <code>off</code> (the default) turns them off.</li>
         <li><code>OPENCOMPOSER_LOG</code>: log filter, such as <code>info</code> or <code>debug</code>.</li>
       </ul>
       <p>Secrets also take a <code>_FILE</code> form (<code>OC_MCP_TOKEN_FILE</code>, <code>C4_P12_PASSWORD_FILE</code>) that reads the value from a file. Other commands: <code>check</code>, <code>health</code> (used by the image's healthcheck) and <code>version</code>.</p>

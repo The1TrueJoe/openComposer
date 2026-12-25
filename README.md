@@ -110,7 +110,11 @@ npx @tauri-apps/cli@2.12.3 dev --config app/tauri.conf.json
 | Path | What's there |
 |---|---|
 | `app/` | The Tauri app: state, approvals, the MCP server and the agent |
-| `crates/c4/` | Talking to Control4: Director, the system manager, the web API, project model and diffs |
+| `crates/c4/` | Talking to Control4: Director, project model, changes and diffs |
+| `crates/c4-director/` | The Director client (for now, finding Composer's remote-support relay) |
+| `crates/c4-sysman/` | The controller's system manager: log levels, health, services |
+| `crates/c4-webapi/` | The controller's web API: driver files, log snapshots, wallpapers |
+| `crates/c4-zigbee/` | Reading Zigbee meshes, with the network keys taken out |
 | `crates/c4-mgmt-package/` | Reading driver packages |
 | `ui/` | The React interface |
 | `site/` | The website (Astro) |

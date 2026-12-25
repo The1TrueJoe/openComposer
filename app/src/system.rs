@@ -1,10 +1,10 @@
 //! The System page and its tools: how the controller itself is doing (memory, load, disks,
 //! processes, services, network, software, kernel log), its log files followed live, and the
 //! few things its system manager may be asked to do. Everything goes through the system
-//! manager's own port ([`c4::sysman`]) with the Director's identity and pin: no SSH, no
+//! manager's own port ([`c4_sysman`]) with the Director's identity and pin: no SSH, no
 //! takeover needed.
 //!
-//! What it is not: a shell. Actions are the closed set in [`c4::sysman::SysmanAction`], each one
+//! What it is not: a shell. Actions are the closed set in [`c4_sysman::SysmanAction`], each one
 //! approved like any other change. Live logs reach only this window (they can hold driver
 //! secrets), never an assistant.
 
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use c4::Op;
-use c4::sysman::{self, SysmanAction};
+use c4_sysman::{self as sysman, SysmanAction};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
         "timezones" => json!({ "timezones": sysman::timezones(&host, &identity, pin).await.map_err(sys_err)? }),
         "logs" => {
             let loggers = sysman::loggers(&host, &identity, pin, None).await.map_err(sys_err)?;
-            json!({ "files": c4::sysinfo::log_files(&loggers), "loggers": loggers, "levels": sysman::LEVELS })
+            json!({ "files": sysman::sysinfo::log_files(&loggers), "loggers": loggers, "levels": sysman::LEVELS })
         }
         "overview" => {
             let (about, live, services, info) = tokio::join!(
