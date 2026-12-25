@@ -13,7 +13,7 @@ import type { ConnectionRow, DriverDocs, LuaLine, ReportKind,
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
-import { agentCatalog, agentDriver, agentView, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
+import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
@@ -500,6 +500,7 @@ function describe(op: Op): string {
     case "modify_button_menu": return `Change Custom Buttons menu “${op.name.trim()}”${op.menu.name.trim() !== op.name.trim() ? `, now “${op.menu.name.trim()}”` : ""}`;
     case "remove_button_menu": return `Remove Custom Buttons menu “${op.name.trim()}” from ${op.room == null ? "every room" : n(op.room)}`;
     case "set_favorites": return `Set the favorites of ${n(op.room)}: ${op.favorites.length} (was ${op.before.length})`;
+    case "set_touch_screen_ui": return `Change a UI setting of ${n(op.device)}: ${op.setting.setting.replace(/_/g, " ")} (untested, needs a touch screen)`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
     case "remove_schedule_entry": return describeSchedule(op, item(op.agent).name);
@@ -1403,11 +1404,7 @@ function mockSwapPlan(old: number, next: number, overrides: SwapOverride[]): Swa
 
 /** Mirrors `Op::not_captured`: ops openComposer models but can't send until Composer's calls are seen. */
 const NOT_CAPTURED: Partial<Record<Op["op"], string>> = {
-  set_room_menu_order: "how Composer stores the order of a navigator menu",
-  add_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
-  modify_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
-  remove_button_menu: "how Composer adds, changes and removes Custom Buttons menus",
-  set_favorites: "how Composer changes the navigators' favorites",
+  set_favorites: "a format for storing one room's favorites (Composer itself only resets them)",
 };
 
 function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string, review = false): Promise<Outcome> {
@@ -2088,9 +2085,13 @@ async function act(name: string, a: Args): Promise<unknown> {
       });
       return { favorites };
     }
-    case "custom_buttons":
+    case "custom_buttons": {
       await sleep(120);
-      return { agent: null, menus: [], readable: false, stored: null, limits: { menus: 4, buttons: 6 } };
+      const cb = [...project.items.values()].find((i) => i.driver?.toLowerCase().startsWith("control4_agent_custombuttons"));
+      const limits = { menus: 4, buttons: 6, name: 30 };
+      if (!cb) return { agent: null, menus: [], readable: false, limits };
+      return { agent: { id: cb.id, name: cb.name }, menus: customButtonMenus(cb.id, agentCtx.ref), readable: true, limits };
+    }
     case "room_wallpaper": {
       await sleep(260);
       const id = Number(a.id), current = roomWallpapers.get(id) ?? null;

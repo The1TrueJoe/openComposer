@@ -26,6 +26,16 @@ What changed in each openComposer release. Every release gets a section here bef
 - A new Communication tab shows the intercom agent's groups and devices, and adds or removes groups. SIP passwords are never shown.
 - Add a missing agent to a project from the project's right-click menu: Add agent.
 - Bug reports also take out codes and PINs that agents store.
+- Adding an agent works the way Composer does it, which fixes "Unable to load driver" for agents such as Communication and Custom Buttons. Removing an agent warns that its programming goes with it.
+- Communication: rename intercom groups, choose a group's devices and the order they ring in, ring every device at once or one after another, and set how long a call rings (10 to 120 s). Each device's Do Not Disturb and Monitor Mode are shown but not changed, since they're set on the device.
+- Communication Server mode, its address, controllers and events, the Advanced settings, gateway reconnect and external devices can be changed too. These match what Composer sends but haven't been tried on a controller yet, and are marked untested.
+- Room groups only offer rooms that can be grouped (ones that play Control4 digital media). Other rooms show greyed out, and a change that names one is refused instead of the controller dropping it without a word. A group needs a name.
+- Media Scenes: add, rename and remove scenes, pick their rooms with each room's volume and what follows the scene, and set always active and the starting volume.
+- Access: change the access code, whether it's on, hidden digits, the lock timeout and whether each feature is open, needs the code or is hidden, for the main user. Changes for other users are marked untested.
+- Identity: add and remove users, set a password, and clear a user's preferences or favorites. Marked untested: the Virtual Director keeps no users.
+- Touch screens: choose who a touch screen signs in as, when it goes back to home, and its screensaver and when it starts, from the Identity tab. Marked untested, since it needs a touch screen.
+- Advanced Lighting tracking options are in words now (for example "light is at a level"), a light can track a specific colour, and scene settings say whether the scene is active when any light or every light matches.
+- The Macros agent has no rename; the macro's page says how to make a renamed copy.
 
 ### Relay (preview)
 - Run your own relay next to the openComposer server: enrolled controllers dial out to it, so the server reaches them with no port forward and no box at the site. Enrolling and unenrolling a controller are changes you approve. See the new Relay guide.
@@ -40,9 +50,10 @@ What changed in each openComposer release. Every release gets a section here bef
 ### Navigators
 - Apply a room's menus to other rooms: pick the menus and the rooms (or whole floors), and every device both rooms list is shown or hidden there as it is in this room, in one approval.
 - Refresh navigators from a room's Navigator tab, so touch screens, remotes, on-screen menus and apps pick up changes at once.
-- See the order each menu lists its devices in, and arrange it. openComposer can't save a new order yet, so make that change in Composer for now.
-- See each room's favorites (devices, menus, wake up and good night, lighting scenes) in order, and arrange, add and remove them. Saving them is not possible yet either.
-- Custom buttons: see whether the project has the Custom Buttons agent and draft a menu of up to six buttons for a room or every room. Adding, changing and removing menus waits on the same capture.
+- See the order each menu lists its devices in, and change it. Hidden devices go after the shown ones. Apply To can copy the order too.
+- See each room's favorites (devices, menus, wake up and good night, lighting scenes) in order, and arrange, add and remove them. Saving them is not possible: Composer has no per-room favorites edit, since the navigators save their own.
+- Custom buttons: add, change and remove menus of up to six buttons for a room or every room, up to four per room. Each button has a Press and a Release event that programming can use; removing a button takes its programming with it.
+- Refresh navigators asks Director first, the way Composer does, and falls back to the controller's web API.
 - Assistants get copy_room_navigator, refresh_navigators and custom_buttons, and favorites now lists each favorite's name, room and device.
 
 ### Backups

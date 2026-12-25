@@ -122,17 +122,21 @@ export function EditorCard({ icon, title, problem, busy, saveLabel, onCancel, on
   );
 }
 
-/** Pick any number of items (lights, screens, rooms) from a list, shown as toggle chips. */
-export function MultiPick({ options, value, onChange, empty }: {
-  options: NamedRef[]; value: number[]; onChange: (ids: number[]) => void; empty?: string;
+/** Pick any number of items (lights, screens, rooms) from a list, shown as toggle chips.
+ *  `unavailable` gives why an option can't be picked (it stays shown, greyed out); one already
+ *  picked can still be taken out. */
+export function MultiPick({ options, value, onChange, empty, unavailable }: {
+  options: NamedRef[]; value: number[]; onChange: (ids: number[]) => void; empty?: string; unavailable?: (o: NamedRef) => string | null;
 }) {
   if (!options.length) return <span className="dim small">{empty ?? "Nothing to choose from"}</span>;
   return (
     <div className="ag-chips" role="group">
       {options.map((o) => {
         const on = value.includes(o.id);
+        const why = unavailable?.(o) ?? null;
         return (
-          <button type="button" key={o.id} aria-pressed={on} className={cx("ag-chip", on && "on")} title={refLabel(o)}
+          <button type="button" key={o.id} aria-pressed={on} className={cx("ag-chip", on && "on", why && "off")} title={why ? `${refLabel(o)}: ${why}` : refLabel(o)}
+                  disabled={!!why && !on} aria-disabled={!!why}
                   onClick={() => onChange(on ? value.filter((x) => x !== o.id) : [...value, o.id])}>
             {on ? <Check size={11} strokeWidth={2.2} /> : null}{o.name}{o.room && o.room !== o.name && <span className="dim"> · {o.room}</span>}
           </button>
