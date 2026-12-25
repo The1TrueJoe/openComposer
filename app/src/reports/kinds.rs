@@ -252,7 +252,7 @@ pub fn programming(p: &Project, programming: &Value) -> Report {
     }
     events.sort_by(|a, b| a.key.cmp(&b.key));
 
-    let mut summary = Table::new("events", "Events with programming", &["Room", "Device", "Event", "Lines", "Disabled"])
+    let mut summary = Table::new("events", "Events with programming", &["Room", "Device", "Event", "Lines", "Disabled"]).widths(&[0, 40, 36, 12, 12])
         .group_by(0)
         .empty("Nothing in this project is programmed.");
     let total: usize = events.iter().map(|e| e.lines.len()).sum();
@@ -332,14 +332,14 @@ pub fn lighting(p: &Project, cat: &Catalog, agents: &AgentState, keypads: Vec<Ke
     }
     loads.sort_by(|a, b| a.0.cmp(&b.0));
     paddles.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut lt = Table::new("loads", "Loads", &["Room", "Load", "Kind", "Model", "Driver"]).group_by(0).empty("No lights in this project.");
+    let mut lt = Table::new("loads", "Loads", &["Room", "Load", "Kind", "Model", "Driver"]).widths(&[0, 24, 10, 30, 36]).group_by(0).empty("No lights in this project.");
     let n_loads = loads.len();
     for (_, row) in loads {
         lt.push(row);
     }
     r.sections.push(Section::new("Loads").block(Block::Table(lt)));
     if !paddles.is_empty() {
-        let mut pt = Table::new("paddle_leds", "Paddle LEDs", &["Room", "Load", "Top on", "Top off", "Bottom on", "Bottom off"])
+        let mut pt = Table::new("paddle_leds", "Paddle LEDs", &["Room", "Load", "Top on", "Top off", "Bottom on", "Bottom off"]).widths(&[0, 32, 17, 17, 17, 17])
             .colors(&[2, 3, 4, 5])
             .group_by(0);
         for (_, row) in paddles {
@@ -389,14 +389,14 @@ pub fn lighting(p: &Project, cat: &Catalog, agents: &AgentState, keypads: Vec<Ke
     }
     buttons.sort_by(|a, b| a.0.cmp(&b.0));
     engraving.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut bt = Table::new("keypad_buttons", "Keypad buttons", &["Room", "Keypad", "Position", "Name", "Slots", "LED", "On colour", "Off colour", "Engraving"])
+    let mut bt = Table::new("keypad_buttons", "Keypad buttons", &["Room", "Keypad", "Position", "Name", "Slots", "LED", "On colour", "Off colour", "Engraving"]).widths(&[0, 16, 8, 14, 6, 15, 12, 12, 17])
         .colors(&[6, 7])
         .group_by(0)
         .empty("No keypads in this project.");
     for (_, row) in buttons {
         bt.push(row);
     }
-    let mut et = Table::new("engraving", "Engraving", &["Room", "Keypad", "Position", "Slots", "Text"])
+    let mut et = Table::new("engraving", "Engraving", &["Room", "Keypad", "Position", "Slots", "Text"]).widths(&[0, 30, 12, 10, 48])
         .group_by(0)
         .empty("No keypad buttons to engrave.");
     for (_, row) in engraving {
@@ -410,7 +410,7 @@ pub fn lighting(p: &Project, cat: &Catalog, agents: &AgentState, keypads: Vec<Ke
     );
 
     // Advanced Lighting scenes.
-    let mut st = Table::new("scenes", "Scenes", &["Scene", "Room", "Light", "Steps"]).group_by(0).empty("No Advanced Lighting scenes.");
+    let mut st = Table::new("scenes", "Scenes", &["Scene", "Room", "Light", "Steps"]).widths(&[0, 22, 28, 50]).group_by(0).empty("No Advanced Lighting scenes.");
     let mut n_scenes = 0;
     if let Some(AgentData::Lighting { scenes }) = c4::scenes::lighting_agent(p).and_then(|a| agents.agent_data.get(&a)) {
         let mut scenes: Vec<_> = scenes.iter().collect();
@@ -525,7 +525,7 @@ pub fn system(p: &Project, cat: &Catalog, info: &DirectorInfo, x: SystemExtras) 
         }
     }
     devices.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut dt = Table::new("devices", "Devices", &["Room", "Device", "Manufacturer", "Model", "Driver", "Version", "IP address"])
+    let mut dt = Table::new("devices", "Devices", &["Room", "Device", "Manufacturer", "Model", "Driver", "Version", "IP address"]).widths(&[0, 20, 14, 20, 24, 10, 12])
         .group_by(0)
         .empty("No devices in this project.");
     for (_, row) in devices {

@@ -64,7 +64,7 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
     const evs = c.events.filter((e) => e.lines.length)
       .map((e) => ({ ...e, room: room(e.device.id), name: e.event_name ?? `Event ${e.event}` }))
       .sort((a, b) => byRoom([a.room, a.device.name], [b.room, b.device.name]));
-    const sum = table("events", "Events with programming", ["Room", "Device", "Event", "Lines", "Disabled"], "Nothing in this project is programmed.", 0);
+    const sum = widths(table("events", "Events with programming", ["Room", "Device", "Event", "Lines", "Disabled"], "Nothing in this project is programmed.", 0), [0, 40, 36, 12, 12]);
     for (const e of evs) sum.rows.push([e.room, e.device.name, e.name, String(e.lines.length), String(e.lines.filter((l) => !l.enabled).length)]);
     sections.push({ title: "Summary", blocks: [t(sum)] });
     for (const e of evs) {
@@ -76,7 +76,7 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
   }
 
   if (kind === "lighting") {
-    const loads = table("loads", "Loads", ["Room", "Load", "Kind", "Model", "Driver"], "No lights in this project.", 0);
+    const loads = widths(table("loads", "Loads", ["Room", "Load", "Kind", "Model", "Driver"], "No lights in this project.", 0), [0, 24, 10, 30, 36]);
     for (const it of p.items.values()) {
       if (!/^(light_v2|light|outlet_light|fan)\.c4i$/i.test(it.driver ?? "")) continue;
       const dev = it.parent != null ? p.items.get(it.parent) : undefined;
@@ -86,8 +86,8 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
     loads.rows.sort(byRoom);
     // The fixture keypad's buttons, as its keypad_proxy would report them.
     const keypad = [...p.items.values()].find((i) => /keypad/i.test(i.driver ?? ""));
-    const buttons = table("keypad_buttons", "Keypad buttons", ["Room", "Keypad", "Position", "Name", "Slots", "LED", "On colour", "Off colour", "Engraving"], "No keypads in this project.", 0, [6, 7]);
-    const engraving = table("engraving", "Engraving", ["Room", "Keypad", "Position", "Slots", "Text"], "No keypad buttons to engrave.", 0);
+    const buttons = widths(table("keypad_buttons", "Keypad buttons", ["Room", "Keypad", "Position", "Name", "Slots", "LED", "On colour", "Off colour", "Engraving"], "No keypads in this project.", 0, [6, 7]), [0, 16, 8, 14, 6, 15, 12, 12, 17]);
+    const engraving = widths(table("engraving", "Engraving", ["Room", "Keypad", "Position", "Slots", "Text"], "No keypad buttons to engrave.", 0), [0, 30, 12, 10, 48]);
     if (keypad) {
       const layout: [string, number, string, string, string][] = [
         ["Welcome", 1, "Follows connection", "0000ff", "WELCOME"], ["Cooking", 1, "Follows connection", "ffffff", ""],
@@ -100,7 +100,7 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
         pos += slots;
       }
     }
-    const scenes = table("scenes", "Scenes", ["Scene", "Room", "Light", "Steps"], "No Advanced Lighting scenes.", 0);
+    const scenes = widths(table("scenes", "Scenes", ["Scene", "Room", "Light", "Steps"], "No Advanced Lighting scenes.", 0), [0, 22, 28, 50]);
     for (const s of [...c.scenes].sort((a, b) => a.name.localeCompare(b.name))) {
       for (const m of s.members) scenes.rows.push([s.name, room(m.device.id), m.device.name, m.steps.map((x) => x.text).join("; ")]);
     }
@@ -118,7 +118,7 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
   for (const d of devices.filter((i) => /controller/i.test(i.driver ?? ""))) {
     ctrl.rows.push([d.name, room(d.id), p.catalog.get(d.id)?.model ?? "", d.driver ?? "", ip(d.id) || "192.168.1.30", "Primary (runs Director)"]);
   }
-  const dev = table("devices", "Devices", ["Room", "Device", "Manufacturer", "Model", "Driver", "Version", "IP address"], "No devices in this project.", 0);
+  const dev = widths(table("devices", "Devices", ["Room", "Device", "Manufacturer", "Model", "Driver", "Version", "IP address"], "No devices in this project.", 0), [0, 20, 14, 20, 24, 10, 12]);
   const drivers = new Map<string, [string, Set<string>, number]>();
   for (const d of devices) {
     const cat = p.catalog.get(d.id);
