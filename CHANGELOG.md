@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Connecting
+- After adopting a CA folder, openComposer connects to the chosen controller without a restart.
+
 ### Design
 - A device you add from a driver that is only on the controller gets the driver's name instead of its file name.
 
