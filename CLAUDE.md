@@ -368,3 +368,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `OC_SITES` (JSON); the guide is `site/src/pages/docs/server.astro`. `AccessMode::Bypass` skips every
   approval, `always_ask` batches included; `App::log` also writes each tool call to tracing
   (`opencomposer::activity`) as the server's audit trail.
+- Appearance (`config::Appearance`, Settings › Appearance, `ui/src/lib/appearance.ts` and `theme.ts`):
+  the mode is `<html data-theme>`, set before the first paint by `ui/index.html` from
+  `window.__OC_APPEARANCE__` (a plugin init script, `commands::appearance_init_script`). Dark
+  tokens hang off `:root[data-theme="dark"]`, never `prefers-color-scheme`. Accent shades are
+  derived per mode with colord (`theme.ts`, held at WCAG AA, checked by `theme.check.ts` in CI)
+  and set inline on `:root`, as are connection colour overrides. Text size is the webview zoom
+  (`commands::apply_appearance`); only the browser build uses CSS `zoom`.

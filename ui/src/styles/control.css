@@ -15,18 +15,16 @@
   --rc-hi: rgb(255 255 255 / .85);
   --rc-power: var(--bad);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --rc-body: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, var(--bg)), color-mix(in srgb, #000 22%, var(--bg)));
-    --rc-body-solid: color-mix(in srgb, var(--ink) 3%, var(--bg));
-    --rc-key: linear-gradient(180deg, color-mix(in srgb, var(--ink) 9%, var(--btn)), var(--btn));
-    --rc-key-down: color-mix(in srgb, #000 22%, var(--btn));
-    --rc-key-line: color-mix(in srgb, var(--ink) 9%, transparent);
-    --rc-key-hover: color-mix(in srgb, var(--ink) 24%, transparent);
-    --rc-key-edge: rgb(0 0 0 / .45);
-    --rc-key-shadow: rgb(0 0 0 / .5);
-    --rc-hi: rgb(255 255 255 / .07);
-  }
+:root[data-theme="dark"] {
+  --rc-body: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, var(--bg)), color-mix(in srgb, #000 22%, var(--bg)));
+  --rc-body-solid: color-mix(in srgb, var(--ink) 3%, var(--bg));
+  --rc-key: linear-gradient(180deg, color-mix(in srgb, var(--ink) 9%, var(--btn)), var(--btn));
+  --rc-key-down: color-mix(in srgb, #000 22%, var(--btn));
+  --rc-key-line: color-mix(in srgb, var(--ink) 9%, transparent);
+  --rc-key-hover: color-mix(in srgb, var(--ink) 24%, transparent);
+  --rc-key-edge: rgb(0 0 0 / .45);
+  --rc-key-shadow: rgb(0 0 0 / .5);
+  --rc-hi: rgb(255 255 255 / .07);
 }
 
 /* ---- dialog and stage --------------------------------------------------------------------- */
