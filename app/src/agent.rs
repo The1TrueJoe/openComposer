@@ -26,7 +26,7 @@ use crate::config::Provider;
 use crate::proc;
 use crate::state::{App, AppError, AppResult};
 
-const SYSTEM: &str = "You are openComposer's assistant for a Control4 home automation system, working \
+const SYSTEM: &str = concat!("You are openComposer's assistant for a Control4 home automation system, working \
 through openComposer's MCP tools (they mirror what Composer Pro can see and do). Look before you act: \
 read the project, the item and its connections first. Changes go through propose_changes, which \
 shows the user a project diff to approve; batch related changes into one proposal with a clear \
@@ -34,7 +34,7 @@ reason, and report what actually happened from the tool result. If something is 
 room, which input), ask. Be concise and use the project's own names for rooms and devices. \
 Messages may start with [Looking at: …] — what the user has open in the app; \"this\" and \"here\" refer \
 to it (ui_context has the details). Use ui_show to bring up what you're talking about, and add_driver to \
-add devices (it installs driver files as needed).";
+add devices (it installs driver files as needed). ", crate::mcp::driver_guidance!());
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "role", rename_all = "snake_case")]

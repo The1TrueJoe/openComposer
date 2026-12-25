@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use crate::backups;
-use crate::config::AccessMode;
+use crate::config::{AccessMode, SavedDirector};
 use crate::state::{App, AppError, AppResult, Session};
 
 const DECISION_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -186,13 +186,33 @@ pub fn redact(mut d: Diff) -> Diff {
 pub const UI_SOURCE: &str = "You (openComposer)";
 
 pub async fn propose(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
-    propose_with(app, director, ops, reason, source, None, false).await
+    propose_with(app, director, ops, reason, source, None, Ask::Normal).await
 }
 
 /// [`propose`], but always shown as a card, even on an auto-apply Director: for a batch
 /// worked out by openComposer (a scene import) rather than one the user or agent wrote out.
 pub async fn propose_reviewed(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
-    propose_with(app, director, ops, reason, source, None, true).await
+    propose_with(app, director, ops, reason, source, None, Ask::Always).await
+}
+
+/// When a batch skips its card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ask {
+    /// Card for an assistant on an Approve Director; none for the user's own clicks.
+    Normal,
+    /// Card on Approve and Auto, whoever asked (an undo, a driver swap, a scene import).
+    Always,
+    /// Card on Approve, whoever asked; none on Auto (Lua, see [`propose_command`]).
+    EvenFromUi,
+}
+
+/// Whether a batch applies without a card. Bypass never asks: nobody is watching it.
+fn skips_card(mode: &AccessMode, from_ui: bool, ask: Ask) -> bool {
+    match mode {
+        AccessMode::Bypass => true,
+        AccessMode::Auto => ask != Ask::Always,
+        AccessMode::Approve | AccessMode::ReadOnly => from_ui && ask == Ask::Normal,
+    }
 }
 
 /// Propose the undo of an applied change: the ops that take the project back, approved like
@@ -231,7 +251,7 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
     if let Some(r) = reason {
         why = format!("{why}. {r}");
     }
-    let r = propose_with(app, Some(&a.director_id), plan.ops, Some(why), source, Some(id.to_string()), true).await?;
+    let r = propose_with(app, Some(&a.director_id), plan.ops, Some(why), source, Some(id.to_string()), Ask::Always).await?;
     if r.status == Status::Applied {
         app.approvals.update(app, id, |a| {
             if let Some(u) = a.undo.as_mut() {
@@ -242,6 +262,106 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
     Ok(r)
 }
 
+/// Show the card (or skip it, see [`skips_card`]) and wait for the answer: the approver's note
+/// when approved, else the approval as it ended (declined or expired).
+async fn decide(app: &Arc<App>, saved: &SavedDirector, approval: &Approval, source: &str, ask: Ask) -> Result<Option<String>, Approval> {
+    let id = approval.id.clone();
+    // The user's own UI actions apply straight away, as a trusted ("auto") Director does; an
+    // agent's change waits for its approval card: the card is there to review what an agent
+    // proposed, not what the user did themselves. See `Ask` for the batches that ask anyway.
+    let (approved, note) = if skips_card(&saved.mode, source == UI_SOURCE, ask) {
+        if saved.mode == AccessMode::Bypass {
+            tracing::info!(target: "opencomposer::activity", director = %saved.name, %source, "bypass: applying without approval: {:?}", approval.descriptions);
+        }
+        (true, None)
+    } else {
+        let (tx, rx) = oneshot::channel();
+        app.approvals.waiters.lock().unwrap().insert(id.clone(), tx);
+        app.emit("approval", approval);
+        app.emit("attention", serde_json::json!({ "kind": "approval", "id": id, "title": approval.descriptions.first() }));
+        match tokio::time::timeout(DECISION_TIMEOUT, rx).await {
+            Ok(Ok(d)) => d,
+            _ => {
+                app.approvals.waiters.lock().unwrap().remove(&id);
+                let a = app.approvals.update(app, &id, |a| {
+                    a.status = Status::Expired;
+                    a.decided = Some(Utc::now());
+                });
+                return Err(a.unwrap_or_else(|| approval.clone()));
+            }
+        }
+    };
+    if !approved {
+        let a = app.approvals.update(app, &id, |a| {
+            a.status = Status::Denied;
+            a.decided = Some(Utc::now());
+            a.note = note;
+        });
+        return Err(a.unwrap_or_else(|| approval.clone()));
+    }
+    app.approvals.update(app, &id, |a| {
+        a.status = Status::Applying;
+        a.decided = Some(Utc::now());
+        a.note = note.clone();
+    });
+    Ok(note)
+}
+
+/// A command to equipment that is approved like a change on an Approve Director (Lua: it can do
+/// anything in the driver), but kept light: the project isn't re-read, checked, diffed or
+/// verified before or after, and no restore point is taken, since a command changes no project
+/// data. Its result is the driver's reply (and what it prints). The card is shown on Approve
+/// whoever asks; Auto and Bypass send it at once.
+pub async fn propose_command(app: &Arc<App>, director: Option<&str>, op: Op, reason: Option<String>, source: &str) -> AppResult<Approval> {
+    if op.changes_project() {
+        return Err(AppError::Other("only commands to equipment can skip the project check".into()));
+    }
+    let saved = app.resolve_director(director)?;
+    app.ensure_writable(&saved)?;
+    let session = app.session(Some(&saved.id)).await?;
+    // The project already held names the device on the card; it isn't fetched again.
+    let held = session.snapshot(false).await?;
+    let approval = Approval {
+        id: uuid::Uuid::new_v4().to_string(),
+        created: Utc::now(),
+        decided: None,
+        director_id: saved.id.clone(),
+        director_name: saved.name.clone(),
+        project: held.project.name.clone(),
+        source: source.into(),
+        reason,
+        descriptions: vec![op.describe(&held.project, &held.agents)],
+        ops: vec![op.clone()],
+        diff: Diff::default(),
+        status: Status::Pending,
+        note: None,
+        error: None,
+        applied: vec![],
+        restore_point: None,
+        verification: None,
+        undo: None,
+        undo_of: None,
+        drivers: vec![],
+    };
+    drop(held);
+    app.approvals.all.lock().unwrap().push(approval.clone());
+    if let Err(done) = decide(app, &saved, &approval, source, Ask::EvenFromUi).await {
+        return Ok(done);
+    }
+    let result = op.apply(&session.director, None).await;
+    let a = app.approvals.update(app, &approval.id, |a| match result {
+        Ok(r) => {
+            a.status = Status::Applied;
+            a.applied = vec![r];
+        }
+        Err(e) => {
+            a.status = Status::Failed;
+            a.error = Some(e.to_string());
+        }
+    });
+    Ok(a.unwrap_or(approval))
+}
+
 async fn propose_with(
     app: &Arc<App>,
     director: Option<&str>,
@@ -249,8 +369,7 @@ async fn propose_with(
     reason: Option<String>,
     source: &str,
     undo_of: Option<String>,
-    // Show a card even on an auto-apply Director (an undo, a scene import).
-    always_ask: bool,
+    ask: Ask,
 ) -> AppResult<Approval> {
     if ops.is_empty() {
         return Err(AppError::Other("no changes were given".into()));
@@ -352,42 +471,10 @@ async fn propose_with(
     };
     app.approvals.all.lock().unwrap().push(approval.clone());
 
-    // The user's own UI actions apply straight away, as a trusted ("auto") Director does; an
-    // agent's change waits for its approval card — the card is there to review what an agent
-    // proposed, not what the user did themselves. The `always_ask` batches (an undo, a driver
-    // swap, a scene import) still show a card first so their diff can be checked, whoever asked,
-    // except on a Bypass Director, which nobody is watching.
-    let from_ui = source == UI_SOURCE;
-    let (approved, note) = if saved.mode == AccessMode::Bypass || ((saved.mode == AccessMode::Auto || from_ui) && !always_ask) {
-        if saved.mode == AccessMode::Bypass {
-            tracing::info!(target: "opencomposer::activity", director = %saved.name, %source, "bypass: applying without approval: {:?}", approval.descriptions);
-        }
-        (true, None)
-    } else {
-        let (tx, rx) = oneshot::channel();
-        app.approvals.waiters.lock().unwrap().insert(id.clone(), tx);
-        app.emit("approval", &approval);
-        app.emit("attention", serde_json::json!({ "kind": "approval", "id": id, "title": approval.descriptions.first() }));
-        match tokio::time::timeout(DECISION_TIMEOUT, rx).await {
-            Ok(Ok(d)) => d,
-            _ => {
-                app.approvals.waiters.lock().unwrap().remove(&id);
-                let a = app.approvals.update(app, &id, |a| {
-                    a.status = Status::Expired;
-                    a.decided = Some(Utc::now());
-                });
-                return Ok(a.unwrap_or(approval));
-            }
-        }
+    let note = match decide(app, &saved, &approval, source, ask).await {
+        Ok(note) => note,
+        Err(done) => return Ok(done),
     };
-    if !approved {
-        let a = app.approvals.update(app, &id, |a| {
-            a.status = Status::Denied;
-            a.decided = Some(Utc::now());
-            a.note = note;
-        });
-        return Ok(a.unwrap_or(approval));
-    }
     app.approvals.update(app, &id, |a| {
         a.status = Status::Applying;
         a.decided = Some(Utc::now());
@@ -1118,6 +1205,27 @@ mod tests {
     use c4::director::{Catalog, ConnectionDef, DeviceInfo};
     use c4::model::{Item, ItemKind, Project};
     use serde_json::json;
+
+    #[test]
+    fn who_gets_a_card() {
+        use AccessMode::*;
+        // (mode, from the UI, ask) → applies without a card
+        let cases = [
+            (Approve, false, Ask::Normal, false),
+            (Approve, true, Ask::Normal, true),
+            (Approve, true, Ask::EvenFromUi, false),
+            (Approve, false, Ask::EvenFromUi, false),
+            (Approve, true, Ask::Always, false),
+            (Auto, false, Ask::Normal, true),
+            (Auto, false, Ask::EvenFromUi, true),
+            (Auto, true, Ask::Always, false),
+            (Bypass, false, Ask::Always, true),
+            (Bypass, false, Ask::EvenFromUi, true),
+        ];
+        for (mode, ui, ask, skip) in cases {
+            assert_eq!(skips_card(&mode, ui, ask), skip, "{mode:?} ui={ui} {ask:?}");
+        }
+    }
 
     #[test]
     fn programming_checks_the_runtime_event_on_its_owner() {
