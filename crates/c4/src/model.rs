@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::xml::{child, child_text, child_u32, inner_xml};
+use control4_soap::xml::{child, child_text, child_u32, inner_xml};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModelError {
@@ -500,9 +500,13 @@ fn parse_code_item(node: roxmltree::Node<'_, '_>, src: &str) -> CodeItem {
         display: child_text(node, "display").unwrap_or_default().to_string(),
         enabled: child_text(node, "enabled").map(|e| e != "0" && !e.eq_ignore_ascii_case("false")).unwrap_or(true),
         cmdcond: child(node, "cmdcond").map(|c| inner_xml(c, src).to_string()).unwrap_or_default(),
-        children: child(node, "subitems")
-            .map(|s| s.children().filter(|c| c.has_tag_name("codeitem")).map(|c| parse_code_item(c, src)).collect())
-            .unwrap_or_default(),
+        // An If or While's AND/OR parts (`<expression>`) come first, then the lines inside it.
+        children: ["expression", "subitems"]
+            .into_iter()
+            .filter_map(|tag| child(node, tag))
+            .flat_map(|s| s.children().filter(|c| c.has_tag_name("codeitem")))
+            .map(|c| parse_code_item(c, src))
+            .collect(),
     }
 }
 

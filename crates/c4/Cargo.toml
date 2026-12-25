@@ -6,8 +6,9 @@ license-file.workspace = true
 
 [dependencies]
 # The c4soap wire protocol and SDDP discovery come from shared crates, not copies.
-# c4 re-exports control4-soap as `c4::soap` / `c4::xml`; `c4::sddp` is openComposer's
-# serializable projection plus the Control4-controller heuristic on top of sddp.
+# `c4::soap` / `c4::xml` still re-export control4-soap for the modules that haven't switched
+# (crate split stage B removes it); `c4::sddp` is openComposer's serializable projection plus
+# the Control4-controller heuristic on top of sddp.
 control4-soap.workspace = true
 sddp = { git = "https://github.com/The1TrueJoe/sddp", rev = "f1cbff62e434eec6558a2f83b07dd4b62cd60576" }
 hex = "0.4.3"

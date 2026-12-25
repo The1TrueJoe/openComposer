@@ -477,7 +477,7 @@ impl Director {
                         if let Some((device, time, text)) = crate::lua_output::parse_lua_output(&e.raw) {
                             // A driver that prints the system events it gets quotes the Zigbee mesh
                             // event whole, network key included; keep the keys out of the log.
-                            sink.push(device, time, crate::zigbee_status::redact_text(&text).into_owned());
+                            sink.push(device, time, c4_zigbee::redact_text(&text).into_owned());
                         } else if let Some((device, command, params)) = crate::ui_events::parse_ui_message(&e.raw) {
                             // A DYNAMIC_LIST's choices arrive this way (GetItems never carries them).
                             if command == "UPDATE_PROPERTY_LIST" {
@@ -657,7 +657,7 @@ impl Director {
     pub async fn zigbee_servers(&self) -> Vec<u32> {
         match self.conn.call(Call::new("GetZservers")).await {
             Ok(r) => {
-                let ids = crate::zigbee_status::parse_servers(&r.raw);
+                let ids = c4_zigbee::parse_servers(&r.raw);
                 if ids.is_empty() { vec![self.info.device_id] } else { ids }
             }
             Err(_) => vec![self.info.device_id],
@@ -688,14 +688,14 @@ impl Director {
         Ok(ev.param(param).unwrap_or_default())
     }
 
-    /// One Zigbee answer as JSON, with the mesh's keys blanked (see [`crate::zigbee_status`]).
+    /// One Zigbee answer as JSON, with the mesh's keys blanked (see [`c4_zigbee`]).
     pub async fn zigbee(&self, server: Option<u32>, q: ZigbeeQuery) -> Result<serde_json::Value> {
         let inner = self.zigbee_xml(server.unwrap_or(self.info.device_id), q).await?;
         let mut v = match roxmltree::Document::parse(&inner) {
             Ok(d) => to_json(d.root_element()),
-            Err(_) => serde_json::Value::String(crate::zigbee_status::redact_text(&inner).into_owned()),
+            Err(_) => serde_json::Value::String(c4_zigbee::redact_text(&inner).into_owned()),
         };
-        crate::zigbee_status::redact_json(&mut v);
+        c4_zigbee::redact_json(&mut v);
         Ok(v)
     }
 
@@ -704,8 +704,8 @@ impl Director {
     /// 1970) dates the nodes' rates. A read that fails is noted in `errors` and the rest still
     /// come back (an offline secondary answers nothing). Name the devices with
     /// [`crate::zigbee_status::attach_devices`].
-    pub async fn zigbee_mesh(&self, server: u32, now: i64) -> crate::zigbee_status::Mesh {
-        use crate::zigbee_status as z;
+    pub async fn zigbee_mesh(&self, server: u32, now: i64) -> c4_zigbee::Mesh {
+        use c4_zigbee as z;
         let mut m = z::Mesh { server, ..Default::default() };
         let err = |what: &str, e: &dyn std::fmt::Display, m: &mut z::Mesh| m.errors.push(format!("{what}: {e}"));
         // The controller's own view of its server and access point (Composer's Zigbee
@@ -1109,8 +1109,8 @@ fn read_reply(r: &crate::soap::Reply, applied: &mut Applied) -> Result<()> {
             "Director didn't add the programming line (it gave no id back); check where it was meant to go".into(),
         ));
     }
-    // AddItem and AddVariable answer with the bare new id.
-    if r.method == "AddItem" || r.method == "AddVariable" {
+    // AddItem, AddVariable and AddCodeItem answer with the bare new id.
+    if r.method == "AddItem" || r.method == "AddVariable" || r.method == "AddCodeItem" {
         if let Ok(id) = r.body().trim().parse() {
             applied.created.push(id);
         }

@@ -7,6 +7,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use control4_soap::devicecommand::DeviceCommand;
+
 /// Lines a driver printed, per device, newest last.
 #[derive(Clone, Default)]
 pub struct LuaLog {
@@ -71,18 +73,11 @@ pub fn parse_lua_output(raw: &str) -> Option<(u32, u64, String)> {
     let param = |name: &str| doc.descendants().find(|n| n.has_tag_name("param") && n.attribute("name") == Some(name));
     let device = param("iddevice")?.text()?.trim().parse().ok()?;
     let time = param("time").and_then(|p| p.text()).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
-    let cmd = doc.descendants().find(|n| n.has_tag_name("devicecommand"))?;
-    if cmd.children().find(|c| c.has_tag_name("command"))?.text()?.trim() != "LUA_OUTPUT" {
+    let cmd = doc.descendants().find(|n| n.has_tag_name("devicecommand")).and_then(DeviceCommand::from_node)?;
+    if cmd.command != "LUA_OUTPUT" {
         return None;
     }
-    let text = cmd
-        .descendants()
-        .find(|n| n.has_tag_name("param") && n.children().any(|c| c.has_tag_name("name") && c.text() == Some("Text")))?
-        .descendants()
-        .find(|n| n.has_tag_name("static"))
-        .and_then(|n| n.text())
-        .unwrap_or_default()
-        .to_string();
+    let text = cmd.get("Text")?.to_string();
     Some((device, time, text))
 }
 

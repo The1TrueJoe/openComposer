@@ -93,6 +93,22 @@ pub struct SddpArgs {
     pub pattern: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ReachArgs {
+    /// An address to check, `host` or `host:port` as a Director's address is written (5021 when
+    /// no port is given). Omit to check a saved Director instead.
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Where that controller's web API is, when it isn't on the same host at 443 (a forwarded
+    /// Director). Only with `host`.
+    #[serde(default)]
+    pub web_api_addr: Option<String>,
+    /// A saved Director (id, name or host) to check at its saved addresses; omit both this and
+    /// `host` for the active one.
+    #[serde(default)]
+    pub director: Option<String>,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ZigbeeArgs {
     #[serde(default)]
@@ -459,6 +475,30 @@ pub async fn detect_sidecar() -> AppResult<Value> {
          session may be starting up or already closed."
     };
     Ok(json!({ "detected": !sessions.is_empty(), "any_reachable": any_reachable, "sessions": sessions, "note": note }))
+}
+
+/// Which of a controller's services answer from this computer over the current network path:
+/// Director, the web API and the system manager. For a controller reached over a path to its
+/// site (site VPN, WireGuard or Tailscale route, SSH or port forward, Composer remote session),
+/// to tell a path that's down from one that forwards only some ports. Plain TCP connects: no
+/// TLS, no certificate, nothing written, no session opened.
+pub async fn check_reach(app: &Arc<App>, a: ReachArgs) -> AppResult<Value> {
+    let (host, web_api_addr, name) = match a.host.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
+        Some(h) => (h.to_string(), a.web_api_addr.clone(), None),
+        None => {
+            let d = app.resolve_director(a.director.as_deref())?;
+            (d.host.clone(), d.web_api_addr.clone(), Some(d.name.clone()))
+        }
+    };
+    let probes = c4::reach::probe(c4::reach::targets(&host, web_api_addr.as_deref()), Duration::from_secs(3)).await;
+    let director_up = probes.iter().any(|p| p.target.service == "director" && p.reachable);
+    Ok(json!({
+        "host": host,
+        "director": name,
+        "director_reachable": director_up,
+        "services": probes,
+        "note": c4::reach::verdict(&probes),
+    }))
 }
 
 pub async fn zigbee(app: &Arc<App>, a: ZigbeeArgs) -> AppResult<Value> {

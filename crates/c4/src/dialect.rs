@@ -104,10 +104,10 @@ impl Dialect {
     /// against a 3.3 EA-1 but not a 4.3.0 Director.
     ///
     /// Verified live against a 4.3.0 Virtual Director: a 1024-bit client cert is refused at both
-    /// TLS 1.2 and 1.3; a 2048-bit one connects. openComposer mints 2048-bit identities
-    /// ([`crate::takeover::ca`]), so this is a floor to check a *supplied* or *adopted* identity
-    /// against — in particular, don't reuse a 3.x 1024-bit cert or adopt a 1024-bit CA for a 4.2+
-    /// controller ([`crate::takeover::ca::rsa_key_bits`]).
+    /// TLS 1.2 and 1.3; a 2048-bit one connects. openComposer mints 2048-bit identities, so this
+    /// is a floor to check a *supplied* or *adopted* identity against — in particular, don't reuse
+    /// a 3.x 1024-bit cert or adopt a 1024-bit CA for a 4.2+ controller. The takeover code checks
+    /// against it; this module doesn't know the takeover.
     pub fn min_client_key_bits(&self) -> u32 {
         match self.takeover_era() {
             TakeoverEra::Modern => 2048,
