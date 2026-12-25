@@ -578,6 +578,8 @@ export interface ItemDetail {
   commands: CommandDef[] | null;
   /** What an If or While can test on it; null when the item has no driver definition. */
   conditionals?: ConditionalView[] | null;
+  /** Set for a tuner: the item whose channel list Media › Channels edits (it or its sole proxy). */
+  channels?: { device: number; search_type: string; kind: ChannelKind } | null;
   children: { id: number; name: string; kind: KindLabel; driver: string | null; connections: ConnectionDef[] }[];
 }
 
@@ -748,6 +750,78 @@ export interface ZigbeeNode {
 }
 
 /** A Zigbee mesh management action (crates/c4/src/zigbee.rs). */
+/** Radio stations (`audio`) or TV channels (`video`) in Director's media database. */
+export type ChannelKind = "audio" | "video";
+
+/** One channel of a tuner (crates/c4-media `Channel`). */
+export interface Channel {
+  id: number;
+  device: number;
+  kind: ChannelKind;
+  name: string;
+  /** The channel or station number as text: 101.1, 1080, 7.1. */
+  channel: string;
+  genre: string;
+  description: string;
+  audio_only: boolean;
+}
+
+export interface ChannelSpec {
+  name: string;
+  channel: string;
+  genre?: string;
+  description?: string;
+}
+
+export type ChannelChange =
+  | { action: "add"; kind: ChannelKind; channel: ChannelSpec; id?: number }
+  | { action: "modify"; id: number; kind: ChannelKind; channel: ChannelSpec; before?: ChannelSpec }
+  | { action: "remove"; id: number; kind: ChannelKind; before?: ChannelSpec };
+
+/** `media_channels`: a tuner's list. */
+export interface MediaChannels {
+  device: number;
+  name: string;
+  search_type: string;
+  default_kind: ChannelKind;
+  channels: Channel[];
+}
+
+/** The controller's digital-media scan settings (crates/c4-media `scan::ScanSchedule`). */
+export interface ScanSchedule {
+  mode: "never" | "every_n_days" | "weekdays";
+  frequency: number;
+  days_of_week: number;
+  time_of_day: number;
+  devices: number[];
+  audio_extensions: string[];
+  video_extensions: string[];
+  server_lookup: boolean;
+  image_from_lookup: boolean;
+  sync_from_tags: boolean;
+  remove_stale: boolean;
+  playlists: boolean;
+  itunes: boolean;
+  mqa?: boolean;
+}
+
+export type ScanAction =
+  | { scan: "set_schedule"; schedule: ScanSchedule }
+  | { scan: "scan_now"; schedule: ScanSchedule }
+  | { scan: "stop" };
+
+/** A device whose logs the controller can fetch (`log_sources`). */
+export interface LogSource {
+  device: number;
+  name: string;
+  room: string | null;
+  address: string;
+  uuid: string;
+  online: boolean;
+  /** The controller openComposer is connected to. */
+  controller: boolean;
+}
+
 export type ZigbeeAction =
   | { zigbee: "permit_join"; seconds: number }
   | { zigbee: "remove_node"; address: string }
@@ -854,6 +928,8 @@ export interface LogsResult {
   kb: number;
   /** Files in the zip. */
   files: number;
+  /** The device whose logs these are, when not the controller's own. */
+  device?: string | null;
 }
 
 /** One driver file installed on the controller, as its web API lists it (`controller_drivers`).
@@ -1117,12 +1193,16 @@ export type Op =
   | { op: "update_driver"; filename: string; source: string; agent: number; restart: boolean }
   /** Only ever produced by `start_os_update`: the controller installs `release` on devices not on it. */
   | { op: "start_os_update"; agent: number; release: string; catalog: string; changes: string[] }
+  /** One channel of a tuner's list (Director's media database; no project change). */
+  | { op: "media_channel"; device: number; change: ChannelChange }
+  /** The controller's media scan settings, Scan Now and Stop (untested). */
+  | { op: "media_scan"; action: ScanAction }
+  /** Only ever produced by `cancel_os_update` (untested). */
+  | { op: "cancel_os_update"; agent: number }
   /** Only ever produced by `load_backup`; the XML is not serialized back. */
   | { op: "load_project"; label: string }
   /** Only ever produced by `clear_project`. */
-  | { op: "clear_project" }
-  /** Only ever produced by `apply_migration`: stations or channels added to a tuner's list. */
-  | { op: "copy_channels"; device: number; channels: Channel[] };
+  | { op: "clear_project" };
 
 // ---- project move (app/src/migration.rs, crates/c4/src/migrate.rs) -----------------------------
 
@@ -1141,7 +1221,6 @@ export interface MigrationArgs {
   confirm?: string | null;
   reason?: string | null;
 }
-export interface Channel { kind: "audio" | "video"; name: string; location: string; genre: string; description: string }
 export interface MigrationTarget { name: string; address: string; version: string; model: string | null; usn: string; search_type: string; project: string; devices: number }
 export type PortStatus = "same" | "moved" | "check" | "reassign";
 export interface PortOption { id: number; name: string }

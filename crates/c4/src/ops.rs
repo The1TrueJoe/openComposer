@@ -566,15 +566,21 @@ pub enum Op {
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`c4_zigbee::control`].
     ZigbeeControl { iddevice: u32, action: c4_zigbee::control::ZigbeeAction },
+    /// Add, change or delete one channel of a tuner's channel list (Composer's Media › Channels):
+    /// a broadcast record in Director's media database, keyed by `device` (the tuner, the item
+    /// whose driver declares a `broadcast_search_type`). Not project data. See [`c4_media`].
+    MediaChannel { device: u32, change: c4_media::ChannelChange },
+    /// Save the controller's digital-media scan settings, scan now, or stop a scan. Untested: no
+    /// controller has answered these. See [`c4_media::scan`].
+    MediaScan { action: c4_media::scan::ScanAction },
+    /// Have the Update Manager agent cancel an OS update that is waiting to start. Untested.
+    CancelOsUpdate { agent: u32 },
     /// Add, change or remove a keypad button (Composer's keypad Properties). `keypad` is the
     /// keypad's proxy (get_item → children). See [`crate::keypad`].
     KeypadButton { keypad: u32, change: crate::keypad::KeypadChange },
     /// Empty the project (Composer's Clear Project): every room, device, connection and line of
     /// programming goes. A restore point is taken first.
     ClearProject,
-    /// Add stations or channels to a tuner's list in Director's media database (what the
-    /// device's Channels page keeps). Not project data. Only produced by the project move.
-    CopyChannels { device: u32, channels: Vec<crate::migrate::Channel> },
     /// Replace the whole project (Composer's "Load Project"). `xml` is a `<currentstate>`.
     LoadProject {
         label: String,
@@ -660,8 +666,6 @@ pub enum OpError {
     BadScheduleEntry(String),
     #[error("project to load does not parse: {0}")]
     BadProject(String),
-    #[error("{0}")]
-    BadChannels(String),
     #[error("#{id} “{name}” is not the {want} agent")]
     WrongAgent { id: u32, name: String, want: &'static str },
     #[error("{0}")]
@@ -728,6 +732,9 @@ impl Op {
             Op::SendCommand { .. }
                 | Op::RunAction { .. }
                 | Op::ZigbeeControl { .. }
+                | Op::MediaChannel { .. }
+                | Op::MediaScan { .. }
+                | Op::CancelOsUpdate { .. }
                 | Op::SetLogLevel { .. }
                 | Op::ControllerAction { .. }
                 | Op::RelayEnrol { .. }
@@ -739,8 +746,6 @@ impl Op {
                 // Kept in the proxy's state, which a snapshot doesn't model; undo uses `before`.
                 | Op::SetCameraSetting { .. }
                 | Op::RefreshNavigators
-                // Director's media database, not the project.
-                | Op::CopyChannels { .. }
                 // Kept by the controller's web API, not the project; undo uses `before`.
                 | Op::SetFavorites { .. }
         )
@@ -927,6 +932,9 @@ impl Op {
             }
             agent_op!() => crate::agent_ops::describe(self, p, agents).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.describe(*iddevice),
+            Op::MediaChannel { device, change } => change.describe(&n(*device)),
+            Op::MediaScan { action } => action.describe(),
+            Op::CancelOsUpdate { .. } => "Cancel the OS update waiting to start (untested)".into(),
             Op::KeypadButton { keypad, change } => change.describe(&n(*keypad)),
             Op::InstallDriver { filename, source, bytes } => {
                 format!("Install driver file {filename} ({} KB) from {source}", bytes.len().div_ceil(1024))
@@ -963,9 +971,6 @@ impl Op {
             }
             Op::LoadProject { label, .. } => format!("Replace the whole project with {label}"),
             Op::ClearProject => "Clear the whole project: every room, device, connection and line of programming".into(),
-            Op::CopyChannels { device, channels } => {
-                format!("Add {} channel{} to the channel list of {}", channels.len(), if channels.len() == 1 { "" } else { "s" }, n(*device))
-            }
             Op::SetLogLevel { logger, level } => format!("Set the controller's {logger} log level to {level}"),
             Op::ControllerAction { action } => action.describe(),
             Op::RelayEnrol { relay } => {
@@ -1439,6 +1444,16 @@ impl Op {
             agent_op!() => crate::agent_ops::predict(self, p, agents).unwrap_or(Ok(()))?,
             // Mesh management changes no project data (like SendCommand); just validate it.
             Op::ZigbeeControl { action, .. } => action.validate().map_err(OpError::BadAgentChange)?,
+            // The channels live in the media database, not the project: approvals check the
+            // change against the tuner's list as it is when it's sent.
+            Op::MediaChannel { device, change } => {
+                p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
+                change.validate().map_err(OpError::BadAgentChange)?;
+            }
+            Op::MediaScan { action } => action.validate().map_err(OpError::BadAgentChange)?,
+            Op::CancelOsUpdate { agent } => {
+                p.item(*agent).ok_or(OpError::NoSuchItem(*agent))?;
+            }
             // The buttons live on the keypad, not in the project; approvals check the change
             // against the keypad's buttons as they are now.
             Op::KeypadButton { keypad, change } => {
@@ -1501,17 +1516,6 @@ impl Op {
                 p.programming.clear();
                 p.variables.retain(|v| kept.contains(&v.device) && v.device != crate::program::VARIABLES_AGENT);
                 p.rooms.clear();
-            }
-            // Director answers a media call missing a parameter by crashing, so every one is
-            // checked here: the tuner, and each channel's name and number.
-            Op::CopyChannels { device, channels } => {
-                p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
-                if channels.is_empty() {
-                    return Err(OpError::BadChannels("no channels to add".into()));
-                }
-                if let Some(c) = channels.iter().find(|c| c.name.trim().is_empty() || c.location.trim().is_empty()) {
-                    return Err(OpError::BadChannels(format!("a channel needs a name and a number (got “{}” at “{}”)", c.name, c.location)));
-                }
             }
         }
         Ok(())
@@ -1745,6 +1749,11 @@ impl Op {
             Op::RemoveVariable { id } => vec![Call::new("RemoveVariable").num("idvariable", *id)],
             agent_op!() => crate::agent_ops::calls(self).unwrap_or_default(),
             Op::ZigbeeControl { iddevice, action } => action.calls(*iddevice),
+            // Sent by `Director::channel_change` and `Director::media_scan`, which check them
+            // and wait for Director's events; listed here for what they are.
+            Op::MediaChannel { device, change } => vec![change.call(*device)],
+            Op::MediaScan { action } => vec![action.call()],
+            Op::CancelOsUpdate { agent } => vec![crate::updates::cancel_call(*agent)],
             Op::KeypadButton { keypad, change } => change.calls(*keypad),
             // Sent by the app: the file goes over the web API, then the agent call is async.
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::RemoveDriverFile { .. } => vec![],
@@ -1786,11 +1795,6 @@ impl Op {
             Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
             // What Composer's Clear Project sends; Director answers once the project is empty.
             Op::ClearProject => vec![Call::new("New").timeout(std::time::Duration::from_secs(120))],
-            // As Composer's Channels page adds one (verified on the 3.3.3 and 4.3.0 Virtual Directors).
-            Op::CopyChannels { device, channels } => channels
-                .iter()
-                .map(|c| Call::new("AddMediaInfo").num("iddevice", *device).str("type", c.kind.media_type()).str("location", c.location.trim()).xml("info", c.info_xml()))
-                .collect(),
             Op::LoadProject { xml, .. } => {
                 let body = xml.trim_start();
                 let body = match body.strip_prefix("<?xml") {
@@ -2232,6 +2236,13 @@ impl Op {
         }
         if let (Some(steps), Some((device, event))) = (self.code_steps(), self.code_event()) {
             return run_code_steps(director, device, event, &steps).await;
+        }
+        // Async, answered by events, and checked before they go.
+        match self {
+            Op::MediaChannel { device, change } => return director.channel_change(*device, &mut change.clone()).await,
+            Op::MediaScan { action } => return director.media_scan(action).await,
+            Op::CancelOsUpdate { agent } => return director.cancel_os_update(*agent).await,
+            _ => {}
         }
         if let Op::AddConditionPart { device, event, .. } = self {
             return add_condition_part(director, *device, *event, self.calls(None)).await;
@@ -3278,27 +3289,5 @@ mod tests {
         assert!(q.bindings.is_empty() && q.network_bindings.is_empty() && q.programming.is_empty());
         let x = Op::ClearProject.calls(None)[0].encode(false);
         assert!(x.contains(r#"name="New""#) && !x.contains("<param"), "{x}");
-    }
-
-    #[test]
-    fn copy_channels_checks_every_parameter() {
-        use crate::migrate::{Channel, ChannelKind};
-        let p = sample();
-        let tuner = p.items.values().find(|i| i.kind == ItemKind::Device).unwrap().id;
-        let ch = |name: &str, location: &str| Channel { kind: ChannelKind::Audio, name: name.into(), location: location.into(), genre: String::new(), description: String::new() };
-        let ok = Op::CopyChannels { device: tuner, channels: vec![ch("KXYZ", "101.1")] };
-        ok.predict(&mut p.clone(), &mut AgentState::default()).unwrap();
-        let x = ok.calls(None)[0].encode(false);
-        assert!(x.contains(r#"<param name="iddevice" type="number">"#) && x.contains(r#"<param name="type" type="string">BROADCAST_AUDIO</param>"#), "{x}");
-        assert!(x.contains(r#"<param name="location" type="string">101.1</param>"#) && x.contains("<broadcast><name>KXYZ</name>"), "{x}");
-        for bad in [
-            Op::CopyChannels { device: tuner, channels: vec![] },
-            Op::CopyChannels { device: tuner, channels: vec![ch("", "7.1")] },
-            Op::CopyChannels { device: tuner, channels: vec![ch("KXYZ", " ")] },
-            Op::CopyChannels { device: 999_999, channels: vec![ch("KXYZ", "101.1")] },
-        ] {
-            assert!(bad.predict(&mut p.clone(), &mut AgentState::default()).is_err(), "{bad:?}");
-        }
-        assert!(!ok.changes_project());
     }
 }

@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use c4::Op;
 use c4::director::Catalog;
-use c4::migrate::{self, ChannelKind, ChannelList, DriverState, DriverUpload, ModelDef, Outcome, Plan, StepKind, StepResult, TargetFacts};
+use c4::migrate::{self, ChannelList, DriverState, DriverUpload, ModelDef, Outcome, Plan, StepKind, StepResult, TargetFacts};
 use c4::model::{ItemKind, Project};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -307,16 +307,11 @@ async fn read_channels(s: &Session, p: &Project, cat: &Catalog) -> (Vec<ChannelL
     let mut out = Vec::new();
     let mut failed = Vec::new();
     for device in migrate::tuners(p, cat) {
-        let mut channels = Vec::new();
-        for kind in [ChannelKind::Audio, ChannelKind::Video] {
-            match tokio::time::timeout(Duration::from_secs(15), s.director.broadcasts(device, kind.media_type())).await {
-                Ok(Ok(xml)) => channels.extend(migrate::parse_broadcasts(&xml, kind)),
-                Ok(Err(e)) => failed.push(format!("{} ({e})", p.name_of(device))),
-                Err(_) => failed.push(format!("{} (no answer)", p.name_of(device))),
-            }
-        }
-        if !channels.is_empty() {
-            out.push(ChannelList { device, name: p.name_of(device), channels });
+        match tokio::time::timeout(Duration::from_secs(30), s.director.channels(device)).await {
+            Ok(Ok(channels)) if !channels.is_empty() => out.push(ChannelList { device, name: p.name_of(device), channels }),
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => failed.push(format!("{} ({e})", p.name_of(device))),
+            Err(_) => failed.push(format!("{} (no answer)", p.name_of(device))),
         }
     }
     let note = (!failed.is_empty()).then(|| format!("These channel lists couldn't be read: {}.", failed.join(", ")));
@@ -620,13 +615,18 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
     if run.has(StepKind::Channels) {
         run.set(StepKind::Channels, "running", "");
         let now = s.snapshot(true).await?;
-        let ops: Vec<Op> = plan
-            .channels
-            .iter()
-            .filter(|c| now.project.items.contains_key(&c.device))
-            .map(|c| Op::CopyChannels { device: c.device, channels: c.channels.clone() })
-            .collect();
-        let n: usize = plan.channels.iter().map(|c| c.channels.len()).sum();
+        let mut ops: Vec<Op> = Vec::new();
+        for list in plan.channels.iter().filter(|c| now.project.items.contains_key(&c.device)) {
+            // What the tuner already has stays as it is: Director refuses a second copy.
+            let have = s.director.channels(list.device).await.unwrap_or_default();
+            for c in &list.channels {
+                let change = c4_media::ChannelChange::Add { kind: c.kind, channel: c4_media::ChannelSpec::of(c), id: None };
+                if change.validate().is_ok() && change.check_against(&have).is_ok() {
+                    ops.push(Op::MediaChannel { device: list.device, change });
+                }
+            }
+        }
+        let n = ops.len();
         if !ops.is_empty() {
             let r = approvals::propose_preapproved(app, Some(target), ops, Some("Project move: copy the channel lists".into()), source).await?;
             if let Some(why) = not_applied(&r) {

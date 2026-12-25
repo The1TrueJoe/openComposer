@@ -211,56 +211,11 @@ pub struct DriverUpload {
     pub from: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ChannelKind {
-    /// Radio stations (`BROADCAST_AUDIO`).
-    Audio,
-    /// TV channels (`BROADCAST_VIDEO`).
-    Video,
-}
-
-impl ChannelKind {
-    pub fn media_type(&self) -> &'static str {
-        match self {
-            ChannelKind::Audio => "BROADCAST_AUDIO",
-            ChannelKind::Video => "BROADCAST_VIDEO",
-        }
-    }
-}
-
-/// One station or channel as Director's media database keeps it.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-pub struct Channel {
-    pub kind: ChannelKind,
-    pub name: String,
-    /// The channel or station number as text: `101.1`, `7.1`.
-    pub location: String,
-    #[serde(default)]
-    pub genre: String,
-    #[serde(default)]
-    pub description: String,
-}
-
-impl Channel {
-    /// The `info` XML `AddMediaInfo` takes: the number travels only in `location`.
-    pub fn info_xml(&self) -> String {
-        let e = crate::xml::escape;
-        let audio = if self.kind == ChannelKind::Audio { "True" } else { "False" };
-        format!(
-            "<broadcast><name>{}</name><description>{}</description><genre>{}</genre><audio_only>{audio}</audio_only><cover_art></cover_art></broadcast>",
-            e(&self.name),
-            e(&self.description),
-            e(&self.genre)
-        )
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ChannelList {
     pub device: u32,
     pub name: String,
-    pub channels: Vec<Channel>,
+    pub channels: Vec<c4_media::Channel>,
 }
 
 /// A thing the move can't do by itself, and what to do about it.
@@ -275,7 +230,7 @@ pub struct Check {
     pub untested: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Plan {
     pub source_label: String,
     pub source_project: String,
@@ -876,20 +831,6 @@ pub fn address_ops(plan: &Plan) -> Vec<Op> {
         .collect()
 }
 
-/// A tuner's channels, from `GetMediaByDevice` replies.
-pub fn parse_broadcasts(xml: &str, kind: ChannelKind) -> Vec<Channel> {
-    let Ok(doc) = roxmltree::Document::parse(xml) else { return vec![] };
-    doc.descendants()
-        .filter(|n| n.has_tag_name("broadcast"))
-        .filter_map(|b| {
-            let t = |tag: &str| crate::xml::child_text(b, tag).unwrap_or_default().trim().to_string();
-            let name = t("name");
-            let location = t("location");
-            (!name.is_empty() && !location.is_empty()).then(|| Channel { kind: kind.clone(), name, location, genre: t("genre"), description: t("description") })
-        })
-        .collect()
-}
-
 /// Devices that keep a channel list: a declared `broadcast_search_type` other than NONE, as
 /// Composer offers a Channels page for.
 pub fn tuners(p: &Project, cat: &Catalog) -> Vec<u32> {
@@ -1242,15 +1183,6 @@ mod tests {
         assert!(plan.rebinds[0].automatic);
         let ops = identity_ops(&p, 30, 30, Some(6001), &target("3.3.3", 0));
         assert_eq!(ops.len(), 2);
-    }
-
-    #[test]
-    fn channels_parse_and_build() {
-        let xml = r#"<c4soap name="GetMediaByDevice" result="1"><broadcasts><broadcast><id>3</id><device_id>549</device_id><name>OC FM</name><location>101.1</location><audio_only>True</audio_only><genre>Rock</genre><description/><img/></broadcast><broadcast><id>4</id><name></name><location>9</location></broadcast></broadcasts></c4soap>"#;
-        let ch = parse_broadcasts(xml, ChannelKind::Audio);
-        assert_eq!(ch.len(), 1);
-        assert_eq!(ch[0].location, "101.1");
-        assert_eq!(ch[0].info_xml(), "<broadcast><name>OC FM</name><description></description><genre>Rock</genre><audio_only>True</audio_only><cover_art></cover_art></broadcast>");
     }
 
     #[test]

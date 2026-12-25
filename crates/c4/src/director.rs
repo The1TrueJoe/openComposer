@@ -589,6 +589,101 @@ impl Director {
         Ok(self.conn.send_async(&crate::updates::start_call(agent, release, catalog)).await?)
     }
 
+    /// Ask the Update Manager agent whether the system can move to `release` (Composer's
+    /// pre-flight); it answers with an `update_evaluation_result` event in [`Self::ui`].
+    /// Changes nothing. Untested on a controller.
+    pub async fn evaluate_os_update(&self, agent: u32, release: &str, catalog: &str) -> Result<()> {
+        Ok(self.conn.send_async(&crate::updates::evaluate_call(agent, release, catalog)).await?)
+    }
+
+    /// Have the Update Manager agent cancel an update waiting to start. Untested on a controller.
+    pub async fn cancel_os_update(&self, agent: u32) -> Result<Applied> {
+        self.conn.send_async(&crate::updates::cancel_call(agent)).await?;
+        Ok(Applied { created: vec![], notes: vec!["asked the Update Manager agent to cancel the pending update".into()] })
+    }
+
+    /// A tuner's channels (both kinds, as Composer reads them), sorted by number.
+    pub async fn channels(&self, device: u32) -> Result<Vec<c4_media::Channel>> {
+        let mut out = Vec::new();
+        for kind in [c4_media::ChannelKind::Video, c4_media::ChannelKind::Audio] {
+            let call = c4_media::list_call(device, kind);
+            media_guard(&call)?;
+            let r = self.conn.call(call).await?;
+            out.extend(c4_media::parse_channels(&r.raw, kind));
+        }
+        c4_media::sort_channels(&mut out);
+        Ok(out)
+    }
+
+    /// Make one channel change as Composer does, after checking it against the tuner's list as
+    /// it is now (Composer refuses a name and number the tuner already has). Fills in what undo
+    /// needs: the id Director gave an added channel, and what an edited or deleted one was.
+    /// An add is answered with the new id; an edit or delete is sent async and only counts once
+    /// Director raises its event for that channel.
+    pub async fn channel_change(&self, device: u32, change: &mut c4_media::ChannelChange) -> Result<Applied> {
+        use c4_media::ChannelChange as C;
+        change.validate().map_err(DirectorError::Other)?;
+        let now = self.channels(device).await?;
+        change.check_against(&now).map_err(DirectorError::Other)?;
+        if let C::Modify { id, before, .. } | C::Remove { id, before, .. } = change
+            && before.is_none()
+        {
+            *before = now.iter().find(|c| c.id == *id).map(c4_media::ChannelSpec::of);
+        }
+        let call = change.call(device);
+        media_guard(&call)?;
+        let event = change.event();
+        // Subscribed first: Director raised OnMediaInfoAdded before its reply on the Virtual Director.
+        let mut rx = self.conn.events();
+        if !change.is_async() {
+            let r = self.conn.call(call).await?;
+            let id = c4_media::added_id(r.body())
+                .ok_or_else(|| DirectorError::Other(format!("Director didn't add the channel (it answered “{}”)", r.body().trim())))?;
+            if let C::Add { id: slot, .. } = change {
+                *slot = Some(id);
+            }
+            let seen = wait_for_event(&mut rx, event, "idmedia", &id.to_string(), Duration::from_secs(2)).await;
+            let mut notes = vec![format!("added as channel #{id}")];
+            if !seen {
+                notes.push(format!("Director gave it id {id} but raised no {event} for it"));
+            }
+            return Ok(Applied { created: vec![], notes });
+        }
+        let id = change.id().unwrap_or_default();
+        self.conn.send_async(&call).await?;
+        if wait_for_event(&mut rx, event, "idmedia", &id.to_string(), Duration::from_secs(10)).await {
+            Ok(Applied { created: vec![], notes: vec![format!("Director confirmed it ({event} for #{id})")] })
+        } else {
+            Err(DirectorError::Other(format!(
+                "Director didn't confirm the change to channel #{id} within 10 s (no {event}); read the channel list to see whether it took"
+            )))
+        }
+    }
+
+    /// The controller's digital-media scan settings (`GetScanSchedule`). Untested on a
+    /// controller; the Virtual Director doesn't serve it.
+    pub async fn media_scan_schedule(&self) -> Result<c4_media::scan::ScanSchedule> {
+        let call = c4_media::scan::schedule_call();
+        media_guard(&call)?;
+        let r = self.conn.call(call).await.map_err(|e| match e {
+            SoapError::Director { message, .. } if message.contains("Unknown or invalid method") => {
+                DirectorError::Other("this Director doesn't serve media scan settings (a Virtual Director doesn't)".into())
+            }
+            e => e.into(),
+        })?;
+        c4_media::scan::ScanSchedule::parse(&r.raw)
+            .ok_or_else(|| DirectorError::Other(format!("couldn't read the scan settings Director sent: {}", r.body().trim())))
+    }
+
+    /// Send a media scan change. Async, with no reply. Untested on a controller.
+    pub async fn media_scan(&self, action: &c4_media::scan::ScanAction) -> Result<Applied> {
+        action.validate().map_err(DirectorError::Other)?;
+        let call = action.call();
+        media_guard(&call)?;
+        self.conn.send_async(&call).await?;
+        Ok(Applied { created: vec![], notes: vec![format!("sent {} (no reply is expected)", call.method)] })
+    }
+
     /// The whole project, as a backup would capture it.
     pub async fn snapshot(&self) -> Result<Snapshot> {
         let r = self
@@ -753,20 +848,10 @@ impl Director {
                 other => call.str(k, other.as_str().map(String::from).unwrap_or_else(|| other.to_string())),
             };
         }
+        media_guard(&call)?;
         let r = self.conn.call(call).await?;
         let doc = r.doc()?;
         Ok(to_json(doc.root_element()))
-    }
-
-    /// A tuner's stations (`BROADCAST_AUDIO`) or channels (`BROADCAST_VIDEO`) from Director's
-    /// media database, as `GetMediaByDevice` answers. Both parameters always go: without `type`
-    /// the call crashed a Virtual Director.
-    pub async fn broadcasts(&self, device: u32, media_type: &str) -> Result<String> {
-        if device == 0 || !matches!(media_type, "BROADCAST_AUDIO" | "BROADCAST_VIDEO") {
-            return Err(DirectorError::Other(format!("a channel list needs a tuner and BROADCAST_AUDIO or BROADCAST_VIDEO (got #{device}, {media_type})")));
-        }
-        let r = self.conn.call(Call::new("GetMediaByDevice").num("iddevice", device).str("type", media_type)).await?;
-        Ok(r.raw)
     }
 
     /// A device's DYNAMIC_LIST choices (the "Driver Actions" and like dropdowns), which `GetItems`
@@ -885,6 +970,10 @@ impl Director {
     /// `Op::apply`); this is the raw send + reply interpretation. Callers are responsible for
     /// approval; this only executes.
     pub async fn send_calls(&self, calls: Vec<Call>) -> Result<Applied> {
+        // Nothing goes if any call is a media call missing a parameter.
+        for call in &calls {
+            media_guard(call)?;
+        }
         let mut applied = Applied::default();
         for call in calls {
             let r = self.conn.call(call).await?;
@@ -892,6 +981,29 @@ impl Director {
         }
         Ok(applied)
     }
+}
+
+/// Refuse a media-database call that lacks a parameter Director needs: one without them can
+/// crash Director (see [`c4_media::check`]). Every path that sends a caller-built call passes
+/// through this.
+fn media_guard(call: &Call) -> Result<()> {
+    c4_media::check(call).map_err(DirectorError::Other)
+}
+
+/// Wait up to `wait` for an event named `name` whose `param` is `value`.
+async fn wait_for_event(rx: &mut tokio::sync::broadcast::Receiver<crate::soap::Event>, name: &str, param: &str, value: &str, wait: Duration) -> bool {
+    use tokio::sync::broadcast::error::RecvError;
+    tokio::time::timeout(wait, async {
+        loop {
+            match rx.recv().await {
+                Ok(e) if e.name == name && e.param(param).as_deref().map(str::trim) == Some(value) => return true,
+                Ok(_) | Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return false,
+            }
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 // Light and keypad proxies can offer gestures outside their event list.

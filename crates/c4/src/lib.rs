@@ -2,6 +2,7 @@
 //! SDDP discovery, the online driver database and the OS update catalog.
 //!
 //! The system manager (`c4-sysman`), the web API (`c4-webapi`), Zigbee meshes (`c4-zigbee`),
+//! the media database (`c4-media`),
 //! the remote-support relay finder (`c4-director`) and the c4soap protocol with its
 //! `<devicecommand>` builder (`control4-soap`) are crates of their own.
 //!

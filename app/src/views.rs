@@ -365,10 +365,23 @@ pub fn item(p: &Project, cat: &Catalog, id: u32, runtime_lists: &std::collection
         "network_connections": info.map(|d| d.connections.iter().filter(|c| c.conn_type == 4)
             .map(|c| json!({ "id": c.id, "name": c.name, "classes": c.classes })).collect::<Vec<_>>()).unwrap_or_default(),
         "light_leds": crate::light_leds::settings(p, id),
+        "channels": tuner(p, cat, id).map(|(device, search, kind)| json!({ "device": device, "search_type": search, "kind": kind })),
         "variables": p.variables.iter().filter(|v| own.contains(&Some(v.device))).collect::<Vec<_>>(),
         "events": events,
         "children": children,
     }))
+}
+
+/// The item whose channel list Composer's Media › Channels edits for `id`: the item itself when
+/// its driver declares a `broadcast_search_type`, else its sole proxy when that one does. With
+/// the search type and the kind of channel new ones default to.
+pub fn tuner(p: &Project, cat: &Catalog, id: u32) -> Option<(u32, String, c4_media::ChannelKind)> {
+    let caps = |i: u32| cat.devices.get(&i).and_then(|d| c4_media::tuner_kind(d.capabilities.iter().map(|(k, v)| (k.as_str(), v.as_str()))));
+    if let Some((search, kind)) = caps(id) {
+        return Some((id, search, kind));
+    }
+    let sole = p.sole_proxy(id)?.id;
+    caps(sole).map(|(search, kind)| (sole, search, kind))
 }
 
 /// What an If or While can test on a device: each conditional with the comparisons and
@@ -507,4 +520,28 @@ mod lock_event_tests {
         let v = programming(&p, &cat, Some(21));
         assert_eq!(v["events"][0]["event_name"], "Locked Proxy");
     }
+}
+
+#[test]
+fn a_tuner_is_found_on_the_item_or_its_sole_proxy() {
+    use c4::model::Item;
+
+    let mut project = Project::default();
+    let mut catalog = Catalog::default();
+    let item = |id: u32, kind: ItemKind, parent: Option<u32>, children: Vec<u32>| Item {
+        id, name: format!("Item {id}"), driver: None, properties: Default::default(), kind, parent, children,
+    };
+    project.items.insert(1, item(1, ItemKind::Room, None, vec![2]));
+    project.items.insert(2, item(2, ItemKind::Device, Some(1), vec![3]));
+    project.items.insert(3, item(3, ItemKind::Proxy, Some(2), vec![]));
+    project.items.insert(4, item(4, ItemKind::Proxy, Some(1), vec![]));
+    let caps = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    catalog.devices.insert(3, DeviceInfo { id: 3, capabilities: caps(&[("broadcast_search_type", "FM"), ("audio_only_default", "True")]), ..Default::default() });
+    catalog.devices.insert(4, DeviceInfo { id: 4, capabilities: caps(&[("dimmer", "True")]), ..Default::default() });
+
+    assert_eq!(tuner(&project, &catalog, 3), Some((3, "FM".into(), c4_media::ChannelKind::Audio)));
+    // The device stands for its only proxy, as in the tree.
+    assert_eq!(tuner(&project, &catalog, 2), Some((3, "FM".into(), c4_media::ChannelKind::Audio)));
+    assert_eq!(tuner(&project, &catalog, 4), None);
+    assert_eq!(tuner(&project, &catalog, 1), None);
 }

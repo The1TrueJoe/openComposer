@@ -19,9 +19,9 @@ const PORTS: { kind: string; id: number; name: string; links: string[]; options:
 ];
 
 const STATIONS: Channel[] = [
-  { kind: "audio", name: "KBCO", location: "97.3", genre: "Rock", description: "" },
-  { kind: "audio", name: "KUVO", location: "89.3", genre: "Jazz", description: "" },
-  { kind: "audio", name: "KCFR", location: "90.1", genre: "News", description: "" },
+  { id: 1, device: 812, kind: "audio", name: "KBCO", channel: "97.3", genre: "Rock", description: "", audio_only: true },
+  { id: 2, device: 812, kind: "audio", name: "KUVO", channel: "89.3", genre: "Jazz", description: "", audio_only: true },
+  { id: 3, device: 812, kind: "audio", name: "KCFR", channel: "90.1", genre: "News", description: "", audio_only: true },
 ];
 
 function ports(choices: Record<number, number | null>): PortMove[] {

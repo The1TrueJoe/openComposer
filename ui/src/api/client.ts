@@ -4,7 +4,7 @@ import type {
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites,
   Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
-  TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
+  LogSource, MediaChannels, TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 import type { Appearance } from "./types";
 
@@ -148,7 +148,11 @@ export const api = {
   listBackups: () => action<{ backups: BackupInfo[] }>("list_backups"),
   backupNow: () => action<BackupResult>("backup_project"),
   /** The controller's logs as a snapshot zip, as Composer's Device Logs › Download saves it. */
-  downloadLogs: (path?: string) => action<LogsResult>("download_logs", { path }),
+  downloadLogs: (path?: string, device?: number) => action<LogsResult>("download_logs", { path, device }),
+  /** The devices whose logs the controller can fetch: itself, other controllers, touch screens. */
+  logSources: () => action<{ sources: LogSource[] }>("log_sources"),
+  /** A tuner's channel list, from Director's media database. */
+  mediaChannels: (device: number) => action<MediaChannels>("media_channels", { device }),
   compare: (from: string, to: string, runtime = false) => action<{ from: string; to: string; diff: Diff }>("compare_projects", { from, to, runtime }),
   directorRead: (method: string, params: Record<string, unknown> = {}) => action<unknown>("director_read", { method, params }),
   /** Resolves only once the change was approved and applied, declined, or expired. */
