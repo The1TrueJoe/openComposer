@@ -12,6 +12,7 @@
   }
 }
 * { box-sizing: border-box; }
+html, body { overflow-x: clip; }
 body { margin: 0; -webkit-font-smoothing: antialiased; }
 a { color: var(--accent-ink); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 a:hover { text-decoration-color: currentColor; }
@@ -58,7 +59,7 @@ section.band h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.15; margin
 .feature.flip .copy { order: 2; }
 .feature h2 { font-size: clamp(24px, 2.6vw, 30px) !important; }
 .feature p { color: var(--dim); margin: 0; }
-.feature .shot { margin: -36px -60px -76px; }
+.feature .shot { margin: -36px -40px -76px; }
 @media (max-width: 900px) {
   .feature, .feature.flip { grid-template-columns: 1fr; gap: 8px; padding: 28px 0; }
   .feature.flip .copy { order: 0; }
