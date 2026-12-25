@@ -6,7 +6,7 @@
  *  all of it into ops. */
 
 import {
-  ArrowDown, ArrowUp, CornerDownRight, GitBranch, Hash, LogOut, OctagonX, Plus, Power, PowerOff, Repeat, Timer, Trash2, Variable, Zap,
+  ArrowDown, ArrowUp, CornerDownRight, GitBranch, GitMerge, Hash, LogOut, OctagonX, Pencil, Plus, Power, PowerOff, Repeat, Timer, Trash2, Variable, Zap,
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { CodeLineView, LineRole, TreeNode } from "../../api";
@@ -14,7 +14,7 @@ import { Tip } from "../../components/Dialogs";
 import { DriverIcon } from "../../components/icons";
 import { cx } from "../../lib/ui";
 import {
-  canToggle, elseSlot, flowOf, moveBlocked, moveProblem, offRows, roleOf, slotAtGap, slotProblem, stepMoves, type Place, type Slot,
+  canToggle, editProblem, elseSlot, flowOf, moveBlocked, moveProblem, offRows, roleOf, slotAtGap, slotProblem, stepMoves, type Place, type Slot,
 } from "./code";
 
 const INDENT = 20;
@@ -22,11 +22,11 @@ const INDENT = 20;
 const TEXT_LEFT = 16 + 30 + 8;
 
 const ICONS: Partial<Record<LineRole, typeof GitBranch>> = {
-  if: GitBranch, while: Repeat, else: CornerDownRight, comment: Hash, delay: Timer, stop: OctagonX, break: LogOut, variable: Variable,
+  if: GitBranch, while: Repeat, else: CornerDownRight, comment: Hash, delay: Timer, stop: OctagonX, break: LogOut, variable: Variable, operator: GitMerge,
 };
 
 export function Script({ owner, ownerName, eventName, lines, nodes, selected, onSelect, slot, onSlot, dragging, onDrop, canWrite, why,
-  onDelete, onMove, onToggle, onAddElse }: {
+  onDelete, onMove, onToggle, onAddElse, onCopy, onPaste, onEdit }: {
   owner: TreeNode | null;
   ownerName: string;
   eventName: string;
@@ -48,6 +48,12 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
   onToggle: (index: number) => void;
   /** Add an Else to the If on row `index`. */
   onAddElse: (index: number) => void;
+  /** Copy row `index` (null: the whole script) for pasting. */
+  onCopy: (index: number | null) => void;
+  /** Paste what was copied at the marker; absent when nothing is. */
+  onPaste?: () => void;
+  /** Change row `index` in place. */
+  onEdit: (index: number) => void;
 }) {
   const [over, setOver] = useState<Slot | null>(null);
   // The line being dragged to a new place, by row.
@@ -128,6 +134,15 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
       onDelete(i);
     } else if (e.key === "Escape") {
       onSelect(null);
+    } else if (e.key === "Enter" && i >= 0 && canWrite && !editProblem(lines[i])) {
+      e.preventDefault();
+      onEdit(i);
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
+      e.preventDefault();
+      onCopy(i >= 0 ? i : null);
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && canWrite && onPaste) {
+      e.preventDefault();
+      onPaste();
     }
   };
 
@@ -163,11 +178,13 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
         const moveTip = (dir: string) => why ?? blocked ?? `Move this line ${dir} (${dir === "up" ? "⌥↑" : "⌥↓"})`;
         const toggleable = canToggle(l);
         const elseHere = elseSlot(lines, i);
+        const cantEdit = editProblem(l);
         return (
           <Fragment key={l.id}>
             {gap(i)}
             <div className={cx("sl", selected === l.id && "sel", off[i] && "off", flow && "flow", `r-${role}`, moving === i && "moving")} role="listitem"
                  aria-selected={selected === l.id} onClick={() => onSelect(l.id)} onDragOver={overLine(i)} onDrop={drop}
+                 onDoubleClick={() => canWrite && !cantEdit && onEdit(i)}
                  draggable={canWrite && !blocked}
                  onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", l.text); movingRef.current = i;
                    // Re-rendering the dragged row inside dragstart can cancel the drag in Chromium.
@@ -183,6 +200,12 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
                 {!l.enabled && <span className="code-off">disabled</span>}
               </span>
               <span className="sl-acts">
+                {!cantEdit && (
+                  <Tip text={why ?? "Change this line (Enter, or double-click it)"}>
+                    <span><button className="icon-btn" aria-label="Change line" disabled={!canWrite}
+                                  onClick={(e) => { e.stopPropagation(); onEdit(i); }}><Pencil size={13} strokeWidth={1.8} /></button></span>
+                  </Tip>
+                )}
                 {elseHere && (
                   <Tip text={why ?? "Add an Else: what runs when this If doesn't"}>
                     <span><button className="icon-btn" aria-label="Add Else" disabled={!canWrite}

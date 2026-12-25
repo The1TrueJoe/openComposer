@@ -1098,8 +1098,8 @@ fn read_reply(r: &crate::soap::Reply, applied: &mut Applied) -> Result<()> {
             "Director didn't add the programming line (it gave no id back); check where it was meant to go".into(),
         ));
     }
-    // AddItem and AddVariable answer with the bare new id.
-    if r.method == "AddItem" || r.method == "AddVariable" {
+    // AddItem, AddVariable and AddCodeItem answer with the bare new id.
+    if r.method == "AddItem" || r.method == "AddVariable" || r.method == "AddCodeItem" {
         if let Ok(id) = r.body().trim().parse() {
             applied.created.push(id);
         }

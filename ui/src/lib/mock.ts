@@ -458,6 +458,13 @@ function describe(op: Op): string {
     case "move_code": return `Move “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
     case "set_code_enabled":
       return `${op.enabled ? "Enable" : "Disable"} “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
+    case "edit_code": return `Change “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
+    case "add_condition_term":
+      return `Add “${termText(op)}” to “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
+    case "copy_code": {
+      const one = op.ids.length === 1 ? findLine(op.from_device, op.from_event, op.ids[0])?.text : undefined;
+      return `Copy ${one ? `“${one}”` : `${op.ids.length} lines`} into ${n(op.device)} programming`;
+    }
     case "load_project": return `Replace the whole project with ${op.label}`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
@@ -564,7 +571,10 @@ function predict(ops: Op[]): Change[] {
       case "add_control":
       case "add_variable_command":
       case "move_code":
-      case "set_code_enabled": {
+      case "set_code_enabled":
+      case "edit_code":
+      case "add_condition_term":
+      case "copy_code": {
         // Ops on one event build on each other: one change per event.
         const { owner, event, lines } = codeEdit(op, scratch);
         scratch.set(`${owner}:${event}`, lines);
@@ -699,7 +709,10 @@ function apply(op: Op): number[] {
     case "add_control":
     case "add_variable_command":
     case "move_code":
-    case "set_code_enabled": {
+    case "set_code_enabled":
+    case "edit_code":
+    case "add_condition_term":
+    case "copy_code": {
       const { owner, event, lines } = codeEdit(op);
       project.programming.set(`${owner}:${event}`, lines.filter((l) => l.op !== "removed").map(({ op: _, ...l }) => l));
       return [];
@@ -737,8 +750,8 @@ const agentCtx = {
  *  follows Director's rules (crates/c4/src/program.rs): lines nest only in an If, While or Else,
  *  nothing goes between an If and its Else, and an If moves and goes with its Else. */
 type Marked = CodeLineView & { op: "same" | "added" | "removed" };
-type CodeOp = Extract<Op, { op: "add_code" | "remove_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" | "move_code" | "set_code_enabled" }>;
-const roleOfLine = (l: CodeLineView) => l.role ?? (l.kind === 2 ? "if" : l.kind === 3 ? "while" : l.kind === 4 ? "else" : l.kind === 5 ? "comment" : "command");
+type CodeOp = Extract<Op, { op: "add_code" | "remove_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" | "move_code" | "set_code_enabled" | "copy_code" | "edit_code" | "add_condition_term" }>;
+const roleOfLine = (l: CodeLineView) => l.role ?? (l.kind === 2 ? "if" : l.kind === 3 ? "while" : l.kind === 4 ? "else" : l.kind === 5 ? "comment" : l.kind === 6 ? "operator" : "command");
 
 function findLine(device: number, event: number, id: number): CodeLineView | undefined {
   return project.programming.get(`${device}:${event}`)?.find((l) => l.id === id);
@@ -748,6 +761,10 @@ const LOGIC_TEXT: Record<string, string> = { equal: "Equal To", not_equal: "Not 
   less_than_or_equal: "Less Than Or Equal To", greater_than: "Greater Than", greater_than_or_equal: "Greater Than Or Equal To" };
 const varName = (r: { device: number; id: number }) => project.variables.find((v) => v.device === r.device && v.id === r.id)?.name ?? `variable ${r.id}`;
 const varRow = (r: { device: number; id: number }) => project.variables.find((v) => v.device === r.device && v.id === r.id);
+
+/** A compound part's text: AND/OR and the test as an If would read, without the "If". */
+const termText = (op: Extract<Op, { op: "add_condition_term" }>) =>
+  `${op.joiner.toUpperCase()} ${lineText({ op: "add_conditional", device: op.device, event: op.event, parent: 0, before: 0, loop: false, condition: op.condition }).replace(/^If /, "")}`;
 
 /** A new line's text, as the backend writes it when the op leaves it empty. */
 function lineText(op: Extract<Op, { op: "add_conditional" | "add_control" | "add_variable_command" }>): string {
@@ -835,6 +852,59 @@ function codeEdit(op: CodeOp, base: Map<string, CodeLineView[]> = project.progra
       lines[i] = { ...lines[i], op: "removed" };
       break;
     }
+    case "edit_code": {
+      const i = must(op.id);
+      const was = lines[i], role = roleOfLine(was), spec = op.line;
+      if (role === "else" || role === "operator") throw "Remove that line and add the new one.";
+      const block = role === "if" || role === "while";
+      if (block !== (spec.op === "add_conditional")) throw "An If or While stays an If or While, and a line stays a line.";
+      let changed: Marked;
+      if (spec.op === "add_code") {
+        changed = { ...was, target: spec.target, text: spec.display.replace(/\bNAME\b/g, item(spec.target).name), display: spec.display, command: spec.command,
+          params: (spec.params ?? []).map((p) => ({ name: p.name, type: p.type ?? "STRING", value: p.value })), role: "command", kind: 1, op: "added" };
+      } else {
+        const full = { ...spec, device: op.device, event: op.event, parent: 0, before: 0 } as Extract<Op, { op: "add_conditional" | "add_control" | "add_variable_command" }>;
+        const kind = spec.op === "add_conditional" ? (spec.loop ? 3 : 2) : spec.op === "add_control" && spec.control.type === "comment" ? 5 : 1;
+        const r = spec.op === "add_conditional" ? (spec.loop ? "while" : "if") : spec.op === "add_variable_command" ? "variable"
+          : spec.control.type === "delay" ? "delay" : spec.control.type;
+        changed = { ...was, text: lineText(full), role: r, kind, op: "added",
+          condition: spec.op === "add_conditional" ? spec.condition : null, control: spec.op === "add_control" ? spec.control : null };
+      }
+      lines.splice(i + 1, 0, { ...changed, id: newId() });
+      lines[i] = { ...was, op: "removed" };
+      break;
+    }
+    case "add_condition_term": {
+      const i = must(op.id);
+      if (!["if", "while"].includes(roleOfLine(lines[i]))) throw "AND/OR joins onto an If or While.";
+      let at = i + 1;
+      while (at < lines.length && (lines[at].op === "removed" || (lines[at].depth === lines[i].depth + 1 && roleOfLine(lines[at]) === "operator"))) at++;
+      lines.splice(at, 0, { id: newId(), depth: lines[i].depth + 1, enabled: true, op: "added", kind: 6, role: "operator", text: termText(op),
+        target: op.condition.type === "device" ? op.condition.target : op.condition.variable.device, command: null, params: [], condition: op.condition });
+      break;
+    }
+    case "copy_code": {
+      // Copies of each picked line's rows (an If's Else too), renumbered, at the slot.
+      const src = (base.get(`${op.from_device}:${op.from_event}`) ?? []).filter((l) => (l as Marked).op !== "removed");
+      const rowsOf = (i: number) => {
+        const d = src[i].depth;
+        const end = (k: number) => { let j = k + 1; while (j < src.length && src[j].depth > d) j++; return j; };
+        let j = end(i);
+        if (roleOfLine(src[i]) === "if" && j < src.length && src[j].depth === d && roleOfLine(src[j]) === "else") j = end(j);
+        return src.slice(i, j);
+      };
+      let next = newId();
+      for (const id of op.ids) {
+        const i = src.findIndex((l) => l.id === id);
+        if (i < 0) throw `That event has no programming line #${id}; copy it again`;
+        if (["else", "operator"].includes(roleOfLine(src[i]))) throw "Copy the If or While it belongs to.";
+        const rows = rowsOf(i);
+        const [idx, depth] = placeAt(op.parent, op.before, rows[0].kind ?? 1);
+        const shift = depth - rows[0].depth;
+        lines.splice(idx, 0, ...rows.map((l) => ({ ...l, id: next++, depth: l.depth + shift, op: "added" as const })));
+      }
+      break;
+    }
     case "move_code": {
       const i = must(op.id);
       if (roleOfLine(lines[i]) === "else") throw "An Else moves with its If; move the If instead.";
@@ -864,7 +934,8 @@ function codeEdit(op: CodeOp, base: Map<string, CodeLineView[]> = project.progra
           : op.control.type === "delay" ? "delay" : op.control.type;
         const target = op.op === "add_conditional" ? (op.condition.type === "device" ? op.condition.target : op.condition.variable.device)
           : op.op === "add_variable_command" ? op.variable.device : 100000;
-        line = { ...base, target, text: lineText(op), role, command: null, params: [] };
+        line = { ...base, target, text: lineText(op), role, command: null, params: [],
+          condition: op.op === "add_conditional" ? op.condition : null, control: op.op === "add_control" ? op.control : null };
       }
       lines.splice(idx, 0, line);
     }

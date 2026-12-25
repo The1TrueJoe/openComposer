@@ -9,6 +9,7 @@ import {
   type Logic, type TreeNode, type VariableRow,
 } from "../../api";
 import { commandsOf, humanize, paramLabel, type Available } from "../../lib/control";
+import type { Draft, LineInit } from "./Lines";
 
 /** A place for a new (or moved) line: `before` under `parent`, the `add_code` op's own terms
  *  (`before` 0 = the end of `parent`'s block, `parent` 0 = top level). `index` is the flat row
@@ -78,11 +79,13 @@ export function slotAfter(lines: CodeLineView[], i: number): Slot {
   return { index: j, depth: d, parent: parentsOf(lines)[i], before: j < lines.length && lines[j].depth === d ? lines[j].id : 0 };
 }
 
-/** The first slot inside block `i`. */
+/** The first slot inside block `i`: after the AND/OR parts of its test, when it has any. */
 export function slotInside(lines: CodeLineView[], i: number): Slot {
   const d = lines[i].depth;
-  const first = i + 1 < lines.length && lines[i + 1].depth === d + 1 ? lines[i + 1].id : 0;
-  return { index: i + 1, depth: d + 1, parent: lines[i].id, before: first };
+  let j = i + 1;
+  while (j < lines.length && lines[j].depth === d + 1 && roleOf(lines[j]) === "operator") j++;
+  const first = j < lines.length && lines[j].depth === d + 1 ? lines[j].id : 0;
+  return { index: j, depth: d + 1, parent: lines[i].id, before: first };
 }
 
 /** The indents a line dropped in the gap above row `j` can take: from the row below's level up
@@ -142,6 +145,7 @@ function siblings(lines: CodeLineView[], parent: number): number[] {
 export function slotProblem(lines: CodeLineView[], s: Slot, adding: "line" | "else" = "line"): string | null {
   const next = s.before ? lines.find((l) => l.id === s.before) : undefined;
   if (next && roleOf(next) === "else") return "Nothing can go between an If and its Else.";
+  if (next && roleOf(next) === "operator") return "Lines inside an If or While go after the AND/OR parts of its test.";
   if (adding === "else") {
     const sib = siblings(lines, s.parent);
     const at = s.before ? sib.findIndex((i) => lines[i].id === s.before) : sib.length;
@@ -358,4 +362,52 @@ export function useCommands(id: number | null, rev: number) {
   const testable: Testable[] = (items ?? []).flatMap((x, i) =>
     (x.conditionals ?? []).map((def) => ({ target: x.id, targetName: x.name, role: roleFor(x, i), def })));
   return { items, available, testable, error: id != null && state.id === id ? state.error : null, loading: id != null && !items && !state.error };
+}
+
+/** Why a line can't be changed in place, or null when it can. */
+export function editProblem(l: CodeLineView): string | null {
+  switch (roleOf(l)) {
+    case "command": return l.command ? null : "This line's command can't be read back; remove it and add the new one.";
+    case "if": case "while": return l.condition ? null : "This line's test isn't one openComposer writes; remove it and add the new one.";
+    case "delay": case "comment": return null;
+    case "else": return "An Else has nothing to change.";
+    case "stop": case "break": return "Nothing to change on this line.";
+    case "operator": return "Remove this part of the condition and add the new one.";
+    default: return "Remove this line and add the new one to change it.";
+  }
+}
+
+/** What changing line `l` asks for: its command with the current parameters, or the draft of
+ *  the same kind of line with its current values (definitions read from its device). */
+export async function editDraft(l: CodeLineView): Promise<
+  { kind: "command"; a: Available; params: CommandParam[] } | { kind: "line"; d: Draft; init: LineInit }
+> {
+  const items = async (id: number) => {
+    const d = await api.item(id);
+    return [d, ...(await Promise.all(d.children.filter((c) => c.kind === "proxy").map((c) => api.item(c.id))))];
+  };
+  const role = roleOf(l);
+  if (role === "delay") return { kind: "line", d: { kind: "delay" }, init: { control: l.control } };
+  if (role === "comment") return { kind: "line", d: { kind: "comment" }, init: { control: l.control ?? { type: "comment", text: l.text } } };
+  if (role === "command") {
+    const a = commandsOf(await items(l.target ?? 0)).find((x) => x.target === l.target && x.def.name === l.command);
+    if (!a) throw `${l.command} isn't among the commands openComposer reads for this device.`;
+    return { kind: "command", a, params: (l.params ?? []).map((p) => ({ name: p.name, type: p.type, value: p.value })) };
+  }
+  const c = l.condition;
+  const loop = role === "while";
+  if (c?.type === "device") {
+    const all = await items(c.target);
+    const x = all.find((i) => i.id === c.target);
+    const def = x?.conditionals?.find((d) => d.name === c.name);
+    if (!x || !def) throw `${c.name} isn't among the conditionals openComposer reads for this device.`;
+    const t: Testable = { target: x.id, targetName: x.name, role: x.kind === "proxy" ? (x.driver ?? "proxy").replace(/\.c4[iz]$/i, "") : "device", def };
+    return { kind: "line", d: { kind: "test", loop, t }, init: { condition: c } };
+  }
+  if (c?.type === "variable") {
+    const v = (await api.variables()).variables.find((r) => r.device === c.variable.device && r.id === c.variable.id);
+    if (!v) throw "That variable isn't in the project any more.";
+    return { kind: "line", d: { kind: "var-test", loop, v }, init: { condition: c } };
+  }
+  throw editProblem(l) ?? "This line can't be changed here.";
 }

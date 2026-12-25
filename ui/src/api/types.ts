@@ -355,6 +355,10 @@ export interface CodeLineView {
   display?: string;
   command?: string | null;
   params?: { name: string; type: string; value: string }[];
+  /** What an If/While (or a compound part) tests, read back so it can be edited. */
+  condition?: Condition | null;
+  /** A Delay's length or a comment's text, read back so it can be edited. */
+  control?: Control | null;
 }
 
 export type LineRole = "command" | "if" | "while" | "else" | "comment" | "delay" | "stop" | "break" | "variable" | "operator";
@@ -790,6 +794,13 @@ export interface Diff {
 
 export type LocationKind = "site" | "building" | "floor";
 
+/** What `edit_code` turns a line into. */
+export type EditedLine =
+  | { op: "add_code"; target: number; command: string; params?: { name: string; type?: string; value: string }[]; display: string }
+  | { op: "add_conditional"; loop: boolean; condition: Condition; display?: string }
+  | { op: "add_control"; control: Control }
+  | { op: "add_variable_command"; variable: VarRef; action: VarAction; display?: string };
+
 export type Op =
   | { op: "add_device"; room: number; name: string; driver: string }
   | { op: "add_room"; floor: number; name: string }
@@ -824,6 +835,12 @@ export type Op =
   | { op: "add_variable_command"; device: number; event: number; parent: number; before: number; variable: VarRef; action: VarAction; display?: string }
   | { op: "move_code"; device: number; event: number; id: number; parent: number; before: number }
   | { op: "set_code_enabled"; device: number; event: number; id: number; enabled: boolean }
+  /** Change line `id` in place: what it becomes, in an add op's terms without a place. */
+  | { op: "edit_code"; device: number; event: number; id: number; line: EditedLine }
+  /** AND/OR and another test, joined onto If/While `id` (a compound condition). */
+  | { op: "add_condition_term"; device: number; event: number; id: number; joiner: "and" | "or"; condition: Condition; display?: string }
+  /** Copy lines (with what's nested under them; an If brings its Else) from any event to `before` under `parent`. */
+  | { op: "copy_code"; device: number; event: number; parent: number; before: number; from_device: number; from_event: number; ids: number[] }
   /** Scheduler events (Composer's Scheduler agent). Modify keeps the entry's creator/category. */
   | { op: "add_schedule_entry"; agent: number; entry: ScheduleSpec }
   | { op: "modify_schedule_entry"; agent: number; id: number; entry: ScheduleSpec; creator: number; category: string }
