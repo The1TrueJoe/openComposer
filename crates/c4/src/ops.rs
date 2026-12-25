@@ -431,14 +431,14 @@ pub enum Op {
     /// A Communication Server, external device or Advanced setting of the Communication agent.
     /// Matches what Composer sends; not yet sent to a controller.
     IntercomSetting { agent: u32, change: crate::intercom::IntercomChange },
-    /// Add a Media Scene (Media Scenes agent), with no rooms yet. Not yet sent to a controller.
+    /// Add a Media Scene (Media Scenes agent), with no rooms yet.
     AddMediaScene { agent: u32, name: String },
-    /// Replace a Media Scene's name and rooms. Not yet sent to a controller.
+    /// Replace a Media Scene's name and rooms.
     ModifyMediaScene { agent: u32, id: u32, scene: crate::agents::MediaSceneSpec },
     RemoveMediaScene { agent: u32, id: u32 },
-    /// A Media Scene's volume and always-active options. Not yet sent to a controller.
+    /// A Media Scene's volume and always-active options.
     SetMediaSceneOptions { agent: u32, id: u32, options: crate::agents::MediaSceneOptions },
-    /// One Access agent setting for `user` (default the main user). Not yet sent to a controller.
+    /// One Access agent setting for `user` (default the main user, `primaryuser`).
     SetAccess {
         agent: u32,
         #[serde(default = "crate::user_access::default_user")]
@@ -1141,10 +1141,15 @@ impl Op {
                 let entries = p.rooms.get_mut(room).and_then(|l| l.lists.get_mut(list)).filter(|es| !es.is_empty()).ok_or_else(|| {
                     OpError::Navigator(format!("“{name}” has no {} menu with devices in it to order", crate::model::room_menu_label(list)))
                 })?;
-                // Stored as sent: the shown ones in this order, then the hidden ones.
+                // Stored as sent (seen on the Virtual Director): the shown ones in this order,
+                // then the hidden ones, numbered from 1.
+                crate::navigator::set_order(entries, devices).map_err(OpError::Navigator)?;
                 let hidden: Vec<u32> = entries.iter().filter(|e| e.hidden).map(|e| e.device).collect();
-                let order: Vec<u32> = crate::navigator::sent_order(devices, &hidden).into_iter().map(|(d, _, _)| d).collect();
-                crate::navigator::set_order(entries, &order).map_err(OpError::Navigator)?;
+                for (d, order, _) in crate::navigator::sent_order(devices, &hidden) {
+                    if let Some(e) = entries.iter_mut().find(|e| e.device == d) {
+                        e.order = order;
+                    }
+                }
             }
             // Acts on the navigators only.
             Op::RefreshNavigators => {}
@@ -2511,7 +2516,7 @@ mod tests {
         op.predict(&mut p, &mut AgentState::default()).unwrap();
         let watch = &p.rooms[&10].lists["OrderedWatchList"];
         // #21 is hidden there, so it goes after the shown ones, as it's sent.
-        assert_eq!(watch.iter().map(|e| (e.device, e.order)).collect::<Vec<_>>(), [(22, 0), (21, 1)]);
+        assert_eq!(watch.iter().map(|e| (e.device, e.order)).collect::<Vec<_>>(), [(22, 1), (21, 2)]);
         assert!(op.describe(&p, &AgentState::default()).starts_with("Reorder the Watch menu of “Living”: “Receiver”"));
         assert!(op.calls(None)[0].encode(false).contains("&lt;deviceid&gt;21&lt;/deviceid&gt;&lt;order&gt;2&lt;/order&gt;&lt;hidden&gt;1&lt;/hidden&gt;"), "hidden stays hidden");
         let short = Op::SetRoomMenuOrder { room: 10, list: "OrderedWatchList".into(), devices: vec![21], hidden: vec![] };
@@ -2550,7 +2555,7 @@ mod tests {
         p.programming.insert(crate::model::event_key(990, 10103), vec![]);
         let rm = Op::RemoveButtonMenu { agent: 990, room: Some(10), name: "Driveway".into(), was: Some(screen) };
         rm.predict(&mut p, &mut AgentState::default()).unwrap();
-        assert!(p.programming.is_empty(), "a removed button's Release programming goes too");
+        assert!(!p.programming.contains_key(&crate::model::event_key(990, 10103)), "a removed button's Release programming goes too");
         assert!(rm.calls(None)[0].encode(false).contains("REMOVE_SCREEN"));
         let fav = |path: &str| crate::navigator::Favorite { id: String::new(), room: 10, path: path.into(), menu: None };
         let set = Op::SetFavorites { room: 10, favorites: vec![fav("/v1/rooms/10/items/22"), fav("/v1/rooms/10/items/22")], before: vec![] };

@@ -276,20 +276,22 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
         Op::SetIntercomRingType { group, ring_type, .. } => format!("Ring intercom group “{}” as {}", group.trim(), ring_type.label()),
         Op::SetIntercomTimeout { seconds, .. } => format!("Ring intercom calls for {seconds} s before they stop"),
         Op::IntercomSetting { change, .. } => format!("{} (untested)", change.describe()),
-        Op::AddMediaScene { name, .. } => format!("Add media scene “{}” (untested)", name.trim()),
+        Op::AddMediaScene { name, .. } => format!("Add media scene “{}”", name.trim()),
         Op::ModifyMediaScene { scene, .. } => {
             let rooms: Vec<String> = scene.rooms.iter().map(|r| n(r.room)).collect();
-            format!("Set media scene “{}”: {} (untested)", scene.name.trim(), if rooms.is_empty() { "no rooms".into() } else { rooms.join(", ") })
+            format!("Set media scene “{}”: {}", scene.name.trim(), if rooms.is_empty() { "no rooms".into() } else { rooms.join(", ") })
         }
-        Op::RemoveMediaScene { agent, id } => format!("Remove media scene {} (untested)", media_scene_name(agents, *agent, *id)),
+        Op::RemoveMediaScene { agent, id } => format!("Remove media scene {}", media_scene_name(agents, *agent, *id)),
         Op::SetMediaSceneOptions { agent, id, options: o } => format!(
-            "Set media scene {}: {}, {}, starts at {}% (untested)",
+            "Set media scene {}: {}, {}, starts at {}%",
             media_scene_name(agents, *agent, *id),
             if o.always_active { "always active" } else { "not always active" },
             if o.discrete_volume { "one volume for every room" } else { "each room's own volume" },
             o.initial_volume
         ),
-        Op::SetAccess { user, change, .. } => format!("{} (untested)", change.describe(user)),
+        // Checked on the Virtual Director for the main user only.
+        Op::SetAccess { user, change, .. } if user.trim() == crate::user_access::PRIMARY_USER => change.describe(user),
+        Op::SetAccess { user, change, .. } => format!("{} (untested for users other than the main one)", change.describe(user)),
         Op::IdentityUser { change, .. } => format!("{} (untested)", change.describe()),
         Op::SetTouchScreenUi { device, setting } => format!("Have {} {} (untested, needs a touch screen)", n(*device), setting.describe()),
         _ => return None,
@@ -797,6 +799,8 @@ fn intercom(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpE
                 return Err(bad(why));
             }
             unique(name, i.groups.iter().map(|g| (g.id, g.name.clone())), Some(*id), "an intercom group")?;
+            // The agent makes a new group for an id it doesn't have (seen on the Virtual
+            // Director), so only a listed id goes out.
             let g = i.groups.iter_mut().find(|g| g.id == *id).ok_or_else(|| bad(format!("there is no intercom group #{id} (All can't be renamed)")))?;
             g.name = name.trim().into();
         }
