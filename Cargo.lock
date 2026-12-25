@@ -955,7 +955,7 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 [[package]]
 name = "control4-soap"
 version = "0.1.0"
-source = "git+https://github.com/The1TrueJoe/control4-soap?rev=1be8182#1be8182d3af47feed0d74868b98c200bc9eedb63"
+source = "git+https://github.com/The1TrueJoe/control4-soap?rev=63805ea#63805ea925cb228cf5affa2d995786861896d607"
 dependencies = [
  "hex",
  "rand_core 0.6.4",
