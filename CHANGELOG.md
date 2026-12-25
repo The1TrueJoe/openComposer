@@ -15,7 +15,7 @@ What changed in each openComposer release. Every release gets a section here bef
 - Apply a room's menus to other rooms: pick the menus and the rooms (or whole floors), and every device both rooms list is shown or hidden there as it is in this room, in one approval.
 - Refresh navigators from a room's Navigator tab, so touch screens, remotes, on-screen menus and apps pick up changes at once.
 - See the order each menu lists its devices in, and arrange it. openComposer can't save a new order yet, so make that change in Composer for now.
-- See the favorites navigators pin, in order, and arrange, add and remove them. Saving them is not possible yet either.
+- See each room's favorites (devices, menus, wake up and good night, lighting scenes) in order, and arrange, add and remove them. Saving them is not possible yet either.
 - Custom buttons: see whether the project has the Custom Buttons agent and draft a menu of up to six buttons for a room or every room. Adding, changing and removing menus waits on the same capture.
 - Assistants get copy_room_navigator, refresh_navigators and custom_buttons, and favorites now lists each favorite's name, room and device.
 

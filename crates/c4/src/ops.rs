@@ -115,9 +115,10 @@ pub enum Op {
         room: Option<u32>,
         name: String,
     },
-    /// Replace the navigators' favorites with `favorites`, in order (`before` is what the
-    /// favorites list read, for undo). Not sent yet.
+    /// Replace a room's navigator favorites with `favorites`, in order (`before` is what the
+    /// favorites list read for the room, for undo). Not sent yet.
     SetFavorites {
+        room: u32,
         favorites: Vec<crate::navigator::Favorite>,
         #[serde(default)]
         before: Vec<crate::navigator::Favorite>,
@@ -624,8 +625,8 @@ impl Op {
                 let room = room.map_or_else(|| "every room".to_string(), |r| n(r));
                 format!("Remove Custom Buttons menu “{}” from {room}", name.trim())
             }
-            Op::SetFavorites { favorites, before } => {
-                format!("Set the navigators' favorites: {} (was {})", favorites.len(), before.len())
+            Op::SetFavorites { room, favorites, before } => {
+                format!("Set the favorites of {}: {} (was {})", n(*room), favorites.len(), before.len())
             }
             Op::RunAction { device, command } => format!("Run action “{command}” on {}", n(*device)),
             Op::SendCommand { device, command, params } => {
@@ -963,7 +964,10 @@ impl Op {
                 expect_button_agent(p, *agent)?;
                 non_empty(name)?;
             }
-            Op::SetFavorites { favorites, .. } => crate::navigator::check_favorites(favorites).map_err(OpError::Navigator)?,
+            Op::SetFavorites { room, favorites, .. } => {
+                expect_kind(p, *room, &[ItemKind::Room], "Favorites", "room")?;
+                crate::navigator::check_favorites(*room, favorites).map_err(OpError::Navigator)?;
+            }
             Op::RemoveCode { device, event, id } => {
                 let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 // Director removes an If's Else with it.
@@ -2111,8 +2115,8 @@ mod tests {
         let add = Op::AddButtonMenu { agent: 10, menu };
         assert!(matches!(add.predict(&mut sample(), &mut AgentState::default()), Err(OpError::NotButtonAgent { .. })), "not the agent");
         assert!(add.not_captured().is_some());
-        let fav = |path: &str| crate::navigator::Favorite { path: path.into(), name: String::new() };
-        let set = Op::SetFavorites { favorites: vec![fav("/rooms/10/items/22"), fav("/rooms/10/items/22")], before: vec![] };
+        let fav = |path: &str| crate::navigator::Favorite { id: String::new(), room: 10, path: path.into(), menu: None };
+        let set = Op::SetFavorites { room: 10, favorites: vec![fav("/v1/rooms/10/items/22"), fav("/v1/rooms/10/items/22")], before: vec![] };
         assert!(matches!(set.predict(&mut sample(), &mut AgentState::default()), Err(OpError::Navigator(_))), "a favorite twice");
         assert!(set.not_captured().is_some() && !set.changes_project());
     }

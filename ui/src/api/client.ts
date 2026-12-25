@@ -191,8 +191,8 @@ export const api = {
     action<CopyOutcome>("copy_room_navigator", { room, rooms, lists, order }),
   /** Have every navigator load its configuration again; approved like a change. */
   refreshNavigators: () => action<Outcome>("refresh_navigators", {}),
-  /** The navigators' favorites, in order. */
-  favorites: () => action<Favorites>("favorites", {}),
+  /** The navigators' favorites in order, all rooms or one. */
+  favorites: (room?: number) => action<Favorites>("favorites", { room }),
   /** The Custom Buttons agent and what openComposer can read of it. */
   customButtons: () => action<CustomButtons>("custom_buttons", {}),
   /** A device's variables right now (power, level, input…). */

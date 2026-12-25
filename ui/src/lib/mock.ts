@@ -475,7 +475,7 @@ function describe(op: Op): string {
     }
     case "modify_button_menu": return `Change Custom Buttons menu “${op.name.trim()}”${op.menu.name.trim() !== op.name.trim() ? `, now “${op.menu.name.trim()}”` : ""}`;
     case "remove_button_menu": return `Remove Custom Buttons menu “${op.name.trim()}” from ${op.room == null ? "every room" : n(op.room)}`;
-    case "set_favorites": return `Set the navigators' favorites: ${op.favorites.length} (was ${op.before.length})`;
+    case "set_favorites": return `Set the favorites of ${n(op.room)}: ${op.favorites.length} (was ${op.before.length})`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
     case "remove_schedule_entry": return describeSchedule(op, item(op.agent).name);
@@ -1792,18 +1792,21 @@ async function act(name: string, a: Args): Promise<unknown> {
       return propose([{ op: "refresh_navigators" }], null, "You (openComposer)");
     case "favorites": {
       await sleep(140);
-      // Pins to fixture devices and a menu, as the controller lists them.
+      // As the controller lists them: per room, a device, a menu or wake up.
       const raw = [
-        { path: "/rooms/10/items/21", name: item(21).name },
-        { path: "/rooms/10/items/25", name: item(25).name },
-        { path: "/rooms/11/items/31", name: item(31).name },
-        { path: "/rooms/10/listen", name: "Listen" },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e01", path: "/v1/rooms/10/items/21", menu: "watch", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e02", path: "/v1/rooms/10/items/25", menu: "watch", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e03", path: "/v1/rooms/10/listen", menu: "listen", locationId: 10 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e04", path: "/v1/rooms/11/items/31", locationId: 11 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e05", path: "/v1/rooms/13/wakeup", locationId: 13 },
       ];
-      const pin = (path: string) => { const m = /^\/?rooms\/(\d+)\/items\/(\d+)/.exec(path); return m ? [Number(m[1]), Number(m[2])] : null; };
-      return {
-        favorites: raw.map((f) => { const p = pin(f.path); return { ...f, room: p ? short(p[0]) : null, item: p ? short(p[1]) : null }; }),
-        raw,
-      };
+      const words: Record<string, string> = { wakeup: "Wake up", goodnight: "Good night", scenes: "Lighting scene" };
+      const favorites = raw.filter((f) => a.room == null || f.locationId === Number(a.room)).map((f) => {
+        const m = /\/items\/(\d+)$/.exec(f.path), pin = m ? Number(m[1]) : null, last = f.path.split("/").pop()!;
+        const name = pin != null ? item(pin).name : words[last] ?? last.charAt(0).toUpperCase() + last.slice(1);
+        return { id: f.id, room: f.locationId, path: f.path, ...(f.menu ? { menu: f.menu } : {}), name, room_name: item(f.locationId).name, item: pin };
+      });
+      return { favorites };
     }
     case "custom_buttons":
       await sleep(120);

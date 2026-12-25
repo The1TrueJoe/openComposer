@@ -113,7 +113,7 @@ fn inverse(
         Op::ModifyButtonMenu { name, .. } | Op::RemoveButtonMenu { name, .. } => {
             skip(format!("Custom Buttons menu “{name}” (what it was isn't read yet)"))
         }
-        Op::SetFavorites { favorites, before } => u.ops.push(Op::SetFavorites { favorites: before.clone(), before: favorites.clone() }),
+        Op::SetFavorites { room, favorites, before } => u.ops.push(Op::SetFavorites { room: *room, favorites: before.clone(), before: favorites.clone() }),
         Op::RenameItem { id, .. } => {
             if let Some(it) = bp.item(*id) {
                 u.ops.push(Op::RenameItem { id: *id, name: it.name.clone() });

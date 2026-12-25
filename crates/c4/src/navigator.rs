@@ -80,51 +80,70 @@ pub fn copy_lists(from: &RoomLists, to: &RoomLists, lists: &[String], name: impl
     out
 }
 
-/// One of the navigators' favorites: what it opens (`path`, a menu or a `/rooms/<r>/items/<i>`
-/// pin) and the name it shows.
+/// One of a room's navigator favorites, as the controller's web API lists them
+/// (`GET /api/v1/agents/ui_configuration/favorites/`, read on an OS 3.3 controller): each is kept
+/// per room (`locationId`) and per user, with an id and what it opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Favorite {
-    pub path: String,
+    /// The controller's id for it (a UUID); empty for one not stored yet.
     #[serde(default)]
-    pub name: String,
+    pub id: String,
+    /// The room whose navigators show it.
+    pub room: u32,
+    /// What it opens: a device (`/v1/rooms/<r>/items/<i>`), a room menu (`/v1/rooms/<r>/watch`,
+    /// `…/lights`, `…/wakeup`) or a scene (`/v1/rooms/<r>/scenes/<n>`).
+    pub path: String,
+    /// The menu a device favorite opens in (`watch`, `listen`, `security`), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu: Option<String>,
 }
 
 impl Favorite {
-    /// The room and item a pin opens (`/rooms/12/items/34`); None for a menu.
+    /// The room and item a device favorite opens (`/v1/rooms/12/items/34`); None otherwise.
     pub fn pin(&self) -> Option<(u32, u32)> {
-        let rest = self.path.trim_matches('/').strip_prefix("rooms/")?;
+        let rest = self.path.trim_matches('/');
+        let rest = rest.strip_prefix("v1/").unwrap_or(rest).strip_prefix("rooms/")?;
         let (room, item) = rest.split_once("/items/")?;
-        Some((room.parse().ok()?, item.trim_end_matches('/').parse().ok()?))
+        Some((room.parse().ok()?, item.parse().ok()?))
+    }
+
+    /// What a favorite that isn't a device opens, as its path's last word (`watch`, `lights`,
+    /// `wakeup`, `scenes`…).
+    pub fn target(&self) -> &str {
+        let parts: Vec<&str> = self.path.trim_matches('/').split('/').collect();
+        match parts.as_slice() {
+            [.., kind, n] if n.parse::<u32>().is_ok() => *kind,
+            [.., last] => *last,
+            [] => "",
+        }
     }
 }
 
-/// The favorites in the controller's favorites answer, in its order. The answer is a list of
-/// objects carrying a `path` (as read from a controller); the shown name is taken from the first
-/// of `name`, `title`, `label` or `display_name` that has text. Entries without a path are
-/// skipped. A list wrapped in an object is looked for under its first list-valued key.
+/// The favorites in the controller's answer (`{"favorites": [...]}` or a bare list), in its
+/// order. Entries without a path or room are skipped. Who saved them (`username`) isn't kept.
 pub fn parse_favorites(v: &serde_json::Value) -> Vec<Favorite> {
     use serde_json::Value;
     let list = match v {
         Value::Array(a) => a.as_slice(),
-        Value::Object(o) => o.values().find_map(Value::as_array).map(Vec::as_slice).unwrap_or_default(),
+        Value::Object(o) => o.get("favorites").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(),
         _ => &[],
     };
     let text = |x: &Value, k: &str| x.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let num = |x: &Value, k: &str| x.get(k).and_then(|n| n.as_u64().or_else(|| n.as_str()?.parse().ok())).and_then(|n| u32::try_from(n).ok());
     list.iter()
-        .filter_map(|f| {
-            let path = text(f, "path")?;
-            let name = ["name", "title", "label", "display_name"].iter().find_map(|k| text(f, k)).unwrap_or_default();
-            Some(Favorite { path, name })
-        })
+        .filter_map(|f| Some(Favorite { id: text(f, "id").unwrap_or_default(), room: num(f, "locationId")?, path: text(f, "path")?, menu: text(f, "menu") }))
         .collect()
 }
 
-/// A favorites list that can be stored: each path given, none twice.
-pub fn check_favorites(favorites: &[Favorite]) -> Result<(), String> {
+/// A room's favorites list that can be stored: every one in `room`, each path once.
+pub fn check_favorites(room: u32, favorites: &[Favorite]) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for f in favorites {
         if f.path.trim().is_empty() {
-            return Err(format!("favorite “{}” has no path; give the path the favorites list shows", f.name));
+            return Err("a favorite has no path; give the path the favorites list shows".into());
+        }
+        if f.room != room {
+            return Err(format!("{} is a favorite of room #{}, not #{room}; change one room's favorites at a time", f.path, f.room));
         }
         if !seen.insert(f.path.trim()) {
             return Err(format!("{} is a favorite twice; keep one", f.path));
@@ -228,18 +247,25 @@ mod tests {
 
     #[test]
     fn favorites_are_read_in_order_with_their_pins() {
-        let v = serde_json::json!([
-            { "path": "/rooms/12/items/34", "name": "Kitchen TV" },
-            { "path": "/rooms/12/watch", "title": "Watch" },
-            { "name": "no path" },
-        ]);
+        // Shaped like an OS 3.3 controller's answer (ids and user changed).
+        let v = serde_json::json!({ "favorites": [
+            { "id": "a1", "path": "/v1/rooms/14/watch", "menu": "watch", "locationId": 14, "username": "someone" },
+            { "id": "a2", "path": "/v1/rooms/14/items/475", "menu": "watch", "locationId": 14, "username": "someone" },
+            { "id": "a3", "path": "/v1/rooms/71/wakeup", "locationId": 71, "username": "someone" },
+            { "id": "a4", "path": "/v1/rooms/14/scenes/3", "locationId": 14, "type": 1, "state": {}, "username": "someone" },
+            { "id": "no-room", "path": "/v1/rooms/9/lights" },
+        ]});
         let f = parse_favorites(&v);
-        assert_eq!(f.iter().map(|x| (x.path.as_str(), x.name.as_str())).collect::<Vec<_>>(), [("/rooms/12/items/34", "Kitchen TV"), ("/rooms/12/watch", "Watch")]);
-        assert_eq!(f[0].pin(), Some((12, 34)));
-        assert_eq!(f[1].pin(), None);
-        assert_eq!(parse_favorites(&serde_json::json!({ "favorites": v })).len(), 2, "a wrapped list");
-        assert!(check_favorites(&f).is_ok());
-        assert!(check_favorites(&[f[0].clone(), f[0].clone()]).unwrap_err().contains("twice"));
+        assert_eq!(f.iter().map(|x| (x.id.as_str(), x.room)).collect::<Vec<_>>(), [("a1", 14), ("a2", 14), ("a3", 71), ("a4", 14)]);
+        assert_eq!(f[1].pin(), Some((14, 475)));
+        assert_eq!(f[0].pin(), None);
+        assert_eq!((f[0].target(), f[2].target(), f[3].target()), ("watch", "wakeup", "scenes"));
+        assert_eq!(f[2].menu, None);
+        assert_eq!(parse_favorites(&v["favorites"]).len(), 4, "a bare list");
+        let room14: Vec<Favorite> = f.iter().filter(|x| x.room == 14).cloned().collect();
+        assert!(check_favorites(14, &room14).is_ok());
+        assert!(check_favorites(14, &f).unwrap_err().contains("room #71"));
+        assert!(check_favorites(14, &[f[0].clone(), f[0].clone()]).unwrap_err().contains("twice"));
     }
 
     #[test]

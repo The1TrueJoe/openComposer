@@ -124,9 +124,32 @@ pub async fn refresh_navigators(app: &Arc<App>, a: RefreshArgs, source: &str) ->
     Ok(outcome(&r))
 }
 
-/// The navigators' favorites, in order: each one's `path` (a menu or a `/rooms/<r>/items/<i>`
-/// pin), name, and the room and item a pin opens, plus the controller's answer as it came.
-pub async fn favorites(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct FavoritesArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Only this room's favorites.
+    #[serde(default)]
+    pub room: Option<u32>,
+}
+
+/// What a favorite that isn't a device opens, in words.
+fn target_label(t: &str) -> String {
+    match t {
+        "wakeup" => "Wake up".into(),
+        "goodnight" => "Good night".into(),
+        "scenes" => "Lighting scene".into(),
+        other => {
+            let mut c = other.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+        }
+    }
+}
+
+/// The navigators' favorites, room by room in the controller's order: each one's id, room, path
+/// (a device, a room menu or a scene), menu, and a name (the device's, or what it opens).
+/// Favorites are kept per user; who saved them isn't passed on.
+pub async fn favorites(app: &Arc<App>, a: FavoritesArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let b = app.broker(&s).await?;
     let raw = b.favorites().await.map_err(|e| AppError::Other(e.to_string()))?;
@@ -134,16 +157,18 @@ pub async fn favorites(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let p = &snap.project;
     let list: Vec<Value> = navigator::parse_favorites(&raw)
         .into_iter()
+        .filter(|f| a.room.is_none_or(|r| r == f.room))
         .map(|f| {
-            let pin = f.pin();
-            json!({
-                "path": f.path, "name": f.name,
-                "room": pin.map(|(r, _)| json!({ "id": r, "name": p.name_of(r) })),
-                "item": pin.map(|(_, i)| json!({ "id": i, "name": p.name_of(i) })),
-            })
+            let item = f.pin().map(|(_, i)| i);
+            let name = item.map(|i| p.name_of(i)).unwrap_or_else(|| target_label(f.target()));
+            let mut v = serde_json::to_value(&f).unwrap_or_default();
+            v["name"] = json!(name);
+            v["room_name"] = json!(p.name_of(f.room));
+            v["item"] = json!(item);
+            v
         })
         .collect();
-    Ok(json!({ "favorites": list, "raw": raw }))
+    Ok(json!({ "favorites": list }))
 }
 
 /// The project's Custom Buttons agent, if it has one.

@@ -186,32 +186,37 @@ export function ApplyToDialog({ room, nav, shell, open, onOpenChange }: {
 
 // ---- favorites ---------------------------------------------------------------------------------
 
-/** The navigators' favorites, in order, with this room's devices to add. */
+// The menus the controller names on a device favorite.
+const FAVORITE_MENUS = new Set(["watch", "listen", "security"]);
+/** Just what an op carries. */
+const ref = (f: FavoriteRef): FavoriteRef => ({ id: f.id, room: f.room, path: f.path, ...(f.menu ? { menu: f.menu } : {}) });
+const menuOf = (label: string) => (FAVORITE_MENUS.has(label.toLowerCase()) ? { menu: label.toLowerCase() } : {});
+
+/** A room's favorites, in order, with its shown devices to add. Kept per room on the controller. */
 export function FavoritesDialog({ room, nav, shell, open, onOpenChange }: {
   room: ItemDetail; nav: RoomNavigator; shell: Shell; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
-  const favs = useLoad(() => (open ? api.favorites() : Promise.resolve(null)), [open, shell.rev]);
-  const read: FavoriteRef[] = useMemo(() => favs.data?.favorites.map((f) => ({ path: f.path, name: f.name })) ?? [], [favs.data]);
-  const [rows, setRows] = useState<FavoriteRef[]>([]);
+  const favs = useLoad(() => (open ? api.favorites(room.id) : Promise.resolve(null)), [open, room.id, shell.rev]);
+  const read: FavoriteRef[] = useMemo(() => favs.data?.favorites.map(ref) ?? [], [favs.data]);
+  const [rows, setRows] = useState<(FavoriteRef & { name: string })[]>([]);
   const [add, setAdd] = useState("");
-  useEffect(() => setRows(read), [read]);
+  useEffect(() => setRows(favs.data?.favorites.map((f) => ({ ...ref(f), name: f.name })) ?? []), [favs.data]);
   const changed = rows.length !== read.length || rows.some((f, i) => f.path !== read[i].path);
-  // This room's shown devices, as pins.
+  // This room's shown devices, as device favorites in the menu they are shown in.
   const offer = useMemo(() => {
     const seen = new Set<number>();
-    return nav.menus.flatMap((m) => m.entries.filter((e) => !e.hidden && !seen.has(e.id) && seen.add(e.id)))
-      .map((e) => ({ path: `/rooms/${room.id}/items/${e.id}`, name: e.name }))
+    return nav.menus.flatMap((m) => m.entries.filter((e) => !e.hidden && !seen.has(e.id) && seen.add(e.id))
+      .map((e) => ({ id: "", room: room.id, path: `/v1/rooms/${room.id}/items/${e.id}`, ...menuOf(m.label), name: e.name })))
       .filter((f) => !rows.some((r) => r.path === f.path));
   }, [nav, room.id, rows]);
-  const where = (path: string) => favs.data?.favorites.find((f) => f.path === path)?.room?.name;
   const save = async () => {
-    const o = await shell.propose([{ op: "set_favorites", favorites: rows, before: read }]);
+    const o = await shell.propose([{ op: "set_favorites", room: room.id, favorites: rows.map(ref), before: read }]);
     if (o?.status === "applied") onOpenChange(false);
   };
 
   return (
     <Frame title="Favorites" open={open} onOpenChange={onOpenChange}>
-      <p className="dlg-desc">What navigators pin on their home screens, in order: devices, stations and menus.</p>
+      <p className="dlg-desc">What {room.name}'s touch screens and apps pin, in order: devices, menus, wake up and good night, lighting scenes.</p>
       {!SENDABLE.favorites && <NotYet what="Favorites" />}
       {!favs.data ? (favs.error ? <Failure error={favs.error} retry={favs.reload} /> : <Loading what="Reading the favorites" />) : (
         <>
@@ -220,7 +225,7 @@ export function FavoritesDialog({ room, nav, shell, open, onOpenChange }: {
               {rows.map((f, i) => (
                 <li key={f.path} className="navtool-row">
                   <Star size={13} strokeWidth={2} className="navtool-star" />
-                  <span className="navtool-text"><b>{f.name || f.path}</b><small>{where(f.path) ?? f.path}</small></span>
+                  <span className="navtool-text"><b>{f.name || f.path}</b><small>{f.menu ?? f.path}</small></span>
                   <Move i={i} n={rows.length} label={f.name || f.path} move={(a, b) => setRows((r) => moved(r, a, b))} />
                   <button type="button" className="icon-btn" onClick={() => setRows((r) => r.filter((_, j) => j !== i))} aria-label={`Remove ${f.name || f.path}`}><Trash2 size={13} strokeWidth={2} /></button>
                 </li>

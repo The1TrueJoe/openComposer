@@ -576,12 +576,14 @@ impl OpenComposerMcp {
         self.run("media_sources", format!("room #{}", a.room), actions::media_sources(&self.app, a)).await
     }
 
-    #[tool(description = "The navigators' favorites, in order: a user's pinned devices, stations and menus (e.g. TuneIn \
-        favorites). Each has a path (a menu or a /rooms/<r>/items/<i> pin), its name, and the room and item a pin opens; \
-        `raw` is the controller's answer. The `set_favorites` op models an edit (add, remove, reorder; pass `before` as \
-        read here) but is refused until Composer's way of changing favorites is captured.", annotations(read_only_hint = true))]
-    async fn favorites(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
-        self.run("favorites", String::new(), crate::navigators::favorites(&self.app, a)).await
+    #[tool(description = "The navigators' favorites, room by room in order: what each room's touch screens and apps pin \
+        (a device, a room menu like watch or lights, wake up / good night, or a lighting scene). Each has the controller's \
+        id, its room, path, menu and a name. Pass `room` for one room. The `set_favorites` op models an edit of one room's \
+        list (add, remove, reorder; pass `before` as read here) but is refused until Composer's way of changing favorites \
+        is captured.", annotations(read_only_hint = true))]
+    async fn favorites(&self, Parameters(a): Parameters<crate::navigators::FavoritesArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.room.map(|r| format!("room #{r}")).unwrap_or_default();
+        self.run("favorites", s, crate::navigators::favorites(&self.app, a)).await
     }
 
     #[tool(description = "Copy one room's navigator menus to other rooms in one approval, as Composer's Apply To does: each \

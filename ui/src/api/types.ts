@@ -814,8 +814,8 @@ export type Op =
   | { op: "add_button_menu"; agent: number; menu: ButtonMenu }
   | { op: "modify_button_menu"; agent: number; room: number | null; name: string; menu: ButtonMenu }
   | { op: "remove_button_menu"; agent: number; room: number | null; name: string }
-  /** Replace the navigators' favorites, in order (`before` as read, for undo). Refused until captured. */
-  | { op: "set_favorites"; favorites: FavoriteRef[]; before: FavoriteRef[] }
+  /** Replace a room's favorites, in order (`before` as read, for undo). Refused until captured. */
+  | { op: "set_favorites"; room: number; favorites: FavoriteRef[]; before: FavoriteRef[] }
   | { op: "add_wallpaper"; name: string }
   | { op: "remove_wallpaper"; name: string }
   | { op: "set_room_wallpaper"; room: number; agent: number; wallpaper: string | null; before?: string | null }
@@ -1325,14 +1325,12 @@ export interface RoomNavigator {
   menus: NavigatorMenu[];
 }
 
-/** One of the navigators' favorites as an op carries it (crates/c4/src/navigator.rs `Favorite`). */
-export interface FavoriteRef { path: string; name: string }
-/** A favorite as `favorites` reads it: a pin names the room and item it opens. */
-export interface Favorite extends FavoriteRef {
-  room: { id: number; name: string } | null;
-  item: { id: number; name: string } | null;
-}
-export interface Favorites { favorites: Favorite[]; raw: unknown }
+/** One of a room's favorites as the controller keeps it and an op carries it
+ *  (crates/c4/src/navigator.rs `Favorite`). `id` is empty for one not stored yet. */
+export interface FavoriteRef { id: string; room: number; path: string; menu?: string | null }
+/** A favorite as `favorites` reads it: a name (the device's, or what it opens), its room's name and the device a pin opens. */
+export interface Favorite extends FavoriteRef { name: string; room_name: string; item: number | null }
+export interface Favorites { favorites: Favorite[] }
 
 /** A Custom Buttons menu: a named screen of up to six buttons, in one room or every room (`room: null`). */
 export interface ButtonMenu { room: number | null; name: string; buttons: string[] }
