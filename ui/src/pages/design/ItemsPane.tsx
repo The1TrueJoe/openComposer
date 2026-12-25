@@ -22,6 +22,8 @@ export interface AddTarget {
   name: string;
   manufacturer: string;
   model: string;
+  /** Where to install the file from when nothing at hand has it (a registry-only driver). */
+  from?: string | null;
 }
 
 /** Ask where, then propose the add (and the install and identify it needs) as one card. */
@@ -82,13 +84,13 @@ export function ItemsPane({ shell, idx, sel, room, rooms, focus, onAdded }: {
     const steps = [opts?.identify && `identified as the device at ${opts.at ?? opts.identify.address}`].filter(Boolean);
     const answer = await ask({
       title: `Add ${d.name}`,
-      description: `${d.filename}${steps.length ? `, ${steps.join(", ")}` : ""}. If the controller doesn't have the file yet, installing it (from the library, another Director or Control4's database) is part of the same approval.`,
+      description: `${d.filename}${steps.length ? `, ${steps.join(", ")}` : ""}. If the controller doesn't have the file yet, installing it (from the library, another Director, Control4's database or the registry) is part of the same approval.`,
       name: opts?.name ?? d.name,
       room: room?.id ?? null,
     });
     if (!answer) return;
     const where = rooms.find((r) => r.id === answer.room)?.name ?? `room #${answer.room}`;
-    const o = await shell.addDriver({ room: answer.room, filename: d.filename, name: answer.name, identify: opts?.identify, reason: `Add the ${what} to ${where}.` });
+    const o = await shell.addDriver({ room: answer.room, filename: d.filename, name: answer.name, identify: opts?.identify, from: d.from ?? undefined, reason: `Add the ${what} to ${where}.` });
     const id = o?.status === "applied" ? o.created_item_ids[0] : undefined;
     if (id != null) onAdded(id);
   }, [ask, onAdded, room, rooms, shell]);

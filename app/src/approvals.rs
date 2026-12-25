@@ -793,6 +793,8 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
     let total = ops.len();
     // Ops already pointed at a real scene id, so a later new scene's prediction can't catch them.
     let mut retargeted = vec![false; total];
+    // Driver files uploaded and waiting for the agent call that applies them together.
+    let mut pending_updates: Vec<(String, bool)> = Vec::new();
     for i in 0..total {
         // Resolve "the device added earlier in this batch" now that Director has its id.
         if let Op::AddNetworkBinding { device, .. } = &mut ops[i] {
@@ -849,18 +851,33 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 },
                 Err(e) => Err(e.to_string()),
             },
+            // Updates for one agent in a row upload one by one, then go to the agent as one call,
+            // so a Director restart one of them needs can't cut off the rest.
             Op::UpdateDriver { filename, bytes, agent, restart, .. } => match app.broker(session).await {
                 Ok(b) => match b.install_driver(filename, bytes.clone()).await {
-                    Ok(()) => session
-                        .director
-                        .update_driver(*agent, filename, *restart)
-                        .await
-                        .map(|_| Applied { created: vec![], notes: vec![format!("uploaded {filename} and asked the Driver Update agent to apply it")] })
-                        // Half done: say which half, so nobody assumes the devices moved over.
-                        .map_err(|e| {
-                            format!("{filename} was uploaded, but the Driver Update agent didn't take the update ({e}); devices still run the old version")
-                        }),
-                    Err(e) => Err(format!("{filename} couldn't be uploaded, nothing changed: {e}")),
+                    Ok(()) => {
+                        pending_updates.push((filename.clone(), *restart));
+                        if matches!(ops.get(i + 1), Some(Op::UpdateDriver { agent: next, .. }) if next == agent) {
+                            Ok(Applied { created: vec![], notes: vec![format!("uploaded {filename}")] })
+                        } else {
+                            let files = std::mem::take(&mut pending_updates);
+                            let names = files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ");
+                            session
+                                .director
+                                .update_drivers(*agent, &files)
+                                .await
+                                .map(|_| Applied { created: vec![], notes: vec![format!("uploaded {filename} and asked the Driver Update agent to apply {names}")] })
+                                // Half done: say which half, so nobody assumes the devices moved over.
+                                .map_err(|e| {
+                                    format!("{names} uploaded, but the Driver Update agent didn't take the update ({e}); devices still run the old version")
+                                })
+                        }
+                    }
+                    Err(e) if pending_updates.is_empty() => Err(format!("{filename} couldn't be uploaded, nothing changed: {e}")),
+                    Err(e) => Err(format!(
+                        "{filename} couldn't be uploaded ({e}); {} were uploaded but not applied, so every device still runs its old version",
+                        std::mem::take(&mut pending_updates).iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")
+                    )),
                 },
                 Err(e) => Err(e.to_string()),
             },

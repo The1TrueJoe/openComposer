@@ -44,6 +44,8 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.0", features = ["net", "io-util", "sync", "time", "rt", "macros"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tracing = "0.1.44"
+# Media folders come off the controller as a tar stream (controller_files).
+tar = { version = "0.4", default-features = false }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 # In-process SSH for the controller takeover, so it needs no external sshpass/plink
 # helper on any platform. `ring` to match the rest of c4's crypto (and because it

@@ -11,6 +11,16 @@ What changed in each openComposer release. Every release gets a section here bef
 - A new Bypass access mode applies every change without an approval, including undo, driver swaps and scene imports, for unattended automation. Every tool call and change is logged.
 - Settings > Automation server exports the certificate and key for the server.
 
+### Backups
+- Backups are now full backups: besides the project and driver files they hold the media database, the identity database, the controller's images (cover art) and announcement sounds, and your custom wallpapers. The databases and images are copied over SSH, so they need openComposer's key from taking over the controller (or, on OS 4.1 and older, the controller's own root login). The backup list shows what each one holds, and a backup that left something out says why.
+- Loading a backup puts your custom wallpapers back in the same approval. The media and identity databases, images and announcements stay in the file for now; the result lists them.
+
+### Drivers
+- Backups > Driver updates checks every driver your devices run against Control4's driver database and the Open C4 Drivers registry, lists the ones with a newer version next to the installed one, and updates the ones you pick together in one approval, through the controller's Driver Update agent.
+- Settings > Driver updates can check on a schedule (every day, week or 30 days) and propose the updates; on a Director set to apply writes at once they are applied. Off unless you turn it on. The server takes `OC_DRIVER_UPDATES` (hours between checks).
+- Assistants can do the same with the new check_driver_updates and update_drivers tools.
+- Driver search labels results from the Open C4 Drivers registry as "registry" instead of "online", and adding one installs it from the registry. The count of matches is right again.
+
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
 
