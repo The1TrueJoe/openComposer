@@ -567,6 +567,11 @@ impl Director {
         Ok(self.conn.send_async(&crate::driver_update::update_call(agent, filename, director_restart)).await?)
     }
 
+    /// [`Self::update_driver`] for several files in one agent call.
+    pub async fn update_drivers(&self, agent: u32, files: &[(String, bool)]) -> Result<()> {
+        Ok(self.conn.send_async(&crate::driver_update::update_call_many(agent, files)).await?)
+    }
+
     /// Ask the Update Manager agent for each device's update status; it answers with
     /// `device_status` events in [`Self::ui`]. Changes nothing.
     pub async fn os_update_status(&self, agent: u32) -> Result<()> {

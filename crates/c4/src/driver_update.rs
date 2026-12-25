@@ -48,11 +48,18 @@ pub fn evaluate_call(agent: u32, filename: &str, new_xml: &str) -> Call {
 
 /// `SendToDeviceAsync` that replaces the driver; progress comes back as events.
 pub fn update_call(agent: u32, filename: &str, director_restart: bool) -> Call {
-    let files = format!(
-        "<driver_files><driver><driver_name>{}</driver_name><director_restart>{}</director_restart></driver></driver_files>",
-        escape(filename),
-        director_restart
-    );
+    update_call_many(agent, &[(filename.to_string(), director_restart)])
+}
+
+/// One `UPDATE_DRIVERS` for several files already on the controller, each with what its
+/// evaluation said about a Director restart: an "update all" is one agent call, so a restart
+/// one file needs doesn't cut off the others.
+pub fn update_call_many(agent: u32, files: &[(String, bool)]) -> Call {
+    let list: String = files
+        .iter()
+        .map(|(f, restart)| format!("<driver><driver_name>{}</driver_name><director_restart>{restart}</director_restart></driver>", escape(f)))
+        .collect();
+    let files = format!("<driver_files>{list}</driver_files>");
     let data = crate::agents::device_command("UPDATE_DRIVERS", &[("driver_files", "STRING", &files), ("restart_director", "STRING", "False")]);
     Call::new("SendToDeviceAsync").num("iddevice", agent).xml("data", data)
 }
@@ -109,6 +116,16 @@ mod tests {
         assert!(xml.contains("<command>EVALUATE_DRIVER</command>"), "{xml}");
         // list is escaped once by escape(new_xml) and once more as the <static> text
         assert!(xml.contains("&lt;drivers&gt;&lt;driver&gt;&lt;cur_driver_file&gt;a.c4z"), "{xml}");
+        assert!(roxmltree::Document::parse(&xml).is_ok(), "{xml}");
+    }
+
+    #[test]
+    fn many_lists_every_file_in_one_call() {
+        let one = update_call(7, "a.c4z", false).encode(true);
+        let many = update_call_many(7, &[("a.c4z".into(), false)]).encode(true);
+        assert_eq!(one, many);
+        let xml = update_call_many(7, &[("a.c4z".into(), false), ("b.c4z".into(), true)]).encode(true);
+        assert!(xml.contains("director_restart&gt;false&lt;/director_restart&gt;&lt;/driver&gt;&lt;driver&gt;&lt;driver_name&gt;b.c4z&lt;/driver_name&gt;&lt;director_restart&gt;true"), "{xml}");
         assert!(roxmltree::Document::parse(&xml).is_ok(), "{xml}");
     }
 

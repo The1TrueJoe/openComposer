@@ -375,7 +375,7 @@ export const DIRECTORS: SavedDirector[] = [
 
 const doc = (d: Partial<DriverDoc> & Pick<DriverDoc, "filename" | "name" | "manufacturer" | "model">): DriverDoc => ({
   version: 12, creator: d.manufacturer, control_method: "IP", certified: true, primary_proxy: "tv", proxies: ["tv"],
-  search_types: [], connection_names: [], connection_classes: [], date_modified: "2026-08-14", md5: "", ...d,
+  search_types: [], connection_names: [], connection_classes: [], date_modified: "2026-08-14", md5: "", source: "control4", install_from: "online", ...d,
 });
 
 export const DRIVERS: DriverDoc[] = [
@@ -404,6 +404,10 @@ export const DRIVERS: DriverDoc[] = [
     primary_proxy: "light_v2", proxies: ["light_v2"] }),
   doc({ filename: "ds2_door_station.c4z", name: "DS2 Door Station", manufacturer: "Control4", model: "C4-DS2", primary_proxy: "intercom",
     proxies: ["intercom", "camera"], search_types: ["c4:intercom:ds2"] }),
+  // From the Open C4 Drivers registry rather than Control4's database.
+  doc({ filename: "AirGradient_LocalAPI.c4z", name: "AirGradient Air Quality Monitor (Local API)", manufacturer: "AirGradient", model: "Local API",
+    creator: "HomelabEngineer", certified: false, version: 100, primary_proxy: "sensor", proxies: ["sensor"], source: "openc4drivers", install_from: "registry:AirGradient_LocalAPI",
+    repo_url: "https://github.com/HomelabEngineer/Control4-AirGradientLocalAPI" }),
 ];
 
 /** Driver files in the library on "this computer": two imported, one from Composer's folder. */
@@ -434,13 +438,13 @@ export const SDDP = [
 
 export const BACKUPS: BackupInfo[] = [
   { file: "Main House 2026-10-20 091412 before change.c4p", path: "~/Library/Application Support/com.openComposer.openComposer/backups/Main House 2026-10-20 091412 before change.c4p",
-    project: "Main House", created: "10/20/2026 9:14:12 AM", source: "openComposer", director: "3.4.3.741215 (Main House EA-5)", size: 1_612_331, drivers: 0 },
+    project: "Main House", created: "10/20/2026 9:14:12 AM", source: "openComposer", director: "3.4.3.741215 (Main House EA-5)", size: 1_612_331, drivers: 0, extras: { media_database: false, identity_database: false, images: 0, announcements: 0, wallpapers: 0 } },
   { file: "Main House 2026-10-19 174502 backup.c4p", path: "~/Library/Application Support/com.openComposer.openComposer/backups/Main House 2026-10-19 174502 backup.c4p",
-    project: "Main House", created: "10/19/2026 5:45:02 PM", source: "openComposer", director: "3.4.3.741215 (Main House EA-5)", size: 1_598_870, drivers: 0 },
+    project: "Main House", created: "10/19/2026 5:45:02 PM", source: "openComposer", director: "3.4.3.741215 (Main House EA-5)", size: 4_127_870, drivers: 12, extras: { media_database: true, identity_database: true, images: 331, announcements: 1, wallpapers: 2 } },
   { file: "Main House 2026-09-30 composer.c4p", path: "~/Documents/Main House 2026-09-30 composer.c4p",
-    project: "Main House", created: "9/30/2026 2:03:44 PM", source: "Composer Pro 3.4.3", director: "3.4.3.741215", size: 18_402_119, drivers: 42 },
+    project: "Main House", created: "9/30/2026 2:03:44 PM", source: "Composer Pro 3.4.3", director: "3.4.3.741215", size: 18_402_119, drivers: 42, extras: { media_database: true, identity_database: true, images: 331, announcements: 1, wallpapers: 2 } },
   { file: "Lake Cabin 2026-08-02 backup.c4p", path: "~/Library/Application Support/com.openComposer.openComposer/backups/Lake Cabin 2026-08-02 backup.c4p",
-    project: "Lake Cabin", created: "8/2/2026 11:20:00 AM", source: "openComposer", director: "3.4.1.735110 (Lake Cabin CORE 3)", size: 702_115, drivers: 0 },
+    project: "Lake Cabin", created: "8/2/2026 11:20:00 AM", source: "openComposer", director: "3.4.1.735110 (Lake Cabin CORE 3)", size: 702_115, drivers: 0, extras: { media_database: false, identity_database: false, images: 0, announcements: 0, wallpapers: 0 } },
 ];
 
 export const ZIGBEE: Record<string, unknown> = {

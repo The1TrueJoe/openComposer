@@ -188,7 +188,10 @@ impl OpenComposerMcp {
         self.run("list_backups", String::new(), async { Ok(actions::list_backups(&self.app)) }).await
     }
 
-    #[tool(description = "Save the live project to the backup library as a .c4p (only reads from the Director).",
+    #[tool(description = "Save the live project to the backup library as a .c4p (only reads). It holds the project, \
+        the driver files and custom wallpapers (web API), and the media database (mm.db), identity database \
+        (identity.db), images and announcements, copied over SSH when openComposer can log in as root (its key from a \
+        takeover, or the stock login on OS 4.1 and older). `extras_notes` says what was left out and why.",
         annotations(read_only_hint = true))]
     async fn backup_project(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
         self.run("backup_project", String::new(), actions::backup_now(&self.app, a)).await
@@ -264,6 +267,24 @@ impl OpenComposerMcp {
     async fn update_driver(&self, Parameters(a): Parameters<UpdateDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} from {}", a.filename, a.from);
         self.run("update_driver", s, actions::update_driver(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Check every driver the project's devices run for a newer version in Control4's driver \
+        database and the Open C4 Drivers registry. Lists each update with the current and newest version, the source, \
+        the `from` to update it with, the devices using it and whether it can be updated in place (.c4z). Changes nothing.",
+        annotations(read_only_hint = true))]
+    async fn check_driver_updates(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        self.run("check_driver_updates", String::new(), actions::check_driver_updates(&self.app, a)).await
+    }
+
+    #[tool(description = "Update several drivers in one approval through the controller's Driver Update agent, as \
+        update_driver does for one. `drivers` lists {filename, from} (from check_driver_updates); empty updates every \
+        driver check_driver_updates finds that can be updated in place. Files the agent refuses, or that aren't newer \
+        (unless force), are listed in `skipped` and left alone. Needs approval (a restore point is made).",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn update_drivers(&self, Parameters(a): Parameters<actions::UpdateDriversArgs>) -> Result<CallToolResult, McpError> {
+        let s = if a.drivers.is_empty() { "all".to_string() } else { a.drivers.iter().map(|d| d.filename.as_str()).collect::<Vec<_>>().join(", ") };
+        self.run("update_drivers", s, actions::update_drivers(&self.app, a, self.source)).await
     }
 
     #[tool(description = "A keypad's buttons, top first, as Composer's Assembled Keypad shows them: each button's id \
@@ -380,8 +401,8 @@ impl OpenComposerMcp {
 
     #[tool(description = "Add a device to a room from a driver file, installing the file first when the controller \
         doesn't have it (from the library, another Director or Control4's driver database, checksum verified, as \
-        Composer does) and optionally identifying it on the network — one approval. Use this rather than \
-        propose_changes when adding drivers.",
+        Composer does; or from `from`, e.g. a search result's `install_from` such as `registry:<id>`) and optionally \
+        identifying it on the network — one approval. Use this rather than propose_changes when adding drivers.",
         annotations(read_only_hint = false, destructive_hint = false))]
     async fn add_driver(&self, Parameters(a): Parameters<AddDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.filename, a.room);
@@ -616,7 +637,9 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Replace the Director's whole project with a backup from the library (Composer's Load Project). \
-        Needs approval; a restore point of the current project is saved first.",
+        Custom wallpapers in the backup that the controller lacks go back in the same approval. The media and identity \
+        databases, images and announcements are not put back (listed in `not_restored`). Needs approval; a restore \
+        point of the current project is saved first.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn load_backup(&self, Parameters(a): Parameters<LoadBackupArgs>) -> Result<CallToolResult, McpError> {
         let s = a.backup.clone();

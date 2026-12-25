@@ -15,6 +15,9 @@
 //!                       written to $OPENCOMPOSER_DATA/mcp-token)
 //!   OC_MCP_PORT         default 7710
 //!   OC_LISTEN           "all" (default, for a container) or "loopback"
+//!   OC_DRIVER_UPDATES   hours between scheduled driver update checks (applied on bypass and
+//!                       auto sites, proposed on approve ones); "off" or 0 turns them off
+//!                       (the default)
 //!
 //! See site/src/pages/docs/server.md for setup.
 
@@ -183,7 +186,20 @@ async fn main() -> anyhow::Result<()> {
         Some(other) => bail!("OC_LISTEN is \"{other}\"; use \"all\" or \"loopback\""),
     };
     let port = port()?;
+    let driver_updates = match env("OC_DRIVER_UPDATES")?.as_deref().map(str::trim) {
+        None => None,
+        Some("" | "off" | "0") => Some(0),
+        Some(h) => Some(h.parse::<u32>().with_context(|| {
+            format!("OC_DRIVER_UPDATES is \"{h}\"; give hours between checks, or \"off\"")
+        })?),
+    };
     let cfg = app.update_config(|c| {
+        if let Some(h) = driver_updates {
+            c.driver_updates.auto = h > 0;
+            if h > 0 {
+                c.driver_updates.every_hours = h;
+            }
+        }
         // Keep fingerprints pinned by an earlier run for the same site and address, so a
         // changed certificate is refused instead of trusted afresh.
         let earlier = std::mem::take(&mut c.directors);
@@ -217,6 +233,13 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
+    if cfg.driver_updates.auto {
+        tracing::info!(
+            "scheduled driver updates every {} h",
+            cfg.driver_updates.every_hours
+        );
+    }
+    tokio::spawn(opencomposer::driver_updates::run(app.clone(), true));
     mcp::restart(app.clone()).await;
     let st = mcp::status();
     if !st.listening || st.port != port || st.lan != lan {

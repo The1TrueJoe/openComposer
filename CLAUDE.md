@@ -60,8 +60,25 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   from `POST /api/v1/localjwt` over mutual TLS, then `/api/v1/drivers/files/<name>`.
   Verified on the Virtual Director (its API is loopback-only; the harness reaches it with
   `ssh -L 18443:127.0.0.1:8443 admin@vd.local` and `VIRTUAL_WEB_API=127.0.0.1:18443`).
-  Not yet used against the real EA-1. Backups still lack mm.db / identity.db / images
-  (served over SMB by the controller).
+  Not yet used against the real EA-1.
+- Full backups (`crates/c4/src/controller_files.rs`, `actions::backup_now`): custom wallpapers
+  come over the web API (`wallpaper/onscreen/custom/` in the .c4p); mm.db, identity.db and the
+  `/media/images` and `/media/announcements` folders come over root SSH (`takeover::read_login`:
+  openComposer's takeover key, else the stock logins on OS ≤4.1). The databases are found by
+  name with `find` (network mounts pruned: an EA-1 mounts the other controllers' media over
+  CIFS); on a 3.3 EA-1 they were `/mnt/internal/db/mm.db` and
+  `/opt/control4/var/director/identity.db`, and `/media/<folder>` are symlinks into
+  `/mnt/internal`, so the tar runs from inside each folder. Read-only: `find`, `stat`, `du`,
+  `cat`, `tar -c`. ponytail: the databases are copied with `cat` while Director runs, not with
+  sqlite's backup API (that would write a temp file on the controller). `load_backup` puts back
+  custom wallpapers only; restoring the databases and media would need daemons stopped and isn't
+  done.
+- Driver updates (`crates/c4/src/driver_updates.rs`, `check_driver_updates` / `update_drivers`,
+  `app/src/driver_updates.rs` for the schedule): installed versions are the catalog's per-device
+  `<version>`, compared with Control4's Solr (`filename:"a" OR …`, checked live) and the registry's
+  `driver_version`. A registry file name several drivers share (forks) is skipped. Several
+  `UpdateDriver` ops for one agent in a row upload one by one, then go to the agent as one
+  `UPDATE_DRIVERS` listing every file (`approvals::apply_all`).
 - Programming (`crates/c4/src/program.rs`): commands, If/While on a device conditional or a
   variable, Else, Delay/Stop/Break, comments, variable set/toggle/math, `move_code` and
   `set_code_enabled`. Checked on the Virtual Director (stored as predicted): If/While on
