@@ -88,7 +88,7 @@ pub async fn build(app: &Arc<App>, director: Option<&str>, kind: ReportKind) -> 
             let saved = app.resolve_director(Some(&s.id))?;
             let mut notes = Vec::new();
             let about = match app.sysman_target(&s).await {
-                Ok((host, identity, pin)) => match tokio::time::timeout(LIVE_WAIT, c4::sysman::about(&host, &identity, pin.as_deref())).await {
+                Ok((host, identity, pin)) => match tokio::time::timeout(LIVE_WAIT, c4_sysman::about(&host, &identity, pin.as_deref())).await {
                     Ok(Ok(a)) => Some(a),
                     Ok(Err(e)) => {
                         notes.push(format!("The controller's system manager didn't answer ({e}), so its model and service tag are missing."));

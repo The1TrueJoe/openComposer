@@ -137,6 +137,9 @@ for (const scheme of ["light", "dark"]) {
   // Each report as it prints (Chromium's print path), to check the print layout before merging.
   if (scheme === "light" && (await page.locator(".tabs > button", { hasText: /^Reports$/ }).count())) {
     try {
+      // The approvals drawer from the last shot would take the click.
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
       await tab(page, "Reports");
       for (const kind of ["Connections", "Programming", "Lighting", "System"]) {
         await page.getByRole("option", { name: new RegExp(`^${kind}`) }).click();

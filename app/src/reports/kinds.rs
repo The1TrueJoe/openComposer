@@ -5,7 +5,8 @@ use c4::agents::{AgentData, AgentState};
 use c4::director::{Catalog, DirectorInfo};
 use c4::keypad::{ButtonLed, KeypadButton, LedBehavior};
 use c4::model::{ItemKind, is_sensitive_property};
-use c4::zigbee_status::{Health, Overview};
+use c4::zigbee_status::Overview;
+use c4_zigbee::Health;
 use c4::Project;
 use serde_json::Value;
 
@@ -372,7 +373,7 @@ pub fn lighting(p: &Project, cat: &Catalog, agents: &AgentState, keypads: Vec<Ke
 pub struct SystemExtras {
     pub director_name: String,
     pub host: String,
-    pub about: Option<c4::sysinfo::About>,
+    pub about: Option<c4_sysman::sysinfo::About>,
     pub zigbee: Option<Overview>,
 }
 
