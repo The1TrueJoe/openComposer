@@ -21,6 +21,7 @@
 :root[data-zoom="small"] :is(body, #root, .app, .boot), :root[data-zoom="large"] :is(body, #root, .app, .boot) { height: calc(100vh / var(--zoom)); }
 
 /* ---- the card ---- */
+#appearance .kv > .select-trigger { justify-self: start; min-width: 220px; }
 .ap-accent { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .ap-swatches { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .ap-swatch { width: 22px; height: 22px; padding: 0; border-radius: var(--r-sm); border: 1px solid var(--swatch-line); background: var(--sw); cursor: pointer; flex: none; }
