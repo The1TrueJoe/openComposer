@@ -77,6 +77,21 @@
 .sl[draggable="true"] { cursor: grab; }
 .sl .icon-btn:disabled { opacity: .4; cursor: not-allowed; }
 
+/* An If's AND/OR parts, under it: the AND or OR flips on click. */
+.sl-parts { margin: 0 16px 2px; display: flex; flex-direction: column; }
+.sl-parts.off .sl-text { opacity: .5; font-style: italic; }
+.sl-parts.moving { opacity: .45; }
+.sl-part { display: flex; align-items: center; gap: 8px; min-height: 24px; border-radius: 6px; padding-left: 4px; }
+.sl-part:hover { background: var(--hover-strong); }
+.sl-part .sl-text { flex: 1; }
+.sl-part:hover .sl-acts { opacity: 1; }
+.sl-op { font: inherit; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; padding: 0 7px; line-height: 18px; border-radius: 5px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--btn); color: var(--syn-bool); }
+.sl-op:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.sl-op:disabled { cursor: default; }
+.sl-part .icon-btn.del:hover:not(:disabled) { color: var(--bad); }
+.sl-part .icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+
 /* Between lines: a thin strip that takes a click (or a drop) and shows where new lines go. It
    spans the whole width (left and right pick how deep); only the marker is indented. */
 .sl-gap { position: relative; height: 7px; margin: 0 16px; cursor: pointer; }
@@ -157,3 +172,5 @@
 .sl.r-else .sl-text { font-weight: 600; color: var(--syn-bool); }
 .sl.r-variable .sl-ic { color: var(--accent-text); }
 .sl.sel.r-else .sl-text, .sl.sel.r-comment .sl-text { color: inherit; }
+.prog-join { display: inline-flex; gap: 4px; }
+.sl-op.on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 12%, var(--btn)); }

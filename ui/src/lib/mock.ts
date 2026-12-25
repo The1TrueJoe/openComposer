@@ -6,7 +6,7 @@
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
 import type { ConnectionRow, DriverDocs, LuaLine, ReportKind,
-  AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CommandParam, Config, ConnectionDef, ControllerDriver,
+  AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
@@ -473,7 +473,16 @@ function describe(op: Op): string {
     case "move_code": return `Move “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
     case "set_code_enabled":
       return `${op.enabled ? "Enable" : "Disable"} “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
-    case "edit_code": return `Change “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
+    case "edit_code": {
+      const part = findPart(op.device, op.event, op.id);
+      if (part) return `Change “${part.part.text}” in “${part.line.text}” in ${n(op.device)} programming`;
+      return `Change “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
+    }
+    case "add_condition_part": return `Add ${op.operator.toUpperCase()} to “${findLine(op.device, op.event, op.id)?.text ?? `line #${op.id}`}” in ${n(op.device)} programming`;
+    case "remove_condition_part": {
+      const part = findPart(op.device, op.event, op.id);
+      return `Take “${part?.part.text ?? `part #${op.id}`}” out of “${part?.line.text ?? "its If"}” in ${n(op.device)} programming`;
+    }
     case "copy_code": {
       const one = op.ids.length === 1 ? findLine(op.from_device, op.from_event, op.ids[0])?.text : undefined;
       return `Copy ${one ? `“${one}”` : `${op.ids.length} lines`} into ${n(op.device)} programming`;
@@ -605,7 +614,9 @@ function predict(ops: Op[]): Change[] {
       case "move_code":
       case "set_code_enabled":
       case "edit_code":
-      case "copy_code": {
+      case "copy_code":
+      case "add_condition_part":
+      case "remove_condition_part": {
         // Ops on one event build on each other: one change per event.
         const { owner, event, lines } = codeEdit(op, scratch);
         scratch.set(`${owner}:${event}`, lines);
@@ -742,7 +753,9 @@ function apply(op: Op): number[] {
     case "move_code":
     case "set_code_enabled":
     case "edit_code":
-    case "copy_code": {
+    case "copy_code":
+    case "add_condition_part":
+    case "remove_condition_part": {
       const { owner, event, lines } = codeEdit(op);
       project.programming.set(`${owner}:${event}`, lines.filter((l) => l.op !== "removed").map(({ op: _, ...l }) => l));
       return [];
@@ -786,12 +799,24 @@ const agentCtx = {
  *  follows Director's rules (crates/c4/src/program.rs): lines nest only in an If, While or Else,
  *  nothing goes between an If and its Else, and an If moves and goes with its Else. */
 type Marked = CodeLineView & { op: "same" | "added" | "removed" };
-type CodeOp = Extract<Op, { op: "add_code" | "remove_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" | "move_code" | "set_code_enabled" | "copy_code" | "edit_code" }>;
-const roleOfLine = (l: CodeLineView) => l.role ?? (l.kind === 2 ? "if" : l.kind === 3 ? "while" : l.kind === 4 ? "else" : l.kind === 5 ? "comment" : l.kind === 6 ? "operator" : "command");
+type CodeOp = Extract<Op, { op: "add_code" | "remove_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" | "move_code" | "set_code_enabled" | "copy_code" | "edit_code" | "add_condition_part" | "remove_condition_part" }>;
+const roleOfLine = (l: CodeLineView) => l.role ?? (l.kind === 2 ? "if" : l.kind === 3 ? "while" : l.kind === 4 ? "else" : l.kind === 5 ? "comment" : "command");
 
 function findLine(device: number, event: number, id: number): CodeLineView | undefined {
   return project.programming.get(`${device}:${event}`)?.find((l) => l.id === id);
 }
+
+/** An AND/OR part and the If it belongs to. */
+function findPart(device: number, event: number, id: number): { line: CodeLineView; part: CodePart } | undefined {
+  for (const line of project.programming.get(`${device}:${event}`) ?? []) {
+    const part = line.parts?.find((x) => x.id === id);
+    if (part) return { line, part };
+  }
+  return undefined;
+}
+
+/** An If's text with its AND/OR parts, as the backend renders it. */
+const joinParts = (head: string, parts: CodePart[]) => [head, ...parts.map((x) => x.text)].join(" ");
 
 const LOGIC_TEXT: Record<string, string> = { equal: "Equal To", not_equal: "Not Equal To", less_than: "Less Than",
   less_than_or_equal: "Less Than Or Equal To", greater_than: "Greater Than", greater_than_or_equal: "Greater Than Or Equal To" };
@@ -871,7 +896,26 @@ function codeEdit(op: CodeOp, base: Map<string, CodeLineView[]> = project.progra
     }
     return [idx, depth];
   };
-  const newId = () => Math.max(0, ...[...project.programming.values()].flat().map((l) => l.id), ...lines.map((l) => l.id)) + 1;
+  const idsOf = (l: CodeLineView) => [l.id, ...(l.parts ?? []).map((x) => x.id)];
+  const newId = () => Math.max(0, ...[...project.programming.values()].flat().flatMap(idsOf), ...lines.flatMap(idsOf)) + 1;
+  /** Line `i` swapped for `to`: the old row shown removed, the new one added (same id). */
+  const swap = (i: number, to: Partial<CodeLineView>) => {
+    const was = lines[i];
+    lines.splice(i + 1, 0, { ...was, ...to, op: "added" });
+    lines[i] = { ...was, op: "removed" };
+  };
+  /** The live line holding AND/OR part `id`, and where the part is. */
+  const partAt = (id: number) => {
+    const i = lines.findIndex((l) => l.op !== "removed" && l.parts?.some((x) => x.id === id));
+    return i < 0 ? null : { i, k: lines[i].parts!.findIndex((x) => x.id === id) };
+  };
+  const withParts = (head: string, parts: CodePart[]): Partial<CodeLineView> =>
+    ({ parts: parts.length ? parts : undefined, head: parts.length ? head : null, text: parts.length ? joinParts(head, parts) : head });
+  /** A test as an AND/OR part: its text without "If". */
+  const testPart = (id: number, c: Condition): CodePart => ({
+    id, kind: 2, condition: c, target: c.type === "device" ? c.target : c.variable.device,
+    text: lineText({ op: "add_conditional", device: op.device, event: op.event, parent: 0, before: 0, loop: false, condition: c }).replace(/^If /, ""),
+  });
 
   switch (op.op) {
     case "remove_code":
@@ -885,25 +929,61 @@ function codeEdit(op: CodeOp, base: Map<string, CodeLineView[]> = project.progra
       break;
     }
     case "edit_code": {
+      const spec = op.line;
+      const p = partAt(op.id);
+      if (p) {
+        // An AND/OR part: an AND or OR flips, a test changes; both keep their id.
+        const was = lines[p.i], parts = [...was.parts!], part = parts[p.k];
+        if (part.kind === 6) {
+          if (spec.op !== "operator") throw "An AND or OR can only be flipped.";
+          parts[p.k] = { ...part, operator: spec.operator, text: spec.operator.toUpperCase() };
+        } else {
+          if (spec.op !== "add_conditional" || spec.loop) throw "A test in an If's AND/OR stays a test.";
+          parts[p.k] = testPart(part.id, spec.condition);
+        }
+        swap(p.i, withParts(was.head ?? was.text, parts));
+        break;
+      }
       const i = must(op.id);
-      const was = lines[i], role = roleOfLine(was), spec = op.line;
-      if (role === "else" || role === "operator") throw "Remove that line and add the new one.";
+      const was = lines[i], role = roleOfLine(was);
+      if (role === "else") throw "An Else has nothing to change.";
+      if (spec.op === "operator") throw "Only an AND or OR can be flipped.";
       const block = role === "if" || role === "while";
       if (block !== (spec.op === "add_conditional")) throw "An If or While stays an If or While, and a line stays a line.";
-      let changed: Marked;
+      if (spec.op === "add_conditional" && spec.loop !== (role === "while")) throw "An If stays an If and a While a While.";
+      // Changed in place: the same id, what's inside it and its AND/OR parts stay.
       if (spec.op === "add_code") {
-        changed = { ...was, target: spec.target, text: spec.display.replace(/\bNAME\b/g, item(spec.target).name), display: spec.display, command: spec.command,
-          params: (spec.params ?? []).map((p) => ({ name: p.name, type: p.type ?? "STRING", value: p.value })), role: "command", kind: 1, op: "added" };
+        swap(i, { target: spec.target, text: spec.display.replace(/\bNAME\b/g, item(spec.target).name), display: spec.display, command: spec.command,
+          params: (spec.params ?? []).map((p) => ({ name: p.name, type: p.type ?? "STRING", value: p.value })) });
       } else {
         const full = { ...spec, device: op.device, event: op.event, parent: 0, before: 0 } as Extract<Op, { op: "add_conditional" | "add_control" | "add_variable_command" }>;
-        const kind = spec.op === "add_conditional" ? (spec.loop ? 3 : 2) : spec.op === "add_control" && spec.control.type === "comment" ? 5 : 1;
-        const r = spec.op === "add_conditional" ? (spec.loop ? "while" : "if") : spec.op === "add_variable_command" ? "variable"
-          : spec.control.type === "delay" ? "delay" : spec.control.type;
-        changed = { ...was, text: lineText(full), role: r, kind, op: "added",
-          condition: spec.op === "add_conditional" ? spec.condition : null, control: spec.op === "add_control" ? spec.control : null };
+        if (spec.op !== "add_conditional" && (spec.op === "add_control" && spec.control.type === "comment") !== (role === "comment")) throw "A comment stays a comment.";
+        swap(i, { ...withParts(lineText(full), was.parts ?? []),
+          condition: spec.op === "add_conditional" ? spec.condition : null, control: spec.op === "add_control" ? spec.control : null });
       }
-      lines.splice(i + 1, 0, { ...changed, id: newId() });
-      lines[i] = { ...was, op: "removed" };
+      break;
+    }
+    case "add_condition_part": {
+      const i = must(op.id);
+      if (roleOfLine(lines[i]) !== "if") throw "AND/OR parts go on an If.";
+      const was = lines[i], parts = [...(was.parts ?? [])];
+      let k = parts.length;
+      if (op.before) {
+        k = parts.findIndex((x) => x.id === op.before);
+        if (k < 0 || parts[k].kind !== 6) throw `Part #${op.before} isn't an AND or OR of this If.`;
+      }
+      const id = newId();
+      parts.splice(k, 0, { id, kind: 6, operator: op.operator, text: op.operator.toUpperCase(), target: 100000 }, testPart(id + 1, op.condition));
+      swap(i, withParts(was.head ?? was.text, parts));
+      break;
+    }
+    case "remove_condition_part": {
+      const p = partAt(op.id);
+      if (!p) throw `No AND/OR part #${op.id} here; reload the programming.`;
+      const was = lines[p.i], parts = [...was.parts!];
+      const start = parts[p.k].kind === 6 ? p.k : p.k - 1;
+      parts.splice(Math.max(0, start), 2);
+      swap(p.i, withParts(was.head ?? was.text, parts));
       break;
     }
     case "copy_code": {
@@ -920,11 +1000,12 @@ function codeEdit(op: CodeOp, base: Map<string, CodeLineView[]> = project.progra
       for (const id of op.ids) {
         const i = src.findIndex((l) => l.id === id);
         if (i < 0) throw `That event has no programming line #${id}; copy it again`;
-        if (["else", "operator"].includes(roleOfLine(src[i]))) throw "Copy the If or While it belongs to.";
+        if (roleOfLine(src[i]) === "else") throw "Copy the If it belongs to.";
         const rows = rowsOf(i);
         const [idx, depth] = placeAt(op.parent, op.before, rows[0].kind ?? 1);
         const shift = depth - rows[0].depth;
-        lines.splice(idx, 0, ...rows.map((l) => ({ ...l, id: next++, depth: l.depth + shift, op: "added" as const })));
+        // Each line, then its AND/OR parts, take new ids in turn, as Director hands them out.
+        lines.splice(idx, 0, ...rows.map((l) => ({ ...l, id: next++, parts: l.parts?.map((x) => ({ ...x, id: next++ })), depth: l.depth + shift, op: "added" as const })));
       }
       break;
     }
