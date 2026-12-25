@@ -6,6 +6,18 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Reports
+- A new Reports page with four reports, each laid out for paper: Connections (every device's inputs and outputs and what each is wired to, by room, with network addresses), Programming (every programmed event with its script), Lighting (loads, keypad buttons with their names and LED colours, scenes) and System (controllers, OS version, devices and drivers with versions, Zigbee and agents).
+- The Connections report opens with a flowchart of the whole house: every device wired by video, audio or control, in its room, coloured by connector. Each diagram prints on a page of its own, landscape when it is wide, and a house too big for one page gets an overview page of the whole house followed by a page per floor or per room, large enough to read.
+- Print any report or save it as PDF. Each section starts on a new page, table headings repeat on every page, rows never split across pages, and you can start each room on its own page.
+- Export any table as CSV, including the keycap engraving list from the Lighting report for ordering engraved buttons, or save a whole report as Markdown.
+- Put your company name, a contact line and your logo at the top of every report. Printed pages carry a small openComposer mark in a corner.
+- Assistants can produce the same reports with the new `project_report` tool, as Markdown or CSV.
+
+### Design
+- The Connections graph's whole-project view groups devices into their rooms, and floors when there is more than one.
+- Print the Connections graph or save it as PDF from its toolbar.
+
 ### Agents
 - A new Macros tab lists the project's macros: add and remove them, run one now, and open a macro's steps in Programming. Programming can run a macro too.
 - Advanced Lighting scenes have settings: keypad LED colours while active and inactive, hold rates, the toggle scene and scene tracking. Each light in a scene can flash, ignore the ramp and set its tracking.

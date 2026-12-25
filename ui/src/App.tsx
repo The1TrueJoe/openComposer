@@ -21,6 +21,7 @@ const SystemPage = lazy(() => import("./pages/system/SystemPage").then((m) => ({
 const ProgrammingPage = lazy(() => import("./pages/programming/ProgrammingPage").then((m) => ({ default: m.ProgrammingPage })));
 const AgentPage = lazy(() => import("./pages/agent/AgentPage").then((m) => ({ default: m.AgentPage })));
 const BackupsPage = lazy(() => import("./pages/backups/BackupsPage").then((m) => ({ default: m.BackupsPage })));
+const ReportsPage = lazy(() => import("./pages/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })));
 const ActivityPage = lazy(() => import("./pages/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
 const UpdateDialog = lazy(() => import("./components/UpdateWindows").then((m) => ({ default: m.UpdateDialog })));
 const WhatsNewDialog = lazy(() => import("./components/UpdateWindows").then((m) => ({ default: m.WhatsNewDialog })));
@@ -33,6 +34,7 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "programming", label: "Programming" },
   { id: "agent", label: "Agent" },
   { id: "backups", label: "Backups" },
+  { id: "reports", label: "Reports" },
   { id: "activity", label: "Activity" },
   { id: "settings", label: "Settings" },
 ];
@@ -230,6 +232,7 @@ export default function App() {
                 : view === "programming" ? <ProgrammingPage shell={shell} />
                 : view === "agent" ? <AgentPage shell={shell} />
                 : view === "backups" ? <BackupsPage shell={shell} />
+                : view === "reports" ? <ReportsPage shell={shell} />
                 : view === "activity" ? <ActivityPage />
                 : <SettingsPage shell={shell} />}
             </Suspense>

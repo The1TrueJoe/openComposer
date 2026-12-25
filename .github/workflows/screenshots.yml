@@ -49,7 +49,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
-          path: shots/*.png
+          path: |
+            shots/*.png
+            shots/*.pdf
         if: always()
       - name: Attach to the release
         if: inputs.tag
