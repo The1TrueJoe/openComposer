@@ -40,7 +40,8 @@ pub fn navigator(p: &Project, room: u32) -> Option<Value> {
                     let it = p.item(e.device)?;
                     let name = p.name_of(e.device);
                     Some((e.order, name.clone(), json!({ "id": e.device, "name": name, "kind": it.kind.label(), "driver": it.driver,
-                        "room": p.room_of(e.device).map(|x| x.name.clone()), "room_id": p.room_of(e.device).map(|x| x.id), "hidden": e.hidden })))
+                        "room": p.room_of(e.device).map(|x| x.name.clone()), "room_id": p.room_of(e.device).map(|x| x.id), "hidden": e.hidden,
+                        "order": (e.order != u32::MAX).then_some(e.order) })))
                 })
                 .collect();
             // Hand-ordered entries first, in their order; the rest by name, as navigators list them.

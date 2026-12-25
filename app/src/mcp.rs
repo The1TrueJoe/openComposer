@@ -610,8 +610,10 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "What a room's navigators (touch screens, on-screen, the app) show and hide, menu by menu: \
-        Watch, Listen, Lights, Lighting scenes, Comfort, Security, Cameras, Shades… Each entry is a device with `hidden`. \
-        To show or hide one, propose the `set_room_visibility` op with the menu's `list` (or ALL). Pass the room id.",
+        Watch, Listen, Lights, Lighting scenes, Comfort, Security, Cameras, Shades… Each menu lists its devices in the order \
+        navigators show them; each entry has `hidden` and `order` (null when never ordered by hand). To show or hide one, \
+        propose the `set_room_visibility` op with the menu's `list` (or ALL). The `set_room_menu_order` op models a new order \
+        but is refused until Composer's way of storing it is captured. Pass the room id.",
         annotations(read_only_hint = true))]
     async fn room_navigator(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("room #{}", a.id);
@@ -665,10 +667,40 @@ impl OpenComposerMcp {
         self.run("media_sources", format!("room #{}", a.room), actions::media_sources(&self.app, a)).await
     }
 
-    #[tool(description = "Saved favorites on the controller — a user's pinned stations and menus (e.g. TuneIn favorites). \
-        Each favorite's path is a menu or a /rooms/:r/items/:i pin.", annotations(read_only_hint = true))]
-    async fn favorites(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
-        self.run("favorites", String::new(), actions::favorites(&self.app, a)).await
+    #[tool(description = "The navigators' favorites, room by room in order: what each room's touch screens and apps pin \
+        (a device, a room menu like watch or lights, wake up / good night, or a lighting scene). Each has the controller's \
+        id, its room, path, menu and a name. Pass `room` for one room. The `set_favorites` op models an edit of one room's \
+        list (add, remove, reorder; pass `before` as read here) but is refused until Composer's way of changing favorites \
+        is captured.", annotations(read_only_hint = true))]
+    async fn favorites(&self, Parameters(a): Parameters<crate::navigators::FavoritesArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.room.map(|r| format!("room #{r}")).unwrap_or_default();
+        self.run("favorites", s, crate::navigators::favorites(&self.app, a)).await
+    }
+
+    #[tool(description = "Copy one room's navigator menus to other rooms in one approval, as Composer's Apply To does: each \
+        device both rooms list takes the room's shown/hidden setting. `rooms` may name floors, buildings or the project for \
+        every room in them; `lists` picks menus (empty: all). `order` copies the display order too, which is refused until \
+        Composer's way of storing a menu's order is captured. Rooms Director has stored no menus for are skipped and listed.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn copy_room_navigator(&self, Parameters(a): Parameters<crate::navigators::CopyNavigatorArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("room #{} to {:?}", a.room, a.rooms);
+        self.run("copy_room_navigator", s, crate::navigators::copy_room_navigator(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Have every navigator (touch screens, remotes, on-screen menus, apps) load its configuration again, \
+        as Composer's File > Refresh Navigators does, so menu and favorites changes show at once. Needs approval; changes \
+        no project data.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn refresh_navigators(&self, Parameters(a): Parameters<crate::navigators::RefreshArgs>) -> Result<CallToolResult, McpError> {
+        self.run("refresh_navigators", String::new(), crate::navigators::refresh_navigators(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "The Custom Buttons agent (custom screens of up to six buttons on navigators, per room or for every \
+        room): its id, the menus openComposer can read and its stored data as Director keeps it. Menus aren't read yet, \
+        and the add_button_menu, modify_button_menu and remove_button_menu ops are refused until Composer's calls are \
+        captured. `agent` is null when the project has no Custom Buttons agent.", annotations(read_only_hint = true))]
+    async fn custom_buttons(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        self.run("custom_buttons", String::new(), crate::navigators::custom_buttons(&self.app, a)).await
     }
 
     #[tool(description = "A room's live now-playing and selected-source state from the controller's REST variable bus. \
