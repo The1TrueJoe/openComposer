@@ -30,6 +30,12 @@ What changed in each openComposer release. Every release gets a section here bef
 - Assistants can do the same with the new check_driver_updates and update_drivers tools.
 - Driver search labels results from the Open C4 Drivers registry as "registry" instead of "online", and adding one installs it from the registry. The count of matches is right again.
 
+### Programming
+- Change a line in place: a command's values, what an If or While tests, a delay's length or a comment's text. Press the pencil on the line, double-click it or press Enter. What's inside an If or While stays inside it.
+- Copy and paste lines, with what's inside them, within an event or into any other device's event. Copy a line (or the whole event when none is picked) with the Copy button or ⌘C, then Paste or ⌘V where the marker is. The paste is one change to approve.
+- Assistants can do the same with the new edit_code and copy_code changes.
+- AND/OR parts of an If or While made in Composer now show in the script, under the line they belong to. openComposer leaves them as they are: such a line can't be changed, copied or moved here yet.
+
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
 

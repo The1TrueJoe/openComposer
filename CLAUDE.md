@@ -92,9 +92,17 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   light_v2 LOAD_ON/OFF and a Boolean variable, Else, Delay, Stop, comments, toggle, moves (an
   If takes its Else), enable/disable; variable set/copy/math/random are built
   but weren't sent. Lines inside a new If need its Director-assigned id, so they go in a
-  later change. Not done: compound conditions (AND/OR,
-  `AddCodeItemToExpression`), editing a line in place (`UpdateCodeItemCommand`), enabling a
-  whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
+  later change, except in `copy_code`, whose calls run one at a time and name new lines by the
+  ids Director returns. `edit_code` rebuilds a line as Composer's calls allow: the new line
+  above the old, the insides moved in (`MoveCodeItem`), an If's Else rebuilt, the old removed;
+  the new line and Else get the next two ids (checked on the Virtual Director, as is a pasted
+  If with its Else and insides). `UpdateCodeItemCommand` (`iddevice`, `idevent`, `idcodeitem`,
+  `display`, `cmdcond`) changes a line in place keeping its id and insides, but sets the line's
+  device to 0 and no device parameter name was found, so it isn't used. AND/OR parts are type-6
+  items in the If's `<expression>` (read as its first children); `AddCodeItemToExpression`
+  needs `type` (0-6, else "Invalid type") and once put a type-6 item there, but the parameter
+  naming the If wasn't pinned down, so adding parts isn't done and lines with parts are left
+  alone. Not done: enabling a whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
   Control4's built-in proxies (light_v2 IS_BRIGHTNESS_CURRENT, id-only TV ones): listed but
   refused. Typed DriverWorks conditionals use `LOGIC`/`VALUE` per the SDK docs, unverified
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
