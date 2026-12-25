@@ -92,9 +92,17 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   light_v2 LOAD_ON/OFF and a Boolean variable, Else, Delay, Stop, comments, toggle, moves (an
   If takes its Else), enable/disable; variable set/copy/math/random are built
   but weren't sent. Lines inside a new If need its Director-assigned id, so they go in a
-  later change. Not done: compound conditions (AND/OR,
-  `AddCodeItemToExpression`), editing a line in place (`UpdateCodeItemCommand`), enabling a
-  whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
+  later change, except in `copy_code`, whose calls run one at a time and name new lines by the
+  ids Director returns. `edit_code` rebuilds a line as Composer's calls allow: the new line
+  above the old, the insides moved in (`MoveCodeItem`), an If's Else rebuilt, the old removed;
+  the new line and Else get the next two ids (checked on the Virtual Director, as is a pasted
+  If with its Else and insides). `UpdateCodeItemCommand` (`iddevice`, `idevent`, `idcodeitem`,
+  `display`, `cmdcond`) changes a line in place keeping its id and insides, but sets the line's
+  device to 0 and no device parameter name was found, so it isn't used. AND/OR parts are type-6
+  items in the If's `<expression>` (read as its first children); `AddCodeItemToExpression`
+  needs `type` (0-6, else "Invalid type") and once put a type-6 item there, but the parameter
+  naming the If wasn't pinned down, so adding parts isn't done and lines with parts are left
+  alone. Not done: enabling a whole event (id 0), Device/Room/Media/Color variables, and the value-taking conditionals of
   Control4's built-in proxies (light_v2 IS_BRIGHTNESS_CURRENT, id-only TV ones): listed but
   refused. Typed DriverWorks conditionals use `LOGIC`/`VALUE` per the SDK docs, unverified
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
@@ -207,23 +215,30 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Verified: the probe reaches a real Director through a host:port loopback relay, and detection
   classification by unit test; untestable here — live detection of an actual 10.123 adapter (no
   Composer remote session was available).
+- Remote sites (`crates/c4/src/reach.rs`, `check_reach` tool): openComposer does not open Control4's
+  own remote-access relay. Control4's my.control4.com terms forbid reaching its services "by
+  means other than through the interface that is provided by Control4", and its dealer policies
+  treat remote-access use as computer access under 18 U.S.C. § 1030. A controller off this LAN is
+  reached through an open Composer session (sidecar) or the dealer's own path to the site (site
+  VPN, a WireGuard or Tailscale subnet route, an SSH or port forward); a Director at a
+  `host:port` and `web_api_addr` already work over any of these. `check_reach` reports which of
+  Director (5021), the web API (443) and sysmand (5810) answer over the path, with plain TCP
+  connects and no TLS. Verified by unit test (localhost listener) only; no real site path yet.
 - Own relay (`crates/c4/src/relay.rs`, `app/src/relay.rs`, `server/compose.relay.yaml`, tools
-  `relay_status`/`relay_enrol`/`relay_unenrol`, `opencomposer-server relay-init`): an OpenVPN
-  server the dealer runs, with its own CA (`Ca::issue_leaf`, server-only/client-only EKUs, never
-  the takeover CA). Enrol (`Op::RelayEnrol`, approved) logs in with openComposer's SSH key only
-  (`takeover::key_login`) and pipes `relay::install_script` to `sh -s`: a separate client under
-  `/etc/opencomposer-relay` started by `/etc/init.d/opencomposer-relay`, linked as
-  `/etc/rc.d/99opencomposer-relay` (Control4's rcS runs `/etc/rc.d/* start`; `S99` runlevel links
-  elsewhere), using the controller's own `openvpn` (`/control4/bin/openvpn`, 2.0, on OS 3.3.3).
-  Controller `sh` is busybox without `command`: use `which`. It never touches `/etc/openvpn`, the `openvpn` service, `raproxyd`
-  or sysmand `setupvpnhost`, and uses no Control4 cert, key or service (Control4's terms forbid
-  reaching its relay outside its own interface). Unenrol removes it and writes `ccd/<cn>` =
-  `disable`. Server: net30, ffdhe2048, CBC fallback, TLS 1.0 floor, because controllers may run
-  OpenVPN 2.0 (the install script swaps `remote-cert-tls` for `ns-cert-type` on 2.0). Seen on the
-  EA-1 (3.3.3, read-only via sysmand): `openvpn` service disabled, package `vpn 2.0release`,
-  TUN/TAP in the kernel, `raproxyd` running. Install/uninstall scripts were run in a fake root
-  only; **nothing has been installed on a controller yet** (unknown: the binary's path and
-  version, SysV runlevel folders, iptables on tun, survival across an OS update).
+  `relay_status`/`relay_enrol`/`relay_unenrol`, `opencomposer-server relay-init`, harness
+  `app/examples/relay_live.rs`): an OpenVPN server the dealer runs, with its own CA
+  (`Ca::issue_leaf`, server-only/client-only EKUs, never the takeover CA). Enrol (`Op::RelayEnrol`,
+  approved) logs in with openComposer's SSH key only (`takeover::key_login`) and pipes
+  `relay::install_script` to `sh -s`: a separate client under `/etc/opencomposer-relay` started by
+  `/etc/init.d/opencomposer-relay`, linked as `/etc/rc.d/99opencomposer-relay` (Control4's rcS
+  runs `/etc/rc.d/* start`; `S99` runlevel links elsewhere), using the controller's own `openvpn`
+  (`/control4/bin/openvpn`, 2.0, on OS 3.3.3). Controller `sh` is busybox without `command`: use
+  `which`. It never touches `/etc/openvpn`, the `openvpn` service, `raproxyd` or sysmand
+  `setupvpnhost`, and uses no Control4 cert, key or service. Unenrol removes it and writes
+  `ccd/<cn>` = `disable` (the relay answers AUTH_FAILED and the client exits). The server's
+  cipher/TLS lines are pinned for OpenVPN 2.0 clients; see `server_conf` and the relay docs page.
+  Verified live on the EA-1 (2026-12-25): install, tunnel, Director/sysman/web API/SSH over it,
+  boot hook, revoke, uninstall back to the backup. Not yet: a real reboot, an OS update.
 - Transport parity: the SOAP side already matches a standard client (`category="composer"`,
   mutual TLS with legacy RSA keys, pinned self-signed cert, NUL-terminated XML — unchanged). For
   the HTTP side, the broker and driver-web-tab clients and `App::http` all send

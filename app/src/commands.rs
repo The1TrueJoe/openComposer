@@ -280,6 +280,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "network_status" => actions::network(app, self::args(a)?).await,
         "discover_sddp" => actions::discover_sddp(self::args(a)?).await,
         "detect_sidecar" => actions::detect_sidecar().await,
+        "check_reach" => actions::check_reach(app, self::args(a)?).await,
         "relay_status" => actions::relay_status(app),
         "relay_init" => actions::relay_init(app, req(a)?),
         "relay_enrol" => actions::relay_enrol(app, self::args(a)?, UI_SOURCE).await,

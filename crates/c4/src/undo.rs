@@ -47,6 +47,15 @@ pub fn plan_on(ops: &[Op], before: State<'_>, after: State<'_>, live: &AgentStat
     let removed = removed_items(ops, &before, &after);
     // Code lines are found per event, once, however many ops added to it.
     let mut code_events = BTreeSet::new();
+    // An event with a changed line that got other new lines in the same change: the changed
+    // line's replacement can't be told from them safely, so none of them is undone.
+    for op in ops {
+        let Op::EditCode { device, event, .. } = op else { continue };
+        let others = ops.iter().filter(|o| o.code_event() == Some((*device, *event)) && adds_lines(o)).count();
+        if others > 1 && code_events.insert((*device, *event)) {
+            u.not_undone.push(format!("the lines added and changed in “{}” programming (the restore point has them)", before.project.name_of(*device)));
+        }
+    }
     // The scenes as this undo's own ops leave them, in order, so each re-added scene gets the
     // id it is predicted (and remapped) to have when the ops run.
     let mut scenes = live.clone();
@@ -163,7 +172,8 @@ fn inverse(
         | Op::AddConditional { device, event, .. }
         | Op::AddElse { device, event, .. }
         | Op::AddControl { device, event, .. }
-        | Op::AddVariableCommand { device, event, .. } => {
+        | Op::AddVariableCommand { device, event, .. }
+        | Op::CopyCode { device, event, .. } => {
             if gone(*device) || !code_events.insert((*device, *event)) {
                 return;
             }
@@ -178,6 +188,31 @@ fn inverse(
             }
         }
         Op::RemoveCode { device, .. } => skip(format!("a programming line removed from “{}”", name(*device))),
+        // The old line (and its Else) are put back above its replacement, which then goes.
+        Op::EditCode { device, event, id, .. } => {
+            if gone(*device) || !code_events.insert((*device, *event)) {
+                return;
+            }
+            let key = event_key(*device, *event);
+            let old_code = bp.programming.get(&key);
+            let old_ids: BTreeSet<u32> = old_code.map(|c| all_ids(c)).unwrap_or_default();
+            let mut new = Vec::new();
+            if let Some(code) = a.project.programming.get(&key) {
+                new_tops(code, &old_ids, &mut new);
+            }
+            let was = old_code.and_then(|c| Some((c, place(c, 0, *id)?)));
+            match (new.as_slice(), was) {
+                ([replacement], Some((code, (parent, _)))) => {
+                    let lines = crate::program::copy_lines(code, &[*id]).unwrap_or_default();
+                    u.ops.push(Op::CopyCode {
+                        device: *device, event: *event, parent, before: *replacement,
+                        from_device: *device, from_event: *event, ids: vec![*id], lines,
+                    });
+                    u.ops.push(Op::RemoveCode { device: *device, event: *event, id: *replacement });
+                }
+                _ => skip(format!("a changed line in “{}” programming", name(*device))),
+            }
+        }
         Op::MoveCode { device, event, id, .. } => match bp.programming.get(&event_key(*device, *event)).and_then(|c| place(c, 0, *id)) {
             Some((parent, before)) => u.ops.push(Op::MoveCode { device: *device, event: *event, id: *id, parent, before }),
             None => skip(format!("where a line in “{}” programming was", name(*device))),
@@ -491,6 +526,20 @@ fn removed_items(ops: &[Op], b: &State<'_>, a: &State<'_>) -> Vec<u32> {
         }
     }
     out
+}
+
+/// Whether an op puts new lines into its event.
+fn adds_lines(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AddCode { .. }
+            | Op::AddConditional { .. }
+            | Op::AddElse { .. }
+            | Op::AddControl { .. }
+            | Op::AddVariableCommand { .. }
+            | Op::CopyCode { .. }
+            | Op::EditCode { .. }
+    )
 }
 
 fn all_ids(code: &[CodeItem]) -> BTreeSet<u32> {

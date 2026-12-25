@@ -13,7 +13,8 @@ import { cx } from "../../lib/ui";
 import { displayFor, withName } from "./code";
 
 export function ParamsDialog({ ask, where, onCancel, onAdd }: {
-  ask: { a: Available; driver: string | null } | null;
+  /** `initial`: editing a line, its current parameter values. */
+  ask: { a: Available; driver: string | null; initial?: CommandParam[] } | null;
   /** "Living TV › On, at the end" — where the line will go. */
   where: string;
   onCancel: () => void;
@@ -24,17 +25,18 @@ export function ParamsDialog({ ask, where, onCancel, onAdd }: {
       <Dialog.Portal>
         <Dialog.Overlay className="dlg-overlay" />
         <Dialog.Content className="dlg prog-params">
-          {ask && <Form key={`${ask.a.target}:${ask.a.def.name}`} a={ask.a} driver={ask.driver} where={where} onCancel={onCancel} onAdd={onAdd} />}
+          {ask && <Form key={`${ask.a.target}:${ask.a.def.name}`} a={ask.a} driver={ask.driver} initial={ask.initial} where={where} onCancel={onCancel} onAdd={onAdd} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function Form({ a, driver, where, onCancel, onAdd }: {
-  a: Available; driver: string | null; where: string; onCancel: () => void; onAdd: (params: CommandParam[]) => void;
+function Form({ a, driver, initial, where, onCancel, onAdd }: {
+  a: Available; driver: string | null; initial?: CommandParam[]; where: string; onCancel: () => void; onAdd: (params: CommandParam[]) => void;
 }) {
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(a.def.params.map((p) => [p.name, initialValue(p)])));
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(a.def.params.map((p) =>
+    [p.name, initial?.find((x) => x.name === p.name)?.value ?? initialValue(p)])));
   const params: CommandParam[] = a.def.params.map((p) => ({ name: p.name, type: paramType(p), value: values[p.name] ?? "" }));
   const problems = a.def.params.map((p) => paramProblem(p, values[p.name] ?? ""));
   const bad = problems.find(Boolean);
@@ -44,8 +46,8 @@ function Form({ a, driver, where, onCancel, onAdd }: {
   };
   return (
     <form onSubmit={submit}>
-      <Dialog.Title className="dlg-title">Add <span className="mono">{a.def.name}</span></Dialog.Title>
-      <Dialog.Description className="dlg-desc">To {where}. You'll see the change before anything is sent to the Director.</Dialog.Description>
+      <Dialog.Title className="dlg-title">{initial ? "Change" : "Add"} <span className="mono">{a.def.name}</span></Dialog.Title>
+      <Dialog.Description className="dlg-desc">{initial ? "In" : "To"} {where}. You'll see the change before anything is sent to the Director.</Dialog.Description>
       <div className="pp-fields">
         {a.def.params.map((p, i) => (
           <Field key={p.name} p={p} value={values[p.name] ?? ""} problem={problems[i]}
@@ -59,7 +61,7 @@ function Form({ a, driver, where, onCancel, onAdd }: {
       <div className="dlg-row">
         <span className="pp-why err small">{bad ?? ""}</span>
         <button type="button" className="act" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="act primary" disabled={!!bad}><Plus size={13} strokeWidth={2} />Add line</button>
+        <button type="submit" className="act primary" disabled={!!bad}>{initial ? "Save" : <><Plus size={13} strokeWidth={2} />Add line</>}</button>
       </div>
     </form>
   );

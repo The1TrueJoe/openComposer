@@ -7,7 +7,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { api, type CommandParam, type Logic, type Op, type VarAction, type VariableRow, type VarRef } from "../../api";
+import { api, type CommandParam, type Condition, type Control, type Logic, type Op, type VarAction, type VariableRow, type VarRef } from "../../api";
 import { Select } from "../../components/controls";
 import { initialValue, paramProblem, type Available } from "../../lib/control";
 import { useLoad } from "../../lib/ui";
@@ -30,6 +30,12 @@ type Placed = "device" | "event" | "parent" | "before";
 type Adding = Extract<Op, { op: "add_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" }>;
 /** An add op without its place: what a draft becomes once its values are known. */
 export type LineSpec = Adding extends infer O ? (O extends Adding ? Omit<O, Placed> : never) : never;
+
+/** A line's current values, to start an edit from (read back by the backend). */
+export interface LineInit {
+  condition?: Condition | null;
+  control?: Control | null;
+}
 
 /** A draft's line, when it needs nothing more (no dialog). */
 export function ready(d: Draft): LineSpec | null {
@@ -61,11 +67,14 @@ export function draftLabel(d: Draft): string {
 
 /** Asking for a line's values. `ask` is a draft that `ready` can't make on its own (a command
  *  with parameters goes to ParamsDialog instead). */
-export function LineDialog({ ask, where, onCancel, onAdd }: {
+export function LineDialog({ ask, where, onCancel, onAdd, initial, verb = "Add" }: {
   ask: Draft | null;
   where: string;
   onCancel: () => void;
   onAdd: (spec: LineSpec) => void;
+  /** Editing: the line's current values. */
+  initial?: LineInit;
+  verb?: "Add" | "Save";
 }) {
   const key = ask ? `${ask.kind}:${"t" in ask ? `${ask.t.target}:${ask.t.def.name}` : "v" in ask ? `${ask.v.device}:${ask.v.id}` : ""}` : "";
   return (
@@ -73,7 +82,7 @@ export function LineDialog({ ask, where, onCancel, onAdd }: {
       <Dialog.Portal>
         <Dialog.Overlay className="dlg-overlay" />
         <Dialog.Content className="dlg prog-params">
-          {ask && <Form key={key} d={ask} where={where} onCancel={onCancel} onAdd={onAdd} />}
+          {ask && <Form key={key} d={ask} where={where} onCancel={onCancel} onAdd={onAdd} init={initial ?? {}} verb={verb} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -84,7 +93,7 @@ const ALL: Logic[] = ["equal", "not_equal", "less_than", "less_than_or_equal", "
 const numeric = (t: number) => t === 2 || t === 3;
 const logicOptions = (ls: Logic[]) => ls.map((l) => ({ value: l, label: `${LOGIC_SYMBOL[l]}  ${LOGIC_WORDS[l].toLowerCase()}` }));
 
-type FormProps = { where: string; onCancel: () => void; onAdd: (spec: LineSpec) => void };
+type FormProps = { where: string; onCancel: () => void; onAdd: (spec: LineSpec) => void; init: LineInit; verb: "Add" | "Save" };
 
 /** One form per kind of draft, so each keeps its own state (the dialog is keyed by draft). */
 function Form({ d, ...rest }: FormProps & { d: Draft }) {
@@ -98,13 +107,13 @@ function Form({ d, ...rest }: FormProps & { d: Draft }) {
   }
 }
 
-const TestForm = ({ loop, t, ...rest }: FormProps & { loop: boolean; t: Testable }) => <Frame built={useTest(loop, t)} {...rest} />;
-const VarTestForm = ({ loop, v, ...rest }: FormProps & { loop: boolean; v: VariableRow }) => <Frame built={useVarTest(loop, v)} {...rest} />;
+const TestForm = ({ loop, t, ...rest }: FormProps & { loop: boolean; t: Testable }) => <Frame built={useTest(loop, t, rest.init.condition)} {...rest} />;
+const VarTestForm = ({ loop, v, ...rest }: FormProps & { loop: boolean; v: VariableRow }) => <Frame built={useVarTest(loop, v, rest.init.condition)} {...rest} />;
 const VarSetForm = ({ v, ...rest }: FormProps & { v: VariableRow }) => <Frame built={useVarSet(v)} {...rest} />;
-const DelayForm = (rest: FormProps) => <Frame built={useDelay()} {...rest} />;
-const CommentForm = (rest: FormProps) => <Frame built={useComment()} {...rest} />;
+const DelayForm = (rest: FormProps) => <Frame built={useDelay(rest.init.control)} {...rest} />;
+const CommentForm = (rest: FormProps) => <Frame built={useComment(rest.init.control)} {...rest} />;
 
-function Frame({ built, where, onCancel, onAdd }: FormProps & { built: Built }) {
+function Frame({ built, where, onCancel, onAdd, verb }: FormProps & { built: Built }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!built.problem && built.spec) onAdd(built.spec);
@@ -112,13 +121,15 @@ function Frame({ built, where, onCancel, onAdd }: FormProps & { built: Built }) 
   return (
     <form onSubmit={submit}>
       <Dialog.Title className="dlg-title">{built.title}</Dialog.Title>
-      <Dialog.Description className="dlg-desc">To {where}. You'll see the change before anything is sent to the Director.</Dialog.Description>
+      <Dialog.Description className="dlg-desc">{verb === "Save" ? "In" : "To"} {where}. You'll see the change before anything is sent to the Director.</Dialog.Description>
       <div className="pp-fields">{built.fields}</div>
       <div className="pp-preview"><span>{built.preview}</span></div>
       <div className="dlg-row">
         <span className="pp-why err small">{built.problem ?? ""}</span>
         <button type="button" className="act" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="act primary" disabled={!!built.problem}><Plus size={13} strokeWidth={2} />Add line</button>
+        <button type="submit" className="act primary" disabled={!!built.problem}>
+          {verb === "Save" ? "Save" : <><Plus size={13} strokeWidth={2} />Add line</>}
+        </button>
       </div>
     </form>
   );
@@ -127,10 +138,12 @@ function Frame({ built, where, onCancel, onAdd }: FormProps & { built: Built }) 
 /** A draft's fields, the line it would add, and why it can't be added yet. */
 type Built = { title: React.ReactNode; fields: React.ReactNode; preview: string; spec: LineSpec | null; problem: string | null };
 
-function useTest(loop: boolean, t: Testable): Built {
+function useTest(loop: boolean, t: Testable, init?: Condition | null): Built {
   const def = t.def;
-  const [logic, setLogic] = useState<Logic>(def.logic[0] ?? "equal");
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(def.params.map((p) => [p.name, initialValue(p)])));
+  const was = init?.type === "device" && init.name === def.name ? init : null;
+  const [logic, setLogic] = useState<Logic>(was?.logic ?? def.logic[0] ?? "equal");
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(def.params.map((p) =>
+    [p.name, was?.params?.find((x) => x.name.toLowerCase() === p.name.toLowerCase())?.value ?? initialValue(p)])));
   const params: CommandParam[] = def.params.map((p) => ({ name: p.name, type: "STRING", value: values[p.name] ?? "" }));
   const problem = def.params.map((p) => paramProblem(p, values[p.name] ?? "") ?? ((values[p.name] ?? "") === "" ? `${p.name} needs a value` : null)).find(Boolean) ?? null;
   const lg = def.logic.length ? logic : null;
@@ -194,13 +207,14 @@ function valueProblem(v: VariableRow, value: string): string | null {
   return null;
 }
 
-function useVarTest(loop: boolean, v: VariableRow): Built {
+function useVarTest(loop: boolean, v: VariableRow, init?: Condition | null): Built {
   const others = useOthers(v);
   const logics = numeric(v.type) ? ALL : (["equal", "not_equal"] as Logic[]);
-  const [logic, setLogic] = useState<Logic>("equal");
-  const [mode, setMode] = useState<"value" | "variable">("value");
-  const [value, setValue] = useState(v.type === 4 ? "1" : "");
-  const [other, setOther] = useState("");
+  const was = init?.type === "variable" && init.variable.device === v.device && init.variable.id === v.id ? init : null;
+  const [logic, setLogic] = useState<Logic>(was?.logic ?? "equal");
+  const [mode, setMode] = useState<"value" | "variable">(was?.other ? "variable" : "value");
+  const [value, setValue] = useState(was?.value ?? (v.type === 4 ? "1" : ""));
+  const [other, setOther] = useState(was?.other ? refKey(was.other) : "");
   const o = others.find((x) => refKey(x) === other);
   const word = loop ? "While" : "If";
   const boolConst = v.type === 4 && mode === "value";
@@ -281,9 +295,11 @@ function useVarSet(v: VariableRow): Built {
 
 const UNITS = [{ value: "1", label: "milliseconds" }, { value: "1000", label: "seconds" }, { value: "60000", label: "minutes" }];
 
-function useDelay(): Built {
-  const [n, setN] = useState("5");
-  const [unit, setUnit] = useState("1000");
+function useDelay(init?: Control | null): Built {
+  const ms = init?.type === "delay" ? init.ms : null;
+  const start = ms == null ? null : ms % 60000 === 0 ? [ms / 60000, "60000"] : ms % 1000 === 0 ? [ms / 1000, "1000"] : [ms, "1"];
+  const [n, setN] = useState(start ? String(start[0]) : "5");
+  const [unit, setUnit] = useState(start ? String(start[1]) : "1000");
   const count = Number(n);
   const ok = Number.isInteger(count) && count > 0;
   const name = UNITS.find((u) => u.value === unit)!.label;
@@ -304,8 +320,8 @@ function useDelay(): Built {
   };
 }
 
-function useComment(): Built {
-  const [text, setText] = useState("");
+function useComment(init?: Control | null): Built {
+  const [text, setText] = useState(init?.type === "comment" ? init.text : "");
   return {
     title: "Comment",
     fields: (
