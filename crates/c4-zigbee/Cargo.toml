@@ -1,0 +1,18 @@
+# Reading Control4 Zigbee meshes: the zserver's answers as typed records, key material blanked,
+# a health verdict per node. Pure parsing; no network and no project model.
+[package]
+name = "c4-zigbee"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+hex = "0.4.3"
+roxmltree = "0.21.1"
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+control4-soap.workspace = true

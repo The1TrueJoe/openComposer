@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::soap::{TLS_PORT, split_addr};
+use control4_soap::soap::{TLS_PORT, split_addr};
 
 /// Composer's remote-support adapter always falls in 10.123.0.0/16.
 pub const RELAY_PREFIX: [u8; 2] = [10, 123];

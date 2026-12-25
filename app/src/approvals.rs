@@ -567,7 +567,7 @@ async fn check_keypads(session: &Session, ops: &[Op], p: &c4::Project) -> AppRes
 /// Whether the controller has stopped listing a driver file it was just told to delete. Its
 /// list can lag the DELETE by a moment (seen on a controller: a file still listed right after
 /// the DELETE was gone on the next read), so look a few times before calling it still there.
-async fn gone_from_store(b: &c4::broker::Broker, filename: &str) -> Result<bool, c4::broker::BrokerError> {
+async fn gone_from_store(b: &c4_webapi::Broker, filename: &str) -> Result<bool, c4_webapi::BrokerError> {
     for _ in 0..10 {
         if b.driver_info(filename).await?.is_none() {
             return Ok(true);

@@ -424,12 +424,12 @@ pub async fn detect_sidecar() -> AppResult<Value> {
             std::net::IpAddr::V6(_) => None,
         })
         .collect();
-    let candidates = c4::sidecar::candidates_from_ifaces(v4.iter().map(|(n, ip)| (n.as_str(), *ip)));
+    let candidates = c4_director::sidecar::candidates_from_ifaces(v4.iter().map(|(n, ip)| (n.as_str(), *ip)));
     // Probe each in parallel with a short timeout: a plain connect to the Director port.
     let mut set = tokio::task::JoinSet::new();
     for c in candidates {
         set.spawn(async move {
-            let reachable = c4::sidecar::director_listening(&c.director_addr, Duration::from_millis(600)).await;
+            let reachable = c4_director::sidecar::director_listening(&c.director_addr, Duration::from_millis(600)).await;
             let mut v = serde_json::to_value(&c).unwrap_or_default();
             v["reachable"] = json!(reachable);
             v
@@ -2054,9 +2054,9 @@ fn identity_agent(p: &c4::Project) -> Option<u32> {
 /// the controller path (`/media/wallpaper/…`), None when it has none.
 async fn room_wallpaper_setting(s: &crate::state::Session, agent: u32, room: u32) -> AppResult<Option<String>> {
     let room = room.to_string();
-    let params = [("IDS", "STRING", c4::broker::WALLPAPER_PREFS), ("LOCATION_ID", "STRING", room.as_str()), ("USERNAME", "STRING", c4::ops::WALLPAPER_USER)];
+    let params = [("IDS", "STRING", c4_webapi::WALLPAPER_PREFS), ("LOCATION_ID", "STRING", room.as_str()), ("USERNAME", "STRING", c4::ops::WALLPAPER_USER)];
     let prefs = s.director.device_read(agent, "GET_LOCATION_PREFERENCES", &params).await?;
-    Ok(c4::broker::wallpaper_path(&prefs).map(|served| format!("/media{served}")))
+    Ok(c4_webapi::wallpaper_path(&prefs).map(|served| format!("/media{served}")))
 }
 
 /// A wallpaper the controller serves, as a data URL.
@@ -2238,7 +2238,7 @@ pub async fn room_live_menus(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let b = app.broker(&s).await?;
     let ui = b.ui_configuration().await.map_err(|e| AppError::Other(e.to_string()))?;
-    Ok(json!({ "room": a.id, "menus": c4::broker::room_menus(&ui, a.id) }))
+    Ok(json!({ "room": a.id, "menus": c4_webapi::room_menus(&ui, a.id) }))
 }
 
 /// A room's live state over the REST API — now-playing and the selected source (the variable

@@ -12,11 +12,14 @@
 //! raw body (install; the broker tells Director's driver-update agent to rescan), `DELETE`
 //! same path (removes the file from the controller's driver folder; a name it doesn't have
 //! answers ENOENT).
+//!
+//! Authentication is the caller's Director identity and certificate pin
+//! ([`control4_soap::soap::Identity`]); the caller also names itself with a User-Agent.
 
 use std::time::Duration;
 
-use crate::USER_AGENT;
-use crate::soap::{Identity, SoapError, tls_config};
+use control4_soap::soap::{Identity, SoapError, tls_config};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BrokerError {
@@ -43,12 +46,12 @@ pub struct Broker {
 }
 
 impl Broker {
-    /// `addr` is `host` (port 443) or `host:port`.
-    pub async fn connect(addr: &str, identity: &Identity, pin: Option<&str>) -> Result<Self> {
+    /// `addr` is `host` (port 443) or `host:port`; `user_agent` is how the caller names itself.
+    pub async fn connect(addr: &str, identity: &Identity, pin: Option<&str>, user_agent: &str) -> Result<Self> {
         let (config, seen) = tls_config(identity, pin)?;
         let http = reqwest::Client::builder()
             .use_preconfigured_tls(config)
-            .user_agent(USER_AGENT)
+            .user_agent(user_agent)
             .timeout(Duration::from_secs(120))
             .build()
             .map_err(|source| BrokerError::Http { addr: addr.into(), source })?;
@@ -268,7 +271,7 @@ impl Broker {
     }
 
     /// An item's live variables (`GET /api/v1/items/:id/variables`) — the state bus. For a room
-    /// this carries now-playing and the selected source (ids in `crate::broker::room_var`).
+    /// this carries now-playing and the selected source (ids in [`room_var`]).
     pub async fn item_variables(&self, item: u32) -> Result<serde_json::Value> {
         self.get_json(&format!("/api/v1/items/{item}/variables"), "variables").await
     }
@@ -402,14 +405,12 @@ pub mod room_var {
 /// The controller's wallpaper store; files in it are served at `/wallpaper/onscreen/<folder>/`.
 const WALLPAPERS: &str = "/api/v1/storage/media/wallpaper/onscreen";
 
+/// Everything but letters, digits, `-`, `_` and `.` is escaped.
+const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.');
+
 /// A file name as one URL path segment.
 fn encode(name: &str) -> String {
-    name.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+    utf8_percent_encode(name, SEGMENT).to_string()
 }
 
 fn trim(s: &str) -> String {
@@ -429,7 +430,7 @@ fn snapshot_file_name(disposition: Option<&str>, uuid: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{room_menus, snapshot_file_name, wallpaper_path};
+    use super::{encode, room_menus, snapshot_file_name, wallpaper_path};
 
     #[test]
     fn a_rooms_wallpaper_is_served_from_the_wallpaper_folder() {
@@ -457,6 +458,13 @@ mod tests {
         assert_eq!(m[1].sources[0].id, 4294966306, "one source alone, not in a list");
         assert_eq!(room_menus(&ui, 71)[0].sources[0].name.as_deref(), Some("Stations"));
         assert!(room_menus(&serde_json::json!({}), 14).is_empty());
+    }
+
+    #[test]
+    fn file_names_are_one_path_segment() {
+        assert_eq!(encode("light_v2.c4z"), "light_v2.c4z");
+        assert_eq!(encode("a b/c?.c4i"), "a%20b%2Fc%3F.c4i");
+        assert_eq!(encode("caf\u{e9}~"), "caf%C3%A9%7E");
     }
 
     #[test]

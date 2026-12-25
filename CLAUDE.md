@@ -23,6 +23,13 @@
 - Errors are written for the person reading them: what happened and what to do.
 - One registry per concept: tools are the typed functions in `app/src/actions.rs`, wrapped
   for MCP in `mcp.rs` and for the UI in `commands.rs`. Add a capability there, once.
+- Crates: `crates/c4` (Director session, project model, ops, agents, programming, diffs),
+  `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
+  API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-director`
+  (sidecar relay finder for now; the Director client moves here), `crates/c4-mgmt-package`
+  (driver packages). The c4soap wire protocol is the separate `control4-soap` library, pinned
+  once in `[workspace.dependencies]`. A split-out crate is a standalone library: its own docs,
+  no openComposer app types, and consumers depend on it directly (no re-export from `c4`).
 - Every change to a Director is an `Op` (`crates/c4/src/ops.rs`) with `predict` (applies to a
   model, validates) and `calls` (what Composer would send). Writes go through
   `approvals::propose`; nothing else calls `Director::apply`.
@@ -56,7 +63,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `GetBindingsByDevice`.
 - Unsigned dev builds make macOS ask for keychain access after every rebuild. The headless
   harness keeps the identity in memory (`App::use_identity`) to avoid that.
-- Driver files go through the controller's web API (`crates/c4/src/broker.rs`): a token
+- Driver files go through the controller's web API (`crates/c4-webapi`): a token
   from `POST /api/v1/localjwt` over mutual TLS, then `/api/v1/drivers/files/<name>`.
   Verified on the Virtual Director (its API is loopback-only; the harness reaches it with
   `ssh -L 18443:127.0.0.1:8443 admin@vd.local` and `VIRTUAL_WEB_API=127.0.0.1:18443`).
@@ -145,7 +152,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Desktop reads use the cached copy. `Session::watch` re-reads every 30 s
   while the session was used in the last 5 min and emits `project-changed` when it differs,
   ignoring encrypted values (Director re-encrypts driver passwords on every Upload).
-- Sidecar mode (`crates/c4/src/sidecar.rs`, `actions::detect_sidecar`, `detect_sidecar` tool,
+- Sidecar mode (`crates/c4-director/src/sidecar.rs`, `actions::detect_sidecar`, `detect_sidecar` tool,
   Connect screen): openComposer can run alongside real Composer Pro and reach the owner's own
   controller through Composer's open remote-support session, as another standard client — same
   dealer certificate, same protocol, nothing worked around. While a session is up Composer
@@ -223,7 +230,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   the release itself. Seen from Composer: the agent refused `START_UPDATE` with "component
   operation in progress" until the controller was rebooted. Not yet sent by openComposer. Not
   done: 2026.x, listed only as `+Composer`.
-- Log levels (`crates/c4/src/sysman.rs`, `log_level`): the controller's system manager (sysmand)
+- Log levels (`crates/c4-sysman`, `log_level`): the controller's system manager (sysmand)
   answers one text command per line on TCP 5810, over the same mutual TLS and certificate as
   Director, so Director's pin applies; answers end in `OK` or `ERROR`. `log` lists loggers,
   `log <name> <level>` sets one (levels from its own `log help`). Composer's controller
@@ -232,7 +239,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   changes only its program row, not its syslog row (OS 3.4). Not reachable for a Director
   behind a forwarded port. `log <name> add|remove` and sysmand's other commands (reboot,
   daemons) are deliberately not sent.
-- System page (`app/src/system.rs`, `crates/c4/src/sysinfo.rs`, `sysman::SysmanAction`; tools
+- System page (`app/src/system.rs`, `crates/c4-sysman/src/sysinfo.rs`, `c4_sysman::SysmanAction`; tools
   `controller_system`/`controller_action`/`controller_net_test`; System tab): everything comes from
   sysmand on 5810 with the Director's identity and pin, no SSH. Read on a 3.3.3 EA-1: `help`,
   `status` (`NAME STATE`, enabled/disabled = boot flag, not running), `procpoll` (`<load>`,
@@ -254,7 +261,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
   Not done: moving programming (listed only) and agent references. The planner's ops equal a
   hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.
-- Zigbee (`crates/c4/src/zigbee_status.rs`, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
+- Zigbee (`crates/c4-zigbee` reads the answers, `crates/c4/src/zigbee_status.rs` names devices, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
   every controller running a Zigbee server owns a mesh; `GetZservers` lists their device ids and
   each async read (`GetZigbeeMeshInfo`, `GetZigbeeZaps`, `GetAllZigbeeNodes`,
   `GetZigbeeZserverInfo`) is answered by a broadcast `OnZigbee*Changed` event whose `id` param
