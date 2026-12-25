@@ -21,7 +21,8 @@ pub fn device_command(command: &str, params: &[(&str, &str, &str)]) -> String {
 /// Commands that only read: what may be sent without an approval.
 pub fn is_read_command(command: &str) -> bool {
     let c = command.to_ascii_uppercase();
-    c.starts_with("GET_") || c.starts_with("IS_")
+    // The Timer agent names its list read without the underscore.
+    c.starts_with("GET_") || c.starts_with("IS_") || c == "GETTIMERS"
 }
 
 /// The reason an agent gave for refusing a command, if it did. Agents answer `<success/>`,
@@ -44,6 +45,7 @@ mod tests {
         // (GET_AUDIO_MEDIA) and queries must pass; anything that acts must not.
         assert!(is_read_command("GET_AUDIO_MEDIA"));
         assert!(is_read_command("is_muted"));
+        assert!(is_read_command("GetTimers"));
         assert!(!is_read_command("SELECT_AUDIO_DEVICE"));
         assert!(!is_read_command("SET_VOLUME_LEVEL"));
     }

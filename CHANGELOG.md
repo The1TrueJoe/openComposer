@@ -6,11 +6,17 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
-### Agent
+### Connecting
+- After adopting a CA folder, openComposer connects to the chosen controller without a restart.
+
+### Agent tab
 - Settings > Agent and the agent picker check again for Claude Code and Codex when the window regains focus or you click Refresh, so a CLI installed while openComposer is open is picked up without a restart.
 
 ### Design
 - A device you add from a driver that is only on the controller gets the driver's name instead of its file name.
+
+### Agents
+- Add, change and remove timers in the Timer agent, start, stop, restart, reset, pause and resume them, and use their events and commands in Programming.
 
 ### Keypads
 - Program presses, releases and single, double and triple taps on the Control4 LSZ-3W1, KPZ-3B1 and KPZ-6B1 keypads.
@@ -18,6 +24,7 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ### Lighting
 - Assistants can read and change the button LEDs on Control4's older keypads: on color, off color and Follow Bound Color.
+- Light V2 paddles list Top Single Tap and Bottom Single Tap with their other events, so you can program single taps.
 
 ## 0.3.12 — 2026-12-22
 

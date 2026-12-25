@@ -306,6 +306,12 @@ export const paramType = (d: ParamDef) => (d.prop_type || "STRING").toUpperCase(
  *  at runtime (empty here until Director has them, which falls back to a typed value). */
 export const isListType = (t: string) => t === "LIST" || t === "DYNAMIC_LIST";
 
+/** What a parameter is picked from (a LIST, or ids with names), or null for a typed value. */
+export const paramOptions = (d: ParamDef) => ((isListType(paramType(d)) || d.labels?.length) && d.items.length
+  ? d.items.map((value, i) => ({ value, label: d.labels?.[i] ?? value })) : null);
+/** A picked value as people read it. */
+export const paramLabel = (d: ParamDef | undefined, value: string) => d?.labels?.[d.items.indexOf(value)] ?? value;
+
 /** Why a typed value can't be sent as this parameter, or null when it can. */
 export function paramProblem(d: ParamDef, value: string): string | null {
   const t = paramType(d);
