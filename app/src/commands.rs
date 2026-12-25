@@ -12,7 +12,7 @@ use crate::actions;
 use crate::agent::{self, ConversationInfo, ProviderStatus};
 use crate::approvals::Approval;
 use crate::certs;
-use crate::config::{AccessMode, Config, Provider, SavedDirector};
+use crate::config::{AccessMode, Appearance, Config, Provider, SavedDirector, ThemeMode};
 use crate::mcp;
 use crate::state::{Activity, App, AppError};
 
@@ -574,6 +574,41 @@ pub async fn set_driver_auto_update(app: S<'_>, enabled: bool, every_hours: Opti
     })
     .map(|_| ())
     .map_err(err)
+}
+
+// ---- appearance ----------------------------------------------------------------------------
+
+/// Settings › Appearance. The UI has already shown the change; this keeps it and applies what
+/// only the window can: the text size (webview zoom) and the title bar's light or dark.
+#[tauri::command]
+pub async fn set_appearance(app: S<'_>, window: tauri::WebviewWindow, appearance: Appearance) -> R<()> {
+    let appearance = appearance.normalized();
+    apply_appearance(&window, &appearance);
+    app.update_config(|c| c.appearance = appearance).map(|_| ()).map_err(err)
+}
+
+/// Zoom for the text size, and the window's theme for the mode. "System" leaves the window to the
+/// OS, except on Windows, where the webview is pinned to the OS theme (see `run`).
+pub fn apply_appearance(window: &tauri::WebviewWindow, a: &Appearance) {
+    let _ = window.set_zoom(a.zoom());
+    let _ = match a.mode {
+        ThemeMode::Light => window.set_theme(Some(tauri::Theme::Light)),
+        ThemeMode::Dark => window.set_theme(Some(tauri::Theme::Dark)),
+        ThemeMode::System => {
+            let _ = window.set_theme(None);
+            match window.theme() {
+                Ok(os) if cfg!(target_os = "windows") => window.set_theme(Some(os)),
+                _ => Ok(()),
+            }
+        }
+    };
+}
+
+/// Run in the page before its own scripts, so `index.html` can set the mode before the first
+/// paint. A stale copy after a reload is corrected as soon as the app starts.
+pub fn appearance_init_script(a: &Appearance) -> String {
+    let json = serde_json::to_string(a).unwrap_or_else(|_| "null".into());
+    format!("window.__OC_APPEARANCE__ = {json};")
 }
 
 // ---- self-update (see `updates`) ------------------------------------------------------------

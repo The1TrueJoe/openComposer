@@ -17,6 +17,7 @@ import { agentCatalog, agentDriver, agentView, applyAgentOp, macroProgramming, a
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
+import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
   type MItem, type MProject,
@@ -50,6 +51,8 @@ const config: Config = {
   directors: fresh ? [] : structuredClone(DIRECTORS),
   active_director: fresh ? null : "d-main",
   mcp: { port: 7710, lan: true, token: "3f9a1c0e5d7b42a8c6e1f0b9d2a4c7e8f1a3b5c7d9e0f2a4" },
+  // The real app keeps it in its config; here it lasts as long as this browser's copy.
+  appearance: storedAppearance() ?? structuredClone(DEFAULT_APPEARANCE),
   agent: { provider: "claude", claude_path: null, codex_path: null, model: null },
   updates: { auto_check: true },
   reports: { dealer: "Northline Home Systems", contact: "(303) 555-0142 · service@northline.example", logo: null },
@@ -2428,6 +2431,10 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
         "(this is sample log text from the browser fixture)",
       ].join("\n");
     case "open_logs_dir":
+      return null;
+    case "set_appearance":
+      config.appearance = normalizeAppearance(a.appearance as Parameters<typeof normalizeAppearance>[0]);
+      emit("config", config);
       return null;
     case "takeover_status":
       return takeoverCa

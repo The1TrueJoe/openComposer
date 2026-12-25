@@ -20,10 +20,25 @@ export interface SavedDirector {
   web_api_fingerprint: string | null;
 }
 
+export type ThemeMode = "system" | "light" | "dark";
+
+/** Settings > Appearance (app/src/config.rs `Appearance`), applied by lib/appearance.ts. */
+export interface Appearance {
+  mode: ThemeMode;
+  /** `#rrggbb`; null is the built-in blue. */
+  accent: string | null;
+  density: "comfortable" | "compact";
+  text_size: "small" | "default" | "large";
+  /** `--conn-<kind>` overrides, `#rrggbb`; a kind not listed keeps its default. */
+  connection_colors: Record<string, string>;
+}
+
 export interface Config {
   directors: SavedDirector[];
   active_director: string | null;
   mcp: { port: number; lan: boolean; token: string };
+  /** Absent from configs written before it existed. */
+  appearance?: Appearance;
   agent: { provider: Provider; claude_path: string | null; codex_path: string | null; model: string | null };
   updates: { auto_check: boolean; skipped?: string | null };
   /** Scheduled driver updates (app/src/driver_updates.rs); off by default. */
