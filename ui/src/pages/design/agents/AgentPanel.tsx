@@ -30,9 +30,9 @@ export function AgentPanel({ v, shell, onSelect, reload }: {
     case "timer": return <TimersView agent={v.agent} timers={v.data.timers} shell={shell} reload={reload} />;
     case "macros": return <MacrosView agent={v.agent} macros={v.data.macros} shell={shell} reload={reload} />;
     case "media_sessions": return <MediaSessionsView agent={v.agent} data={v.data} shell={shell} reload={reload} />;
-    case "media_scenes": return <MediaScenesView scenes={v.data.scenes} />;
-    case "access": return <AccessView data={v.data} />;
-    case "identity": return <IdentityView data={v.data} />;
+    case "media_scenes": return <MediaScenesView agent={v.agent} data={v.data} shell={shell} reload={reload} />;
+    case "access": return <AccessView agent={v.agent} data={v.data} shell={shell} reload={reload} />;
+    case "identity": return <IdentityView agent={v.agent} data={v.data} shell={shell} reload={reload} onSelect={onSelect} />;
     case "communication": return <CommunicationView agent={v.agent} data={v.data} shell={shell} reload={reload} />;
     case "screen_saver": return (
       <div className="ag ag-scroll">

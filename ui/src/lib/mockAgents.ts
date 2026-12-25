@@ -4,7 +4,7 @@
  *  crates/c4/src/agent_ops.rs do. Fixture data only. */
 
 import type {
-  AgentCatalogEntry, AgentKind, AgentView, AnnouncementSpec, MemberOptions, SceneSettings, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec, TimerSpec,
+  AgentCatalogEntry, AgentKind, AgentView, AnnouncementSpec, CommServerMode, FeatureMode, MediaSceneRoom, MemberOptions, RingType, SceneSettings, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec, TimerSpec,
   WakeSleepSpec, Weekday,
 } from "../api/types.ts";
 
@@ -119,7 +119,18 @@ const macros: { id: number; name: string }[] = [{ id: 1, name: "Goodnight" }, { 
 const mediaSessions = { upper_volume: 75, min: 10, max: 100 };
 let groupNext = 2, intercomNext = 2;
 const roomGroups: { id: number; name: string; rooms: number[] }[] = [{ id: 1, name: "Downstairs", rooms: [10, 11] }];
-const intercomGroups: { id: number; name: string }[] = [{ id: 1, name: "Kitchen and bedroom" }];
+const INTERCOM_DEVICES = [
+  { id: 901, name: "Kitchen Touchscreen", room: "Kitchen", door_station: false, mobile_user: false },
+  { id: 905, name: "Bedroom Touchscreen", room: "Bedroom", door_station: false, mobile_user: false },
+  { id: 907, name: "Front Door", room: "Front Garage", door_station: true, mobile_user: false },
+];
+const intercomGroups: { id: number; name: string; ring_type: RingType; members: number[] }[] = [{ id: 1, name: "Kitchen and bedroom", ring_type: "RING_ALL", members: [901, 905] }];
+const intercom = { timeout: 40, mode: "disabled" as CommServerMode, options: { gateway_tls: true, gateway_srtp: true, strict_security: false, snapshot_on_doorbell: false } as Record<string, boolean> };
+let mediaSceneNext = 2;
+const mediaScenes: { id: number; name: string; always_active: boolean; discrete_volume: boolean; initial_volume: number; rooms: MediaSceneRoom[] }[] = [
+  { id: 1, name: "Party", always_active: false, discrete_volume: true, initial_volume: 30, rooms: [] }];
+const access = { code_set: true, active: true, hide_digits: true, lock_timeout: 1, modes: { settings: "Locked" } as Record<string, FeatureMode> };
+let buttonMenus: { room: number | null; name: string; buttons: string[]; place: number }[] = [];
 const ACCESS_FEATURES = ["control4_home", "experience_menu", "back_button", "favorites", "room_selector", "all_option", "media_sharing", "session_icon",
   "intercom", "settings", "edit_lighting_scenes", "thermostat_schedule", "thermostat_presets", "lock_screen"];
 const label = (f: string) => f.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -133,7 +144,18 @@ const CATALOG: [AgentKind, string, string][] = [
   ["macros", "Macros", "control4_agent_macros.c4i"], ["media_scenes", "Media Scenes", "control4_agent_audioscenes.c4i"],
   ["media_sessions", "Media Sessions", "control4_agent_media_sessions.c4i"], ["access", "Access", "control4_agent_access.c4i"],
   ["identity", "Identity", "control4_agent_identity.c4i"], ["communication", "Communication", "control4_agent_videointercom.c4i"],
+  ["custom_buttons", "Custom Buttons", "control4_agent_custombuttons.c4w"],
 ];
+
+/** The Custom Buttons agent's menus, as `custom_buttons` reads them. */
+export const customButtonMenus = (agent: number, ref: (id: number) => NamedRef) => buttonMenus.map((m) => ({
+  ...m, buttons: [...m.buttons], room_name: m.room == null ? null : ref(m.room).name,
+  events: m.buttons.map((name, i) => ({ name, i })).filter((b) => b.name.trim()).map(({ name, i }) => {
+    const id = (m.room ?? 0) * 1000 + m.place * 100 + (i + 1) * 2;
+    return { id, name, slot: `button${i + 1}`, press_event: id, release_event: id + 1 };
+  }),
+  agent,
+}));
 export const agentDriver = (kind: AgentKind) => CATALOG.find(([k]) => k === kind)?.[2] ?? "";
 export const agentCatalog = (has: (driver: string) => number | null): { agents: AgentCatalogEntry[] } =>
   ({ agents: CATALOG.map(([kind, title, driver]) => ({ kind, title, driver, id: has(driver) })) });
@@ -266,25 +288,37 @@ export function agentView(id: number, driver: string | null, name: string, ctx: 
   }
   if (d.includes("media_sessions")) {
     return { id, view: "media_sessions", title: "Media Sessions", agent, data: { ...mediaSessions,
-      groups: roomGroups.map((g) => ({ id: g.id, name: g.name, rooms: g.rooms.map((r) => ctx.ref(r)) })), rooms: [10, 11, 12, 13].map((r) => ctx.ref(r)) } };
+      groups: roomGroups.map((g) => ({ id: g.id, name: g.name, rooms: g.rooms.map((r) => ctx.ref(r)) })),
+      rooms: [10, 11, 12, 13].map((r) => ({ ...ctx.ref(r), eligible: r !== 13, audio: r !== 13 ? true : null, video: r !== 13 ? true : null })), eligible_known: true } };
   }
   if (d.includes("videointercom")) {
-    return { id, view: "communication", title: "Communication", agent, data: { groups: intercomGroups.map((g) => ({ ...g })),
-      devices: { name: "devices", children: [{ name: "device", children: [{ name: "name", text: "Kitchen Touchscreen" }, { name: "sip_password", text: "••••" }] }] },
-      live_groups: null, timeout: { name: "popup_timeout", text: "30" }, stored: null } };
+    const dev = (d: (typeof INTERCOM_DEVICES)[number]) => ({ ...d, user: "" });
+    return { id, view: "communication", title: "Communication", agent, data: {
+      endpoints: INTERCOM_DEVICES.map((d) => ({ id: d.id, name: d.name, door_station: d.door_station, has_camera: true, has_dnd: !d.door_station, dnd: "off",
+        has_monitor_mode: !d.door_station, monitor_mode: "off", auto_answer: "off", exclude_from_nav: false, state: 0 })),
+      groups: intercomGroups.map((g) => ({ id: g.id, name: g.name, ring_type: g.ring_type, members: g.members.map((m) => dev(INTERCOM_DEVICES.find((d) => d.id === m)!)) })),
+      devices: INTERCOM_DEVICES.map((d) => ({ ...dev(d), can_join: !d.door_station, item: null })),
+      exdevices: [], timeout: intercom.timeout, timeout_range: [10, 120],
+      comm_server: { mode: intercom.mode, mode_text: intercom.mode, address: "", controllers: [], events: [], can_be_server: false },
+      proxy_server: { device_name: "NA", device: 0, proxy: 0, proxy_type: 1 }, gateway_status: "OFFLINE", sip_proxy_ip: "192.168.1.107",
+      options: { ...intercom.options },
+    } };
   }
   if (d.includes("audioscenes")) {
-    return { id, view: "media_scenes", title: "Media Scenes", agent, data: { scenes: [
-      { id: 1, name: "Party", always_active: false, discrete_volume: true, initial_volume: 30, room_count: 0, rooms: null }] } };
+    return { id, view: "media_scenes", title: "Media Scenes", agent, data: {
+      scenes: mediaScenes.map((m) => ({ ...m, room_count: m.rooms.length, rooms: m.rooms.map((r) => ({ settings: { ...r }, room: ctx.ref(r.room) })) })),
+      all_rooms: [10, 11, 12, 13].map((r) => ctx.ref(r)) } };
   }
   if (d.includes("agent_access")) {
-    return { id, view: "access", title: "Access", agent, data: { code_set: true, active: true, hide_digits: true, lock_timeout: 1,
-      features: ACCESS_FEATURES.map((f) => ({ feature: f, label: label(f), locked: f === "settings" })) } };
+    return { id, view: "access", title: "Access", agent, data: { code_set: access.code_set, active: access.active, hide_digits: access.hide_digits, lock_timeout: access.lock_timeout,
+      features: ACCESS_FEATURES.map((f) => { const mode = access.modes[f] ?? "Unlocked"; return { feature: f, label: label(f), mode, locked: mode !== "Unlocked", hideable: !["control4_home", "experience_menu", "back_button"].includes(f) }; }) } };
   }
   if (d.includes("agent_identity")) {
     return { id, view: "identity", title: "Identity", agent, data: {
-      users: { name: "users", children: [{ name: "user", children: [{ name: "username", text: "primary" }, { name: "pin", text: "••••" }] }] },
-      preferences: { name: "user_preferences" }, stored: null } };
+      users: [{ username: "primaryuser", display_name: "Main user", kind: 1 }], stored: null,
+      screens: [{ id: 901, name: "Kitchen Touchscreen", room: "Kitchen", default_user: null, touchscreen: true }], primary_user: "primaryuser",
+      return_home: [0, 60, 120, 180, 300, 600, 900, 1200, 1500, 1800], screensaver_start: [15, 30, 45, 60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600],
+      screensaver_modes: ["none", "blank", "dateandtime", "media", "photos", "custom"] } };
   }
   return { id, view: null };
 }
@@ -297,13 +331,15 @@ type OtherAgentOp = Extract<Op, { op:
   | "add_email_template" | "modify_email_template" | "remove_email_template"
   | "add_timer" | "modify_timer" | "remove_timer"
   | "set_scene_settings" | "set_scene_member_options" | "add_macro" | "remove_macro" | "set_media_session_volume"
-  | "add_room_group" | "modify_room_group" | "remove_room_group" | "add_intercom_group" | "remove_intercom_group" }>;
+  | "add_room_group" | "modify_room_group" | "remove_room_group" | "add_intercom_group" | "remove_intercom_group"
+  | "rename_intercom_group" | "set_intercom_group_members" | "set_intercom_ring_type" | "set_intercom_timeout" | "intercom_setting" | "add_media_scene" | "modify_media_scene" | "remove_media_scene" | "set_media_scene_options" | "set_access" | "identity_user" | "add_button_menu" | "modify_button_menu" | "remove_button_menu" }>;
 
 const OTHER = new Set<string>(["add_lighting_scene", "rename_lighting_scene", "remove_lighting_scene", "set_scene_light", "remove_scene_light",
   "add_announcement", "modify_announcement", "remove_announcement", "add_wake_sleep_room", "modify_wake_sleep_room", "remove_wake_sleep_room",
   "add_push_notification", "modify_push_notification", "remove_push_notification", "add_email_template", "modify_email_template", "remove_email_template",
   "add_timer", "modify_timer", "remove_timer", "set_scene_settings", "set_scene_member_options", "add_macro", "remove_macro", "set_media_session_volume",
-  "add_room_group", "modify_room_group", "remove_room_group", "add_intercom_group", "remove_intercom_group"]);
+  "add_room_group", "modify_room_group", "remove_room_group", "add_intercom_group", "remove_intercom_group",
+  "rename_intercom_group", "set_intercom_group_members", "set_intercom_ring_type", "set_intercom_timeout", "intercom_setting", "add_media_scene", "modify_media_scene", "remove_media_scene", "set_media_scene_options", "set_access", "identity_user", "add_button_menu", "modify_button_menu", "remove_button_menu"]);
 export const isOtherAgentOp = (op: Op): op is OtherAgentOp => OTHER.has(op.op);
 
 const sceneOf = (id: number) => {
@@ -354,6 +390,20 @@ export function describeAgentOp(op: OtherAgentOp, ctx: Ctx): string {
     case "remove_room_group": return `Remove room group “${byId(roomGroups, op.id, "room group").name}”`;
     case "add_intercom_group": return `Add intercom group “${op.name.trim()}”`;
     case "remove_intercom_group": return `Remove intercom group “${byId(intercomGroups, op.id, "intercom group").name}”`;
+    case "rename_intercom_group": return `Rename intercom group “${byId(intercomGroups, op.id, "intercom group").name}” to “${op.name.trim()}”`;
+    case "set_intercom_group_members": return `Set the devices of intercom group “${op.group}”: ${op.devices.map((d) => INTERCOM_DEVICES.find((x) => x.id === d)?.name ?? `#${d}`).join(", ") || "none"}`;
+    case "set_intercom_ring_type": return `Ring intercom group “${op.group}” ${op.ring_type === "HUNT" ? "one device after another" : "on every device at once"}`;
+    case "set_intercom_timeout": return `Ring intercom calls for ${op.seconds} s before they stop`;
+    case "intercom_setting": return `Change the Communication agent's ${op.change.setting.replace(/_/g, " ")} (untested)`;
+    case "add_media_scene": return `Add media scene “${op.name.trim()}”`;
+    case "modify_media_scene": return `Set media scene “${op.scene.name.trim()}”: ${op.scene.rooms.map((r) => n(r.room)).join(", ") || "no rooms"}`;
+    case "remove_media_scene": return `Remove media scene “${byId(mediaScenes, op.id, "media scene").name}”`;
+    case "set_media_scene_options": return `Set media scene “${byId(mediaScenes, op.id, "media scene").name}” options`;
+    case "set_access": return `Change the access ${op.change.setting.replace(/_/g, " ")}${op.change.setting === "feature" ? ` of ${label(op.change.feature)} to ${op.change.mode}` : ""}`;
+    case "identity_user": return `${op.change.action.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())} for “${op.change.username}” (untested)`;
+    case "add_button_menu": return `Add Custom Buttons menu “${op.menu.name.trim()}”`;
+    case "modify_button_menu": return `Change Custom Buttons menu “${op.name.trim()}”`;
+    case "remove_button_menu": return `Remove Custom Buttons menu “${op.name.trim()}”`;
   }
 }
 
@@ -452,6 +502,35 @@ export function predictAgentOp(op: OtherAgentOp, ctx: Ctx): Change[] {
       uniqueName(intercomGroups.map((g) => g.name), op.name, "an intercom group");
       return [added("intercom group", intercomNext, op.name.trim())];
     case "remove_intercom_group": { const g = byId(intercomGroups, op.id, "intercom group"); return [removed("intercom group", g.id, g.name)]; }
+    case "rename_intercom_group": {
+      const g = byId(intercomGroups, op.id, "intercom group");
+      uniqueName(intercomGroups.filter((x) => x.id !== g.id).map((x) => x.name), op.name, "an intercom group");
+      return [changed("intercom group", g.id, op.name.trim(), "name", g.name, op.name.trim())];
+    }
+    case "set_intercom_group_members": case "set_intercom_ring_type": {
+      const g = intercomGroups.find((x) => x.name.toLowerCase() === op.group.trim().toLowerCase());
+      if (!g) throw `there is no intercom group named “${op.group}”`;
+      return op.op === "set_intercom_ring_type" ? [changed("intercom group", g.id, g.name, "ring type", g.ring_type, op.ring_type)]
+        : [changed("intercom group", g.id, g.name, "devices", String(g.members.length), String(op.devices.length))];
+    }
+    case "set_intercom_timeout":
+      if (op.seconds < 10 || op.seconds > 120) throw "the answer timeout is 10 to 120 s";
+      return [changed("communication", 0, "Communication", "timeout", `${intercom.timeout} s`, `${op.seconds} s`)];
+    case "intercom_setting": return [changed("communication", 0, "Communication", op.change.setting.replace(/_/g, " "), "", "changed")];
+    case "add_media_scene": uniqueName(mediaScenes.map((m) => m.name), op.name, "a media scene"); return [added("media scene", mediaSceneNext, op.name.trim())];
+    case "modify_media_scene": { const m = byId(mediaScenes, op.id, "media scene"); return [changed("media scene", m.id, op.scene.name.trim(), "rooms", String(m.rooms.length), String(op.scene.rooms.length))]; }
+    case "remove_media_scene": { const m = byId(mediaScenes, op.id, "media scene"); return [removed("media scene", m.id, m.name)]; }
+    case "set_media_scene_options": { const m = byId(mediaScenes, op.id, "media scene"); return [changed("media scene", m.id, m.name, "volume", `${m.initial_volume}%`, `${op.options.initial_volume}%`)]; }
+    case "set_access": return [changed("access", 0, "Access", op.change.setting.replace(/_/g, " "), "", op.change.setting === "code" ? "(hidden)" : "changed")];
+    case "identity_user": return [changed("identity", 0, op.change.username, op.change.action.replace(/_/g, " "), "", "done")];
+    case "add_button_menu":
+      if (buttonMenus.some((m) => m.room === op.menu.room && m.name.toLowerCase() === op.menu.name.trim().toLowerCase())) throw `there is already a Custom Buttons menu “${op.menu.name.trim()}” there`;
+      return [added("custom buttons menu", 0, op.menu.name.trim())];
+    case "modify_button_menu": case "remove_button_menu": {
+      const m = buttonMenus.find((x) => x.room === op.room && x.name.toLowerCase() === op.name.trim().toLowerCase());
+      if (!m) throw `there is no Custom Buttons menu “${op.name}” there`;
+      return op.op === "remove_button_menu" ? [removed("custom buttons menu", m.place, m.name)] : [changed("custom buttons menu", m.place, op.menu.name.trim(), "buttons", m.buttons.join(", "), op.menu.buttons.join(", "))];
+    }
   }
 }
 
@@ -498,6 +577,43 @@ export function applyAgentOp(op: OtherAgentOp, ctx: Ctx): void {
     case "remove_room_group": drop(roomGroups, op.id); return;
     case "add_intercom_group": intercomGroups.push({ id: intercomNext++, name: op.name.trim() }); return;
     case "remove_intercom_group": drop(intercomGroups, op.id); return;
+    case "rename_intercom_group": byId(intercomGroups, op.id, "intercom group").name = op.name.trim(); return;
+    case "set_intercom_group_members": case "set_intercom_ring_type": {
+      const g = intercomGroups.find((x) => x.name.toLowerCase() === op.group.trim().toLowerCase());
+      if (g && op.op === "set_intercom_group_members") g.members = [...op.devices];
+      if (g && op.op === "set_intercom_ring_type") g.ring_type = op.ring_type;
+      return;
+    }
+    case "set_intercom_timeout": intercom.timeout = op.seconds; return;
+    case "intercom_setting":
+      if (op.change.setting === "comm_server_mode") intercom.mode = op.change.mode;
+      if (op.change.setting === "option") intercom.options[op.change.option] = op.change.on;
+      return;
+    case "add_media_scene": mediaScenes.push({ id: mediaSceneNext++, name: op.name.trim(), always_active: false, discrete_volume: false, initial_volume: 0, rooms: [] }); return;
+    case "modify_media_scene": Object.assign(byId(mediaScenes, op.id, "media scene"), { name: op.scene.name.trim(), rooms: op.scene.rooms.map((r) => ({ ...r })) }); return;
+    case "remove_media_scene": drop(mediaScenes, op.id); return;
+    case "set_media_scene_options": Object.assign(byId(mediaScenes, op.id, "media scene"), op.options); return;
+    case "set_access": {
+      const c = op.change;
+      if (c.setting === "active") access.active = c.on;
+      else if (c.setting === "hide_digits") access.hide_digits = c.on;
+      else if (c.setting === "code") access.code_set = true;
+      else if (c.setting === "lock_timeout") access.lock_timeout = c.value;
+      else access.modes[c.feature] = c.mode;
+      return;
+    }
+    case "identity_user": return;
+    case "add_button_menu": {
+      const used = buttonMenus.filter((m) => m.room == null || m.room === op.menu.room || op.menu.room == null).map((m) => m.place);
+      buttonMenus.push({ ...op.menu, name: op.menu.name.trim(), buttons: [...op.menu.buttons], place: [1, 2, 3, 4].find((p) => !used.includes(p)) ?? 4 });
+      return;
+    }
+    case "modify_button_menu": {
+      const m = buttonMenus.find((x) => x.room === op.room && x.name.toLowerCase() === op.name.trim().toLowerCase());
+      if (m) Object.assign(m, { name: op.menu.name.trim(), buttons: [...op.menu.buttons] });
+      return;
+    }
+    case "remove_button_menu": buttonMenus = buttonMenus.filter((x) => !(x.room === op.room && x.name.toLowerCase() === op.name.trim().toLowerCase())); return;
   }
 }
 
