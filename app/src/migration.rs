@@ -464,7 +464,7 @@ pub async fn apply_migration(app: &Arc<App>, a: MigrationArgs, source: &str) -> 
     };
 
     // Past the backup, an error marks the running step failed rather than losing the undo.
-    if let Err(e) = steps(app, &a, &g, &plan, &target, &mut run, source).await {
+    if let Err(e) = run_steps(app, &a, &g, &plan, &target, &mut run, source).await {
         let at = run.outcome.steps.iter().find(|s| s.status == "running").or_else(|| run.outcome.steps.iter().find(|s| s.status == "pending")).map(|s| s.kind);
         match at {
             Some(k) => run.stop(k, e.to_string()),
@@ -477,7 +477,7 @@ pub async fn apply_migration(app: &Arc<App>, a: MigrationArgs, source: &str) -> 
 }
 
 /// The move's steps, in order; a step that doesn't apply stops the run and returns `Ok`.
-async fn steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan, target: &str, run: &mut Run<'_>, source: &str) -> AppResult<()> {
+async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan, target: &str, run: &mut Run<'_>, source: &str) -> AppResult<()> {
     // 1. A full backup of the target, whatever is on it: "Undo the move" loads it.
     run.set(StepKind::Backup, "running", "");
     match actions::backup_now(app, DirectorArg { director: Some(target.to_string()) }).await {
