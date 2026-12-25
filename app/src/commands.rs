@@ -638,6 +638,30 @@ pub async fn save_bug_report(handle: tauri::AppHandle, text: String) -> R<Option
     Ok(Some(path.display().to_string()))
 }
 
+/// Write the certificate and key as `client.pem` and `client.key` into a folder the person
+/// picks, for the container server. The key file is owner-only.
+#[tauri::command]
+pub async fn export_identity(app: S<'_>, handle: tauri::AppHandle) -> R<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let id = app.identity.read().unwrap().clone().ok_or_else(|| err("no certificate yet: import one or take over a controller first"))?;
+    let picked = tokio::task::spawn_blocking(move || handle.dialog().file().set_title("Folder for client.pem and client.key").blocking_pick_folder())
+        .await
+        .map_err(err)?;
+    let Some(dir) = picked else { return Ok(None) };
+    let dir = dir.into_path().map_err(err)?;
+    let (cert, key) = (dir.join("client.pem"), dir.join("client.key"));
+    if cert.exists() || key.exists() {
+        return Err(err(format!("{} already has a client.pem or client.key; pick an empty folder", dir.display())));
+    }
+    let tmp = key.with_extension("tmp");
+    std::fs::write(&tmp, &id.key_pem).map_err(err)?;
+    crate::config::restrict(&tmp);
+    std::fs::rename(&tmp, &key).map_err(err)?;
+    std::fs::write(&cert, &id.cert_pem).map_err(err)?;
+    tracing::info!("certificate exported to {}", dir.display());
+    Ok(Some(dir.display().to_string()))
+}
+
 /// The tail of the diagnostic log (the newest rolling files), for the UI's "copy logs" so a
 /// tester can hand back what happened on a packaged build. Account passwords never reach the
 /// log — the takeover path keeps them out.

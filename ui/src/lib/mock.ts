@@ -1971,6 +1971,8 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     }
     case "save_bug_report":
       return "/Users/you/Downloads/openComposer-diagnostics.txt";
+    case "export_identity":
+      return "/Users/you/opencomposer-server/secrets";
     case "controller_log_start":
       return logStart(String(a.file), (e) => emit("controller-log", e));
     case "controller_log_stop":

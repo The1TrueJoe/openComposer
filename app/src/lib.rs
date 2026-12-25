@@ -157,6 +157,7 @@ pub fn run() {
             commands::open_logs_dir,
             commands::bug_report,
             commands::save_bug_report,
+            commands::export_identity,
         ])
         .build(tauri::generate_context!())
         .expect("error while building openComposer")

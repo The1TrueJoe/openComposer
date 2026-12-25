@@ -214,6 +214,7 @@ export const api = {
   bugReport: (includeLog: boolean) => call<BugReport>("bug_report", { includeLog }),
   /** Save a bug report where the person picks; the path, or null if they cancelled. */
   saveBugReport: (text: string) => call<string | null>("save_bug_report", { text }),
+  exportIdentity: () => call<string | null>("export_identity"),
 
   /** Tell the backend what the window shows (for the agent's `ui_context`). */
   setUiContext: (context: UiContext) => call<void>("set_ui_context", { context }),

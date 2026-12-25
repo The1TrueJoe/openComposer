@@ -3,6 +3,7 @@ name = "opencomposer"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
+default-run = "opencomposer"
 
 [features]
 default = ["desktop"]

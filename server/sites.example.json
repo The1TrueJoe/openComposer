@@ -1,0 +1,16 @@
+{
+  "sites": [
+    {
+      "id": "smith",
+      "name": "Smith residence",
+      "host": "10.20.0.11",
+      "mode": "bypass"
+    },
+    {
+      "id": "lake-cabin",
+      "name": "Lake cabin",
+      "host": "cabin-core3.vpn.example",
+      "mode": "read_only"
+    }
+  ]
+}

@@ -6,6 +6,11 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Automation
+- openComposer runs as a server too: a container image (`ghcr.io/the1truejoe/opencomposer-server`, amd64 and arm64) with the MCP server and no window, set up from a sites file and environment variables, for agents and ticketing systems to drive. The setup guide is on the website.
+- A new Bypass access mode applies every change without an approval, including undo, driver swaps and scene imports, for unattended automation. Every tool call and change is logged.
+- Settings > Automation server exports the certificate and key for the server.
+
 ### Help
 - Report a bug from the bug button in the top bar or Settings > Help: openComposer gathers its version, your system, the controllers' OS versions, recent activity and its log, takes out names, addresses, hardware ids, emails, keys and passwords, and lets you read it, save it and open a GitHub issue with the details filled in.
 
