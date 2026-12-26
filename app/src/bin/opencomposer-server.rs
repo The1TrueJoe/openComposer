@@ -29,7 +29,6 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use opencomposer_core::config::{self, AccessMode, SavedDirector};
-use opencomposer::mcp;
 use opencomposer_core::{certs, state};
 use serde::Deserialize;
 
@@ -260,7 +259,7 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     tokio::spawn(opencomposer_core::driver_updates::run(app.clone(), true));
-    mcp::restart(app.clone()).await;
+    opencomposer_mcp::restart(app.clone()).await;
     let st = opencomposer_core::mcp_status::status();
     if !st.listening || st.port != port || st.lan != lan {
         bail!(

@@ -13,7 +13,6 @@ use opencomposer_core::agent::{self, ConversationInfo, ProviderStatus};
 use opencomposer_core::approvals::Approval;
 use opencomposer_core::certs;
 use opencomposer_core::config::{AccessMode, Appearance, Config, Provider, SavedDirector, ThemeMode};
-use crate::mcp;
 use opencomposer_core::state::{Activity, App, AppError};
 
 type S<'a> = State<'a, Arc<App>>;
@@ -418,7 +417,7 @@ pub async fn update_mcp(app: S<'_>, port: Option<u16>, lan: Option<bool>, new_to
         }
     })
     .map_err(err)?;
-    mcp::restart(app.inner().clone()).await;
+    opencomposer_mcp::restart(app.inner().clone()).await;
     Ok(opencomposer_core::mcp_status::status())
 }
 
@@ -481,13 +480,13 @@ pub async fn agent_delete(app: S<'_>, id: String) -> R<()> {
 
 /// MCP clients waiting for sign-in approval.
 #[tauri::command]
-pub async fn mcp_auth_pending() -> R<Vec<crate::oauth::AuthRequest>> {
-    Ok(crate::oauth::pending())
+pub async fn mcp_auth_pending() -> R<Vec<opencomposer_mcp::oauth::AuthRequest>> {
+    Ok(opencomposer_mcp::oauth::pending())
 }
 
 #[tauri::command]
 pub async fn mcp_auth_decide(app: S<'_>, id: String, approve: bool) -> R<bool> {
-    let ok = crate::oauth::decide(&id, approve);
+    let ok = opencomposer_mcp::oauth::decide(&id, approve);
     app.emit("mcp-auth-decided", json!({ "id": id, "approve": approve }));
     Ok(ok)
 }

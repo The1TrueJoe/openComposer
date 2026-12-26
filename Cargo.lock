@@ -3781,21 +3781,17 @@ name = "opencomposer"
 version = "0.3.13"
 dependencies = [
  "anyhow",
- "axum",
  "base64 0.23.1",
  "c4-director",
  "c4-relay",
  "c4-takeover",
  "chrono",
- "hex",
  "opencomposer-core",
+ "opencomposer-mcp",
  "reqwest",
- "rmcp",
- "schemars 1.2.3",
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3858,6 +3854,27 @@ dependencies = [
  "uuid",
  "windows-sys 0.61.2",
  "zip",
+]
+
+[[package]]
+name = "opencomposer-mcp"
+version = "0.3.13"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "hex",
+ "opencomposer-core",
+ "rmcp",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

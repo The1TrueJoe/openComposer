@@ -3,6 +3,9 @@
 //! `/mcp` is for external clients (Claude Code, Codex, anything MCP); `/agent/mcp`
 //! is the same tool set for the in-app agent, so approval cards can say who asked.
 //! Stateless JSON responses (as in junohouse/core) keep it simple for every client.
+//! Sign-in through the browser for clients without a token is [`oauth`].
+
+pub mod oauth;
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};

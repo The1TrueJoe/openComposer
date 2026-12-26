@@ -1,7 +1,7 @@
 //! Run openComposer's MCP server without a window, for end-to-end tests.
 //!
 //!   OPENCOMPOSER_DATA=/tmp/oc C4_CERT=client.pem C4_KEY=client.key \
-//!     cargo run -p opencomposer --example headless -- <writable-host> [<read-only-host>]
+//!     cargo run -p opencomposer-mcp --example headless -- <writable-host> [<read-only-host>]
 //!
 //! Writes to the first host are approved automatically (point it at a Virtual
 //! Director, or a controller you own and may change); the second host is added
@@ -14,7 +14,6 @@
 use std::time::Duration;
 
 use opencomposer_core::config::{AccessMode, SavedDirector};
-use opencomposer::mcp;
 use opencomposer_core::{certs, config, state};
 
 #[tokio::main]
@@ -59,7 +58,7 @@ async fn main() -> anyhow::Result<()> {
         // auto-approves writes.
         c.mcp.lan = false;
     })?;
-    mcp::restart(app.clone()).await;
+    opencomposer_mcp::restart(app.clone()).await;
     let cfg = app.config();
     // The listening port, which is a free loopback one when the configured port is taken
     // (e.g. by the installed app): `url` names the configured one.
@@ -81,9 +80,9 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
             // Stand-in for the person clicking Allow on an MCP sign-in.
-            for r in opencomposer::oauth::pending() {
+            for r in opencomposer_mcp::oauth::pending() {
                 println!("auto-approving sign-in for {}", r.client_name);
-                opencomposer::oauth::decide(&r.id, true);
+                opencomposer_mcp::oauth::decide(&r.id, true);
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
