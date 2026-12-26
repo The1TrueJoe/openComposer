@@ -521,16 +521,17 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
     let mut ops = g.uploads.clone();
     ops.push(Op::ClearProject);
     ops.push(Op::LoadProject { label: format!("“{}” from {}", g.source.project.name, g.source.label), xml: g.source.xml.clone() });
-    let steps: Vec<&str> = plan.steps.iter().skip(1).map(|s| s.title.as_str()).collect();
+    let room = plan.controller.as_ref().map(|c| g.source.project.name_of(c.room)).unwrap_or_default();
+    let after: Vec<String> = migrate::follow_ups(plan, &room).into_iter().map(|l| format!("• {l}")).collect();
     let reason = format!(
-        "Move “{}” from {} to {}. This approval covers the whole move: {}. {} was backed up first ({}).{}",
+        "Move “{}” from {} to {}. {} was backed up first ({}).{}\nThis card covers the whole move: the changes below, then these steps, which run after it without cards of their own:\n{}",
         g.source.project.name,
         g.source.label,
         plan.target.name,
-        steps.join("; "),
         plan.target.name,
         run.outcome.target_backup.clone().unwrap_or_default(),
-        a.reason.as_deref().map(|r| format!(" {r}")).unwrap_or_default()
+        a.reason.as_deref().map(|r| format!(" {r}")).unwrap_or_default(),
+        after.join("\n")
     );
     let load_kind = if run.has(StepKind::Upload) { StepKind::Upload } else { StepKind::Load };
     run.set(load_kind, "running", "");
@@ -539,6 +540,8 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
         run.stop(load_kind, why);
         return Ok(());
     }
+    // Every later step names this card: it listed them, and they run only because it was approved.
+    let parent = r.id.clone();
     if run.has(StepKind::Upload) {
         run.set(StepKind::Upload, "done", format!("{} file{}", g.uploads.len(), if g.uploads.len() == 1 { "" } else { "s" }));
     }
@@ -554,7 +557,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
     if let Some(c) = &plan.controller {
         run.set(StepKind::AddController, "running", "");
         let add = Op::AddDevice { room: c.room, name: c.to_name.clone(), driver: c.to_driver.clone() };
-        let r = approvals::propose_preapproved(app, Some(target), vec![add], Some(format!("Project move: add the {} controller device", c.to_model)), source).await?;
+        let r = approvals::propose_preapproved(app, Some(target), &parent, vec![add], Some(format!("Project move: add the {} controller device", c.to_model)), source).await?;
         if let Some(why) = not_applied(&r) {
             run.stop(StepKind::AddController, why);
             return Ok(());
@@ -572,7 +575,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
             Ok((ops, sp)) => {
                 let ops = onto_owners(ops, &snap.project, &cat);
                 let left = c4::swap::left_behind(&sp).count();
-                let r = approvals::propose_preapproved(app, Some(target), ops, Some(format!("Project move: move the wiring and identity onto the {}", c.to_model)), source).await?;
+                let r = approvals::propose_preapproved(app, Some(target), &parent, ops, Some(format!("Project move: move the wiring and identity onto the {}", c.to_model)), source).await?;
                 if let Some(why) = not_applied(&r) {
                     run.stop(StepKind::Rewire, why);
                     return Ok(());
@@ -591,7 +594,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
         run.set(StepKind::Identity, "running", "");
         let ops = migrate::identity_ops(&loaded.project, old, old, None, &plan.target);
         if !ops.is_empty() {
-            let r = approvals::propose_preapproved(app, Some(target), ops, Some("Project move: identify the new controller".into()), source).await?;
+            let r = approvals::propose_preapproved(app, Some(target), &parent, ops, Some("Project move: identify the new controller".into()), source).await?;
             if let Some(why) = not_applied(&r) {
                 run.stop(StepKind::Identity, why);
                 return Ok(());
@@ -603,7 +606,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
     // 4. Settings that held the old controller's address.
     if run.has(StepKind::Addresses) {
         run.set(StepKind::Addresses, "running", "");
-        let r = approvals::propose_preapproved(app, Some(target), migrate::address_ops(plan), Some("Project move: point settings at the new controller".into()), source).await?;
+        let r = approvals::propose_preapproved(app, Some(target), &parent, migrate::address_ops(plan), Some("Project move: point settings at the new controller".into()), source).await?;
         if let Some(why) = not_applied(&r) {
             run.stop(StepKind::Addresses, why);
             return Ok(());
@@ -628,7 +631,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
         }
         let n = ops.len();
         if !ops.is_empty() {
-            let r = approvals::propose_preapproved(app, Some(target), ops, Some("Project move: copy the channel lists".into()), source).await?;
+            let r = approvals::propose_preapproved(app, Some(target), &parent, ops, Some("Project move: copy the channel lists".into()), source).await?;
             if let Some(why) = not_applied(&r) {
                 run.stop(StepKind::Channels, why);
                 return Ok(());
@@ -639,7 +642,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
 
     // 6. Navigators load the new project. Not fatal: it can be done again from Navigators.
     run.set(StepKind::Refresh, "running", "");
-    let r = approvals::propose_preapproved(app, Some(target), vec![Op::RefreshNavigators], Some("Project move: refresh every navigator".into()), source).await?;
+    let r = approvals::propose_preapproved(app, Some(target), &parent, vec![Op::RefreshNavigators], Some("Project move: refresh every navigator".into()), source).await?;
     match not_applied(&r) {
         None => run.set(StepKind::Refresh, "done", ""),
         Some(why) => run.set(StepKind::Refresh, "failed", format!("{why}; refresh them from Navigators")),

@@ -14,6 +14,7 @@ import { DeviceControl } from "./DeviceControl";
 import { Inspector, type ItemActions } from "./Inspector";
 import { ItemsPane } from "./ItemsPane";
 import { ProjectTree } from "./ProjectTree";
+import { RemoteControl, RemoteIcon } from "./RemoteControl";
 import { SwapWizard } from "./SwapWizard";
 
 /** Composer's System Design: the project tree, the selected item, and adding devices — plus
@@ -27,6 +28,8 @@ export function DesignPage({ shell }: { shell: Shell }) {
   const [findDriver, setFindDriver] = useState(0);
   // The device whose control panel is open.
   const [control, setControl] = useState<number | null>(null);
+  // The room whose virtual remote is open.
+  const [remote, setRemote] = useState<number | null>(null);
   // The device the swap wizard is replacing.
   const [swap, setSwap] = useState<number | null>(null);
   const menu = useContextMenu<TreeNode>();
@@ -90,6 +93,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
       setFindDriver((n) => n + 1);
     },
     control: (id) => setControl(id),
+    remote: (id) => setRemote(id),
   }), [ask, confirm, choose, idx, shell, setSel]);
 
   // Control4's built-in agents the project doesn't have yet; one of each.
@@ -128,7 +132,9 @@ export function DesignPage({ shell }: { shell: Shell }) {
     const w = shell.writable;
     const items: MenuItem[] = [];
     if (n.kind === "device" || n.kind === "proxy" || n.kind === "room") {
-      items.push({ label: n.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => setControl(n.id) }, { divider: true });
+      items.push({ label: n.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => setControl(n.id) });
+      if (n.kind === "room") items.push({ label: "Remote…", icon: <RemoteIcon size={14} strokeWidth={1.8} />, onSelect: () => setRemote(n.id) });
+      items.push({ divider: true });
     }
     if (n.kind === "project") items.push({ label: "Add agent…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => void addAgent() }, { divider: true });
     if (n.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(n.id) });
@@ -186,6 +192,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
       </Panes>
       {menu.open && <ContextMenu x={menu.open.x} y={menu.open.y} items={menuItems(menu.open.target)} onClose={menu.close} />}
       <DeviceControl id={control} shell={shell} onClose={() => setControl(null)} />
+      <RemoteControl room={remote} shell={shell} onClose={() => setRemote(null)} />
       {swap != null && (() => {
         const roomNode = chain(idx, swap).reverse().find((x) => x.kind === "room");
         const siblings = roomNode ? (idx.get(roomNode.id)?.node.children ?? []).filter((c) => c.kind === "device" && c.id !== swap).map((c) => ({ id: c.id, name: c.name })) : [];

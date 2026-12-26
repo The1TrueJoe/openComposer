@@ -25,7 +25,29 @@ const SHOTS = [
   { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
   // The design shot again with another accent, then back to the built-in blue.
   { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
+  { name: "remote", go: (p) => remote(p, "SR-260", true) },
+  // The other remotes, light only: the SR-250's text screen and the Halo's and Neeo's navigator.
+  { name: "remote-sr250", go: (p) => remote(p, "SR-250", true), only: "light" },
+  { name: "remote-halo", go: (p) => remote(p, "Halo"), only: "light" },
+  { name: "remote-neeo", go: (p) => remote(p, "Neeo Remote"), only: "light" },
 ];
+
+/** A remote for the living room; on an SR remote, Watch pressed so its screen lists the sources. */
+async function remote(p, model, watch = false) {
+  await tab(p, "Design");
+  await p.getByRole("treeitem", { name: /Living Room/ }).first().click();
+  await p.locator(".insp-acts button", { hasText: /^Remote$/ }).first().click();
+  await p.locator(".rm-body").first().waitFor({ timeout: 20_000 });
+  await p.getByRole("tab", { name: new RegExp(`^${model}`) }).first().click();
+  // The room's lists come in a moment after the dialog opens.
+  await p.waitForTimeout(1500);
+  if (watch) {
+    await p.locator(".rm-body .rm-key", { hasText: /^WATCH$/ }).first().click();
+    await p.locator(".rm-display-list li:not(.none)").first().waitFor({ timeout: 10_000 });
+  } else {
+    await p.locator(".rm-touch .nav-tile").first().waitFor({ timeout: 10_000 });
+  }
+}
 
 /** Pick an accent preset in Settings > Appearance. */
 async function accent(p, name) {
@@ -134,6 +156,7 @@ for (const scheme of ["light", "dark"]) {
   await page.getByRole("button", { name: /^Open$/ }).first().click();
   await page.locator(".tabs > button", { hasText: /^Design$/ }).waitFor();
   for (const s of SHOTS) {
+    if (s.only && s.only !== scheme) continue;
     try {
       await page.keyboard.press("Escape");
       await s.go(page);

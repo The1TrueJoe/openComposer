@@ -523,13 +523,15 @@ export function routesFrom(vars: LiveVar[], inputs: Port[], outputs: Port[]): Ma
 /** What a room (Director's roomdevice) is sent: picking what to watch or listen to, room off and
  *  the room's volume, which Director passes to whichever device is playing. The room driver
  *  declares none of them (`GetItems` lists no commands for a room), so they are listed here.
- *  ponytail: a fixed list — each one sent to the Virtual Director's Living Room and accepted;
- *  SELECT_*, ROOM_OFF and MUTE_ON/OFF were seen changing the room's variables. Others Director
- *  takes (transport, navigation for the selected source) are left out until checked the same way. */
+ *  ponytail: a fixed list — each one sent to the Virtual Director's rooms and accepted;
+ *  SELECT_*, ROOM_OFF and MUTE_ON/OFF were seen changing the room's variables. Anything else
+ *  (PLAY, UP, ENTER, PULSE_CH_UP…) the room passes on to its selected source, so the remote keys
+ *  for those are in lib/remotes.ts, not here. */
 export const ROOM_COMMANDS: CommandDef[] = [
   c("ROOM_OFF", "Turn off NAME"),
   c("SELECT_VIDEO_DEVICE", "Watch a source in NAME", p("deviceid", "INTEGER")),
   c("SELECT_AUDIO_DEVICE", "Listen to a source in NAME", p("deviceid", "INTEGER")),
+  c("SELECT_LAST_WATCH", "Watch the last source in NAME"), c("SELECT_LAST_LISTEN", "Listen to the last source in NAME"),
   c("SET_VOLUME_LEVEL", "Set NAME volume to LEVEL", LEVEL),
   c("PULSE_VOL_UP", "Volume up in NAME"), c("PULSE_VOL_DOWN", "Volume down in NAME"),
   c("MUTE_TOGGLE", "Toggle mute in NAME"), c("MUTE_ON", "Mute NAME"), c("MUTE_OFF", "Unmute NAME"),

@@ -197,8 +197,31 @@ pub async fn propose_reviewed(app: &Arc<App>, director: Option<&str>, ops: Vec<O
 
 /// [`propose`] for a later step of a plan the person already approved as a whole (the project
 /// move): no card of its own, but every other check, the restore point and the verification run.
-pub async fn propose_preapproved(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
-    propose_with(app, director, ops, reason, source, None, Ask::Preapproved).await
+/// Only the project move calls it, and only with `parent`, the id of the move's own approved card
+/// (the one that loaded the project on this Director, listing these steps). No tool reaches it.
+pub(crate) async fn propose_preapproved(app: &Arc<App>, director: Option<&str>, parent: &str, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
+    let saved = app.resolve_director(director)?;
+    let p = app.approvals.get(parent);
+    follow_up_allowed(p.as_ref().map(|a| (a.status, a.director_id.as_str(), a.ops.as_slice())), &saved.id).map_err(AppError::Other)?;
+    propose_with(app, Some(&saved.id), ops, reason, source, None, Ask::Preapproved).await
+}
+
+/// Whether a follow-up may skip its card: its parent card was approved and applied, on the same
+/// Director, and was a project move's (it loaded a project).
+fn follow_up_allowed(parent: Option<(Status, &str, &[Op])>, director: &str) -> Result<(), String> {
+    let Some((status, on, ops)) = parent else {
+        return Err("a follow-up step needs the project move's approved card".into());
+    };
+    if status != Status::Applied {
+        return Err("the project move's card wasn't approved and applied, so its follow-ups don't run".into());
+    }
+    if on != director {
+        return Err("the project move's card was for another Director".into());
+    }
+    if !ops.iter().any(|o| matches!(o, Op::LoadProject { .. })) {
+        return Err("that card isn't a project move's".into());
+    }
+    Ok(())
 }
 
 /// When a batch skips its card.
@@ -1290,6 +1313,18 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn follow_ups_need_the_moves_applied_card() {
+        let load = [Op::LoadProject { label: "x".into(), xml: String::new() }];
+        let other = [Op::RefreshNavigators];
+        assert!(follow_up_allowed(None, "d0").is_err());
+        assert!(follow_up_allowed(Some((Status::Pending, "d0", &load)), "d0").is_err());
+        assert!(follow_up_allowed(Some((Status::Denied, "d0", &load)), "d0").is_err());
+        assert!(follow_up_allowed(Some((Status::Applied, "d1", &load)), "d0").is_err());
+        assert!(follow_up_allowed(Some((Status::Applied, "d0", &other)), "d0").is_err());
+        assert!(follow_up_allowed(Some((Status::Applied, "d0", &load)), "d0").is_ok());
+    }
     #[test]
     fn programming_checks_the_runtime_event_on_its_owner() {
         let mut catalog = Catalog::default();

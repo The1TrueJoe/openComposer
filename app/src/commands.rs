@@ -344,6 +344,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "room_navigator" => actions::room_navigator(app, req(a)?).await,
         "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,
         "room_live_menus" => actions::room_live_menus(app, req(a)?).await,
+        "room_remote_info" => crate::remotes::room_remote_info(app, req(a)?).await,
         "copy_room_navigator" => crate::navigators::copy_room_navigator(app, req(a)?, UI_SOURCE).await,
         "refresh_navigators" => crate::navigators::refresh_navigators(app, self::args(a)?, UI_SOURCE).await,
         "favorites" => crate::navigators::favorites(app, self::args(a)?).await,

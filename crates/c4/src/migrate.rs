@@ -822,6 +822,44 @@ pub fn identity_ops(p: &Project, old: u32, new: u32, new_binding: Option<u32>, t
     ops
 }
 
+/// What the move does after its one approval, one line each, for that approval's card: the
+/// person sees every follow-up before approving, since none gets a card of its own.
+pub fn follow_ups(plan: &Plan, room: &str) -> Vec<String> {
+    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut out = Vec::new();
+    if let Some(c) = &plan.controller {
+        out.push(format!("Add a {} controller device ({}) named “{}” in {room}.", c.to_model, c.to_driver, c.to_name));
+        let moving: usize = plan.ports.iter().filter(|m| m.to_id.is_some()).map(|m| m.links.len()).sum();
+        let left: usize = plan.ports.iter().filter(|m| m.to_id.is_none()).map(|m| m.links.len()).sum();
+        let mut line = format!("Move {} from “{}” onto the new {} device and its controller proxy", plural(moving, "connection", "connections"), c.name, c.to_model);
+        if left > 0 {
+            line.push_str(&format!("; {} stay on the old device to reassign", plural(left, "connection", "connections")));
+        }
+        line.push_str(". The old device is renamed “(old)” and stays in the project.");
+        out.push(line);
+    }
+    match plan.rebinds.iter().find(|r| r.what.starts_with("network identity (moves")) {
+        Some(r) if r.automatic => out.push(format!("Rebind the controller's network identity to {}.", r.to)),
+        Some(_) => out.push("The controller's network identity isn't rebound (the new controller's isn't known): identify it in Network after.".into()),
+        None => {}
+    }
+    let fixes: Vec<&Rebind> = plan.rebinds.iter().filter(|r| r.automatic && r.what.starts_with("setting “")).collect();
+    if !fixes.is_empty() {
+        let to = &fixes[0].to;
+        out.push(format!("Set {} that held the old controller's address to {to}.", plural(fixes.len(), "device setting", "device settings")));
+    }
+    if !plan.channels.is_empty() {
+        let n: usize = plan.channels.iter().map(|c| c.channels.len()).sum();
+        out.push(format!(
+            "Copy {} ({}) onto the same tuners, leaving out any the new controller already has.",
+            plural(plan.channels.len(), "channel list", "channel lists"),
+            plural(n, "channel", "channels")
+        ));
+    }
+    out.push("Refresh Navigators, so touch screens, remotes and on-screen menus load the new project.".into());
+    out
+}
+
 /// Device settings holding the old controller's address, set to the new one.
 pub fn address_ops(plan: &Plan) -> Vec<Op> {
     plan.rebinds
@@ -1172,6 +1210,17 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].to_id, Some(3004));
         assert_eq!(rows[0].links.len(), 2);
+    }
+
+    #[test]
+    fn the_card_lists_every_follow_up() {
+        let p = source();
+        let plan = plan(&input(&p, "3.3.3", target("4.3.0", 0), ea5()));
+        let lines = follow_ups(&plan, "Equipment Closet");
+        assert!(lines[0].contains("EA-5") && lines[0].contains("control4_ea5.c4i") && lines[0].contains("Equipment Closet"), "{lines:?}");
+        assert!(lines[1].starts_with("Move 5 connections from “Control4 EA-1”"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("network identity to c4:control4_ea5-OC-Migrate-000FFF0000AA")), "{lines:?}");
+        assert!(lines.last().unwrap().starts_with("Refresh Navigators"));
     }
 
     #[test]
