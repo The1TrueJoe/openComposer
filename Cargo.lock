@@ -3780,10 +3780,8 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "opencomposer"
 version = "0.3.13"
 dependencies = [
- "anyhow",
  "base64 0.23.1",
  "c4-director",
- "c4-relay",
  "c4-takeover",
  "chrono",
  "opencomposer-core",
@@ -3875,6 +3873,20 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "opencomposer-server"
+version = "0.3.13"
+dependencies = [
+ "anyhow",
+ "c4-relay",
+ "opencomposer-core",
+ "opencomposer-mcp",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
