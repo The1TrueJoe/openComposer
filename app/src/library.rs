@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use c4::drivers::LocalDriver;
+use c4_drivers::LocalDriver;
 use serde::Serialize;
 
 use crate::state::App;

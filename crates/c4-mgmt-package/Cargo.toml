@@ -11,6 +11,7 @@ license-file.workspace = true
 [dependencies]
 c4 = { path = "../c4" }
 c4-dialect = { path = "../c4-dialect" }
+c4-drivers = { path = "../c4-drivers" }
 c4-project = { path = "../c4-project" }
 control4-soap.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query"] }

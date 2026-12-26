@@ -620,6 +620,7 @@ name = "c4"
 version = "0.3.13"
 dependencies = [
  "c4-dialect",
+ "c4-drivers",
  "c4-media",
  "c4-project",
  "c4-relay",
@@ -674,6 +675,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "c4-drivers"
+version = "0.3.13"
+dependencies = [
+ "control4-soap",
+ "hex",
+ "md-5",
+ "reqwest",
+ "roxmltree",
+ "rtf-parser",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "zip",
+]
+
+[[package]]
 name = "c4-media"
 version = "0.3.13"
 dependencies = [
@@ -690,6 +708,7 @@ version = "0.3.13"
 dependencies = [
  "c4",
  "c4-dialect",
+ "c4-drivers",
  "c4-project",
  "control4-soap",
  "hex",
@@ -3722,6 +3741,7 @@ dependencies = [
  "c4",
  "c4-dialect",
  "c4-director",
+ "c4-drivers",
  "c4-media",
  "c4-project",
  "c4-relay",

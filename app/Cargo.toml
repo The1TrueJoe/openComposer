@@ -27,6 +27,7 @@ base64 = "0.23.1"
 c4 = { version = "0.3.13", path = "../crates/c4" }
 c4-dialect = { version = "0.3.13", path = "../crates/c4-dialect" }
 c4-director = { version = "0.3.13", path = "../crates/c4-director" }
+c4-drivers = { version = "0.3.13", path = "../crates/c4-drivers" }
 c4-media = { version = "0.3.13", path = "../crates/c4-media" }
 c4-project = { version = "0.3.13", path = "../crates/c4-project" }
 c4-relay = { version = "0.3.13", path = "../crates/c4-relay" }

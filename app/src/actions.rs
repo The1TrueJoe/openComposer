@@ -594,11 +594,11 @@ pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Va
     // Control4's own database and the open registry are queried together; a result's `source` and
     // `install_from` say which it is and how to install it. The open registry has no SDDP search
     // type, so a search_type query is Control4-only.
-    let c4 = c4::drivers::search(&app.http, &a.text, a.search_type.as_deref(), rows).await;
+    let c4 = c4_drivers::search(&app.http, &a.text, a.search_type.as_deref(), rows).await;
     let reg = if a.search_type.is_some() {
-        Ok(c4::registry::RegistrySearch::default())
+        Ok(c4_drivers::registry::RegistrySearch::default())
     } else {
-        c4::registry::search(&app.http, &a.text, rows).await
+        c4_drivers::registry::search(&app.http, &a.text, rows).await
     };
 
     let mut merged: Vec<Value> = Vec::new();
@@ -656,7 +656,7 @@ pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Va
 /// One open-registry driver's full record: version history, what it works with, bundled docs and
 /// the GitHub repository it comes from. Read-only.
 pub async fn registry_driver(app: &Arc<App>, a: RegistryDriverArgs) -> AppResult<Value> {
-    let det = c4::registry::detail(&app.http, &a.id).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let det = c4_drivers::registry::detail(&app.http, &a.id).await.map_err(|e| AppError::Other(e.to_string()))?;
     let mut v = serde_json::to_value(&det).unwrap_or_default();
     if let Value::Object(m) = &mut v {
         if let Some(l) = det.links() {
@@ -829,16 +829,16 @@ async fn registry_driver_bytes(app: &Arc<App>, filename: &str, spec: &str) -> Ap
         Some((id, tag)) => (id, Some(tag)),
         None => (spec, None),
     };
-    let (bytes, ver) = c4::registry::download(&app.http, id, tag).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let (bytes, ver) = c4_drivers::registry::download(&app.http, id, tag).await.map_err(|e| AppError::Other(e.to_string()))?;
     let _ = crate::library::store(app, filename, &bytes);
     Ok((bytes, format!("the open registry ({id} {}, checksum verified)", ver.tag)))
 }
 
 /// A driver file from Control4's driver database, as Composer downloads one it doesn't have.
-/// `c4::drivers::download` checks it against the database's md5; the library keeps a copy so a
+/// `c4_drivers::download` checks it against the database's md5; the library keeps a copy so a
 /// later install doesn't download it again.
 async fn online_driver(app: &Arc<App>, filename: &str) -> AppResult<(Vec<u8>, String)> {
-    let bytes = c4::drivers::download(&app.http, filename).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let bytes = c4_drivers::download(&app.http, filename).await.map_err(|e| AppError::Other(e.to_string()))?;
     let _ = crate::library::store(app, filename, &bytes);
     Ok((bytes, "Control4's driver database (checksum verified)".to_string()))
 }
@@ -985,11 +985,11 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
 pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
-    let mut by_file: std::collections::BTreeMap<String, c4::driver_updates::Installed> = Default::default();
+    let mut by_file: std::collections::BTreeMap<String, c4_drivers::updates::Installed> = Default::default();
     for it in snap.project.items.values() {
         let Some(driver) = it.driver.as_deref().filter(|d| !c4_project::c4p::is_builtin_driver(d)) else { continue };
         let info = cat.devices.get(&it.id);
-        let e = by_file.entry(driver.to_ascii_lowercase()).or_insert_with(|| c4::driver_updates::Installed {
+        let e = by_file.entry(driver.to_ascii_lowercase()).or_insert_with(|| c4_drivers::updates::Installed {
             filename: driver.to_string(),
             name: info
                 .map(|d| [d.manufacturer.as_str(), d.model.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" "))
@@ -1003,9 +1003,9 @@ pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<V
             e.version = Some(e.version.map_or(v, |old| old.min(v)));
         }
     }
-    let installed: Vec<c4::driver_updates::Installed> = by_file.into_values().collect();
+    let installed: Vec<c4_drivers::updates::Installed> = by_file.into_values().collect();
     let files: Vec<String> = installed.iter().map(|i| i.filename.clone()).collect();
-    let (c4r, regr) = tokio::join!(c4::drivers::latest_versions(&app.http, &files), c4::registry::latest_versions(&app.http, &files));
+    let (c4r, regr) = tokio::join!(c4_drivers::latest_versions(&app.http, &files), c4_drivers::registry::latest_versions(&app.http, &files));
     let mut offers = Vec::new();
     let mut sources = serde_json::Map::new();
     match c4r {
@@ -1028,7 +1028,7 @@ pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<V
             sources.insert("openc4drivers".into(), json!({ "error": e.to_string() }));
         }
     }
-    let check = c4::driver_updates::compare(&installed, &offers);
+    let check = c4_drivers::updates::compare(&installed, &offers);
     Ok(json!({
         "updates": check.updates,
         "up_to_date": check.up_to_date,
@@ -1071,7 +1071,7 @@ pub async fn update_drivers(app: &Arc<App>, a: UpdateDriversArgs, source: &str) 
     let mut skipped: Vec<Value> = Vec::new();
     let picks = if a.drivers.is_empty() {
         let check = check_driver_updates(app, DirectorArg { director: Some(s.id.clone()) }).await?;
-        let updates: Vec<c4::driver_updates::Available> = serde_json::from_value(check["updates"].clone()).unwrap_or_default();
+        let updates: Vec<c4_drivers::updates::Available> = serde_json::from_value(check["updates"].clone()).unwrap_or_default();
         let mut picks = Vec::new();
         for u in updates {
             if u.in_place {
@@ -2619,7 +2619,7 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
             },
         };
         if meta.is_none() {
-            meta = c4::drivers::LocalDriver::read(&a.filename, &bytes);
+            meta = c4_drivers::LocalDriver::read(&a.filename, &bytes);
         }
         ops.push(Op::InstallDriver { filename: a.filename.clone(), source: from, bytes });
     }
@@ -3253,7 +3253,7 @@ pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> 
     let file = item.driver.clone().filter(|f| !f.is_empty()).ok_or_else(|| AppError::Other(format!("{} has no driver file", item.name)))?;
     let (device, name) = (item.id, item.name.clone());
     // The registry lookup is a small static file; it runs beside the package download.
-    let (pkg, listing) = tokio::join!(crate::webui::driver_package(app, &s.id, &file), c4::registry::by_filename(&app.http, &file));
+    let (pkg, listing) = tokio::join!(crate::webui::driver_package(app, &s.id, &file), c4_drivers::registry::by_filename(&app.http, &file));
     let mut out = json!({ "device": device, "name": name, "driver": file, "documentation": null });
     if let Ok(Some(l)) = &listing {
         let links = l.links();
@@ -3268,7 +3268,7 @@ pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> 
         out["hint"] = json!(format!("{file} couldn't be read: not on the controller's web API and not in the driver library. Import the file into the library to read its documentation."));
         return Ok(out);
     };
-    let Some(d) = c4::driver_docs::read(&file, &pkg, a.images) else {
+    let Some(d) = c4_drivers::docs::read(&file, &pkg, a.images) else {
         out["hint"] = json!(format!("{file} has no documentation in it."));
         return Ok(out);
     };
