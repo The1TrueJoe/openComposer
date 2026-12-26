@@ -9,6 +9,7 @@ import type {
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 import type { Appearance } from "./types";
+import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 type Listen = <K extends keyof Events>(event: K, handler: (payload: Events[K]) => void) => Promise<() => void>;
@@ -134,6 +135,16 @@ export const api = {
   systemLogs: () => action<SysLogs>("controller_system", { part: "logs" }),
   systemAction: (change: SysmanAction, reason?: string) => action<Outcome>("controller_action", { change, reason: reason ?? null }),
   systemNetTest: (host: string | null, port: number | null) => action<{ answer: string[] }>("controller_net_test", { host, port }),
+  /** The MQTT page's live watch of the controller's broker: start (or change filter), stop. */
+  mqttWatch: (filter: string, clear = false) => action<{ state: MqttWatchState | null }>("mqtt_watch", { filter, clear }),
+  mqttStop: () => action<{ state: MqttWatchState | null }>("mqtt_watch", { stop: true }),
+  mqttSnapshot: (a: { filter?: string; contains?: string; history?: number; payload_cap?: number; limit?: number } = {}) => action<MqttSnapshot>("mqtt_snapshot", a),
+  /** Publish one message (one approval; it can't be taken back). */
+  mqttPublish: (topic: string, payload: string, retain: boolean, reason?: string) => action<Outcome>("mqtt_publish", { topic, payload, retain, reason: reason ?? null }),
+  networkScan: (a: NetScanArgs) => action<NetScan>("network_scan", { ...a }),
+  networkScanStop: () => action<{ stopped: boolean }>("network_scan_stop"),
+  doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
+  doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
   setLogLevel: (logger: string, level: string) => action<Outcome>("log_level", { logger, level }),
   /** Follow a controller log file; lines arrive as `controller-log` events with this id. */

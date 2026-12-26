@@ -8,6 +8,7 @@ import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { LIVE_EVERY_MS, useLive } from "./live";
+import { Doctor } from "./Doctor";
 import { Logs } from "./Logs";
 import { NetInfo } from "./NetInfo";
 import { Overview } from "./Overview";
@@ -17,7 +18,7 @@ import { Kernel, Software } from "./Software";
 import { FilesTab } from "./Files";
 import { TerminalTab } from "./Terminal";
 
-type Tab = "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "files" | "terminal";
+type Tab = "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "doctor" | "files" | "terminal";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -27,6 +28,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "network", label: "Network" },
   { id: "software", label: "Software" },
   { id: "kernel", label: "Kernel" },
+  { id: "doctor", label: "Doctor" },
   { id: "files", label: "Files" },
   { id: "terminal", label: "Terminal" },
 ];
@@ -120,6 +122,7 @@ export function SystemPage({ shell }: { shell: Shell }) {
         {tab === "network" && info.data && <NetInfo info={info.data} about={a} />}
         {tab === "software" && info.data && <Software info={info.data} />}
         {tab === "kernel" && info.data && <Kernel text={info.data.kernel} />}
+        {tab === "doctor" && <Doctor shell={shell} />}
         {tab === "files" && <FilesTab shell={shell} />}
         {termSeen && <div className="sys-tab-fill" hidden={tab !== "terminal"}><TerminalTab key={key} shell={shell} /></div>}
       </div>

@@ -337,6 +337,14 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "change_controller_file" => opencomposer_core::files::change_controller_file(app, req(a)?, UI_SOURCE).await,
         "controller_shell" => opencomposer_core::shell::controller_shell(app, req(a)?, UI_SOURCE).await,
         "controller_shell_session" => opencomposer_core::shell::controller_shell_session(app, req(a)?, UI_SOURCE).await,
+        "mqtt_watch" => opencomposer_core::mqtt::watch(app, self::args(a)?).await,
+        "mqtt_snapshot" => opencomposer_core::mqtt::snapshot(app, self::args(a)?).await,
+        "mqtt_subscribe" => opencomposer_core::mqtt::subscribe(app, self::args(a)?).await,
+        "mqtt_publish" => opencomposer_core::mqtt::publish(app, req(a)?, UI_SOURCE).await,
+        "network_scan" => opencomposer_core::netscan::scan(app, self::args(a)?).await,
+        "network_scan_stop" => Ok(opencomposer_core::netscan::stop()),
+        "doctor" => opencomposer_core::doctor::doctor(app, self::args(a)?).await,
+        "doctor_export" => opencomposer_core::doctor::export(app, req(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
         "import_driver" => actions::import_driver(app, req(a)?),
         "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
@@ -391,7 +399,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "open_driver_pull_request" => driver_dev::open_driver_pull_request(app, req(a)?).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "clear_project" | "apply_migration" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "cancel_os_update" | "zwave_control" | "zwave_bind" | "diagnostics_ignore" | "reset_zigbee_counters" | "log_level" | "controller_action" | "change_controller_file" | "download_controller_file" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators" | "update_favorites" | "reset_favorites" | "clear_user_favorites" | "new_driver_project" | "build_driver" | "push_driver" | "watch_driver" | "driver_event_tap" | "run_driver_tests" | "work_on_registry_driver" | "prepare_driver_pull_request" | "open_driver_pull_request") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "clear_project" | "apply_migration" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "cancel_os_update" | "zwave_control" | "zwave_bind" | "diagnostics_ignore" | "reset_zigbee_counters" | "log_level" | "controller_action" | "change_controller_file" | "download_controller_file" | "mqtt_publish" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators" | "update_favorites" | "reset_favorites" | "clear_user_favorites" | "new_driver_project" | "build_driver" | "push_driver" | "watch_driver" | "driver_event_tap" | "run_driver_tests" | "work_on_registry_driver" | "prepare_driver_pull_request" | "open_driver_pull_request") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)

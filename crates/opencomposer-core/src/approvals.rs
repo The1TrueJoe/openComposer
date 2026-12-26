@@ -1112,6 +1112,10 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 Err(e) => Err(e),
             },
             Op::ControllerShell { .. } => Err("a shell command runs through controller_shell, not a batch of changes".into()),
+            Op::MqttPublish { topic, payload, retain } => crate::mqtt::send(app, session, topic, payload, *retain)
+                .await
+                .map(|note| Applied { created: vec![], notes: vec![note] })
+                .map_err(|e| e.to_string()),
             Op::ControllerAction { action } => match app.sysman_target(session).await {
                 Ok((host, identity, pin)) => action
                     .run(&host, &identity, pin.as_deref())

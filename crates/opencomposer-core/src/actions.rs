@@ -1834,7 +1834,7 @@ pub fn outcome(a: &Approval) -> Value {
         "created_item_ids": created, "restore_point": a.restore_point, "verification": verification,
     });
     // What writes that make no project change said back (a new channel's id, say).
-    if a.ops.iter().any(|o| matches!(o, Op::MediaChannel { .. } | Op::MediaScan { .. } | Op::CancelOsUpdate { .. })) {
+    if a.ops.iter().any(|o| matches!(o, Op::MediaChannel { .. } | Op::MediaScan { .. } | Op::CancelOsUpdate { .. } | Op::MqttPublish { .. })) {
         out["notes"] = json!(a.applied.iter().flat_map(|x| x.notes.clone()).collect::<Vec<_>>());
     }
     out
@@ -1855,6 +1855,9 @@ pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<
     }
     if a.ops.iter().any(|o| matches!(o, Op::AddWallpaper { .. })) {
         return Err(AppError::Other("use add_wallpaper to put a wallpaper image on a controller".into()));
+    }
+    if a.ops.iter().any(|o| matches!(o, Op::MqttPublish { .. })) {
+        return Err(AppError::Other("use mqtt_publish to send a message on the controller's MQTT broker".into()));
     }
     if a.ops.iter().any(|o| matches!(o, Op::RelayEnrol { .. } | Op::RelayUnenrol)) {
         return Err(AppError::Other("use relay_enrol or relay_unenrol to change a controller's relay enrolment".into()));

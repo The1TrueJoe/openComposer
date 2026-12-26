@@ -1,0 +1,21 @@
+# Watching and publishing on an MQTT broker: topic filters, a capped per-topic message store and
+# a subscribe/publish client over TLS with a caller-supplied rustls config. Knows nothing about
+# Control4 or openComposer.
+[package]
+name = "c4-mqtt"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+# The established MQTT client. No crypto provider of its own: the caller's rustls config
+# (legacy client keys, self-signed brokers) carries one.
+rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
+rustls = { version = "0.23.46", default-features = false, features = ["std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.0", features = ["sync", "time", "macros", "rt"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.0", features = ["rt-multi-thread", "macros"] }

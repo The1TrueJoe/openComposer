@@ -628,6 +628,7 @@ fn inverse(
         Op::SetLogLevel { logger, .. } => skip(format!("the {logger} log level")),
         Op::ControllerAction { action } => skip(action.describe().to_lowercase()),
         Op::RelayEnrol { .. } => skip("the relay enrolment (unenrol the controller instead)".to_string()),
+        Op::MqttPublish { topic, .. } => skip(format!("the message published on {topic} (a sent message can't be taken back)")),
         Op::RelayUnenrol => skip("taking the controller out of the relay (enrol it again instead)".to_string()),
         Op::ControllerFile { change } => match change.undo() {
             Ok(back) => u.ops.push(Op::ControllerFile { change: back }),

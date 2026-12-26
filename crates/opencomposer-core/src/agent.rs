@@ -74,6 +74,19 @@ bootloader; those commands are refused. The user's interactive terminal is in Sy
     };
 }
 
+/// The diagnostic tools, for the in-app agent's prompt and the MCP server's instructions alike.
+#[macro_export]
+macro_rules! diagnostics_guidance {
+    () => {
+        " Diagnosing: doctor runs health checks (reachability, Director version, certificate expiry, clock drift, \
+storage, memory, driver updates, offline or unidentified devices, Zigbee, backup age, pending approvals, the MCP port, \
+the app version), all or the named ones, each pass/warn/fail with a fix; doctor_export saves its report to a file. \
+network_scan finds what is on the local network beyond SDDP (open ports, MAC vendor, mDNS services, likely Control4 \
+gear, which project device sits at each address). mqtt_snapshot and mqtt_subscribe read the controller's MQTT broker; \
+mqtt_publish sends one message after the user approves it and can't be undone."
+    };
+}
+
 const SYSTEM: &str = concat!("You are openComposer's assistant for a Control4 home automation system, working \
 through openComposer's MCP tools (they mirror what Composer Pro can see and do). Look before you act: \
 read the project, the item and its connections first. Changes go through propose_changes, which \
@@ -82,7 +95,7 @@ reason, and report what actually happened from the tool result. If something is 
 room, which input), ask. Be concise and use the project's own names for rooms and devices. \
 Messages may start with [Looking at: …] — what the user has open in the app; \"this\" and \"here\" refer \
 to it (ui_context has the details). Use ui_show to bring up what you're talking about, and add_driver to \
-add devices (it installs driver files as needed). ", crate::driver_guidance!(), crate::controller_guidance!());
+add devices (it installs driver files as needed). ", crate::driver_guidance!(), crate::diagnostics_guidance!(), crate::controller_guidance!());
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "role", rename_all = "snake_case")]
