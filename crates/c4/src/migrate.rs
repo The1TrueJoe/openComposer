@@ -828,7 +828,7 @@ pub fn follow_ups(plan: &Plan, room: &str) -> Vec<String> {
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut out = Vec::new();
     if let Some(c) = &plan.controller {
-        out.push(format!("Add a {} controller device ({}) named “{}” in {room}.", c.to_model, c.to_driver, c.to_name));
+        out.push(format!("Add the new {} controller device ({}) named “{}” in {room}.", c.to_model, c.to_driver, c.to_name));
         let moving: usize = plan.ports.iter().filter(|m| m.to_id.is_some()).map(|m| m.links.len()).sum();
         let left: usize = plan.ports.iter().filter(|m| m.to_id.is_none()).map(|m| m.links.len()).sum();
         let mut line = format!("Move {} from “{}” onto the new {} device and its controller proxy", plural(moving, "connection", "connections"), c.name, c.to_model);
@@ -1218,7 +1218,7 @@ mod tests {
         let plan = plan(&input(&p, "3.3.3", target("4.3.0", 0), ea5()));
         let lines = follow_ups(&plan, "Equipment Closet");
         assert!(lines[0].contains("EA-5") && lines[0].contains("control4_ea5.c4i") && lines[0].contains("Equipment Closet"), "{lines:?}");
-        assert!(lines[1].starts_with("Move 5 connections from “Control4 EA-1”"), "{lines:?}");
+        assert!(lines[1].starts_with("Move 5 connections from “Control4” onto the new EA-5 device"), "{lines:?}");
         assert!(lines.iter().any(|l| l.contains("network identity to c4:control4_ea5-OC-Migrate-000FFF0000AA")), "{lines:?}");
         assert!(lines.last().unwrap().starts_with("Refresh Navigators"));
     }
