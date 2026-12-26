@@ -981,7 +981,7 @@ export interface ControllerDriver {
   category?: string;
 }
 
-/** A driver file read from disk (crates/c4/src/drivers.rs `LocalDriver`). */
+/** A driver file read from disk (crates/c4-drivers/src/lib.rs `LocalDriver`). */
 export interface LocalDriver {
   filename: string;
   name: string;

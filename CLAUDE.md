@@ -26,7 +26,10 @@
 - Crates: `crates/c4` (Director session, ops, agents, programming, diffs; being split up),
   `crates/c4-dialect` (Director versions and per-version behaviour), `crates/c4-project` (project
   model, `.c4p`, navigator lists, remotes, the catalog of driver definitions), `crates/c4-relay`
-  (the own relay's config and scripts), `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
+  (the own relay's config and scripts), `crates/c4-drivers` (driver database, Open C4 Drivers
+  registry, driver files and docs, the update comparison), `crates/c4-updates` (OS update catalog,
+  Update Manager and Driver Update agents' calls), `crates/c4-takeover` (the takeover: CA, chain
+  swap, root SSH, bootstrap, MQTT, backup files over SSH), `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
   API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-director`
   (sidecar relay finder for now; the Director client moves here), `crates/c4-mgmt-package`
   (driver packages). The c4soap wire protocol is the separate `control4-soap` library, pinned
@@ -77,7 +80,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Verified on the Virtual Director (its API is loopback-only; the harness reaches it with
   `ssh -L 18443:127.0.0.1:8443 admin@vd.local` and `VIRTUAL_WEB_API=127.0.0.1:18443`).
   Not yet used against the real EA-1.
-- Full backups (`crates/c4/src/controller_files.rs`, `actions::backup_now`): custom wallpapers
+- Full backups (`crates/c4-takeover/src/controller_files.rs`, `actions::backup_now`): custom wallpapers
   come over the web API (`wallpaper/onscreen/custom/` in the .c4p); mm.db, identity.db and the
   `/media/images` and `/media/announcements` folders come over root SSH (`takeover::read_login`:
   openComposer's takeover key, else the stock logins on OS ≤4.1). The databases are found by
@@ -89,7 +92,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   sqlite's backup API (that would write a temp file on the controller). `load_backup` puts back
   custom wallpapers only; restoring the databases and media would need daemons stopped and isn't
   done.
-- Driver updates (`crates/c4/src/driver_updates.rs`, `check_driver_updates` / `update_drivers`,
+- Driver updates (`crates/c4-drivers/src/updates.rs`, `check_driver_updates` / `update_drivers`,
   `app/src/driver_updates.rs` for the schedule): installed versions are the catalog's per-device
   `<version>`, compared with Control4's Solr (`filename:"a" OR …`, checked live) and the registry's
   `driver_version`. A registry file name several drivers share (forks) is skipped. Several
@@ -310,7 +313,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   new" dialog after an update, which lists every version skipped past. Dev builds show
   `Unreleased`. Write for the person using the app: one change per line, lines unwrapped, links
   allowed (they open in the browser).
-- OS updates (`crates/c4/src/updates.rs`, `os_updates`, `start_os_update`): the Update Manager
+- OS updates (`crates/c4-updates`, `os_updates`, `start_os_update`): the Update Manager
   agent (`control4_agent_updatemanager.c4i`) reports each device (`GET_DEVICES_STATUS` →
   `device_status` events) and installs a release (`START_UPDATE` with `VERSION` and the
   catalog's `URL`, async, an `Op` like any write) on every device not already on it, then
