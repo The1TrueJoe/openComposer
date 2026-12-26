@@ -200,26 +200,31 @@ pub async fn by_filename(http: &reqwest::Client, filename: &str) -> Result<Optio
     Ok(if hits.len() == 1 { hits.pop() } else { None })
 }
 
+/// A string the registry may write as `null` (a release without a checksum, say), read as "".
+fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+}
+
 /// One published version of a registry driver.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RegistryVersion {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub tag: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub title: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub channel: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub published: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub url: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub sha256: String,
     #[serde(default)]
     pub size: Option<u64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub notes_html: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub release_url: String,
     /// The `<version>` in this release's `driver.xml`.
     #[serde(default)]
@@ -232,13 +237,13 @@ pub struct RegistryVersion {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RegistryDetail {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub filename: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub owner: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub repo: String,
     #[serde(default)]
     pub versions: Vec<RegistryVersion>,
@@ -316,6 +321,17 @@ pub async fn download(http: &reqwest::Client, id: &str, tag: Option<&str>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_with_no_checksum_still_reads() {
+        let d: RegistryDetail = serde_json::from_value(serde_json::json!({
+            "id": "x", "filename": "x.c4z", "repo": "o/x", "owner": "o",
+            "versions": [{ "tag": "v1.0.0", "url": "https://example.com/x.c4z", "sha256": null, "size": 10 }],
+        }))
+        .unwrap();
+        assert_eq!(d.versions[0].sha256, "");
+        assert_eq!(d.versions[0].tag, "v1.0.0");
+    }
 
     #[test]
     fn search_entry_maps_and_matches() {

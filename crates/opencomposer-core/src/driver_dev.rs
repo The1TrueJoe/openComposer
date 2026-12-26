@@ -32,8 +32,9 @@ fn other(e: impl std::fmt::Display) -> AppError {
 // ---- projects ------------------------------------------------------------------------------
 
 fn key(path: &str) -> String {
+    // absolute, not canonicalize: no \\?\ prefix on Windows, which make and copier don't take.
     let p = PathBuf::from(path.trim());
-    std::fs::canonicalize(&p).unwrap_or(p).display().to_string()
+    std::path::absolute(&p).unwrap_or(p).display().to_string()
 }
 
 /// A project by path or name.
@@ -73,10 +74,14 @@ pub struct ProjectArg {
 /// The projects, each with how it builds, its last build, whether watch mode is on, its saved
 /// tests, and (when the Director is connected) the devices running its driver.
 pub async fn driver_projects(app: &Arc<App>, a: actions::DirectorArg) -> AppResult<Value> {
-    let connected = app.connected().await;
+    // Connects on demand (the server has no session until asked); a controller that doesn't
+    // answer soon only leaves the devices out.
     let session = match app.resolve_director(a.director.as_deref()) {
-        Ok(d) if connected.contains(&d.id) => app.session(Some(&d.id)).await.ok(),
-        _ => None,
+        Ok(d) => tokio::time::timeout(Duration::from_secs(8), app.session(Some(&d.id)))
+            .await
+            .ok()
+            .and_then(Result::ok),
+        Err(_) => None,
     };
     let snap = match &session {
         Some(s) => s.snapshot(false).await.ok(),
@@ -543,6 +548,11 @@ async fn build_inner(
                     for f in &pk.files {
                         log_line(k, format!("  {f}"));
                     }
+                    // Keeps the package out of a commit in repositories that don't ignore build/.
+                    let ignore = dir.join("build").join(".gitignore");
+                    if !ignore.exists() {
+                        let _ = std::fs::write(&ignore, "*\n");
+                    }
                     out
                 }
                 Err(e) => return Ok(fail(e.to_string())),
@@ -738,7 +748,11 @@ pub async fn push_driver(app: &Arc<App>, a: PushArgs, source: &str) -> AppResult
     };
     log_line(
         &key(&p.path),
-        format!("Push: {}", result["status"].as_str().unwrap_or("done")),
+        format!(
+            "Push {}: {}",
+            result["status"].as_str().unwrap_or("done"),
+            result["message"].as_str().unwrap_or("")
+        ),
     );
     Ok(json!({
         "status": result["status"].clone(),
@@ -876,14 +890,16 @@ pub async fn watch_driver(app: &Arc<App>, a: WatchArgs, source: &str) -> AppResu
                 .filter_map(|p| p.strip_prefix(&dir).ok())
                 .map(|p| p.display().to_string())
                 .collect();
-            log_line(&project_path, format!("Saved: {}", names.join(", ")));
             let r = push_driver(
                 &app2,
                 PushArgs {
                     director: Some(director.clone()),
                     project: project_path.clone(),
                     build: Some(true),
-                    reason: Some("Watch mode: rebuilt after a save".into()),
+                    reason: Some(format!(
+                        "Watch mode: rebuilt after saving {}",
+                        names.join(", ")
+                    )),
                 },
                 &src,
             )
@@ -1214,7 +1230,7 @@ pub async fn run_driver_tests(app: &Arc<App>, a: RunTestsArgs, source: &str) -> 
     let saved = app.resolve_director(a.director.as_deref())?;
     app.ensure_writable(&saved)?;
     let s = app.session(Some(&saved.id)).await?;
-    let snap = s.snapshot(false).await?;
+    let mut snap = s.snapshot(false).await?;
     let filename = p
         .filename
         .clone()
@@ -1222,10 +1238,18 @@ pub async fn run_driver_tests(app: &Arc<App>, a: RunTestsArgs, source: &str) -> 
     let device = match a.device {
         Some(d) => d,
         None => {
-            let on = filename
-                .as_deref()
-                .map(|f| devices_running(&snap.project, f))
-                .unwrap_or_default();
+            let running = |snap: &c4_ops::snapshot::Snapshot| {
+                filename
+                    .as_deref()
+                    .map(|f| devices_running(&snap.project, f))
+                    .unwrap_or_default()
+            };
+            let mut on = running(&snap);
+            if on.is_empty() {
+                // A device added outside openComposer isn't in the copy yet.
+                snap = s.snapshot(true).await?;
+                on = running(&snap);
+            }
             match on.as_slice() {
                 [(id, _)] => *id,
                 [] => return Err(AppError::Other("no device runs this project's driver; add one (or push it first), or name the device".into())),
