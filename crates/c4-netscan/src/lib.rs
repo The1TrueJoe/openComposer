@@ -63,7 +63,7 @@ pub struct Sddp {
 }
 
 /// One address that answered somehow.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Host {
     pub ip: Ipv4Addr,
     /// `aa:bb:cc:dd:ee:ff`, from the neighbour table.
@@ -87,6 +87,26 @@ pub struct Host {
     pub found_by: Vec<String>,
 }
 
+impl Host {
+    /// A host with nothing known yet but its address.
+    pub fn new(ip: Ipv4Addr) -> Self {
+        Self {
+            ip,
+            mac: None,
+            vendor: None,
+            hostname: None,
+            open_ports: vec![],
+            services: vec![],
+            names: vec![],
+            model: None,
+            sddp: None,
+            kind: None,
+            control4: false,
+            found_by: vec![],
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ScanResult {
     pub hosts: Vec<Host>,
@@ -101,8 +121,8 @@ pub struct ScanResult {
     pub notes: Vec<String>,
 }
 
-fn host(map: &mut BTreeMap<Ipv4Addr, Host>, ip: Ipv4Addr, by: &str) -> &mut Host {
-    let h = map.entry(ip).or_insert_with(|| Host { ip, ..Default::default() });
+fn host<'a>(map: &'a mut BTreeMap<Ipv4Addr, Host>, ip: Ipv4Addr, by: &str) -> &'a mut Host {
+    let h = map.entry(ip).or_insert_with(|| Host::new(ip));
     if !h.found_by.iter().any(|b| b == by) {
         h.found_by.push(by.to_string());
     }

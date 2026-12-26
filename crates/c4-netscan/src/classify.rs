@@ -126,10 +126,7 @@ mod tests {
     use crate::Sddp;
 
     fn h() -> Host {
-        Host {
-            ip: "192.168.1.2".parse().unwrap(),
-            ..Default::default()
-        }
+        Host::new("192.168.1.2".parse().unwrap())
     }
 
     #[test]
