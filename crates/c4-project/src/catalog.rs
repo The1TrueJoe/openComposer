@@ -100,6 +100,15 @@ pub struct DeviceInfo {
     pub tabs: Vec<DriverTab>,
     /// `<capabilities>` as declared, e.g. `supports_color` = `True`, `dimmer` = `True`.
     pub capabilities: BTreeMap<String, String>,
+    /// Capabilities that hold elements rather than text (`navigator_display_option`, a media
+    /// service's `UI`), as written, by tag (several of one tag one after another). `capabilities`
+    /// has them as empty text.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub capability_xml: BTreeMap<String, String>,
+    /// The item's own image as Director keeps it (`<itemdata><large_image>`, else
+    /// `small_image`): `c4z:<driver>/<path>` for one in a driver package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_image: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -297,6 +306,11 @@ pub fn device_info_from_devicedata(id: u32, dd: roxmltree::Node<'_, '_>) -> Devi
             .filter(|c| c.is_element())
             .map(|c| (c.tag_name().name().to_string(), c.text().unwrap_or_default().trim().to_string()))
             .collect();
+        // One per proxy can share a tag (`navigator_display_option proxybindingid=…`): kept together.
+        let text = dd.document().input_text();
+        for c in caps.children().filter(|c| c.is_element() && c.children().any(|x| x.is_element())) {
+            info.capability_xml.entry(c.tag_name().name().to_string()).or_default().push_str(&text[c.range()]);
+        }
     }
     info.tabs = dd
         .descendants()
@@ -381,6 +395,8 @@ fn item_driver_file<'a>(item: roxmltree::Node<'a, '_>) -> &'a str {
 // Keep them on the proxy. The physical driver can advertise the same capabilities.
 fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo {
     let mut info = device_info_from_devicedata(id, dd);
+    let image = |tag: &str| child(item, "itemdata").and_then(|d| child_text(d, tag)).map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+    info.item_image = image("large_image").or_else(|| image("small_image"));
     let driver = Some(item_driver_file(item));
     if child_u32(item, "type") != Some(7) {
         return info;
@@ -666,5 +682,29 @@ mod builtin_event_tests {
             <event><id>12</id><name>Lower tap</name></event></events>");
         assert_eq!(names[&11], "Upper tap");
         assert_eq!(names[&12], "Lower tap");
+    }
+}
+
+#[cfg(test)]
+mod artwork_tests {
+    use super::*;
+
+    #[test]
+    fn nested_capabilities_and_the_item_image_are_kept() {
+        let xml = r#"<item><type>7</type><itemdata><small_image>c4z:roku/icons/device_sm.png</small_image><large_image>c4z:roku/icons/device_lg.png</large_image></itemdata><devicedata>
+            <capabilities><has_discrete_volume_control>False</has_discrete_volume_control>
+            <navigator_display_option proxybindingid="5002" type="xml"><display_icons><Icon width="300" height="300">controller://driver/roku/icons/device/experience_300.png</Icon></display_icons></navigator_display_option>
+            <navigator_display_option proxybindingid="5003" type="xml"><display_icons><Icon width="70" height="70">controller://driver/roku/icons/device/experience_70.png</Icon></display_icons></navigator_display_option>
+            </capabilities></devicedata></item>"#;
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let item = doc.root_element();
+        let info = item_info(10, item, child(item, "devicedata").unwrap());
+        assert_eq!(info.capabilities["has_discrete_volume_control"], "False");
+        assert_eq!(info.capabilities["navigator_display_option"], "");
+        let nav = &info.capability_xml["navigator_display_option"];
+        assert!(nav.starts_with(r#"<navigator_display_option proxybindingid="5002""#));
+        assert!(nav.contains("experience_70.png"), "both kept");
+        assert!(!info.capability_xml.contains_key("has_discrete_volume_control"));
+        assert_eq!(info.item_image.as_deref(), Some("c4z:roku/icons/device_lg.png"));
     }
 }

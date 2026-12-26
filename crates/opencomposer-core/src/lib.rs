@@ -30,6 +30,7 @@ pub mod proc;
 pub mod relay;
 pub mod remotes;
 pub mod shell;
+pub mod sources;
 pub mod reports;
 pub mod state;
 pub mod system;
