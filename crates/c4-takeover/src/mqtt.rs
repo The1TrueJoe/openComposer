@@ -173,7 +173,8 @@ mod tests {
     #[test]
     fn chain_pending_compares_against_the_pid_file() {
         let cmd = chain_pending_cmd();
-        assert!(cmd.contains("/etc/mosquitto/certs/ca-chain.pem -nt"));
+        assert!(cmd.contains("c=/etc/mosquitto/certs/ca-chain.pem;"));
+        assert!(cmd.contains("$c -nt $p"));
         assert!(cmd.contains(CHAIN_PENDING));
         assert!(!cmd.contains("kill") && !cmd.contains("reboot"));
     }
