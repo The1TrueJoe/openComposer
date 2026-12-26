@@ -15,7 +15,6 @@ pub mod controller_files;
 pub mod devicecommand;
 pub mod diff;
 pub mod director;
-pub mod driver_update;
 pub mod intercom;
 pub mod keypad;
 pub mod lua_output;
@@ -38,7 +37,6 @@ pub mod takeover;
 pub mod ui_events;
 pub mod undo;
 pub mod user_access;
-pub mod updates;
 pub mod variable_events;
 pub mod zigbee_status;
 

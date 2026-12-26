@@ -532,7 +532,7 @@ pub enum Op {
         before: Option<String>,
     },
     /// Replace a driver devices already use: put the file on the controller, then have its
-    /// Driver Update agent swap it in (see [`crate::driver_update`]). `agent` is that agent's
+    /// Driver Update agent swap it in (see [`c4_updates::driver_update`]). `agent` is that agent's
     /// item id; `restart` is what its evaluation said about a Director restart.
     UpdateDriver {
         filename: String,
@@ -544,7 +544,7 @@ pub enum Op {
         bytes: Vec<u8>,
     },
     /// Have the Update Manager agent install controller OS `release` from the catalog at
-    /// `catalog` (see [`crate::updates`]). Devices already on it are left alone; the rest
+    /// `catalog` (see [`c4_updates`]). Devices already on it are left alone; the rest
     /// update and reboot. `changes` names them for the approval card. Changes no project data,
     /// but gets a restore point: Composer saves a backup before an update too.
     StartOsUpdate { agent: u32, release: String, catalog: String, changes: Vec<String> },
@@ -1827,7 +1827,7 @@ impl Op {
             // and wait for Director's events; listed here for what they are.
             Op::MediaChannel { device, change } => vec![change.call(*device)],
             Op::MediaScan { action } => vec![action.call()],
-            Op::CancelOsUpdate { agent } => vec![crate::updates::cancel_call(*agent)],
+            Op::CancelOsUpdate { agent } => vec![c4_updates::cancel_call(*agent)],
             Op::KeypadButton { keypad, change } => change.calls(*keypad),
             // Sent by the app: the file goes over the web API, then the agent call is async.
             Op::InstallDriver { .. } | Op::UpdateDriver { .. } | Op::RemoveDriverFile { .. } => vec![],

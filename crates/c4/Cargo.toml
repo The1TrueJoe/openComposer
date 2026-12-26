@@ -19,6 +19,7 @@ c4-media = { path = "../c4-media" }
 c4-project = { path = "../c4-project" }
 c4-relay = { path = "../c4-relay" }
 c4-sysman = { path = "../c4-sysman" }
+c4-updates = { path = "../c4-updates" }
 c4-zigbee = { path = "../c4-zigbee" }
 c4-zwave = { path = "../c4-zwave" }
 md-5 = "0.10"

@@ -53,7 +53,7 @@ fn parses_catalog_and_selects_the_management_set() {
             <Package><Name>Drivers-4.3.0.766043-res.exe</Name><Url>http://update2.control4.com/release/4.3.0.766043-res+Composer/win/Drivers-4.3.0.766043-res.exe</Url><Size>117007648</Size><Checksum>f3910be55a63b9fa239ac0aaf0c6d43a</Checksum></Package>
           </GetPackagesByVersionResult>
         </GetPackagesByVersionResponse></soap:Body></soap:Envelope>"#;
-    let pkgs = c4::updates::parse_packages("GetPackagesByVersion", xml).unwrap();
+    let pkgs = c4_updates::parse_packages("GetPackagesByVersion", xml).unwrap();
     assert_eq!(pkgs.len(), 2);
     let set = driver_package(&pkgs).expect("the Drivers- entry");
     assert_eq!(set.name, "Drivers-4.3.0.766043-res.exe");

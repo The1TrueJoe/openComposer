@@ -625,6 +625,7 @@ dependencies = [
  "c4-project",
  "c4-relay",
  "c4-sysman",
+ "c4-updates",
  "c4-zigbee",
  "c4-zwave",
  "control4-soap",
@@ -710,6 +711,7 @@ dependencies = [
  "c4-dialect",
  "c4-drivers",
  "c4-project",
+ "c4-updates",
  "control4-soap",
  "hex",
  "md-5",
@@ -756,6 +758,20 @@ dependencies = [
  "tokio-rustls",
  "tokio-stream",
  "tokio-util",
+]
+
+[[package]]
+name = "c4-updates"
+version = "0.3.13"
+dependencies = [
+ "c4-dialect",
+ "c4-project",
+ "control4-soap",
+ "reqwest",
+ "roxmltree",
+ "serde",
+ "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]
@@ -3746,6 +3762,7 @@ dependencies = [
  "c4-project",
  "c4-relay",
  "c4-sysman",
+ "c4-updates",
  "c4-webapi",
  "c4-zigbee",
  "c4-zwave",

@@ -9,8 +9,9 @@
 use std::io::Read;
 
 use c4_project::Project;
-use crate::soap::Call;
-use crate::xml::escape;
+use control4_soap::devicecommand::DeviceCommand;
+use control4_soap::soap::Call;
+use control4_soap::xml::escape;
 
 pub const AGENT_DRIVER: &str = "control4_agent_driverupdate.c4i";
 
@@ -42,7 +43,7 @@ pub fn evaluate_list(filename: &str, new_xml: &str) -> String {
 
 /// `SendToDevice` (answered at once) asking the agent whether `filename` may be replaced.
 pub fn evaluate_call(agent: u32, filename: &str, new_xml: &str) -> Call {
-    let data = crate::agents::device_command("EVALUATE_DRIVER", &[("cur_driver_files", "STRING", &evaluate_list(filename, new_xml))]);
+    let data = DeviceCommand::new("EVALUATE_DRIVER").param("cur_driver_files", "STRING", evaluate_list(filename, new_xml));
     Call::new("SendToDevice").num("iddevice", agent).xml("data", data)
 }
 
@@ -60,7 +61,7 @@ pub fn update_call_many(agent: u32, files: &[(String, bool)]) -> Call {
         .map(|(f, restart)| format!("<driver><driver_name>{}</driver_name><director_restart>{restart}</director_restart></driver>", escape(f)))
         .collect();
     let files = format!("<driver_files>{list}</driver_files>");
-    let data = crate::agents::device_command("UPDATE_DRIVERS", &[("driver_files", "STRING", &files), ("restart_director", "STRING", "False")]);
+    let data = DeviceCommand::new("UPDATE_DRIVERS").param("driver_files", "STRING", files).param("restart_director", "STRING", "False");
     Call::new("SendToDeviceAsync").num("iddevice", agent).xml("data", data)
 }
 

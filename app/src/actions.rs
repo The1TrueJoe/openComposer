@@ -877,10 +877,10 @@ pub struct UpdateDriverArgs {
 
 /// The project's Driver Update agent, or why there is none.
 async fn driver_update_agent(s: &crate::state::Session) -> AppResult<u32> {
-    c4::driver_update::find_agent(&s.snapshot(false).await?.project).ok_or_else(|| {
+    c4_updates::driver_update::find_agent(&s.snapshot(false).await?.project).ok_or_else(|| {
         AppError::Other(format!(
             "this project has no Driver Update agent ({}), so devices can't be moved to the new file in place",
-            c4::driver_update::AGENT_DRIVER
+            c4_updates::driver_update::AGENT_DRIVER
         ))
     })
 }
@@ -895,9 +895,9 @@ async fn prepare_update(
     filename: &str,
     from: &str,
     force: bool,
-) -> AppResult<Result<(Op, c4::driver_update::Evaluation, String), Value>> {
+) -> AppResult<Result<(Op, c4_updates::driver_update::Evaluation, String), Value>> {
     let (bytes, from) = driver_bytes(app, filename, from).await?;
-    let new_xml = c4::driver_update::driver_xml(&bytes)
+    let new_xml = c4_updates::driver_update::driver_xml(&bytes)
         .ok_or_else(|| AppError::Other(format!("{filename} has no driver.xml inside; update_driver needs a .c4z package")))?;
     let ev = s.director.evaluate_driver(agent, filename, &new_xml).await?;
     if !ev.can_update_driver {
@@ -2223,12 +2223,12 @@ pub struct OsUpdatesArgs {
     pub release: Option<String>,
 }
 
-type Offered = (&'static str, &'static str, c4::updates::Release);
+type Offered = (&'static str, &'static str, c4_updates::Release);
 
 /// The controller's OS as Composer asks the catalog about it: the agent's full string
 /// (`4.2.1.757028-res`) when it reported the controller. Without the suffix the catalog also
 /// lists `+Composer` builds.
-fn os_version(d: &c4::Director, devices: &[c4::updates::DeviceStatus]) -> String {
+fn os_version(d: &c4::Director, devices: &[c4_updates::DeviceStatus]) -> String {
     devices.iter().find(|s| s.id == d.info.device_id).map(|s| s.version.clone()).unwrap_or_else(|| d.info.version.clone())
 }
 
@@ -2237,7 +2237,7 @@ fn os_version(d: &c4::Director, devices: &[c4::updates::DeviceStatus]) -> String
 /// with the controller's identity and Control4 may hold some releases back; this asks
 /// anonymously, so the controller has the last word when it fetches one.
 async fn offered(app: &Arc<App>, version: &str) -> AppResult<(Vec<Offered>, Vec<String>)> {
-    use c4::updates::{CONTROLLER_CATALOGS, Catalog, controller_releases};
+    use c4_updates::{CONTROLLER_CATALOGS, Catalog, controller_releases};
     // One catalog being down shouldn't hide what the other offers.
     let (mut out, mut errors) = (Vec::new(), Vec::new());
     for (label, endpoint) in CONTROLLER_CATALOGS {
@@ -2254,7 +2254,7 @@ async fn offered(app: &Arc<App>, version: &str) -> AppResult<(Vec<Offered>, Vec<
 }
 
 /// Every device the Update Manager agent updates (controllers, touch screens), as it reports them.
-async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4::updates::DeviceStatus>> {
+async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4_updates::DeviceStatus>> {
     let mark = d.ui.mark();
     d.os_update_status(agent).await?;
     // One `device_status` per device, all within a moment of the first.
@@ -2263,9 +2263,9 @@ async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4::updates::
         return Err(AppError::Other("the Update Manager agent didn't report its devices within 10 s; try again".into()));
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let mut out: Vec<c4::updates::DeviceStatus> = Vec::new();
+    let mut out: Vec<c4_updates::DeviceStatus> = Vec::new();
     for m in d.ui.since(agent, mark).iter().filter(|m| m.command == "device_status") {
-        if let Some(s) = c4::updates::DeviceStatus::from_params(&m.params) {
+        if let Some(s) = c4_updates::DeviceStatus::from_params(&m.params) {
             out.retain(|o| o.id != s.id);
             out.push(s);
         }
@@ -2281,13 +2281,13 @@ pub async fn os_updates(app: &Arc<App>, a: OsUpdatesArgs) -> AppResult<Value> {
     let p = &snap.project;
     let info = &s.director.info;
     // Without the agent (a Virtual Director) only the controller's own version is known.
-    let devices = match c4::updates::find_agent(p) {
+    let devices = match c4_updates::find_agent(p) {
         Some(agent) => os_devices(&s.director, agent).await?,
         None => vec![],
     };
     let (available, errors) = offered(app, &os_version(&s.director, &devices)).await?;
-    let name = |d: &c4::updates::DeviceStatus| p.name_of(d.id);
-    let updates = |r: &c4::updates::Release| devices.iter().filter(|d| d.changes_with(r)).map(name).collect::<Vec<_>>();
+    let name = |d: &c4_updates::DeviceStatus| p.name_of(d.id);
+    let updates = |r: &c4_updates::Release| devices.iter().filter(|d| d.changes_with(r)).map(name).collect::<Vec<_>>();
 
     let chosen = match &a.release {
         Some(want) => Some(
@@ -2300,8 +2300,8 @@ pub async fn os_updates(app: &Arc<App>, a: OsUpdatesArgs) -> AppResult<Value> {
     };
     let target = match chosen {
         Some((label, endpoint, r)) => {
-            let catalog = c4::updates::Catalog::at(app.http.clone(), endpoint);
-            let models = c4::updates::summarize(&catalog.packages(&r.name).await.map_err(|e| AppError::Other(e.to_string()))?);
+            let catalog = c4_updates::Catalog::at(app.http.clone(), endpoint);
+            let models = c4_updates::summarize(&catalog.packages(&r.name).await.map_err(|e| AppError::Other(e.to_string()))?);
             // `packages` null: the release has nothing for that model, so the agent can't update it.
             let rows: Vec<Value> = devices
                 .iter()
@@ -2350,8 +2350,8 @@ pub async fn start_os_update(app: &Arc<App>, a: StartOsUpdateArgs, source: &str)
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
     let snap = s.snapshot(false).await?;
     let p = &snap.project;
-    let agent = c4::updates::find_agent(p).ok_or_else(|| {
-        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be updated from here", c4::updates::AGENT_DRIVER))
+    let agent = c4_updates::find_agent(p).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be updated from here", c4_updates::AGENT_DRIVER))
     })?;
     let devices = os_devices(&s.director, agent).await?;
     let (available, _) = offered(app, &os_version(&s.director, &devices)).await?;
@@ -2421,8 +2421,8 @@ pub async fn os_update_check(app: &Arc<App>, a: OsUpdateCheckArgs) -> AppResult<
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
     let p = &snap.project;
-    let agent = c4::updates::find_agent(p).ok_or_else(|| {
-        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be asked", c4::updates::AGENT_DRIVER))
+    let agent = c4_updates::find_agent(p).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be asked", c4_updates::AGENT_DRIVER))
     })?;
     let devices = os_devices(&s.director, agent).await?;
     let (available, _) = offered(app, &os_version(&s.director, &devices)).await?;
@@ -2445,7 +2445,7 @@ pub async fn os_update_check(app: &Arc<App>, a: OsUpdateCheckArgs) -> AppResult<
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     let untested = "This check matches what Composer sends but hasn't been seen answering on a controller yet.";
-    let Some(e) = answer.and_then(|m| c4::updates::parse_evaluation(m.params.get("xml")?)) else {
+    let Some(e) = answer.and_then(|m| c4_updates::parse_evaluation(m.params.get("xml")?)) else {
         return Ok(json!({ "release": release.name, "answered": false,
             "note": format!("The Update Manager agent didn't answer within {wait} s. {untested}") }));
     };
@@ -2475,8 +2475,8 @@ pub async fn cancel_os_update(app: &Arc<App>, a: CancelOsUpdateArgs, source: &st
     let s = app.session(a.director.as_deref()).await?;
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
     let snap = s.snapshot(false).await?;
-    let agent = c4::updates::find_agent(&snap.project).ok_or_else(|| {
-        AppError::Other(format!("this project has no Update Manager agent ({})", c4::updates::AGENT_DRIVER))
+    let agent = c4_updates::find_agent(&snap.project).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({})", c4_updates::AGENT_DRIVER))
     })?;
     let r = approvals::propose(app, a.director.as_deref(), vec![Op::CancelOsUpdate { agent }], a.reason, source).await?;
     Ok(outcome(&r))
