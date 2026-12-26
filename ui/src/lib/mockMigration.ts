@@ -1,5 +1,5 @@
 /** The project move for the browser-only fixture backend (`mock.ts`), shaped like
- *  app/src/migration.rs: the fixture house's EA-5 moving onto the cabin's CORE 3. */
+ *  crates/opencomposer-core/src/migration.rs: the fixture house's EA-5 moving onto the cabin's CORE 3. */
 
 import type {
   Channel, MigrationArgs, MigrationOutcome, MigrationPlan, MigrationStep, PortMove, Report, ReportSection, ReportTable, SavedDirector,
@@ -109,7 +109,7 @@ export function mockMigrationPlan(a: MigrationArgs, directors: SavedDirector[], 
 const tbl = (id: string, title: string, columns: string[], rows: string[][]): { type: "table" } & ReportTable =>
   ({ type: "table", id, title, columns: columns.map((name) => ({ name })), rows, empty: "Nothing to list." });
 
-/** The printable summary, as app/src/migration.rs `report` lays it out. */
+/** The printable summary, as crates/opencomposer-core/src/migration.rs `report` lays it out. */
 export function mockMigrationReport(plan: MigrationPlan, outcome: MigrationOutcome | null, branding: Report["branding"]): Report {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");

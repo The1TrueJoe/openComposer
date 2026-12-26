@@ -76,7 +76,7 @@ pub async fn tabs(app: &Arc<App>, director: Option<&str>, device: u32) -> AppRes
     let stem = driver.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(driver);
     let broker = app.broker(&s).await?;
     let (api, _) = endpoints(app, &s.id)?;
-    let port = crate::mcp::status().port;
+    let port = crate::mcp_status::status().port;
     let enc = |v: &str| v.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
     let tabs: Vec<Value> = info
         .tabs

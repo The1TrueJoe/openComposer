@@ -19,7 +19,7 @@ use std::path::Path;
 use c4_relay::Endpoint;
 use c4_takeover::ca::{Ca, LeafRole};
 use c4_takeover::ssh;
-use opencomposer::{config, state, takeover};
+use opencomposer_core::{config, state, takeover};
 
 const KEY_TAG: &str = "openComposer-relaytest";
 
@@ -45,7 +45,7 @@ async fn main() -> anyhow::Result<()> {
         "init" => {
             let dir = arg(&args, 1, "relay dir")?;
             let endpoint = Endpoint::parse(&arg(&args, 2, "public host")?)?;
-            let out = opencomposer::relay::init(Path::new(&dir), &endpoint).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            let out = opencomposer_core::relay::init(Path::new(&dir), &endpoint).map_err(|e| anyhow::anyhow!(e.to_string()))?;
             println!("{}", out["note"].as_str().unwrap_or_default());
         }
         "key" => {

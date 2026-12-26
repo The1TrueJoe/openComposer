@@ -226,7 +226,7 @@ fn announce(handle: &AppHandle, s: &UpdateStatus) {
 /// this isn't a first run), keep the notes in between for the window's one-time "What's new".
 /// The current version is then recorded. Dev builds carry a `+build` suffix that moves every CI
 /// build, so this also fires between dev builds.
-pub fn note_version(handle: &AppHandle, app: &std::sync::Arc<crate::state::App>) {
+pub fn note_version(handle: &AppHandle, app: &std::sync::Arc<opencomposer_core::state::App>) {
     let current = handle.package_info().version.clone();
     let previous = app.config().last_seen_version;
     if previous.as_deref() != Some(current.to_string().as_str()) {
@@ -283,7 +283,7 @@ async fn find(handle: &AppHandle, c: Channel) -> Result<Option<Update>, String> 
         .endpoints(vec![url])
         .map_err(|e| e.to_string())?
         .version_comparator(|current, remote| is_newer(&current, &remote.version))
-        .header("User-Agent", crate::USER_AGENT)
+        .header("User-Agent", opencomposer_core::USER_AGENT)
         .map_err(|e| e.to_string())?
         .build()
         .map_err(|e| e.to_string())?;
@@ -357,7 +357,7 @@ pub async fn install(handle: &AppHandle) -> Result<(), String> {
 
 /// Background checks while `updates.auto_check` is on. Installing still waits for a click:
 /// a restart drops pending approvals and running agent turns.
-pub fn spawn_auto_check(handle: AppHandle, app: std::sync::Arc<crate::state::App>) {
+pub fn spawn_auto_check(handle: AppHandle, app: std::sync::Arc<opencomposer_core::state::App>) {
     if !state(&handle).status().supported {
         return;
     }

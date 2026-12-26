@@ -9,7 +9,7 @@ COPY app app
 COPY CHANGELOG.md ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --locked --release -p opencomposer --no-default-features --bin opencomposer-server \
+    cargo build --locked --release -p opencomposer-server \
  && cp target/release/opencomposer-server /opencomposer-server
 
 FROM debian:bookworm-slim

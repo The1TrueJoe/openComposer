@@ -1,0 +1,56 @@
+//! openComposer's backend, with no window and no MCP transport: the connected sessions and
+//! their state, the actions every front end calls, approvals, the views the UI and the tools
+//! read, backups, certificates, the in-app agent, takeover, reports and the rest. The desktop
+//! app, the MCP server and the container server are front ends over this.
+
+pub mod actions;
+pub mod agent;
+pub mod agent_views;
+pub mod approvals;
+pub mod backups;
+pub mod bridge;
+pub mod bugreport;
+pub mod cameras;
+pub mod certs;
+pub mod config;
+pub mod driver_updates;
+pub mod keypad_leds;
+pub mod library;
+pub mod light_leds;
+pub mod mcp_status;
+pub mod migration;
+pub mod navigators;
+pub mod os_update;
+pub mod proc;
+pub mod relay;
+pub mod remotes;
+pub mod reports;
+pub mod state;
+pub mod system;
+pub mod takeover;
+pub mod views;
+pub mod webui;
+pub mod zigbee_status;
+
+use tracing_subscriber::prelude::*;
+
+/// How openComposer identifies itself to a controller's HTTP services (the web API broker and
+/// driver web tabs): the honest product name and version. It deliberately does not impersonate
+/// Composer.
+pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"));
+
+/// Send logs to stderr (for a terminal launch) and to a rolling daily file under the data
+/// dir, so a packaged build still keeps a log the UI can hand back for support. Returns the
+/// writer guard, which must stay alive for the file to keep flushing.
+pub fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::WorkerGuard {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("OPENCOMPOSER_LOG")
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let (file_writer, guard) =
+        tracing_appender::non_blocking(tracing_appender::rolling::daily(paths.logs(), "openComposer.log"));
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+        .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(file_writer))
+        .init();
+    guard
+}

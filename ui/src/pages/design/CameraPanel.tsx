@@ -1,5 +1,5 @@
 /** A camera's own settings and streams, at the top of its Properties, as Composer's Camera
- *  Properties and Camera Test tabs show them (app/src/cameras.rs). The driver's own properties
+ *  Properties and Camera Test tabs show them (crates/opencomposer-core/src/cameras.rs). The driver's own properties
  *  follow, under "Advanced properties". */
 
 import { Camera, Check, Copy, ExternalLink, Eye, EyeOff, ImageOff, Lock, Pencil, RefreshCw, RotateCcw } from "lucide-react";

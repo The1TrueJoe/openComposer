@@ -118,7 +118,10 @@ npx @tauri-apps/cli@2.12.3 dev --config app/tauri.conf.json
 
 | Path | What's there |
 |---|---|
-| `app/` | The Tauri app: state, approvals, the MCP server and the agent |
+| `app/` | The Tauri app: the window and its commands, desktop updates |
+| `crates/opencomposer-core/` | The backend: state, approvals, the tools, the agent, reports |
+| `crates/opencomposer-mcp/` | The MCP server and its browser sign-in |
+| `crates/opencomposer-server/` | The container server: no window, sites from a file |
 | `crates/c4-director/` | The Director client: the session, live events, discovery, finding Composer's remote-support relay |
 | `crates/c4-ops/` | Changes to a project, built-in agents, programming, diffs and undo |
 | `crates/c4-project/` | The project model, `.c4p` backups and driver definitions |

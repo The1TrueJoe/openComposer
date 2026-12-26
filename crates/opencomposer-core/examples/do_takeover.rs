@@ -2,10 +2,10 @@
 //! behind the "Set up access" button — then verify the result. A test harness, not a
 //! shipped feature; every controller detail comes from the arguments.
 //!
-//!   cargo run -p opencomposer --example do_takeover -- login    <host> <mac>
-//!   cargo run -p opencomposer --example do_takeover -- takeover <host> <mac>
+//!   cargo run -p opencomposer-core --example do_takeover -- login    <host> <mac>
+//!   cargo run -p opencomposer-core --example do_takeover -- takeover <host> <mac>
 //!   # (box reboots; wait for it to come back)
-//!   cargo run -p opencomposer --example do_takeover -- verify   <host>
+//!   cargo run -p opencomposer-core --example do_takeover -- verify   <host>
 //!
 //! `login` exercises `root_login` read-only (no account, no writes): proves SSH and root.
 //! `takeover` loads the app's stored CA, appends it to the controller's client-CA chain over
@@ -15,7 +15,7 @@
 
 use c4_director::Director;
 use control4_soap::soap::Identity;
-use opencomposer::{config, state, takeover};
+use opencomposer_core::{config, state, takeover};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

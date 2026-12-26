@@ -21,8 +21,12 @@
 ## Code
 - Comments explain *why*. Module headers say what the module is for and what it is not.
 - Errors are written for the person reading them: what happened and what to do.
-- One registry per concept: tools are the typed functions in `app/src/actions.rs`, wrapped
-  for MCP in `mcp.rs` and for the UI in `commands.rs`. Add a capability there, once.
+- One registry per concept: tools are the typed functions in `crates/opencomposer-core/src/actions.rs`, wrapped
+  for MCP in `crates/opencomposer-mcp` and for the UI in `app/src/commands.rs`. Add a capability there, once.
+- The app is four crates: `crates/opencomposer-core` (state, actions, approvals, views, the agent,
+  everything without a window or an MCP transport), `crates/opencomposer-mcp` (the MCP server and
+  its OAuth sign-in), `crates/opencomposer-server` (the container binary) and `app` (the Tauri
+  window: `commands.rs`, `updates.rs`).
 - Crates: `crates/c4-ops` (every change as an `Op`, agents, programming, diffs, undo, driver
   swap, the project snapshot), `crates/c4-director` (the Director client: session, event readers,
   SDDP discovery, reach checks, the sidecar relay finder), `crates/c4-migrate` (project move
@@ -62,7 +66,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 ```
 
 ## Known gaps
-- Virtual remotes (`crates/c4-project/src/remote.rs`, `app/src/remotes.rs`, `ui/src/lib/remotes.ts`,
+- Virtual remotes (`crates/c4-project/src/remote.rs`, `crates/opencomposer-core/src/remotes.rs`, `ui/src/lib/remotes.ts`,
   `RemoteControl.tsx`): every key is a room command, verified on the Virtual Director (the room
   passes PLAY, UP, ENTER… to its selected source with `ROOM_ID`; `SELECT_LAST_WATCH` picks the
   last source; `PROGRAM_A`, `CUSTOM_1` only fire room events). An SR remote's settings are commands
@@ -95,7 +99,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   custom wallpapers only; restoring the databases and media would need daemons stopped and isn't
   done.
 - Driver updates (`crates/c4-drivers/src/updates.rs`, `check_driver_updates` / `update_drivers`,
-  `app/src/driver_updates.rs` for the schedule): installed versions are the catalog's per-device
+  `crates/opencomposer-core/src/driver_updates.rs` for the schedule): installed versions are the catalog's per-device
   `<version>`, compared with Control4's Solr (`filename:"a" OR …`, checked live) and the registry's
   `driver_version`. A registry file name several drivers share (forks) is skipped. Several
   `UpdateDriver` ops for one agent in a row upload one by one, then go to the agent as one
@@ -150,11 +154,11 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   still take a Number past 32 bits on the controller; that can't be checked up front.
   A variable added in a change can't be referred to in the same change (its id is predicted),
   nor one removed earlier in it: `ops::check_new_variable_refs` refuses both.
-- Paddle LEDs (`app/src/light_leds.rs`): colors are `SET_{TOP,BOTTOM}_LED_{ON,OFF}` and
+- Paddle LEDs (`crates/opencomposer-core/src/light_leds.rs`): colors are `SET_{TOP,BOTTOM}_LED_{ON,OFF}` and
   attachment `SET_LED_ATTACHED`, sent to the physical driver as `SendCommand`, so there's no
   undo. Seen on hardware: one switch color set and restored. Not tried: dimmer writes and
   `SET_LED_ATTACHED`.
-- Older keypad LEDs (`app/src/keypad_leds.rs`): read from the item's `<state>`, set with
+- Older keypad LEDs (`crates/opencomposer-core/src/keypad_leds.rs`): read from the item's `<state>`, set with
   `SET_LED_ON`/`SET_LED_OFF` {COLOR, BUTTON_ID} and `SET_FOLLOW_BOUND_COLOR` {FOLLOW, BUTTON_ID},
   sent as `SendCommand`, so there's no undo. Read on real two-button keypads; changed only
   on one with no hardware. Not tried: the three- and six-button ones. There's no UI for it yet.
@@ -171,8 +175,8 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 - Never leave the headless harness running: it takes the MCP port from the real app.
 
 ## How things fit (added later)
-- MCP auth: fixed bearer token, or OAuth sign-in (`oauth.rs`) approved in the app window.
-- Driver web tabs (`webui.rs`): pages from driver packages with a shim that routes their
+- MCP auth: fixed bearer token, or OAuth sign-in (`opencomposer-mcp/src/oauth.rs`) approved in the app window.
+- Driver web tabs (`opencomposer-core/src/webui.rs`): pages from driver packages with a shim that routes their
   `https://<apihost>` traffic through openComposer (controllers' certs are self-signed).
 - Drivers come from, in order: the controller, the library (`library.rs`), other connected
   Directors, then `https://drivers.control4.com/<file>` (md5 from the search index checked).
@@ -253,7 +257,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `host:port` and `web_api_addr` already work over any of these. `check_reach` reports which of
   Director (5021), the web API (443) and sysmand (5810) answer over the path, with plain TCP
   connects and no TLS. Verified by unit test (localhost listener) only; no real site path yet.
-- Own relay (`crates/c4-relay`, `app/src/relay.rs`, `server/compose.relay.yaml`, tools
+- Own relay (`crates/c4-relay`, `crates/opencomposer-core/src/relay.rs`, `server/compose.relay.yaml`, tools
   `relay_status`/`relay_enrol`/`relay_unenrol`, `opencomposer-server relay-init`, harness
   `app/examples/relay_live.rs`): an OpenVPN server the dealer runs, with its own CA
   (`Ca::issue_leaf`, server-only/client-only EKUs, never the takeover CA). Enrol (`Op::RelayEnrol`,
@@ -295,7 +299,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   artifacts, so they need no key. The window checks at launch, before the connect screen (at
   most 5 s), and offers a newer version in a dialog: update now, not now, or skip it (Settings
   can still install it). Then every 6 h by toast; installing always waits for a click.
-- Cameras (`app/src/cameras.rs`, `crates/c4-ops/src/camera.rs`; tools `camera`/`camera_url`/`set_camera`;
+- Cameras (`crates/opencomposer-core/src/cameras.rs`, `crates/c4-ops/src/camera.rs`; tools `camera`/`camera_url`/`set_camera`;
   Properties → Camera / Stream URLs): a camera device has a camera proxy (`camera.c4i`). Seen from
   Composer's Camera Properties and Camera Test on the EA-1:
   - `GET_PROPERTIES` to the proxy answers `<camera_properties>` (address, http/https/rtsp ports,
@@ -351,7 +355,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   changes only its program row, not its syslog row (OS 3.4). Not reachable for a Director
   behind a forwarded port. `log <name> add|remove` and sysmand's other commands (reboot,
   daemons) are deliberately not sent.
-- System page (`app/src/system.rs`, `crates/c4-sysman/src/sysinfo.rs`, `c4_sysman::SysmanAction`; tools
+- System page (`crates/opencomposer-core/src/system.rs`, `crates/c4-sysman/src/sysinfo.rs`, `c4_sysman::SysmanAction`; tools
   `controller_system`/`controller_action`/`controller_net_test`; System tab): everything comes from
   sysmand on 5810 with the Director's identity and pin, no SSH. Read on a 3.3.3 EA-1: `help`,
   `status` (`NAME STATE`, enabled/disabled = boot flag, not running), `procpoll` (`<load>`,
@@ -373,7 +377,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
   Not done: moving programming (listed only) and agent references. The planner's ops equal a
   hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.
-- Zigbee (`crates/c4-zigbee` reads the answers, `app/src/zigbee_status.rs` names devices, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
+- Zigbee (`crates/c4-zigbee` reads the answers, `crates/opencomposer-core/src/zigbee_status.rs` names devices, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
   every controller running a Zigbee server owns a mesh; `GetZservers` lists their device ids and
   each async read (`GetZigbeeMeshInfo`, `GetZigbeeZaps`, `GetAllZigbeeNodes`,
   `GetZigbeeZserverInfo`) is answered by a broadcast `OnZigbee*Changed` event whose `id` param
@@ -392,9 +396,8 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   to the draft release. The README and the site use `releases/latest/download/<page>-<scheme>.png`,
   so they show what the latest published release looks like. A new page in the tour needs a shot
   in `SHOTS` and fixture data that looks real.
-- Server: `app/src/bin/opencomposer-server.rs` is the windowless build (`cargo build -p opencomposer
-  --no-default-features --bin opencomposer-server`; the `desktop` feature gates Tauri, `commands.rs`
-  and `updates.rs`). `server/Dockerfile` + `server-image.yml` publish it to GHCR. Sites come from
+- Server: `crates/opencomposer-server` is the windowless build (`cargo build -p opencomposer-server`;
+  it depends on opencomposer-core and opencomposer-mcp, never on Tauri). `server/Dockerfile` + `server-image.yml` publish it to GHCR. Sites come from
   `OC_SITES` (JSON); the guide is `site/src/pages/docs/server.astro`. `AccessMode::Bypass` skips every
   approval, `always_ask` batches included; `App::log` also writes each tool call to tracing
   (`opencomposer::activity`) as the server's audit trail.

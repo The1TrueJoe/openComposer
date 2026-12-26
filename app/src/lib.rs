@@ -1,67 +1,18 @@
-//! openComposer: a desktop app (Tauri) over the `c4-director` client and `c4-ops`, with an
-//! MCP server and an in-app agent. One process; the only children are the user's own
-//! agent CLIs, bound to it (see `proc`).
+//! openComposer: a desktop app (Tauri) over opencomposer-core, with an MCP server and an
+//! in-app agent. One process; the only children are the user's own agent CLIs, bound to it
+//! (see `opencomposer_core::proc`).
 
-pub mod actions;
-pub mod agent;
-pub mod agent_views;
-pub mod approvals;
-pub mod backups;
-pub mod bridge;
-pub mod bugreport;
-pub mod cameras;
-pub mod certs;
 #[cfg(feature = "desktop")]
 pub mod commands;
-pub mod config;
-pub mod driver_updates;
-pub mod keypad_leds;
-pub mod library;
-pub mod light_leds;
-pub mod mcp;
-pub mod migration;
-pub mod navigators;
-pub mod oauth;
-pub mod os_update;
-pub mod proc;
-pub mod relay;
-pub mod remotes;
-pub mod reports;
-pub mod state;
-pub mod system;
-pub mod takeover;
 #[cfg(feature = "desktop")]
 pub mod updates;
-pub mod views;
-pub mod webui;
-pub mod zigbee_status;
-
-/// How openComposer identifies itself to a controller's HTTP services (the web API broker and
-/// driver web tabs): the honest product name and version. It deliberately does not impersonate
-/// Composer.
-pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"));
 
 #[cfg(feature = "desktop")]
 use tauri::{Emitter, Manager};
 #[cfg(feature = "desktop")]
 use tauri_plugin_notification::NotificationExt;
-use tracing_subscriber::prelude::*;
-
-/// Send logs to stderr (for a terminal launch) and to a rolling daily file under the data
-/// dir, so a packaged build still keeps a log the UI can hand back for support. Returns the
-/// writer guard, which must stay alive for the file to keep flushing.
-pub fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::WorkerGuard {
-    let filter = tracing_subscriber::EnvFilter::try_from_env("OPENCOMPOSER_LOG")
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let (file_writer, guard) =
-        tracing_appender::non_blocking(tracing_appender::rolling::daily(paths.logs(), "openComposer.log"));
-    tracing_subscriber::registry()
-        .with(filter)
-        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
-        .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(file_writer))
-        .init();
-    guard
-}
+#[cfg(feature = "desktop")]
+use opencomposer_core::{config, driver_updates, init_logging, state};
 
 #[cfg(feature = "desktop")]
 pub fn run() {
@@ -96,7 +47,7 @@ pub fn run() {
                 }
                 let _ = handle.emit(event, payload);
             }));
-            tauri::async_runtime::spawn(mcp::restart(app.clone()));
+            tauri::async_runtime::spawn(opencomposer_mcp::restart(app.clone()));
             app.unlock_identity();
             tauri_app.manage(updates::Updates::new(tauri_app.handle()));
             updates::spawn_auto_check(tauri_app.handle().clone(), app.clone());

@@ -1,6 +1,6 @@
 /** The browser preview's built-in agents: a Scheduler with a week of events, Advanced
  *  Lighting scenes, announcements, a Wake/Sleep room and notifications, answering
- *  `agent_view` and the agents' ops roughly the way app/src/agent_views.rs and
+ *  `agent_view` and the agents' ops roughly the way crates/opencomposer-core/src/agent_views.rs and
  *  crates/c4-ops/src/agent_ops.rs do. Fixture data only. */
 
 import type {

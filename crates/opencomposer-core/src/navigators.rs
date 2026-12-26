@@ -323,7 +323,7 @@ pub async fn resolve_button_menus(d: &c4_director::Director, ops: &mut [Op]) -> 
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml");
+    const SAMPLE: &str = include_str!("../../c4-project/tests/fixtures/sample-project.xml");
 
     #[test]
     fn apply_to_turns_into_visibility_changes_and_skips_rooms_without_menus() {

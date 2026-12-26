@@ -3780,6 +3780,33 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "opencomposer"
 version = "0.4.0"
 dependencies = [
+ "base64 0.23.1",
+ "c4-director",
+ "c4-takeover",
+ "chrono",
+ "opencomposer-core",
+ "opencomposer-mcp",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "opencomposer-core"
+version = "0.4.0"
+dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
@@ -3812,29 +3839,54 @@ dependencies = [
  "rand 0.10.3",
  "regex",
  "reqwest",
- "rmcp",
  "rustls",
  "schemars 1.2.3",
- "semver",
  "serde",
  "serde_json",
- "sha2 0.11.1",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite 0.30.0",
- "tower",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
  "uuid",
  "windows-sys 0.61.2",
  "zip",
+]
+
+[[package]]
+name = "opencomposer-mcp"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "hex",
+ "opencomposer-core",
+ "rmcp",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "opencomposer-server"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "c4-relay",
+ "opencomposer-core",
+ "opencomposer-mcp",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-// Every shape the backend answers with. Mirrors app/src/*.rs and crates/c4-ops/src/{lib,diff}.rs;
+// Every shape the backend answers with. Mirrors crates/opencomposer-core/src/*.rs, app/src/commands.rs and crates/c4-ops/src/{lib,diff}.rs;
 // field names are serde's, so snake_case throughout.
 
 // ---- settings ------------------------------------------------------------------------------
@@ -22,7 +22,7 @@ export interface SavedDirector {
 
 export type ThemeMode = "system" | "light" | "dark";
 
-/** Settings > Appearance (app/src/config.rs `Appearance`), applied by lib/appearance.ts. */
+/** Settings > Appearance (crates/opencomposer-core/src/config.rs `Appearance`), applied by lib/appearance.ts. */
 export interface Appearance {
   mode: ThemeMode;
   /** `#rrggbb`; null is the built-in blue. */
@@ -41,13 +41,13 @@ export interface Config {
   appearance?: Appearance;
   agent: { provider: Provider; claude_path: string | null; codex_path: string | null; model: string | null };
   updates: { auto_check: boolean; skipped?: string | null };
-  /** Scheduled driver updates (app/src/driver_updates.rs); off by default. */
+  /** Scheduled driver updates (crates/opencomposer-core/src/driver_updates.rs); off by default. */
   driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
   /** The header on reports (absent in configs from before reports). */
   reports?: ReportBranding;
 }
 
-// ---- reports (app/src/reports) --------------------------------------------------------------
+// ---- reports (crates/opencomposer-core/src/reports) --------------------------------------------------------------
 
 export interface ReportBranding {
   dealer: string;
@@ -85,7 +85,7 @@ export type ReportBlock =
 export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[] }
 
 export interface Report {
-  /** "migration" is the project move's summary (app/src/migration.rs), not a Reports tab report. */
+  /** "migration" is the project move's summary (crates/opencomposer-core/src/migration.rs), not a Reports tab report. */
   kind: ReportKind | "migration";
   title: string;
   subject: string;
@@ -113,7 +113,7 @@ export interface UpdateStatus {
   error: string | null;
 }
 
-// ---- cameras (app/src/cameras.rs) ---------------------------------------------------------------
+// ---- cameras (crates/opencomposer-core/src/cameras.rs) ---------------------------------------------------------------
 
 /** A camera's settings as Composer's Camera Properties shows them, and what its driver offers. */
 export interface CameraInfo {
@@ -206,7 +206,7 @@ export interface WhatsNew {
   releases: ReleaseNotes[];
 }
 
-/** A client certificate found where Composer Pro keeps one (app/src/certs.rs `FoundCert`). */
+/** A client certificate found where Composer Pro keeps one (crates/opencomposer-core/src/certs.rs `FoundCert`). */
 export interface FoundCert {
   path: string;
   label: string;
@@ -231,7 +231,7 @@ export interface McpStatus {
   port: number;
 }
 
-/** An MCP client asking to sign in through the browser (app/src/oauth.rs); the person
+/** An MCP client asking to sign in through the browser (crates/opencomposer-mcp/src/oauth.rs); the person
  *  approves it here. */
 export interface AuthRequest {
   id: string;
@@ -350,7 +350,7 @@ export interface Announcement {
   director?: string | null;
 }
 
-/** A Composer Pro remote-support session detected on this computer (app/src/actions.rs
+/** A Composer Pro remote-support session detected on this computer (crates/opencomposer-core/src/actions.rs
  *  detect_sidecar / crates/c4-director/src/sidecar.rs). */
 export interface SidecarSession {
   /** The virtual adapter's own IPv4 address (10.123.x.y). */
@@ -372,7 +372,7 @@ export interface SidecarDetection {
   note: string;
 }
 
-// ---- project views (app/src/views.rs) --------------------------------------------------------
+// ---- project views (crates/opencomposer-core/src/views.rs) --------------------------------------------------------
 
 export type KindLabel = "project" | "site" | "building" | "floor" | "room" | "device" | "proxy" | "agent" | "item";
 
@@ -458,7 +458,7 @@ export interface CodeLineView {
   text: string;
   enabled: boolean;
   id: number;
-  /** The device the line sends to or tests (app/src/views.rs `code_lines`); 0 for lines that
+  /** The device the line sends to or tests (crates/opencomposer-core/src/views.rs `code_lines`); 0 for lines that
    *  aren't about a device. */
   target?: number;
   /** Director's code item type: 1 command, 2 If, 3 While, 4 Else, 5 comment, 6 AND/OR. */
@@ -483,7 +483,7 @@ export interface CodeLineView {
 /** "and" / "or": how an AND/OR part joins its test on (crates/c4-ops/src/program.rs `Joiner`). */
 export type Joiner = "and" | "or";
 
-/** One AND/OR part of an If's test (app/src/views.rs `code_lines`). Not a line: it goes with its If. */
+/** One AND/OR part of an If's test (crates/opencomposer-core/src/views.rs `code_lines`). Not a line: it goes with its If. */
 export interface CodePart {
   id: number;
   /** 6 for an AND or OR, 2 for a test. */
@@ -500,7 +500,7 @@ export type LineRole = "command" | "if" | "while" | "else" | "comment" | "delay"
 
 export type Logic = "equal" | "not_equal" | "less_than" | "less_than_or_equal" | "greater_than" | "greater_than_or_equal";
 
-/** What an If or While can test on a device (app/src/views.rs `conditionals`). */
+/** What an If or While can test on a device (crates/opencomposer-core/src/views.rs `conditionals`). */
 export interface ConditionalView {
   id: number | null;
   name: string;
@@ -516,7 +516,7 @@ export interface ConditionalView {
   unsupported: string | null;
 }
 
-/** `get_variables` (app/src/views.rs `variables`). */
+/** `get_variables` (crates/opencomposer-core/src/views.rs `variables`). */
 export interface VariableRow {
   device: number;
   id: number;
@@ -677,7 +677,7 @@ export interface PhysicalDevice {
 
 export type ZigbeeQuery = "server" | "mesh" | "nodes" | "zaps";
 
-/** Every Zigbee mesh in the project, decoded (app/src/zigbee_status.rs). */
+/** Every Zigbee mesh in the project, decoded (crates/opencomposer-core/src/zigbee_status.rs). */
 export interface ZigbeeOverview {
   meshes: ZigbeeMesh[];
   summary: { meshes: number; nodes: number; identified: number; online: number; healthy: number; warning: number; critical: number };
@@ -914,7 +914,7 @@ export interface BackupResult extends BackupInfo {
   extras_notes: string[];
 }
 
-// ---- driver updates (app/src/actions.rs check_driver_updates / update_drivers) ----------------
+// ---- driver updates (crates/opencomposer-core/src/actions.rs check_driver_updates / update_drivers) ----------------
 
 export interface DriverUpdate {
   filename: string;
@@ -997,7 +997,7 @@ export interface LocalDriver {
   size: number;
 }
 
-/** A file in openComposer's driver library (app/src/library.rs). */
+/** A file in openComposer's driver library (crates/opencomposer-core/src/library.rs). */
 export interface LibraryDriver extends LocalDriver {
   path: string;
   /** `library`: openComposer's own folder; `composer`: Composer Pro's folders on this PC. */
@@ -1239,7 +1239,7 @@ export type Op =
   /** Only ever produced by `clear_project`. */
   | { op: "clear_project" };
 
-// ---- project move (app/src/migration.rs, crates/c4-migrate/src/lib.rs) -----------------------------
+// ---- project move (crates/opencomposer-core/src/migration.rs, crates/c4-migrate/src/lib.rs) -----------------------------
 
 export interface MigrationArgs {
   /** `live`, `live:<director>` or `backup:<file>`. */
@@ -1289,7 +1289,7 @@ export interface MigrationOutcome { steps: MigrationStep[]; target_backup: strin
 export interface MigrationPlanResult { plan: MigrationPlan; models_from: { old: string | null; new: string | null }; summary: string }
 export interface MigrationResult { outcome: MigrationOutcome; plan: MigrationPlan; report: Report; summary: string; undo: { backup: string; director: string } | null }
 
-// ---- approvals (app/src/approvals.rs) -----------------------------------------------------------
+// ---- approvals (crates/opencomposer-core/src/approvals.rs) -----------------------------------------------------------
 
 export type ApprovalStatus = "pending" | "denied" | "expired" | "applying" | "applied" | "failed";
 
@@ -1325,7 +1325,7 @@ export interface Approval {
   drivers?: DriverFile[];
 }
 
-/** A driver file an approval puts on the controller (app/src/approvals.rs `DriverFile`). */
+/** A driver file an approval puts on the controller (crates/opencomposer-core/src/approvals.rs `DriverFile`). */
 export interface DriverFile {
   filename: string;
   name: string | null;
@@ -1494,7 +1494,7 @@ export interface Events {
   migration: { director: string; outcome: MigrationOutcome };
 }
 
-// ---- built-in agents' own views (app/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------
+// ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------
 
 export type Weekday = "sunday" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday";
 export type Frequency = "once" | "daily" | "weekly" | "monthly" | "yearly";
@@ -1799,7 +1799,7 @@ export interface TakeoverReport {
   key_installed?: boolean;
 }
 
-/** The stages a takeover/revert reports as it runs (app/src/takeover.rs `Prog`). */
+/** The stages a takeover/revert reports as it runs (crates/opencomposer-core/src/takeover.rs `Prog`). */
 export type TakeoverStage = "connect" | "trust" | "mqtt" | "reboot" | "identity";
 export type TakeoverStepStatus = "running" | "ok" | "skip" | "error";
 /** One live step update during a takeover or revert. */
@@ -1810,7 +1810,7 @@ export interface TakeoverProgress {
   detail: string;
 }
 
-// ---- a room's navigator menus (app/src/views.rs `navigator`) ----------------------------------
+// ---- a room's navigator menus (crates/opencomposer-core/src/views.rs `navigator`) ----------------------------------
 
 export interface NavigatorEntry {
   id: number;
@@ -1937,7 +1937,7 @@ export interface RoomRemoteInfo {
 /** What `copy_room_navigator` answers: an outcome, plus rooms with no stored menus to copy onto. */
 export type CopyOutcome = Outcome & { skipped?: { id: number; name: string }[] };
 
-// ---- the controller itself (crates/c4-sysman/src/sysinfo.rs, app/src/system.rs) ------------------------
+// ---- the controller itself (crates/c4-sysman/src/sysinfo.rs, crates/opencomposer-core/src/system.rs) ------------------------
 
 export interface SysMemory {
   total_kb: number; free_kb: number; available_kb: number; used_kb: number;

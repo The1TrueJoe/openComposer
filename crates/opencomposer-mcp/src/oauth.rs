@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::config::{Grant, new_token};
-use crate::state::App;
+use opencomposer_core::config::{Grant, new_token};
+use opencomposer_core::state::App;
 
 const CODE_TTL: Duration = Duration::from_secs(300);
 const REQUEST_TTL: Duration = Duration::from_secs(600);
@@ -332,7 +332,7 @@ fn urlencode(s: &str) -> String {
 }
 
 fn esc(s: &str) -> String {
-    crate::views::html_escape(s)
+    opencomposer_core::views::html_escape(s)
 }
 
 /// The browser side of sign-in: a short message, and (while waiting) a poll that follows the

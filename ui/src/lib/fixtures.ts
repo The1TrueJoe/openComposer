@@ -42,7 +42,7 @@ export interface MDevice {
   /** What the driver declares it can be sent; proxies without any fall back to Control4's
    *  standard proxy commands in the control panel (as the TV proxies here do). */
   commands?: CommandDef[];
-  /** What an If or While can test on it, as get_item shapes them (app/src/views.rs). */
+  /** What an If or While can test on it, as get_item shapes them (crates/opencomposer-core/src/views.rs). */
   conditionals?: ConditionalView[];
 }
 
