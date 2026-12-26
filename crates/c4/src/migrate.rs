@@ -67,7 +67,7 @@ impl ModelDef {
 
     /// From a driver file's bytes (`.c4i` document or `.c4z` zip).
     pub fn from_driver_file(driver: &str, bytes: &[u8]) -> Option<Self> {
-        let xml = crate::drivers::driver_xml(driver, bytes)?;
+        let xml = c4_drivers::driver_xml(driver, bytes)?;
         let doc = roxmltree::Document::parse_with_options(&xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).ok()?;
         let dd = doc.descendants().find(|n| n.has_tag_name("devicedata"))?;
         Some(Self::from_info(driver, &c4_project::catalog::device_info_from_devicedata(0, dd)))

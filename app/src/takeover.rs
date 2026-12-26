@@ -1,5 +1,5 @@
 //! Taking over a controller the owner owns: install openComposer's CA so its client
-//! certificate is trusted, driving the `c4::takeover` engine and this app's storage.
+//! certificate is trusted, driving the `c4_takeover` engine and this app's storage.
 //!
 //! The engine (SSH, the REST bootstrap, the CA, the cert-chain swap) lives in `c4`; this
 //! module owns the *app* side: where the CA is kept (sealed, under the data dir, like the
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use c4_dialect::{Dialect, TakeoverEra, Version};
-use c4::takeover::{bootstrap::Bootstrap, ca::Ca, ssh, swap};
+use c4_takeover::{bootstrap::Bootstrap, ca::Ca, ssh, swap};
 use serde::{Deserialize, Serialize};
 
 use crate::state::{App, AppError, AppResult};
@@ -87,13 +87,13 @@ fn signing_path(app: &App) -> PathBuf {
     app.paths.data.join("mqtt.bin")
 }
 
-fn load_or_generate_signing(app: &App) -> AppResult<c4::takeover::mqtt::Signing> {
-    use c4::takeover::mqtt::Signing;
+fn load_or_generate_signing(app: &App) -> AppResult<c4_takeover::mqtt::Signing> {
+    use c4_takeover::mqtt::Signing;
     if let Some(bytes) = crate::certs::unseal(&signing_path(app)).map_err(AppError::from)? {
         let s: StoredSigning = serde_json::from_slice(&bytes).map_err(|e| AppError::Other(e.to_string()))?;
         return Ok(Signing { cert_pem: s.cert_pem, key_pem: s.key_pem });
     }
-    let s = c4::takeover::mqtt::generate().map_err(|e| AppError::Other(e.to_string()))?;
+    let s = c4_takeover::mqtt::generate().map_err(|e| AppError::Other(e.to_string()))?;
     crate::certs::seal(
         &signing_path(app),
         &serde_json::to_vec(&StoredSigning { cert_pem: s.cert_pem.clone(), key_pem: s.key_pem.clone() })
@@ -165,7 +165,7 @@ pub async fn read_login(app: &App, host: &str, era: TakeoverEra) -> Result<ssh::
         None
     } else {
         let h = host.to_string();
-        tokio::task::spawn_blocking(move || c4::takeover::authderive::mac_for_host(&h)).await.ok().flatten()
+        tokio::task::spawn_blocking(move || c4_takeover::authderive::mac_for_host(&h)).await.ok().flatten()
     };
     let (host, era2) = (host.to_string(), era);
     let found = tokio::task::spawn_blocking(move || {
@@ -246,9 +246,9 @@ pub fn adopt_gary_ca(app: &App, folder: &Path) -> AppResult<AdoptReport> {
     // Prefer a ready client identity in the folder (a `composer.pem` + `composer.key`): no
     // minting, no password, and it works even when the CA's private key isn't in the folder.
     // Otherwise mint one under the adopted CA.
-    let (cert_pem, key_pem, issued_cn) = match c4::takeover::ca::find_client_identity_in_dir(folder) {
+    let (cert_pem, key_pem, issued_cn) = match c4_takeover::ca::find_client_identity_in_dir(folder) {
         Some((cert_pem, key_pem)) => {
-            let cn = c4::takeover::ca::common_name_of(&cert_pem).unwrap_or_default();
+            let cn = c4_takeover::ca::common_name_of(&cert_pem).unwrap_or_default();
             (cert_pem, key_pem, cn)
         }
         None => {
@@ -450,7 +450,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         let version = Version::parse(&p.os_version)
             .ok_or_else(|| AppError::Other(format!("could not read an OS version from {:?}", p.os_version)))?;
         let era = Dialect::for_version(version).takeover_era();
-        let chains: Vec<&'static str> = c4::takeover::client_ca_chains(era).to_vec();
+        let chains: Vec<&'static str> = c4_takeover::client_ca_chains(era).to_vec();
         let ca = load_or_generate_ca(app)?;
         let ca_label = stored_ca(app).ok().flatten().map(|s| s.label).unwrap_or_default();
         let ca_cert = ca.cert_pem().to_string();
@@ -553,7 +553,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         let session = session.clone();
         let stamp = stamp.clone();
         let mqtt_result = tokio::task::spawn_blocking(move || -> Result<bool, String> {
-            let api = c4::takeover::paths::API_PEM;
+            let api = c4_takeover::paths::API_PEM;
             let Some(current) = session.read_file(api) else { return Ok(false) };
             let patch = signing.patch_api_pem(&current);
             if !patch.changed {
@@ -562,7 +562,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
             let backup = swap::backup_path(api, &stamp);
             session.run(&format!("cp -p {api} {backup}"), true).map_err(|e| e.to_string())?;
             session.put_stream(patch.chain.as_bytes(), &format!("cat > {api}")).map_err(|e| e.to_string())?;
-            session.run(&c4::takeover::mqtt::restart_plugin_cmd(), false).map_err(|e| e.to_string())?;
+            session.run(&c4_takeover::mqtt::restart_plugin_cmd(), false).map_err(|e| e.to_string())?;
             Ok(true)
         })
         .await
@@ -664,7 +664,7 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
         .inspect_err(|e| prog.err("connect", &e.to_string()))?;
     let dialect = Dialect::for_version(version);
     let era = dialect.takeover_era();
-    let chains: Vec<&'static str> = c4::takeover::client_ca_chains(era).to_vec();
+    let chains: Vec<&'static str> = c4_takeover::client_ca_chains(era).to_vec();
 
     let ca = load_or_generate_ca(app).inspect_err(|e| prog.err("connect", &e.to_string()))?;
     let ca_cert = ca.cert_pem().to_string();
@@ -711,11 +711,11 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
             let applied = swap::apply(&session, &plan).map_err(|e| e.to_string())?;
             // Strip our MQTT signing cert from api.pem and restart the plugin.
             if let Some(signing) = signing {
-                let api = c4::takeover::paths::API_PEM;
+                let api = c4_takeover::paths::API_PEM;
                 if let Some(current) = session.read_file(api) {
-                    let kept: Vec<String> = c4::takeover::certchain::cert_blocks(&current)
+                    let kept: Vec<String> = c4_takeover::certchain::cert_blocks(&current)
                         .into_iter()
-                        .filter(|b| !c4::takeover::certchain::is_stale_ca(b, c4::takeover::mqtt::SIGNING_CN))
+                        .filter(|b| !c4_takeover::certchain::is_stale_ca(b, c4_takeover::mqtt::SIGNING_CN))
                         .collect();
                     let mut rebuilt = kept.join("\n");
                     if !rebuilt.is_empty() {
@@ -724,7 +724,7 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
                     let _ = &signing; // keypair stays stored; only the remote cert is removed
                     if rebuilt.trim() != current.trim() {
                         session.put_stream(rebuilt.as_bytes(), &format!("cat > {api}")).map_err(|e| e.to_string())?;
-                        session.run(&c4::takeover::mqtt::restart_plugin_cmd(), false).map_err(|e| e.to_string())?;
+                        session.run(&c4_takeover::mqtt::restart_plugin_cmd(), false).map_err(|e| e.to_string())?;
                     }
                 }
             }

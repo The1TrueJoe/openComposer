@@ -1,7 +1,8 @@
 # Reading a Control4 "management package" (Composer Pro's Version-Independence download) as a
-# version-definition library, and fetching one. Split out of `c4` so anything that wants to read a
-# package's declarative proxy/driver manifests can depend on just this (it pulls `c4` for the
-# manifest types and parser). Universal protocol bits (c4soap) live in their own repo instead.
+# version-definition library, and fetching one. Anything that wants to read a package's
+# declarative proxy/driver manifests can depend on just this: the manifest types and parser come
+# from c4-project, versions from c4-dialect, the update catalog from c4-updates. Universal
+# protocol bits (c4soap) live in their own repo instead.
 [package]
 name = "c4-mgmt-package"
 version.workspace = true
@@ -9,9 +10,10 @@ edition.workspace = true
 license-file.workspace = true
 
 [dependencies]
-c4 = { path = "../c4" }
 c4-dialect = { path = "../c4-dialect" }
+c4-drivers = { path = "../c4-drivers" }
 c4-project = { path = "../c4-project" }
+c4-updates = { path = "../c4-updates" }
 control4-soap.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query"] }
 roxmltree = "0.21.1"
@@ -21,4 +23,6 @@ serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
 
 [dev-dependencies]
+# The os4_xcheck example talks to a live Director.
+c4 = { path = "../c4" }
 tokio = { version = "1.54.0", features = ["rt-multi-thread", "macros"] }

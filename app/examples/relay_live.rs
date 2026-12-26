@@ -17,8 +17,8 @@
 use std::path::Path;
 
 use c4_relay::Endpoint;
-use c4::takeover::ca::{Ca, LeafRole};
-use c4::takeover::ssh;
+use c4_takeover::ca::{Ca, LeafRole};
+use c4_takeover::ssh;
 use opencomposer::{config, state, takeover};
 
 const KEY_TAG: &str = "openComposer-relaytest";

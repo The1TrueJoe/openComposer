@@ -7,7 +7,7 @@
 //! folder" does, minus storing the identity. Writes nothing to the controller. It only
 //! succeeds if the controller already trusts that CA.
 
-use c4::takeover::ca::Ca;
+use c4_takeover::ca::Ca;
 use c4::{Director, Identity};
 
 #[tokio::main]

@@ -487,7 +487,7 @@ mod tests {
         // The whole point: the issued cert+key must work as a c4 client identity.
         let ca = Ca::generate("Id CA").unwrap();
         let issued = ca.issue_composer("Composer_id").unwrap();
-        crate::soap::Identity::from_pem(issued.cert_pem.as_bytes(), issued.key_pem.as_bytes())
+        control4_soap::soap::Identity::from_pem(issued.cert_pem.as_bytes(), issued.key_pem.as_bytes())
             .expect("issued cert+key should load as an Identity");
     }
 
@@ -565,7 +565,7 @@ mod tests {
         let issued = ca.issue_composer("Composer_legacy").unwrap();
         // The leaf chains to the 1024-bit CA and loads as a TLS identity.
         assert_eq!(parsed(&issued.cert_pem).issuer().to_string(), parsed(&ca_cert_pem).subject().to_string());
-        crate::soap::Identity::from_pem(issued.cert_pem.as_bytes(), issued.key_pem.as_bytes())
+        control4_soap::soap::Identity::from_pem(issued.cert_pem.as_bytes(), issued.key_pem.as_bytes())
             .expect("leaf under a 1024-bit CA should load as an Identity");
     }
 
@@ -588,7 +588,7 @@ mod tests {
         // A leaf, not the CA, with its matching key, and it loads as an Identity.
         assert!(!is_ca_cert(&cert));
         assert!(key_matches_cert(&cert, &key));
-        crate::soap::Identity::from_pem(cert.as_bytes(), key.as_bytes()).unwrap();
+        control4_soap::soap::Identity::from_pem(cert.as_bytes(), key.as_bytes()).unwrap();
         // The CA cert alone (no leaf key) is never returned as a client identity.
         assert!(common_name_of(&cert).unwrap().to_lowercase().contains("composer"));
 

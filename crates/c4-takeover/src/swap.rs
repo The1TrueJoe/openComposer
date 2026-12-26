@@ -176,7 +176,7 @@ mod tests {
     use super::*;
 
     fn self_signed(cn: &str) -> String {
-        let ca = crate::takeover::ca::Ca::generate(cn).unwrap();
+        let ca = crate::ca::Ca::generate(cn).unwrap();
         ca.cert_pem().to_string()
     }
 

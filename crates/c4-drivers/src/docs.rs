@@ -52,7 +52,7 @@ const MAX_IMAGES: u64 = 8 << 20;
 /// The documentation in a driver file, if it has any. `with_files` also reads the page's
 /// pictures, or the PDF when the page is one.
 pub fn read(filename: &str, bytes: &[u8], with_files: bool) -> Option<DriverDocs> {
-    let xml = crate::drivers::driver_xml(filename, bytes);
+    let xml = crate::driver_xml(filename, bytes);
     let declared = xml.as_deref().and_then(declared);
     let mut zip = bytes.starts_with(b"PK\x03\x04").then(|| zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()).flatten();
 
@@ -233,7 +233,7 @@ fn images<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, doc_path: &str, c
 /// RTF as simple HTML: paragraphs, bold, italic, underline, strike, super/subscript.
 pub fn rtf_to_html(rtf: &str) -> Option<String> {
     let doc = rtf_parser::RtfDocument::try_from(prepare_rtf(rtf).as_str()).ok()?;
-    let esc = crate::xml::escape;
+    let esc = control4_soap::xml::escape;
     let mut html = String::from("<p>");
     for block in &doc.body {
         let p = &block.painter;

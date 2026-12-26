@@ -1,0 +1,18 @@
+# Controller OS updates (Control4's update catalog and the Update Manager agent's calls and
+# events) and the Driver Update agent's calls. Builds calls and reads answers; sending them is
+# the Director client's job.
+[package]
+name = "c4-updates"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+c4-dialect = { path = "../c4-dialect" }
+c4-project = { path = "../c4-project" }
+control4-soap.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query"] }
+roxmltree = "0.21.1"
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

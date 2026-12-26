@@ -1,4 +1,4 @@
-//! Open C4 Drivers — a second driver source beside Control4's own database ([`crate::drivers`]).
+//! Open C4 Drivers — a second driver source beside Control4's own database ([`crate`]).
 //!
 //! `openc4drivers.github.io` publishes a static catalog: `api/v1/search.json` (the light list
 //! openComposer searches) and `api/v1/drivers/<id>.json` (one driver's versions, bundled docs and
@@ -163,7 +163,7 @@ pub async fn catalog(http: &reqwest::Client) -> Result<Vec<RegistryDriver>, Regi
 /// The registry's newest version of each of `filenames` it lists, as update offers. A file name
 /// more than one registry driver uses (forks) is skipped and named in the second list: which one
 /// is installed can't be told from the name.
-pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> Result<(Vec<crate::driver_updates::Offer>, Vec<String>), RegistryError> {
+pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> Result<(Vec<crate::updates::Offer>, Vec<String>), RegistryError> {
     let all = catalog(http).await?;
     let mut offers = Vec::new();
     let mut ambiguous = Vec::new();
@@ -180,10 +180,10 @@ pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> Re
         let Ok(det) = detail(http, &d.id).await else { continue };
         let Some(v) = det.preferred() else { continue };
         let Some(version) = v.driver_version else { continue };
-        offers.push(crate::driver_updates::Offer {
+        offers.push(crate::updates::Offer {
             filename: d.filename.clone(),
             version,
-            source: crate::driver_updates::Source::Openc4drivers,
+            source: crate::updates::Source::Openc4drivers,
             from: format!("registry:{}@{}", d.id, v.tag),
             release: (!v.tag.is_empty()).then(|| v.tag.clone()),
             notes_url: (!v.release_url.is_empty()).then(|| v.release_url.clone()),

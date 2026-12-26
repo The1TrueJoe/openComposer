@@ -6,7 +6,7 @@ fn reads_local_driver_files() {
     for path in list.split(':') {
         let bytes = std::fs::read(path).unwrap();
         let name = std::path::Path::new(path).file_name().unwrap().to_string_lossy();
-        let d = c4::drivers::LocalDriver::read(&name, &bytes).unwrap_or_else(|| panic!("can't read {path}"));
+        let d = c4_drivers::LocalDriver::read(&name, &bytes).unwrap_or_else(|| panic!("can't read {path}"));
         println!("{d:?}");
         assert!(!d.name.is_empty());
     }

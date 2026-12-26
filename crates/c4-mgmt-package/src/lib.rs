@@ -171,7 +171,7 @@ fn load_manifest(file: &Path, pkg_root: &Path) -> Result<Option<ProxyDef>, Strin
     let rel = file.strip_prefix(pkg_root).unwrap_or(file).to_string_lossy().replace('\\', "/");
     let bytes = std::fs::read(file).map_err(|e| format!("{rel}: {e}"))?;
     let filename = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    let Some(xml) = c4::drivers::driver_xml(filename, &bytes) else {
+    let Some(xml) = c4_drivers::driver_xml(filename, &bytes) else {
         return Err(format!("{rel}: no driver.xml inside"));
     };
     let doc = roxmltree::Document::parse_with_options(&xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() })

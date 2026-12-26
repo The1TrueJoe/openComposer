@@ -1,10 +1,10 @@
 //! "Check for driver updates": which driver files a project uses have a newer version in
-//! Control4's database ([`crate::drivers`]) or the Open C4 Drivers registry
+//! Control4's database ([`crate`]) or the Open C4 Drivers registry
 //! ([`crate::registry`]).
 //!
 //! Driver versions are the integer `<version>` in `driver.xml`; both sources publish it. This
 //! module only compares; fetching is in those two modules, and applying an update is the
-//! Driver Update agent's job ([`crate::driver_update`]).
+//! Driver Update agent's job (`c4_updates::driver_update`).
 
 use std::collections::BTreeMap;
 

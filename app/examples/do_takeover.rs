@@ -97,7 +97,7 @@ async fn main() -> anyhow::Result<()> {
             // Prove durable key access end to end on real hardware, then clean up: generate a
             // key, log in with a password, install the pubkey, log in again with ONLY the key,
             // and remove the test key. Leaves the controller as found.
-            use c4::takeover::ssh;
+            use c4_takeover::ssh;
             let mac = args.next();
             let (priv_pem, pub_line) =
                 ssh::generate_keypair("openComposer-keytest").map_err(|e| anyhow::anyhow!(e.to_string()))?;

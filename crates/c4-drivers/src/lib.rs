@@ -6,6 +6,13 @@
 //! `searchType`, which is how a discovered device is matched to its driver.
 //! The files themselves are served from the site root, `https://drivers.control4.com/<file>`,
 //! and the index's `md5sum` lets a download be checked before it is installed.
+//!
+//! Beside it: the Open C4 Drivers registry ([`registry`]), a driver's own documentation
+//! ([`docs`]) and which installed drivers have a newer version in either source ([`updates`]).
+
+pub mod docs;
+pub mod registry;
+pub mod updates;
 
 use serde::{Deserialize, Serialize};
 
@@ -152,7 +159,7 @@ pub async fn search(http: &reqwest::Client, text: &str, search_type: Option<&str
 
 /// The database's newest version of each of `filenames` it lists, as update offers. Asked
 /// 20 names at a time (`filename:"a" OR filename:"b"…`).
-pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> reqwest::Result<Vec<crate::driver_updates::Offer>> {
+pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> reqwest::Result<Vec<crate::updates::Offer>> {
     let mut best: std::collections::BTreeMap<String, (String, i64)> = Default::default();
     for chunk in filenames.chunks(20) {
         let q = chunk.iter().map(|f| format!("filename:\"{}\"", f.replace('"', ""))).collect::<Vec<_>>().join(" OR ");
@@ -177,10 +184,10 @@ pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> re
     }
     Ok(best
         .into_values()
-        .map(|(filename, version)| crate::driver_updates::Offer {
+        .map(|(filename, version)| crate::updates::Offer {
             filename,
             version,
-            source: crate::driver_updates::Source::Control4,
+            source: crate::updates::Source::Control4,
             from: "online".into(),
             release: None,
             notes_url: None,
@@ -249,7 +256,7 @@ impl LocalDriver {
         let xml = driver_xml(filename, bytes)?;
         let doc = roxmltree::Document::parse_with_options(&xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).ok()?;
         let root = doc.descendants().find(|n| n.has_tag_name("devicedata"))?;
-        let t = |tag: &str| crate::xml::child_text(root, tag).unwrap_or_default().to_string();
+        let t = |tag: &str| control4_soap::xml::child_text(root, tag).unwrap_or_default().to_string();
         let texts = |tag: &str| -> Vec<String> {
             root.descendants().filter(|n| n.has_tag_name(tag)).filter_map(|n| n.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
         };
@@ -258,8 +265,8 @@ impl LocalDriver {
         let network_bindings = root
             .descendants()
             .filter(|n| n.has_tag_name("connection"))
-            .filter(|c| crate::xml::child_u32(*c, "type") == Some(4))
-            .filter_map(|c| crate::xml::child_u32(c, "id"))
+            .filter(|c| control4_soap::xml::child_u32(*c, "type") == Some(4))
+            .filter_map(|c| control4_soap::xml::child_u32(c, "id"))
             .collect();
         Some(Self {
             filename: filename.to_string(),

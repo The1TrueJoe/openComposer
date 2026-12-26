@@ -594,11 +594,11 @@ pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Va
     // Control4's own database and the open registry are queried together; a result's `source` and
     // `install_from` say which it is and how to install it. The open registry has no SDDP search
     // type, so a search_type query is Control4-only.
-    let c4 = c4::drivers::search(&app.http, &a.text, a.search_type.as_deref(), rows).await;
+    let c4 = c4_drivers::search(&app.http, &a.text, a.search_type.as_deref(), rows).await;
     let reg = if a.search_type.is_some() {
-        Ok(c4::registry::RegistrySearch::default())
+        Ok(c4_drivers::registry::RegistrySearch::default())
     } else {
-        c4::registry::search(&app.http, &a.text, rows).await
+        c4_drivers::registry::search(&app.http, &a.text, rows).await
     };
 
     let mut merged: Vec<Value> = Vec::new();
@@ -656,7 +656,7 @@ pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Va
 /// One open-registry driver's full record: version history, what it works with, bundled docs and
 /// the GitHub repository it comes from. Read-only.
 pub async fn registry_driver(app: &Arc<App>, a: RegistryDriverArgs) -> AppResult<Value> {
-    let det = c4::registry::detail(&app.http, &a.id).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let det = c4_drivers::registry::detail(&app.http, &a.id).await.map_err(|e| AppError::Other(e.to_string()))?;
     let mut v = serde_json::to_value(&det).unwrap_or_default();
     if let Value::Object(m) = &mut v {
         if let Some(l) = det.links() {
@@ -732,7 +732,7 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
         ));
     } else {
         match crate::takeover::read_login(app, &host, s.director.dialect.takeover_era()).await {
-            Ok(ssh) => match tokio::task::spawn_blocking(move || c4::controller_files::fetch(&ssh)).await {
+            Ok(ssh) => match tokio::task::spawn_blocking(move || c4_takeover::controller_files::fetch(&ssh)).await {
                 Ok(Ok(f)) => {
                     extras.extend(f.files);
                     extras_notes.extend(f.notes);
@@ -829,16 +829,16 @@ async fn registry_driver_bytes(app: &Arc<App>, filename: &str, spec: &str) -> Ap
         Some((id, tag)) => (id, Some(tag)),
         None => (spec, None),
     };
-    let (bytes, ver) = c4::registry::download(&app.http, id, tag).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let (bytes, ver) = c4_drivers::registry::download(&app.http, id, tag).await.map_err(|e| AppError::Other(e.to_string()))?;
     let _ = crate::library::store(app, filename, &bytes);
     Ok((bytes, format!("the open registry ({id} {}, checksum verified)", ver.tag)))
 }
 
 /// A driver file from Control4's driver database, as Composer downloads one it doesn't have.
-/// `c4::drivers::download` checks it against the database's md5; the library keeps a copy so a
+/// `c4_drivers::download` checks it against the database's md5; the library keeps a copy so a
 /// later install doesn't download it again.
 async fn online_driver(app: &Arc<App>, filename: &str) -> AppResult<(Vec<u8>, String)> {
-    let bytes = c4::drivers::download(&app.http, filename).await.map_err(|e| AppError::Other(e.to_string()))?;
+    let bytes = c4_drivers::download(&app.http, filename).await.map_err(|e| AppError::Other(e.to_string()))?;
     let _ = crate::library::store(app, filename, &bytes);
     Ok((bytes, "Control4's driver database (checksum verified)".to_string()))
 }
@@ -877,10 +877,10 @@ pub struct UpdateDriverArgs {
 
 /// The project's Driver Update agent, or why there is none.
 async fn driver_update_agent(s: &crate::state::Session) -> AppResult<u32> {
-    c4::driver_update::find_agent(&s.snapshot(false).await?.project).ok_or_else(|| {
+    c4_updates::driver_update::find_agent(&s.snapshot(false).await?.project).ok_or_else(|| {
         AppError::Other(format!(
             "this project has no Driver Update agent ({}), so devices can't be moved to the new file in place",
-            c4::driver_update::AGENT_DRIVER
+            c4_updates::driver_update::AGENT_DRIVER
         ))
     })
 }
@@ -895,9 +895,9 @@ async fn prepare_update(
     filename: &str,
     from: &str,
     force: bool,
-) -> AppResult<Result<(Op, c4::driver_update::Evaluation, String), Value>> {
+) -> AppResult<Result<(Op, c4_updates::driver_update::Evaluation, String), Value>> {
     let (bytes, from) = driver_bytes(app, filename, from).await?;
-    let new_xml = c4::driver_update::driver_xml(&bytes)
+    let new_xml = c4_updates::driver_update::driver_xml(&bytes)
         .ok_or_else(|| AppError::Other(format!("{filename} has no driver.xml inside; update_driver needs a .c4z package")))?;
     let ev = s.director.evaluate_driver(agent, filename, &new_xml).await?;
     if !ev.can_update_driver {
@@ -985,11 +985,11 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
 pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
-    let mut by_file: std::collections::BTreeMap<String, c4::driver_updates::Installed> = Default::default();
+    let mut by_file: std::collections::BTreeMap<String, c4_drivers::updates::Installed> = Default::default();
     for it in snap.project.items.values() {
         let Some(driver) = it.driver.as_deref().filter(|d| !c4_project::c4p::is_builtin_driver(d)) else { continue };
         let info = cat.devices.get(&it.id);
-        let e = by_file.entry(driver.to_ascii_lowercase()).or_insert_with(|| c4::driver_updates::Installed {
+        let e = by_file.entry(driver.to_ascii_lowercase()).or_insert_with(|| c4_drivers::updates::Installed {
             filename: driver.to_string(),
             name: info
                 .map(|d| [d.manufacturer.as_str(), d.model.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" "))
@@ -1003,9 +1003,9 @@ pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<V
             e.version = Some(e.version.map_or(v, |old| old.min(v)));
         }
     }
-    let installed: Vec<c4::driver_updates::Installed> = by_file.into_values().collect();
+    let installed: Vec<c4_drivers::updates::Installed> = by_file.into_values().collect();
     let files: Vec<String> = installed.iter().map(|i| i.filename.clone()).collect();
-    let (c4r, regr) = tokio::join!(c4::drivers::latest_versions(&app.http, &files), c4::registry::latest_versions(&app.http, &files));
+    let (c4r, regr) = tokio::join!(c4_drivers::latest_versions(&app.http, &files), c4_drivers::registry::latest_versions(&app.http, &files));
     let mut offers = Vec::new();
     let mut sources = serde_json::Map::new();
     match c4r {
@@ -1028,7 +1028,7 @@ pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<V
             sources.insert("openc4drivers".into(), json!({ "error": e.to_string() }));
         }
     }
-    let check = c4::driver_updates::compare(&installed, &offers);
+    let check = c4_drivers::updates::compare(&installed, &offers);
     Ok(json!({
         "updates": check.updates,
         "up_to_date": check.up_to_date,
@@ -1071,7 +1071,7 @@ pub async fn update_drivers(app: &Arc<App>, a: UpdateDriversArgs, source: &str) 
     let mut skipped: Vec<Value> = Vec::new();
     let picks = if a.drivers.is_empty() {
         let check = check_driver_updates(app, DirectorArg { director: Some(s.id.clone()) }).await?;
-        let updates: Vec<c4::driver_updates::Available> = serde_json::from_value(check["updates"].clone()).unwrap_or_default();
+        let updates: Vec<c4_drivers::updates::Available> = serde_json::from_value(check["updates"].clone()).unwrap_or_default();
         let mut picks = Vec::new();
         for u in updates {
             if u.in_place {
@@ -2223,12 +2223,12 @@ pub struct OsUpdatesArgs {
     pub release: Option<String>,
 }
 
-type Offered = (&'static str, &'static str, c4::updates::Release);
+type Offered = (&'static str, &'static str, c4_updates::Release);
 
 /// The controller's OS as Composer asks the catalog about it: the agent's full string
 /// (`4.2.1.757028-res`) when it reported the controller. Without the suffix the catalog also
 /// lists `+Composer` builds.
-fn os_version(d: &c4::Director, devices: &[c4::updates::DeviceStatus]) -> String {
+fn os_version(d: &c4::Director, devices: &[c4_updates::DeviceStatus]) -> String {
     devices.iter().find(|s| s.id == d.info.device_id).map(|s| s.version.clone()).unwrap_or_else(|| d.info.version.clone())
 }
 
@@ -2237,7 +2237,7 @@ fn os_version(d: &c4::Director, devices: &[c4::updates::DeviceStatus]) -> String
 /// with the controller's identity and Control4 may hold some releases back; this asks
 /// anonymously, so the controller has the last word when it fetches one.
 async fn offered(app: &Arc<App>, version: &str) -> AppResult<(Vec<Offered>, Vec<String>)> {
-    use c4::updates::{CONTROLLER_CATALOGS, Catalog, controller_releases};
+    use c4_updates::{CONTROLLER_CATALOGS, Catalog, controller_releases};
     // One catalog being down shouldn't hide what the other offers.
     let (mut out, mut errors) = (Vec::new(), Vec::new());
     for (label, endpoint) in CONTROLLER_CATALOGS {
@@ -2254,7 +2254,7 @@ async fn offered(app: &Arc<App>, version: &str) -> AppResult<(Vec<Offered>, Vec<
 }
 
 /// Every device the Update Manager agent updates (controllers, touch screens), as it reports them.
-async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4::updates::DeviceStatus>> {
+async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4_updates::DeviceStatus>> {
     let mark = d.ui.mark();
     d.os_update_status(agent).await?;
     // One `device_status` per device, all within a moment of the first.
@@ -2263,9 +2263,9 @@ async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4::updates::
         return Err(AppError::Other("the Update Manager agent didn't report its devices within 10 s; try again".into()));
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let mut out: Vec<c4::updates::DeviceStatus> = Vec::new();
+    let mut out: Vec<c4_updates::DeviceStatus> = Vec::new();
     for m in d.ui.since(agent, mark).iter().filter(|m| m.command == "device_status") {
-        if let Some(s) = c4::updates::DeviceStatus::from_params(&m.params) {
+        if let Some(s) = c4_updates::DeviceStatus::from_params(&m.params) {
             out.retain(|o| o.id != s.id);
             out.push(s);
         }
@@ -2281,13 +2281,13 @@ pub async fn os_updates(app: &Arc<App>, a: OsUpdatesArgs) -> AppResult<Value> {
     let p = &snap.project;
     let info = &s.director.info;
     // Without the agent (a Virtual Director) only the controller's own version is known.
-    let devices = match c4::updates::find_agent(p) {
+    let devices = match c4_updates::find_agent(p) {
         Some(agent) => os_devices(&s.director, agent).await?,
         None => vec![],
     };
     let (available, errors) = offered(app, &os_version(&s.director, &devices)).await?;
-    let name = |d: &c4::updates::DeviceStatus| p.name_of(d.id);
-    let updates = |r: &c4::updates::Release| devices.iter().filter(|d| d.changes_with(r)).map(name).collect::<Vec<_>>();
+    let name = |d: &c4_updates::DeviceStatus| p.name_of(d.id);
+    let updates = |r: &c4_updates::Release| devices.iter().filter(|d| d.changes_with(r)).map(name).collect::<Vec<_>>();
 
     let chosen = match &a.release {
         Some(want) => Some(
@@ -2300,8 +2300,8 @@ pub async fn os_updates(app: &Arc<App>, a: OsUpdatesArgs) -> AppResult<Value> {
     };
     let target = match chosen {
         Some((label, endpoint, r)) => {
-            let catalog = c4::updates::Catalog::at(app.http.clone(), endpoint);
-            let models = c4::updates::summarize(&catalog.packages(&r.name).await.map_err(|e| AppError::Other(e.to_string()))?);
+            let catalog = c4_updates::Catalog::at(app.http.clone(), endpoint);
+            let models = c4_updates::summarize(&catalog.packages(&r.name).await.map_err(|e| AppError::Other(e.to_string()))?);
             // `packages` null: the release has nothing for that model, so the agent can't update it.
             let rows: Vec<Value> = devices
                 .iter()
@@ -2350,8 +2350,8 @@ pub async fn start_os_update(app: &Arc<App>, a: StartOsUpdateArgs, source: &str)
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
     let snap = s.snapshot(false).await?;
     let p = &snap.project;
-    let agent = c4::updates::find_agent(p).ok_or_else(|| {
-        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be updated from here", c4::updates::AGENT_DRIVER))
+    let agent = c4_updates::find_agent(p).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be updated from here", c4_updates::AGENT_DRIVER))
     })?;
     let devices = os_devices(&s.director, agent).await?;
     let (available, _) = offered(app, &os_version(&s.director, &devices)).await?;
@@ -2421,8 +2421,8 @@ pub async fn os_update_check(app: &Arc<App>, a: OsUpdateCheckArgs) -> AppResult<
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
     let p = &snap.project;
-    let agent = c4::updates::find_agent(p).ok_or_else(|| {
-        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be asked", c4::updates::AGENT_DRIVER))
+    let agent = c4_updates::find_agent(p).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({}), so it can't be asked", c4_updates::AGENT_DRIVER))
     })?;
     let devices = os_devices(&s.director, agent).await?;
     let (available, _) = offered(app, &os_version(&s.director, &devices)).await?;
@@ -2445,7 +2445,7 @@ pub async fn os_update_check(app: &Arc<App>, a: OsUpdateCheckArgs) -> AppResult<
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     let untested = "This check matches what Composer sends but hasn't been seen answering on a controller yet.";
-    let Some(e) = answer.and_then(|m| c4::updates::parse_evaluation(m.params.get("xml")?)) else {
+    let Some(e) = answer.and_then(|m| c4_updates::parse_evaluation(m.params.get("xml")?)) else {
         return Ok(json!({ "release": release.name, "answered": false,
             "note": format!("The Update Manager agent didn't answer within {wait} s. {untested}") }));
     };
@@ -2475,8 +2475,8 @@ pub async fn cancel_os_update(app: &Arc<App>, a: CancelOsUpdateArgs, source: &st
     let s = app.session(a.director.as_deref()).await?;
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
     let snap = s.snapshot(false).await?;
-    let agent = c4::updates::find_agent(&snap.project).ok_or_else(|| {
-        AppError::Other(format!("this project has no Update Manager agent ({})", c4::updates::AGENT_DRIVER))
+    let agent = c4_updates::find_agent(&snap.project).ok_or_else(|| {
+        AppError::Other(format!("this project has no Update Manager agent ({})", c4_updates::AGENT_DRIVER))
     })?;
     let r = approvals::propose(app, a.director.as_deref(), vec![Op::CancelOsUpdate { agent }], a.reason, source).await?;
     Ok(outcome(&r))
@@ -2619,7 +2619,7 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
             },
         };
         if meta.is_none() {
-            meta = c4::drivers::LocalDriver::read(&a.filename, &bytes);
+            meta = c4_drivers::LocalDriver::read(&a.filename, &bytes);
         }
         ops.push(Op::InstallDriver { filename: a.filename.clone(), source: from, bytes });
     }
@@ -3253,7 +3253,7 @@ pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> 
     let file = item.driver.clone().filter(|f| !f.is_empty()).ok_or_else(|| AppError::Other(format!("{} has no driver file", item.name)))?;
     let (device, name) = (item.id, item.name.clone());
     // The registry lookup is a small static file; it runs beside the package download.
-    let (pkg, listing) = tokio::join!(crate::webui::driver_package(app, &s.id, &file), c4::registry::by_filename(&app.http, &file));
+    let (pkg, listing) = tokio::join!(crate::webui::driver_package(app, &s.id, &file), c4_drivers::registry::by_filename(&app.http, &file));
     let mut out = json!({ "device": device, "name": name, "driver": file, "documentation": null });
     if let Ok(Some(l)) = &listing {
         let links = l.links();
@@ -3268,7 +3268,7 @@ pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> 
         out["hint"] = json!(format!("{file} couldn't be read: not on the controller's web API and not in the driver library. Import the file into the library to read its documentation."));
         return Ok(out);
     };
-    let Some(d) = c4::driver_docs::read(&file, &pkg, a.images) else {
+    let Some(d) = c4_drivers::docs::read(&file, &pkg, a.images) else {
         out["hint"] = json!(format!("{file} has no documentation in it."));
         return Ok(out);
     };

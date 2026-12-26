@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use c4_relay::Endpoint;
-use c4::takeover::ca::{Ca, LeafRole};
+use c4_takeover::ca::{Ca, LeafRole};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

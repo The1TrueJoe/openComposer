@@ -589,7 +589,7 @@ async fn driver_files(app: &Arc<App>, session: &Session, ops: &[Op], p: &c4_proj
     let broker = app.broker(session).await.ok();
     let mut out = Vec::new();
     for (filename, source, bytes) in files {
-        let meta = c4::drivers::LocalDriver::read(filename, bytes);
+        let meta = c4_drivers::LocalDriver::read(filename, bytes);
         let (installed, installed_version) = match &broker {
             Some(b) => match b.driver_info(filename).await {
                 Ok(Some(v)) => (Some(true), v.get("version").and_then(|x| x.as_i64().or_else(|| x.as_str()?.parse().ok()))),

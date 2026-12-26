@@ -14,7 +14,7 @@
 //!   1. The management set is published next to the Composer installers at a fixed URL,
 //!      `https://update2.control4.com/release/<ver>-res+Composer/win/Drivers-<ver>-res.exe`
 //!      (the `Drivers-` sibling of the `ComposerPro-*`/`ComposerHE-*` packages). It can also be
-//!      resolved from the update catalog (`c4::updates`), which additionally returns an MD5 `Checksum`.
+//!      resolved from the update catalog (`c4_updates`), which additionally returns an MD5 `Checksum`.
 //!   2. GET it anonymously and, when a checksum is known, verify MD5.
 //!   3. The file is a **Windows Inno Setup `.exe`** wrapping the controller-side
 //!      `Agents/Director/Drivers` tree. To stay cross-platform we **never execute it**: we extract
@@ -27,7 +27,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub use c4::updates::{Package, https_url};
+use c4_updates::{Package, https_url};
 
 /// Where the package files themselves are served (same host as the Composer installers).
 pub const UPDATE_FILES_HOST: &str = "https://update2.control4.com";
@@ -217,7 +217,7 @@ impl PackageSource for Control4UpdatesSource {
 
 impl Control4UpdatesSource {
     async fn resolve_from_catalog(&self, http: &reqwest::Client, version: &str) -> Result<Package, FetchError> {
-        use c4::updates::{Catalog, ENDPOINT, ENDPOINT_BETA, ENDPOINT_EXPERIENCE};
+        use c4_updates::{Catalog, ENDPOINT, ENDPOINT_BETA, ENDPOINT_EXPERIENCE};
         let release = composer_release_name(version);
         let mut last = None;
         // A catalog that doesn't list the release answers with an empty list.
