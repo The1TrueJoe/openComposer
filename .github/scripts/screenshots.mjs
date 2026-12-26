@@ -42,6 +42,7 @@ const SHOTS = [
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
   { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
+  { name: "settings-takeover", go: async (p) => { await tab(p, "Settings"); const c = p.locator("#takeover"); await c.getByRole("button", { name: /^Fix$/ }).waitFor({ timeout: 20_000 }); await c.evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
   // The design shot again with another accent, then back to the built-in blue.
   { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
   // A multi-zone amplifier's control panel: routes, output levels and input gains.

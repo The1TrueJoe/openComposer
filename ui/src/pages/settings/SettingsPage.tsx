@@ -8,6 +8,7 @@ import { AddDirectorForm, MODES } from "../../components/setup";
 import { UpdatesCard } from "../../components/UpdateWindows";
 import { BugReportDialog } from "../../components/BugReport";
 import { Appearance } from "./Appearance";
+import { TakeoverHealthCard } from "./TakeoverHealth";
 import { useProviders } from "../../lib/providers";
 import type { Shell } from "../../lib/shell";
 import { ago, cx, dateTime, useLoad } from "../../lib/ui";
@@ -16,6 +17,7 @@ export function SettingsPage({ shell }: { shell: Shell }) {
   return (
     <div className="pane settings">
       <Directors shell={shell} />
+      <TakeoverHealthCard shell={shell} />
       <Mcp shell={shell} />
       <Agent shell={shell} />
       <Appearance />

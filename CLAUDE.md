@@ -384,9 +384,14 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   gathers inputs (reach, sysman `date`/`time`/`timezone` for drift via chrono-tz, `sysinfo`, project,
   Zigbee, driver updates, backups' mtime, approvals, MCP, `latest.json`). The scan is RFC1918 only, at
   most a /22 each, rate-limited TCP connects closed at once, plus ARP and mDNS; vendors from `oui-data`.
-  MQTT: the broker is mosquitto on 8883, TLS with `require_certificate`; a 3.3.3 EA-1's
-  `ca-chain.pem` holds only Control4's CAs, so openComposer's cert is refused there (the Legacy/Derived
-  takeover patches only openvpn's chain). OS 4.2+ also wants a JWT (`takeover::stored_signing`), sent
+  MQTT: the broker is mosquitto on 8883, TLS with `require_certificate`, `cafile`
+  `/etc/mosquitto/certs/ca-chain.pem`. Every era's takeover appends our CA there too. mosquitto reads
+  `cafile` only at start, and restarting the broker alone left the 3.3 EA-1's Zigbee services (zap,
+  zserver2) off the bus until a reboot, so a chain change applies at the next controller restart:
+  the takeover's reboot, or the controller restart op (`ControllerAction` reboot). Revert puts the
+  original back from a matching backup. Controllers taken over earlier: Settings › Takeover
+  (`takeover_health`, `trust_broker` → `Op::BrokerTrust`, then "Restart controller now";
+  `mqtt::chain_pending_cmd` tells a chain newer than the running broker by its pid file). OS 4.2+ also wants a JWT (`takeover::stored_signing`), sent
   as the password with our cert's CN as username: unverified. A publish is `Op::MqttPublish`, no undo.
 - Driver swap (`crates/c4-ops/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
   Swap driver…): moves one device's wiring, same-named settings and name onto a device running a

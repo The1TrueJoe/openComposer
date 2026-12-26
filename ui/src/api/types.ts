@@ -1253,7 +1253,9 @@ export type Op =
   /** Only ever produced by `change_controller_file` (and its undo). */
   | { op: "controller_file"; change: FileChange }
   /** Only ever produced by `controller_shell`. */
-  | { op: "controller_shell"; command: string; cwd?: string };
+  | { op: "controller_shell"; command: string; cwd?: string }
+  /** Only ever produced by Settings › Takeover's fix (and its undo). */
+  | { op: "broker_trust"; trust: boolean };
 
 // ---- project move (crates/opencomposer-core/src/migration.rs, crates/c4-migrate/src/lib.rs) -----------------------------
 
@@ -1817,6 +1819,24 @@ export interface TakeoverReport {
   mqtt_patched?: boolean;
   /** Whether openComposer installed its own SSH key for password-free logins next time. */
   key_installed?: boolean;
+  /** A trust file changed and the controller wasn't restarted: it applies when it next is. */
+  restart_needed?: boolean;
+}
+
+/** One thing the takeover sets up, checked on the active controller (`takeover_health`). */
+export interface TakeoverCheck {
+  id: string;
+  /** `restart`: done, but it applies when the controller next restarts. */
+  state: "ok" | "problem" | "restart" | "n/a" | "unknown";
+  title: string;
+  detail: string;
+  /** What fixes it: `trust_broker`, or `restart_controller` (the controller restart op). */
+  fix: string | null;
+}
+export interface TakeoverHealth {
+  director: string;
+  host: string;
+  checks: TakeoverCheck[];
 }
 
 /** The stages a takeover/revert reports as it runs (crates/opencomposer-core/src/takeover.rs `Prog`). */
