@@ -293,6 +293,7 @@ button.icon-btn:disabled { opacity: .4; cursor: not-allowed; }
 .sys-term-banner > svg { color: var(--dim); flex: none; }
 .sys-term-banner.live { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .sys-term-banner.live > svg { color: var(--warn); }
+.sys-term-text { margin: 0; }
 .sys-term-banner > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sys-term-error { margin: 0; padding: 8px 14px; font-size: 12px; color: var(--bad-text); background: var(--del-bg); border-bottom: 1px solid var(--line); }
 .sys-term-screen { flex: 1; min-height: 0; padding: 6px 4px 4px 10px; overflow: hidden; }

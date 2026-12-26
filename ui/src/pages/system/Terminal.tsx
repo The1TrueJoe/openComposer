@@ -99,6 +99,21 @@ function Session({ shell, shown }: { shell: Shell; shown: boolean }) {
   const fit = useRef<FitAddon | null>(null);
   const id = useRef<number | null>(null);
   const [state, setState] = useState<State>({ phase: "opening" });
+  const pending = useRef("");
+  const sending = useRef(false);
+  const flush = useCallback(async () => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      while (pending.current && id.current != null) {
+        const data = pending.current;
+        pending.current = "";
+        await api.terminalInput(id.current, data).catch(() => {});
+      }
+    } finally {
+      sending.current = false;
+    }
+  }, []);
   const [attempt, setAttempt] = useState(0);
   const dialog = useDialog();
 
@@ -113,7 +128,8 @@ function Session({ shell, shown }: { shell: Shell; shown: boolean }) {
     t.open(box.current!);
     term.current = t;
     fit.current = f;
-    const typed = t.onData((d) => { if (id.current != null) void api.terminalInput(id.current, d).catch(() => {}); });
+    // One send at a time, in order: separate calls could arrive out of order.
+    const typed = t.onData((d) => { pending.current += d; void flush(); });
     const resized = t.onResize(({ cols, rows }) => { if (id.current != null) void api.terminalResize(id.current, cols, rows).catch(() => {}); });
     // Follow the app's light and dark.
     const watch = new MutationObserver(() => { t.options.theme = themeFromPage(); });
@@ -187,7 +203,7 @@ function Session({ shell, shown }: { shell: Shell; shown: boolean }) {
     <div className="sys-term-session" hidden={!shown}>
       <div className={cx("sys-term-banner", state.phase === "live" && "live")}>
         <ShieldAlert size={14} strokeWidth={1.8} />
-        {state.phase === "live" ? <span>Root shell on <b>{state.director}</b> <span className="mono dim">{state.host}</span>. What you type runs at once, without approvals or undo.</span>
+        {state.phase === "live" ? <p className="sys-term-text">Root shell on <b>{state.director}</b> (<span className="mono">{state.host}</span>). What you type runs at once, without approvals or undo.</p>
           : state.phase === "opening" ? <span><Spinner /> Opening a root shell on {shell.director?.name ?? "the controller"}…</span>
           : state.phase === "ended" ? <span>{state.message}</span>
           : <span>No shell</span>}

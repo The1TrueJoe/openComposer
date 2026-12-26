@@ -175,7 +175,8 @@ function Viewer({ entry, shell, busy, onClose, onDownload, onRename, onDelete, o
   const [draft, setDraft] = useState<string | null>(null);
   const text = file.data?.text;
   const editable = shell.writable && text != null && !file.data?.truncated;
-  const lines = useMemo(() => (text ?? "").split("\n"), [text]);
+  // A final newline ends the last line; it doesn't start another.
+  const lines = useMemo(() => (text ?? "").replace(/\n$/, "").split("\n"), [text]);
 
   return (
     <div className="sys-viewer">
