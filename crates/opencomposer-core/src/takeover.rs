@@ -87,11 +87,20 @@ fn signing_path(app: &App) -> PathBuf {
     app.paths.data.join("mqtt.bin")
 }
 
+/// The MQTT signing keypair a takeover set up, if one did. Never generates one.
+pub fn stored_signing(app: &App) -> AppResult<Option<c4_takeover::mqtt::Signing>> {
+    match crate::certs::unseal(&signing_path(app)).map_err(AppError::from)? {
+        Some(bytes) => {
+            let s: StoredSigning = serde_json::from_slice(&bytes).map_err(|e| AppError::Other(e.to_string()))?;
+            Ok(Some(c4_takeover::mqtt::Signing { cert_pem: s.cert_pem, key_pem: s.key_pem }))
+        }
+        None => Ok(None),
+    }
+}
+
 fn load_or_generate_signing(app: &App) -> AppResult<c4_takeover::mqtt::Signing> {
-    use c4_takeover::mqtt::Signing;
-    if let Some(bytes) = crate::certs::unseal(&signing_path(app)).map_err(AppError::from)? {
-        let s: StoredSigning = serde_json::from_slice(&bytes).map_err(|e| AppError::Other(e.to_string()))?;
-        return Ok(Signing { cert_pem: s.cert_pem, key_pem: s.key_pem });
+    if let Some(s) = stored_signing(app)? {
+        return Ok(s);
     }
     let s = c4_takeover::mqtt::generate().map_err(|e| AppError::Other(e.to_string()))?;
     crate::certs::seal(

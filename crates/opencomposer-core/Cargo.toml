@@ -14,7 +14,10 @@ base64 = "0.23.1"
 c4-dialect = { version = "0.4.0", path = "../c4-dialect" }
 c4-director = { version = "0.4.0", path = "../c4-director" }
 c4-drivers = { version = "0.4.0", path = "../c4-drivers" }
+c4-doctor = { version = "0.4.0", path = "../c4-doctor" }
 c4-media = { version = "0.4.0", path = "../c4-media" }
+c4-mqtt = { version = "0.4.0", path = "../c4-mqtt" }
+c4-netscan = { version = "0.4.0", path = "../c4-netscan" }
 c4-migrate = { version = "0.4.0", path = "../c4-migrate" }
 c4-ops = { version = "0.4.0", path = "../c4-ops" }
 c4-project = { version = "0.4.0", path = "../c4-project" }
@@ -27,6 +30,8 @@ c4-zigbee = { version = "0.4.0", path = "../c4-zigbee" }
 c4-zwave = { version = "0.4.0", path = "../c4-zwave" }
 chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["serde"] }
+# The controller's clock is local time in a named zone (doctor.rs).
+chrono-tz = "0.10.4"
 control4-soap.workspace = true
 # Report tables as CSV (reports/doc.rs).
 csv = "1.4"

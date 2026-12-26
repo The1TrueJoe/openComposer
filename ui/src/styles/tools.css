@@ -1,0 +1,43 @@
+/* Network › MQTT, Network › Network scan and System › Doctor. */
+
+/* ---- MQTT ---------------------------------------------------------------------------------- */
+.mq-sub { display: flex; align-items: center; gap: 6px; }
+.mq-sub input { width: 220px; }
+.mq-error { margin: 0 0 var(--s3); }
+.mq-split { display: grid; grid-template-columns: minmax(260px, 2fr) 3fr; gap: var(--s4); align-items: start; }
+.mq-tree { border: 1px solid var(--line); border-radius: 6px; max-height: 70vh; overflow: auto; padding: 4px 0; }
+.mq-tree .empty { padding: var(--s3); }
+.mq-node { display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; cursor: pointer; font-size: 12.5px; min-width: 0; }
+.mq-node:hover { background: var(--fill-faint); }
+.mq-node.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.mq-caret { width: 10px; color: var(--dim); flex: none; }
+.mq-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 11.5px; }
+.mq-topic-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mq-topic-head b { word-break: break-all; }
+.mq-payload { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-size: 12px; max-height: 40vh; overflow: auto;
+  white-space: pre-wrap; word-break: break-word; margin: 0; }
+.mq-pub { display: flex; flex-direction: column; gap: 6px; margin-top: var(--s4); }
+.mq-pub textarea { resize: vertical; }
+.mq-pub-row { display: flex; align-items: center; gap: var(--s3); }
+
+/* ---- Network scan -------------------------------------------------------------------------- */
+.ns-subnets { width: 200px; }
+.ns-ports { width: 320px; }
+.ns-table tr.ns-c4 td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* ---- Doctor -------------------------------------------------------------------------------- */
+.doc-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; }
+.doc-check { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.doc-check:first-child { border-top: 0; }
+.doc-mark { width: 9px; height: 9px; border-radius: 2px; margin-top: 5px; flex: none; background: var(--idle); }
+.doc-mark.pass { background: var(--on); }
+.doc-mark.warn { background: var(--warn); }
+.doc-mark.fail { background: var(--bad); }
+.doc-text { flex: 1; min-width: 0; }
+.doc-text p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.5; }
+.doc-title { display: flex; align-items: baseline; gap: 8px; }
+.doc-word { font-size: 11.5px; font-weight: 600; color: var(--dim); }
+.doc-word.pass { color: var(--on); }
+.doc-word.warn { color: var(--warn); }
+.doc-word.fail { color: var(--bad); }
+.doc-detail { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--dim); line-height: 1.5; }

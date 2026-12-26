@@ -12,6 +12,22 @@ What changed in each openComposer release. Every release gets a section here bef
 - openComposer never restarts on its own. Restarting to update asks first when changes are waiting for approval.
 - With automatic checks off, nothing is downloaded until you click, and a version you skip is never downloaded. If a background download fails, Settings says why and Restart to update downloads it again.
 
+### Doctor
+- A new Doctor tab under System runs every health check in one click: whether the controller answers, its OS version, when your certificates expire, clock drift, storage and memory, driver updates, offline or unidentified devices, Zigbee nodes that need attention, how old your newest backup is, changes waiting for approval, the MCP port and whether openComposer is up to date. Each one says pass, warning or problem in plain words, with a button to the page that fixes it.
+- Print the results or save them as PDF in the Reports layout, or save them as Markdown or JSON.
+- Assistants can run the same checks, all or just the ones they name, with the new `doctor` tool, and save the report to a file with `doctor_export`.
+
+### Network scan
+- A new Network scan tab under Network finds what is on your network beyond SDDP: it tries a few common ports on each address, reads this computer's neighbour table and browses Bonjour, then lists each device's address, MAC, name, maker, open ports and what it looks like (Control4 controller, Sonos speaker, Apple TV, receiver, TV and so on). Control4 gear is marked, and a device the project already uses links straight to it in Design.
+- The scan stays gentle: private networks only, a limited rate, connections closed at once and no logins. Leaving the tab stops it.
+- Assistants can scan with the new `network_scan` tool and choose the subnets, ports and whether to browse Bonjour.
+
+### MQTT
+- A new MQTT tab under Network shows the controller's message broker live: every topic as a tree with its latest message, how many arrived and when, JSON laid out to read. Pause the view, filter topics, subscribe to a narrower filter and copy a topic or a message.
+- Publish a message from the same tab. It goes out only after you approve it, and the approval says plainly that a sent message can't be taken back.
+- Assistants can read the broker with the new `mqtt_snapshot` and `mqtt_subscribe` tools, and publish with `mqtt_publish`, which asks for approval the same way.
+- On OS 3 controllers the broker only accepts certificates from its own authority, which openComposer's takeover doesn't add yet, so the tab says why it can't connect there.
+
 ## 0.4.0 — 2026-12-25
 
 The biggest release yet: printable reports with a whole-house wiring chart, virtual room remotes, moving a project to a new controller, AND/OR programming, the rest of the agents, tuner channel lists, favorites, a System update tab for every device, Z-Wave, your own relay, and colours and themes you can set.
