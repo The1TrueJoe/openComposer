@@ -9,7 +9,8 @@ import {
   ShieldCheck, Sparkles, Thermometer, ToggleRight, Trash2, Tv, Waves, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { api, type ConnectionRow, type ItemDetail, type LiveMenus, type NavigatorEntry, type Op, type RoomNavigator, type RoomWallpaper, type TreeNode, type WallpaperItem } from "../../api";
+import { api, type ConnectionRow, type ItemDetail, type LiveMenus, type NavigatorEntry, type Op, type RoomNavigator, type RoomWallpaper, type SourceContentItem, type TreeNode, type WallpaperItem } from "../../api";
+import { SourceArt } from "../../components/art";
 import { Switch } from "../../components/controls";
 import { DriverIcon } from "../../components/icons";
 import { Failure, Loading } from "../../components/shell";
@@ -90,6 +91,10 @@ export interface ScreenItem {
   /** What's playing / selected now. */
   on?: boolean;
   title?: string;
+  /** Its artwork key (list_source_content); the driver's icon without one. */
+  art?: string | null;
+  /** The apps, channels or stations it offers; picking it then shows them. */
+  content?: SourceContentItem[];
 }
 
 export interface ScreenMenu {
@@ -98,6 +103,19 @@ export interface ScreenMenu {
   items: ScreenItem[];
   /** Makes this menu's devices buttons (Watch: select it); without it they are only shown. */
   pick?: (item: ScreenItem) => void;
+  /** Plays an app, channel or station a device offers. */
+  play?: (item: ScreenItem, content: SourceContentItem) => void;
+}
+
+const CONTENT_LABEL: Record<SourceContentItem["kind"], [string, string]> = {
+  app: ["app", "apps"], channel: ["channel", "channels"], station: ["station", "stations"], favorite: ["favorite", "favorites"],
+};
+
+/** "4 apps", "12 channels", "3 apps, 6 channels". */
+export function contentSummary(list: SourceContentItem[]): string {
+  const n = new Map<SourceContentItem["kind"], number>();
+  for (const c of list) n.set(c.kind, (n.get(c.kind) ?? 0) + 1);
+  return [...n].map(([k, v]) => `${v} ${CONTENT_LABEL[k][v === 1 ? 0 : 1]}`).join(", ");
 }
 
 /** A room the way a navigator shows it: the wallpaper, the room's name and the time, a tile per
@@ -119,17 +137,22 @@ export function NavigatorScreen({ name, wallpaper, menus, status, corner, footer
   className?: string;
 }) {
   const [own, setOwn] = useState<string | null>(null);
+  // The source whose apps, channels or stations are showing, in the open menu.
+  const [inside, setInside] = useState<number | null>(null);
   const current = open === undefined ? own : open;
-  const go = (l: string | null) => (onOpen ?? setOwn)(l);
+  const go = (l: string | null) => { setInside(null); (onOpen ?? setOwn)(l); };
   const shown = menus.filter((m) => m.items.length > 0);
   const menu = shown.find((m) => m.list === current) ?? null;
+  const source = menu?.items.find((it) => it.id === inside && it.content?.length) ?? null;
   const clock = useClock();
   const Icon = menu ? iconOf(menu.list) : LayoutGrid;
   return (
     <div className={cx("nav-screen", wallpaper === undefined && "loading", wallpaper ? "custom" : "stock", className)}
          style={wallpaper ? { backgroundImage: `url("${wallpaper}")` } : undefined} aria-label={`${name} as its navigators show it`}>
       <div className="nav-top">
-        {menu ? (
+        {source && menu ? (
+          <button type="button" className="nav-back" onClick={() => setInside(null)}><ChevronLeft size={18} strokeWidth={2.2} />{menu.label}</button>
+        ) : menu ? (
           <button type="button" className="nav-back" onClick={() => go(null)}><ChevronLeft size={18} strokeWidth={2.2} />{name}</button>
         ) : (
           <div className="nav-room"><b>{name}</b>{status && <span>{status}</span>}</div>
@@ -138,18 +161,40 @@ export function NavigatorScreen({ name, wallpaper, menus, status, corner, footer
         {corner}
         <span className="nav-clock">{clock}</span>
       </div>
-      {menu ? (
+      {source && menu ? (
+        <div className="nav-menu">
+          <div className="nav-menu-title">
+            <span className="nav-title-art"><SourceArt art={source.art} driver={source.driver} size={20} /></span>
+            {source.name}<span>{contentSummary(source.content!)}</span>
+          </div>
+          <div className="nav-content">
+            {source.content!.map((c) => (
+              <button key={c.key} type="button" className="nav-chip" disabled={disabled || !menu.play} title={c.detail ? `${c.name} · ${c.detail}` : c.name}
+                      onClick={() => menu.play?.(source, c)}>
+                <span className="nav-chip-art">
+                  <SourceArt art={c.artwork} size={64} fallback={<span className="nav-chip-mark">{c.number ?? c.name.slice(0, 1).toUpperCase()}</span>} />
+                </span>
+                <span className="nav-chip-name">{c.number && c.kind !== "app" ? `${c.number} ${c.name}` : c.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : menu ? (
         <div className="nav-menu">
           <div className="nav-menu-title"><Icon size={18} strokeWidth={2} />{menu.label}<span>{menu.items.length}</span></div>
           <div className="nav-items">
             {menu.items.map((it) => {
+              const offers = it.content?.length ? contentSummary(it.content) : null;
               const body = <>
-                <span className="nav-item-ic"><DriverIcon driver={it.driver} kind="proxy" proxy={it.driver?.replace(/\.c4[iz]$/i, "")} size={22} /></span>
-                <span className="nav-item-text"><b>{it.name}</b>{it.note && <small>{it.note}</small>}</span>
+                <span className={cx("nav-item-ic", it.art && "art")}>
+                  {it.art ? <SourceArt art={it.art} driver={it.driver} size={22} /> : <DriverIcon driver={it.driver} kind="proxy" proxy={it.driver?.replace(/\.c4[iz]$/i, "")} size={22} />}
+                </span>
+                <span className="nav-item-text"><b>{it.name}</b>{(it.note || offers) && <small>{[it.note, offers].filter(Boolean).join(" · ")}</small>}</span>
+                {offers && menu.pick && <ChevronRight className="nav-item-more" size={16} strokeWidth={2.2} aria-hidden="true" />}
               </>;
               return menu.pick
                 ? <button key={it.id} type="button" className={cx("nav-item", it.on && "on")} disabled={disabled} aria-pressed={it.on} title={it.title}
-                          onClick={() => menu.pick!(it)}>{body}</button>
+                          onClick={() => { menu.pick!(it); if (offers) setInside(it.id); }}>{body}</button>
                 : <div key={it.id} className={cx("nav-item", it.on && "on")} title={it.title}>{body}</div>;
             })}
           </div>

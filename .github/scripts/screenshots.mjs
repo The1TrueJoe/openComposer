@@ -44,6 +44,14 @@ const SHOTS = [
   { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
   // The design shot again with another accent, then back to the built-in blue.
   { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
+  // Source content: the living room's streamer with its apps, its cable box with channel logos,
+  // and the Theater matrix with each input's source.
+  { name: "sources-apps", go: (p) => roomSource(p, /Living Streamer/), optional: true },
+  { name: "sources-channels", go: (p) => roomSource(p, /Living Cable/), optional: true },
+  { name: "sources-matrix", go: async (p) => {
+    await control(p, /Theater Matrix/);
+    await p.locator(".rc-matrix .rc-port-art img").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source artwork on the matrix"); });
+  }, optional: true },
   { name: "remote", go: (p) => remote(p, "SR-260", true) },
   // The other remotes, light only: the SR-250's text screen and the Halo's and Neeo's navigator.
   { name: "remote-sr250", go: (p) => remote(p, "SR-250", true), only: "light" },
@@ -66,6 +74,22 @@ async function remote(p, model, watch = false) {
   } else {
     await p.locator(".rm-touch .nav-tile").first().waitFor({ timeout: 10_000 });
   }
+}
+
+/** An item's control panel from Design (Room controls for a room). */
+async function control(p, item) {
+  await tab(p, "Design");
+  await p.getByRole("treeitem", { name: item }).first().click();
+  await p.locator(".insp-acts button", { hasText: /^Control$/ }).first().click();
+}
+
+/** The living room's controls with Watch open and a source's apps or channels showing. */
+async function roomSource(p, source) {
+  await control(p, /Living Room/);
+  await p.locator(".rc-nav .nav-tile", { hasText: /^Watch$/ }).first().click({ timeout: 20_000 });
+  await p.locator(".rc-nav .nav-item", { hasText: source }).first().click({ timeout: 10_000 });
+  await p.locator(".rc-nav .nav-chip").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source content view"); });
+  await p.locator(".rc-nav .nav-chip-art img").first().waitFor({ timeout: 10_000 });
 }
 
 /** A System sub-tab (Overview, Files, Terminal…), once the page has read the controller. */

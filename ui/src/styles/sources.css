@@ -1,0 +1,31 @@
+/* Source artwork: on a navigator's source buttons, a source's apps, channels and stations, and a
+   matrix's input columns (components/art.tsx). */
+
+.src-art { display: block; object-fit: cover; border-radius: 6px; }
+
+/* A navigator source with artwork: the picture fills its square. */
+.nav-item-ic.art { background: rgba(255,255,255,.14); overflow: hidden; }
+.nav-item-ic.art img.src-art { width: 100%; height: 100%; border-radius: 0; }
+.nav-item-more { flex: none; margin-left: auto; width: 2.4cqw; height: 2.4cqw; opacity: .75; }
+.nav-title-art { display: grid; place-items: center; width: 3.4cqw; height: 3.4cqw; border-radius: .8cqw; overflow: hidden; background: rgba(255,255,255,.9); }
+.nav-title-art img.src-art { width: 100%; height: 100%; border-radius: 0; }
+.nav-title-art svg { width: 2.4cqw; height: 2.4cqw; color: #1f2937; }
+
+.nav-content { overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(14cqw, 1fr)); gap: 1.6cqw; align-content: start; scrollbar-width: none; }
+.nav-chip { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: .8cqw; min-width: 0; cursor: pointer; }
+.nav-chip:disabled { cursor: default; }
+.nav-chip-art { position: relative; display: grid; place-items: center; aspect-ratio: 1; border-radius: 1.8cqw; overflow: hidden;
+  background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.2); transition: transform .12s ease, box-shadow .15s;
+  box-shadow: 0 8px 22px -14px rgba(0,0,0,.6); }
+.nav-chip-art img.src-art { width: 100%; height: 100%; border-radius: 0; }
+.nav-chip:hover:not(:disabled) .nav-chip-art { box-shadow: 0 0 0 2px rgba(255,255,255,.55), 0 10px 24px -12px rgba(0,0,0,.6); }
+.nav-chip:active:not(:disabled) .nav-chip-art { transform: scale(.97); }
+.nav-chip:focus-visible .nav-chip-art { outline: 2px solid #fff; outline-offset: 2px; }
+.nav-chip-mark { font-size: 3.2cqw; font-weight: 700; opacity: .9; text-shadow: 0 1px 6px rgba(0,0,0,.35); }
+.nav-chip-name { font-size: 1.7cqw; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 6px rgba(0,0,0,.45); }
+@media (prefers-reduced-motion: reduce) { .nav-chip-art { transition: none; } .nav-chip:active .nav-chip-art { transform: none; } }
+
+/* A matrix input's source above its name. */
+.rc-matrix thead th .rc-port-art { display: flex; justify-content: center; margin-bottom: 4px; }
+.rc-matrix thead th .rc-port-art .src-art { width: 40px; height: 40px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+.rc-matrix thead th .rc-port-art .drv-icon { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; background: var(--fill); color: var(--dim); }
