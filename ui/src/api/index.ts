@@ -2,3 +2,5 @@
 export { api, on, errText, isMock, type ConnectionsFilter } from "./client";
 export type * from "./types";
 export type * from "./toolTypes";
+export { devApi } from "./driverdev";
+export type * from "./driverdev";
