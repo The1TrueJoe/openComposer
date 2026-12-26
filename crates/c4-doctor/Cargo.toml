@@ -1,0 +1,11 @@
+# The Doctor page's rules: each check as a small pure function from what was read to
+# pass/warn/fail with a plain explanation and, where there is one, a fix. Gathering the inputs is
+# the caller's job. Knows nothing about openComposer's state.
+[package]
+name = "c4-doctor"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }

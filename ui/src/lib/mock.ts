@@ -18,6 +18,7 @@ import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
+import { toolsAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -1881,6 +1882,17 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "controller_net_test":
     case "log_level":
       return systemAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
+    case "mqtt_watch":
+    case "mqtt_snapshot":
+    case "mqtt_subscribe":
+    case "mqtt_publish":
+    case "network_scan":
+    case "network_scan_stop":
+    case "doctor":
+    case "doctor_export":
+      return toolsAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary),
+        (ip) => project.network.filter((n) => n.address_type === 1 && n.address === ip).map((n) => ({ id: n.device, name: item(n.device).name, path: path(n.device) })),
+        () => approvals.filter((x) => x.status === "pending").map((x) => `${x.director_name} (from ${x.source}): ${x.descriptions.join("; ")}`));
     case "discover_sddp": {
       await sleep(Math.min(Number(a.seconds ?? 4), 4) * 400);
       return { devices: SDDP.map((s): Announcement => ({ kind: "200 OK", primary_proxy: "", proxies: [], config_url: "", max_age: 1800,

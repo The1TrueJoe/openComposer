@@ -588,6 +588,15 @@ pub enum Op {
     /// Take the controller out of openComposer's relay: remove its OpenVPN client and shut its
     /// certificate out at the relay. Changes no project data.
     RelayUnenrol,
+    /// Publish one message on the controller's MQTT broker (see [`c4_mqtt`]), with `retain` to
+    /// keep it as the topic's retained message. Changes no project data, and a sent message
+    /// can't be taken back, so there is no undo.
+    MqttPublish {
+        topic: String,
+        payload: String,
+        #[serde(default)]
+        retain: bool,
+    },
     /// Manage the Zigbee mesh (permit-join, remove a node, flash an access point). Changes
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`c4_zigbee::control`].
@@ -794,6 +803,7 @@ impl Op {
                 | Op::ControllerAction { .. }
                 | Op::RelayEnrol { .. }
                 | Op::RelayUnenrol
+                | Op::MqttPublish { .. }
                 | Op::RemoveDriverFile { .. }
                 | Op::AddWallpaper { .. }
                 | Op::RemoveWallpaper { .. }
@@ -1043,6 +1053,12 @@ impl Op {
                 format!("Enrol the controller in openComposer's relay at {relay}: it keeps its own tunnel open to it")
             }
             Op::RelayUnenrol => "Take the controller out of openComposer's relay".to_string(),
+            Op::MqttPublish { topic, payload, retain } => {
+                let shown: String = payload.chars().take(200).collect();
+                let more = if payload.chars().count() > 200 { "…" } else { "" };
+                let kept = if *retain { ", retained: it stays on the broker for every later subscriber until replaced" } else { ", not retained" };
+                format!("Publish to MQTT topic “{topic}”{kept}. Message: {shown}{more}. A sent message can't be taken back, so this has no undo")
+            }
         }
     }
 
@@ -1535,6 +1551,11 @@ impl Op {
                 c4_relay::Endpoint::parse(relay).map_err(|e| OpError::BadAgentChange(e.to_string()))?;
             }
             Op::RelayUnenrol => {}
+            Op::MqttPublish { topic, payload, .. } => {
+                c4_mqtt::topic::check_topic(topic)
+                    .and_then(|_| c4_mqtt::topic::check_payload(payload.as_bytes()))
+                    .map_err(OpError::BadAgentChange)?;
+            }
             Op::AddWallpaper { name, .. } | Op::RemoveWallpaper { name } => {
                 if !is_wallpaper_name(name) {
                     return Err(OpError::BadWallpaper(name.clone()));
@@ -1910,6 +1931,8 @@ impl Op {
             ],
             // Not Director's: the app installs or removes the controller side over SSH.
             Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
+            // Not Director's: the app publishes on the controller's MQTT broker.
+            Op::MqttPublish { .. } => vec![],
             // What Composer's Clear Project sends; Director answers once the project is empty.
             Op::ClearProject => vec![Call::new("New").timeout(std::time::Duration::from_secs(120))],
             Op::LoadProject { xml, .. } => {

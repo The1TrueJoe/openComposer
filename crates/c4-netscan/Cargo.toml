@@ -1,0 +1,22 @@
+# Finding what is on the local network, gently: a rate-limited TCP connect probe of a few ports
+# on private subnets, the computer's neighbour table and an mDNS browse, each host labelled from
+# its MAC vendor, open ports and services. Discovery only: no logins, nothing sent past a
+# connect. Knows nothing about openComposer.
+[package]
+name = "c4-netscan"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+if-addrs = "0.14.0"
+ipnet = { version = "2.12.2", features = ["serde"] }
+# mDNS/Bonjour browsing.
+mdns-sd = "0.23.1"
+# The IEEE MAC vendor registry, compiled in (MIT; the registry itself is public).
+oui-data = "0.2.4"
+serde = { version = "1.0.229", features = ["derive"] }
+tokio = { version = "1.54.0", features = ["net", "sync", "time", "macros", "rt"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.0", features = ["rt-multi-thread", "macros"] }

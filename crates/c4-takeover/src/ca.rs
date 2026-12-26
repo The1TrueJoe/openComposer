@@ -268,6 +268,14 @@ pub fn common_name_of(pem: &str) -> Option<String> {
     cert.subject().iter_common_name().next()?.as_str().ok().map(str::to_string)
 }
 
+/// When the first certificate in `pem` stops being valid, as Unix seconds.
+pub fn not_after_of(pem: &str) -> Option<i64> {
+    use x509_parser::prelude::*;
+    let (_, p) = x509_parser::pem::parse_x509_pem(pem.as_bytes()).ok()?;
+    let (_, cert) = X509Certificate::from_der(&p.contents).ok()?;
+    Some(cert.validity().not_after.timestamp())
+}
+
 /// Re-encode an RSA private key PEM as PKCS#8. Accepts PKCS#8 (`BEGIN PRIVATE KEY`) as-is
 /// and PKCS#1 (`BEGIN RSA PRIVATE KEY`, openssl's default), which rcgen's loader rejects.
 fn normalize_rsa_key_pem(key_pem: &str) -> Result<String> {
@@ -419,6 +427,14 @@ mod tests {
         let (_, p) = x509_parser::pem::parse_x509_pem(pem.as_bytes()).unwrap();
         let der: &'static [u8] = Box::leak(p.contents.into_boxed_slice());
         X509Certificate::from_der(der).unwrap().1
+    }
+
+    #[test]
+    fn not_after_reads_the_expiry() {
+        let ca = Ca::generate("Expiry test").unwrap();
+        let t = not_after_of(ca.cert_pem()).expect("a generated CA parses");
+        assert!(t > 1_700_000_000, "{t}");
+        assert_eq!(not_after_of("not a certificate"), None);
     }
 
     #[test]

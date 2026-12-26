@@ -378,6 +378,16 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   controller yet**; sysmand itself is refused. Not sent on purpose: `kill`, `nice`, `shutdown`,
   `restart` (all daemons), `net` writes, `backup`, `snapshot`, `setupvpnhost`, `date`/`time` set.
   Only the primary controller (Director's host); secondaries would need their own pins.
+- Doctor, network scan, MQTT (`crates/c4-doctor`, `c4-netscan`, `c4-mqtt`; core `doctor.rs`, `netscan.rs`,
+  `mqtt.rs`; tools `doctor`/`doctor_export`, `network_scan`, `mqtt_snapshot`/`mqtt_subscribe`/`mqtt_publish`;
+  System › Doctor, Network › Network scan / MQTT). Doctor rules are pure functions with unit tests; core
+  gathers inputs (reach, sysman `date`/`time`/`timezone` for drift via chrono-tz, `sysinfo`, project,
+  Zigbee, driver updates, backups' mtime, approvals, MCP, `latest.json`). The scan is RFC1918 only, at
+  most a /22 each, rate-limited TCP connects closed at once, plus ARP and mDNS; vendors from `oui-data`.
+  MQTT: the broker is mosquitto on 8883, TLS with `require_certificate`; a 3.3.3 EA-1's
+  `ca-chain.pem` holds only Control4's CAs, so openComposer's cert is refused there (the Legacy/Derived
+  takeover patches only openvpn's chain). OS 4.2+ also wants a JWT (`takeover::stored_signing`), sent
+  as the password with our cert's CN as username: unverified. A publish is `Op::MqttPublish`, no undo.
 - Driver swap (`crates/c4-ops/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
   Swap driver…): moves one device's wiring, same-named settings and name onto a device running a
   different driver. Two approvals: add the new device, then one card that unwires the old, wires

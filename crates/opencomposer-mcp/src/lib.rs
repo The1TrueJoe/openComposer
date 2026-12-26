@@ -37,7 +37,8 @@ To change anything call propose_changes with a list of ops; the user reviews a p
 and approves or declines, and the result tells you what happened. Never assume a change \
 was applied until the result says status=applied. Discovered network devices map to drivers \
 through their SDDP search type (search_drivers with search_type). ",
-    opencomposer_core::driver_guidance!()
+    opencomposer_core::driver_guidance!(),
+    opencomposer_core::diagnostics_guidance!()
 );
 
 #[derive(Clone)]
@@ -576,6 +577,62 @@ impl OpenComposerMcp {
     async fn controller_net_test(&self, Parameters(a): Parameters<opencomposer_core::system::NetTestArgs>) -> Result<CallToolResult, McpError> {
         let s = a.host.clone().unwrap_or_default();
         self.run("controller_net_test", s, opencomposer_core::system::controller_net_test(&self.app, a)).await
+    }
+
+    #[tool(description = "What the controller's MQTT broker has carried: each topic with its message count, when it \
+        was last seen and its latest payloads (JSON pretty-printed, capped at payload_cap characters). Reads the MQTT \
+        page's live watch when one runs (`seconds` then limits it to topics seen in that window); otherwise listens \
+        on # for `seconds` (default 5). Reads only: it never publishes.", annotations(read_only_hint = true))]
+    async fn mqtt_snapshot(&self, Parameters(a): Parameters<opencomposer_core::mqtt::SnapshotArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.filter.clone().unwrap_or_default();
+        self.run("mqtt_snapshot", s, opencomposer_core::mqtt::snapshot(&self.app, a)).await
+    }
+
+    #[tool(description = "Subscribe to an MQTT topic filter on the controller's broker (`#` everything, `+` one \
+        level) and wait up to `seconds` (default 10, at most 60) for messages; returns every topic that carried one \
+        (retained messages arrive at once) with its latest payloads. Reads only.", annotations(read_only_hint = true))]
+    async fn mqtt_subscribe(&self, Parameters(a): Parameters<opencomposer_core::mqtt::SubscribeArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.filter.clone().unwrap_or_else(|| "#".into());
+        self.run("mqtt_subscribe", s, opencomposer_core::mqtt::subscribe(&self.app, a)).await
+    }
+
+    #[tool(description = "Publish one message on the controller's MQTT broker (needs approval; the card shows the \
+        topic, the message and whether it is retained). A sent message can't be taken back, so there is no undo; a \
+        retained one stays on the broker until replaced. Look with mqtt_snapshot first.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn mqtt_publish(&self, Parameters(a): Parameters<opencomposer_core::mqtt::PublishArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.topic.clone();
+        self.run("mqtt_publish", s, opencomposer_core::mqtt::publish(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Scan this computer's local network beyond SDDP: a gentle TCP connect probe of a few ports \
+        on private subnets (default this computer's own; at most a /22 each), the neighbour (ARP) table and an \
+        mDNS/Bonjour browse. Each host comes with its IP, MAC and vendor when known, hostname, open ports, mDNS \
+        services, SDDP answer, a likely kind (Control4 controller, Sonos speaker, Apple TV…), a control4 flag, and \
+        the project devices identified at that address. Options: subnets, ports, rate, mdns, sddp. Discovery only: \
+        no logins, nothing sent past a connect. Takes 10-40 s.", annotations(read_only_hint = true))]
+    async fn network_scan(&self, Parameters(a): Parameters<opencomposer_core::netscan::ScanArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.subnets.join(", ");
+        self.run("network_scan", s, opencomposer_core::netscan::scan(&self.app, a)).await
+    }
+
+    #[tool(description = "Health checks for the controller and openComposer, each pass, warn, fail or skip with a \
+        plain explanation and a fix where there is one: reach, director_version, certificates (client certificate \
+        and takeover CA expiry), clock (drift against this computer), storage, memory, driver_updates, devices \
+        (offline or not identified), zigbee, backups (older than backup_days), approvals (pending), mcp (port), \
+        app_version (against the latest release). Runs all, or the ones named in `checks`. Reads only.",
+        annotations(read_only_hint = true))]
+    async fn doctor(&self, Parameters(a): Parameters<opencomposer_core::doctor::DoctorArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.checks.join(", ");
+        self.run("doctor", s, opencomposer_core::doctor::doctor(&self.app, a)).await
+    }
+
+    #[tool(description = "Run the doctor's checks (all, or the named ones) and save the report as Markdown or JSON \
+        at `path` on this computer. Reads the controller only; writes just that file.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn doctor_export(&self, Parameters(a): Parameters<opencomposer_core::doctor::ExportArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.path.clone();
+        self.run("doctor_export", s, opencomposer_core::doctor::export(&self.app, a)).await
     }
 
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
