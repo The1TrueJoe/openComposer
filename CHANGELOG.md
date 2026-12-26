@@ -22,6 +22,13 @@ What changed in each openComposer release. Every release gets a section here bef
 - openComposer never restarts on its own. Restarting to update asks first when changes are waiting for approval.
 - With automatic checks off, nothing is downloaded until you click, and a version you skip is never downloaded. If a background download fails, Settings says why and Restart to update downloads it again.
 
+### Controller terminal and files
+- A new Terminal tab on the System page opens a root shell on a controller you've taken over, over openComposer's own SSH key. Open several shells in tabs, copy and paste, and the colours follow your light or dark appearance. A banner says which controller you're on, and on controllers set to Approve openComposer asks once before the first shell, since what you type skips approvals and undo. The activity log notes when each shell opens and closes, not what you type.
+- A new Files tab on the System page browses the controller's files: read text files, and download a file, or a whole folder as a .tar.gz.
+- Upload, edit, rename, delete and new folders on the Files tab go through approvals like any change. openComposer keeps a copy of whatever a change replaces or deletes in its backups folder, so Undo puts it back. Devices, the kernel's folders, what the controller starts from and its SSH keys can't be changed, and the reason is shown.
+- Assistants can run shell commands on a taken-over controller with the new `controller_shell` tool (output, errors and exit code, with a timeout and an output limit), or keep a shell open between commands. Commands that only read (`ls`, `cat`, `df`, `ps` and the like) run at once; anything else asks for approval on controllers set to Approve, and every command and its exit code is in the activity log. Commands that would write to the controller's flash or eMMC are refused.
+- Assistants can also list, read, download, upload, edit, rename and delete controller files with new tools, with the same approvals and undo as the Files tab.
+
 ### Doctor
 - A new Doctor tab under System runs every health check in one click: whether the controller answers, its OS version, when your certificates expire, clock drift, storage and memory, driver updates, offline or unidentified devices, Zigbee nodes that need attention, how old your newest backup is, changes waiting for approval, the MCP port and whether openComposer is up to date. Each one says pass, warning or problem in plain words, with a button to the page that fixes it.
 - Print the results or save them as PDF in the Reports layout, or save them as Markdown or JSON.

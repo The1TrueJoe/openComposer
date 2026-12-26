@@ -4,6 +4,7 @@ import type {
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
+  FileEdit, FileListing, FileText, TerminalOpened,
   Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -149,6 +150,19 @@ export const api = {
   /** Follow a controller log file; lines arrive as `controller-log` events with this id. */
   logStart: (file: string) => call<number>("controller_log_start", { director: null, file }),
   logStop: (id: number) => call<void>("controller_log_stop", { id }),
+  /** The controller's files over openComposer's SSH key (needs the controller taken over). */
+  listFiles: (path: string) => action<FileListing>("list_controller_files", { path }),
+  readFile: (path: string, max_bytes?: number) => action<FileText>("read_controller_file", { path, max_bytes: max_bytes ?? null }),
+  /** Save a file, or a folder as .tar.gz, at `to` on this computer. */
+  downloadFile: (path: string, to: string) => action<{ saved: string; bytes: number; folder: boolean }>("download_controller_file", { path, to }),
+  /** One approved change; undo puts back what it replaced. */
+  changeFile: (change: FileEdit, reason?: string) => action<Outcome & { notes?: string[] }>("change_controller_file", { change, reason: reason ?? null }),
+  /** A root shell for the terminal; output arrives as `terminal-output` events. Rejects with
+   *  "CONFIRM_ROOT_SHELL: …" on an Approve Director until asked again with `confirmed`. */
+  terminalOpen: (cols: number, rows: number, confirmed: boolean) => call<TerminalOpened>("terminal_open", { director: null, cols, rows, confirmed }),
+  terminalInput: (id: number, data: string) => call<void>("terminal_input", { id, data }),
+  terminalResize: (id: number, cols: number, rows: number) => call<void>("terminal_resize", { id, cols, rows }),
+  terminalClose: (id: number) => call<void>("terminal_close", { id }),
   searchDrivers: (q: { text?: string; search_type?: string; rows?: number }) =>
     action<{ total: number; sources: Partial<Record<DriverSource, { total?: number; shown?: number; error?: string }>>; drivers: DriverDoc[] }>(
       "search_drivers", { ...q, text: q.text ?? "" }),

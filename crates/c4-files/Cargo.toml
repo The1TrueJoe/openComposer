@@ -1,0 +1,15 @@
+# Files on a controller over a root shell: list, read, write, delete, rename and archive with
+# the POSIX/BusyBox commands every controller has, keeping a copy of what a change replaces so
+# it can be put back, and the policy for which paths may be written. No network I/O: the
+# caller runs the commands over its own login.
+[package]
+name = "c4-files"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+# Unified diffs of text edits for the approval card.
+similar = "2"

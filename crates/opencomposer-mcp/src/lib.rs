@@ -38,7 +38,8 @@ and approves or declines, and the result tells you what happened. Never assume a
 was applied until the result says status=applied. Discovered network devices map to drivers \
 through their SDDP search type (search_drivers with search_type). ",
     opencomposer_core::driver_guidance!(),
-    opencomposer_core::diagnostics_guidance!()
+    opencomposer_core::diagnostics_guidance!(),
+    opencomposer_core::controller_guidance!()
 );
 
 #[derive(Clone)]
@@ -577,6 +578,63 @@ impl OpenComposerMcp {
     async fn controller_net_test(&self, Parameters(a): Parameters<opencomposer_core::system::NetTestArgs>) -> Result<CallToolResult, McpError> {
         let s = a.host.clone().unwrap_or_default();
         self.run("controller_net_test", s, opencomposer_core::system::controller_net_test(&self.app, a)).await
+    }
+
+    #[tool(description = "Run a shell command on the controller as root (its BusyBox `sh`), over openComposer's own SSH key \
+        from the takeover, and get stdout, stderr and the exit code. `cwd` runs it in a folder; `timeout_seconds` \
+        (default 30) and `max_bytes` (default 64 KB per stream) bound it; `session` runs it in a session from \
+        controller_shell_session so `cd` and variables carry over. Plainly read-only commands (ls, cat, head, tail, \
+        grep, ps, df, free, uptime, uname, find without -delete/-exec, du, ip/ifconfig listing…, no redirection or \
+        `;`) run at once; anything else needs approval on an Approve Director, with the whole command on the card. \
+        Commands naming the flash, eMMC or bootloader devices are refused. Prefer the dedicated tools when one fits: \
+        controller_system for processes, services and disks, log_level for logging, the file tools for files (their \
+        changes can be undone; a shell command can't). Needs the controller taken over from this computer.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn controller_shell(&self, Parameters(a): Parameters<opencomposer_core::shell::ShellArgs>) -> Result<CallToolResult, McpError> {
+        // Logged by the action itself, with the exit code.
+        result(opencomposer_core::shell::controller_shell(&self.app, a, self.source).await)
+    }
+
+    #[tool(description = "Open, close or list persistent shell sessions for controller_shell (`action`: open, close or \
+        list). A session keeps one `sh` running, so `cd`, variables and functions carry over between commands. No \
+        terminal: full-screen programs don't work. Closed after 15 minutes unused; at most 4 at once.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn controller_shell_session(&self, Parameters(a): Parameters<opencomposer_core::shell::SessionArgs>) -> Result<CallToolResult, McpError> {
+        result(opencomposer_core::shell::controller_shell_session(&self.app, a, self.source).await)
+    }
+
+    #[tool(description = "List a folder on the controller (default `/`): names, kinds (file, folder, link), sizes, \
+        modes, owners and link targets, over openComposer's SSH key. Reads only.",
+        annotations(read_only_hint = true))]
+    async fn list_controller_files(&self, Parameters(a): Parameters<opencomposer_core::files::ListFilesArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.path.clone().unwrap_or_else(|| "/".into());
+        self.run("list_controller_files", s, opencomposer_core::files::list_controller_files(&self.app, a)).await
+    }
+
+    #[tool(description = "Read a text file on the controller, up to `max_bytes` (default 64 KB, at most 1 MB). Binary \
+        files come back as their size only; download them instead. Reads only.",
+        annotations(read_only_hint = true))]
+    async fn read_controller_file(&self, Parameters(a): Parameters<opencomposer_core::files::ReadFileArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.path.clone();
+        self.run("read_controller_file", s, opencomposer_core::files::read_controller_file(&self.app, a)).await
+    }
+
+    #[tool(description = "Save a file from the controller on this computer at `to` (a file path, or a folder to save it \
+        in). A folder comes as a .tar.gz. Changes nothing on the controller.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn download_controller_file(&self, Parameters(a): Parameters<opencomposer_core::files::DownloadFileArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} → {}", a.path, a.to);
+        self.run("download_controller_file", s, opencomposer_core::files::download_controller_file(&self.app, a)).await
+    }
+
+    #[tool(description = "Change a file on the controller (needs approval like any change): `write` text to a file (new \
+        or replacing), `upload` a file from this computer into a folder, `delete` a file or folder, `rename` (or \
+        move), or `new_folder`. openComposer keeps a copy of whatever is replaced or deleted, so undo_change puts it \
+        back. /dev, /proc, /sys, /boot, the SSH keys and top-level system folders are refused.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn change_controller_file(&self, Parameters(a): Parameters<opencomposer_core::files::ChangeFileArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{:?}", a.change).chars().take(160).collect();
+        self.run("change_controller_file", s, opencomposer_core::files::change_controller_file(&self.app, a, self.source)).await
     }
 
     #[tool(description = "What the controller's MQTT broker has carried: each topic with its message count, when it \

@@ -33,6 +33,8 @@ const SHOTS = [
   }, optional: true },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
+  { name: "system-files", go: (p) => systemFiles(p), optional: true },
+  { name: "system-terminal", go: (p) => systemTerminal(p), optional: true },
   { name: "network-scan", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Network scan$/ }).click(); await p.getByRole("button", { name: /^Scan$/ }).click(); await p.locator(".ns-table").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network-mqtt", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^MQTT$/ }).click(); await p.locator(".mq-node", { hasText: /^▸living-room/ }).first().click(); await p.locator(".mq-node", { hasText: /^media/ }).first().click(); await p.locator(".mq-payload").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-doctor", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Doctor$/ }).click(); await p.locator(".doc-list").waitFor({ timeout: 20_000 }); }, optional: true },
@@ -63,6 +65,36 @@ async function remote(p, model, watch = false) {
     await p.locator(".rm-display-list li:not(.none)").first().waitFor({ timeout: 10_000 });
   } else {
     await p.locator(".rm-touch .nav-tile").first().waitFor({ timeout: 10_000 });
+  }
+}
+
+/** A System sub-tab (Overview, Files, Terminal…), once the page has read the controller. */
+async function systemTab(p, label) {
+  await tab(p, "System");
+  const b = p.getByRole("tab", { name: new RegExp(`^${label}$`) });
+  await b.first().waitFor({ timeout: 20_000 }).catch(() => { throw new Skip(`no System ${label} tab`); });
+  await b.first().click();
+}
+
+/** System › Files in /etc with a text file open. */
+async function systemFiles(p) {
+  await systemTab(p, "Files");
+  await p.locator(".sys-file-row", { hasText: /^etc/ }).first().click();
+  await p.locator(".sys-file-row", { hasText: /^hosts/ }).first().click();
+  await p.locator(".sys-file-text").first().waitFor({ timeout: 10_000 });
+}
+
+/** System › Terminal after a few commands (the mock shell answers them). */
+async function systemTerminal(p) {
+  await systemTab(p, "Terminal");
+  const open = p.getByRole("button", { name: /^Open the shell$/ });
+  await open.waitFor({ timeout: 5_000 }).then(() => open.click(), () => {});
+  await p.locator(".sys-term-banner.live").first().waitFor({ timeout: 10_000 });
+  await p.waitForTimeout(400);
+  for (const c of ["uname -a", "uptime", "ls /", "cat /etc/hosts"]) {
+    await p.keyboard.type(c);
+    await p.keyboard.press("Enter");
+    await p.waitForTimeout(150);
   }
 }
 

@@ -588,6 +588,17 @@ pub enum Op {
     /// Take the controller out of openComposer's relay: remove its OpenVPN client and shut its
     /// certificate out at the relay. Changes no project data.
     RelayUnenrol,
+    /// Change a file or folder on the controller over the takeover SSH login (see [`c4_files`]):
+    /// write, delete, rename, new folder or put back. What it replaces is kept in openComposer's
+    /// backups folder for undo. Changes no project data.
+    ControllerFile { change: c4_files::FileChange },
+    /// Run a shell command on the controller as root over the takeover SSH login, in `cwd` if
+    /// given. Approved like Lua (see `propose_command`); can't be undone. Changes no project data.
+    ControllerShell {
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
     /// Publish one message on the controller's MQTT broker (see [`c4_mqtt`]), with `retain` to
     /// keep it as the topic's retained message. Changes no project data, and a sent message
     /// can't be taken back, so there is no undo.
@@ -803,6 +814,8 @@ impl Op {
                 | Op::ControllerAction { .. }
                 | Op::RelayEnrol { .. }
                 | Op::RelayUnenrol
+                | Op::ControllerFile { .. }
+                | Op::ControllerShell { .. }
                 | Op::MqttPublish { .. }
                 | Op::RemoveDriverFile { .. }
                 | Op::AddWallpaper { .. }
@@ -1053,6 +1066,9 @@ impl Op {
                 format!("Enrol the controller in openComposer's relay at {relay}: it keeps its own tunnel open to it")
             }
             Op::RelayUnenrol => "Take the controller out of openComposer's relay".to_string(),
+            Op::ControllerFile { change } => change.describe(),
+            Op::ControllerShell { command, cwd: Some(d) } => format!("Run on the controller as root, in {d}: {command}"),
+            Op::ControllerShell { command, cwd: None } => format!("Run on the controller as root: {command}"),
             Op::MqttPublish { topic, payload, retain } => {
                 let shown: String = payload.chars().take(200).collect();
                 let more = if payload.chars().count() > 200 { "…" } else { "" };
@@ -1551,6 +1567,15 @@ impl Op {
                 c4_relay::Endpoint::parse(relay).map_err(|e| OpError::BadAgentChange(e.to_string()))?;
             }
             Op::RelayUnenrol => {}
+            Op::ControllerFile { change } => change.clone().check().map_err(OpError::BadAgentChange)?,
+            Op::ControllerShell { command, .. } => {
+                if command.trim().is_empty() {
+                    return Err(OpError::BadAgentChange("no command was given".into()));
+                }
+                if let Some(why) = c4_files::command::refusal(command) {
+                    return Err(OpError::BadAgentChange(why));
+                }
+            }
             Op::MqttPublish { topic, payload, .. } => {
                 c4_mqtt::topic::check_topic(topic)
                     .and_then(|_| c4_mqtt::topic::check_payload(payload.as_bytes()))
@@ -1931,6 +1956,8 @@ impl Op {
             ],
             // Not Director's: the app installs or removes the controller side over SSH.
             Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
+            // Not Director's: the app runs these over SSH.
+            Op::ControllerFile { .. } | Op::ControllerShell { .. } => vec![],
             // Not Director's: the app publishes on the controller's MQTT broker.
             Op::MqttPublish { .. } => vec![],
             // What Composer's Clear Project sends; Director answers once the project is empty.

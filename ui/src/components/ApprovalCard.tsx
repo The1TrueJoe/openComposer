@@ -1,7 +1,7 @@
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleSlash, Clock, LifeBuoy, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type Approval, type ApprovalStatus, type DriverFile, type Op } from "../api";
+import { api, errText, type Approval, type ApprovalStatus, type DriverFile, type FilePreview, type Op } from "../api";
 import { ago, cx, modKey, plural, typing } from "../lib/ui";
 import { CopyButton, Spinner } from "./controls";
 import { DiffView, SourceBadge } from "./DiffView";
@@ -80,10 +80,12 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
               // The title already says what a single change does.
               descriptions: a.descriptions.length > 1 ? a.descriptions : undefined, drivers,
             }} empty={
-              drivers.length ? null
+              drivers.length || a.ops.every((o) => o.op === "controller_file" || o.op === "controller_shell") ? null
                 : a.ops.some((o) => o.op === "run_action") ? "No change to the project — the action runs on the device itself."
                 : a.ops.every((o) => o.op === "set_camera_setting") ? "The camera's proxy keeps these settings, so they don't show as project changes."
                 : undefined} />
+            {a.ops.map((o, i) => o.op === "controller_shell" && <pre key={i} className="ac-command mono">{o.cwd ? `cd ${o.cwd}\n` : ""}{o.command}</pre>)}
+            {a.files?.map((f) => <FileView key={f.path} f={f} />)}
           </div>
           <Footer a={a} note={note} setNote={setNote} busy={busy} decide={decide} />
         </>
@@ -95,9 +97,25 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
 
 /** Mirrors `Op::changes_project`: commands, Actions, Zigbee controls, wallpapers and camera
  *  settings, Refresh Navigators and favorites get no restore point. */
-const NO_RESTORE_POINT: ReadonlySet<Op["op"]> = new Set(["send_command", "run_action", "zigbee_control", "remove_driver_file", "add_wallpaper", "remove_wallpaper", "set_room_wallpaper", "set_camera_setting", "refresh_navigators", "set_favorites", "ui_favorites", "media_channel", "media_scan", "cancel_os_update", "zwave_control", "reset_zigbee_counters"]);
+const NO_RESTORE_POINT: ReadonlySet<Op["op"]> = new Set(["send_command", "run_action", "zigbee_control", "remove_driver_file", "add_wallpaper", "remove_wallpaper", "set_room_wallpaper", "set_camera_setting", "refresh_navigators", "set_favorites", "ui_favorites", "media_channel", "media_scan", "cancel_os_update", "zwave_control", "reset_zigbee_counters", "controller_file", "controller_shell"]);
 function changesProject(a: Approval): boolean {
   return a.ops.some((o) => !NO_RESTORE_POINT.has(o.op));
+}
+
+/** A controller file a change touches: what's there now, and the diff of a text edit. */
+function FileView({ f }: { f: FilePreview }) {
+  return (
+    <div className="ac-file">
+      <div className="ac-file-head"><code>{f.path}</code><span className="dim">{f.now}</span></div>
+      {f.diff && (
+        <pre className="ac-file-diff mono">
+          {f.diff.split("\n").map((l, i) => (
+            <span key={i} className={cx(l.startsWith("+") && !l.startsWith("+++") && "add", l.startsWith("-") && !l.startsWith("---") && "del", l.startsWith("@@") && "hunk")}>{l}{"\n"}</span>
+          ))}
+        </pre>
+      )}
+    </div>
+  );
 }
 
 /** Driver files on the card. Older approvals (before the app read the files) fall back to the op. */

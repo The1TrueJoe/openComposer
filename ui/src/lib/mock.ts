@@ -5,7 +5,7 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type { Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
+import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
@@ -18,6 +18,7 @@ import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
+import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
 import { toolsAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
@@ -471,6 +472,16 @@ function applyChannel(device: number, c: ChannelChange) {
 
 // ---- proposals ---------------------------------------------------------------------------------
 
+function describeFile(c: FileChange): string {
+  switch (c.change) {
+    case "write": return c.from ? `Upload ${c.from.split(/[\\/]/).pop()} to ${c.path}` : `Save ${c.path} on the controller`;
+    case "delete": return `Delete ${c.path} from the controller (openComposer keeps a copy to put back)`;
+    case "rename": return `Rename ${c.from} to ${c.to} on the controller`;
+    case "new_folder": return `Create the folder ${c.path} on the controller`;
+    case "restore": return `Put ${c.path} back on the controller from openComposer's copy`;
+  }
+}
+
 /** What an op will do, as the backend would show it. Good enough for a preview. */
 function describe(op: Op): string {
   const n = (id: number) => `“${project.items.get(id)?.name ?? `#${id}`}”`;
@@ -569,6 +580,8 @@ function describe(op: Op): string {
     // The browser preview keeps no project variables; these are only described.
     case "add_variable": return `Add ${op.type} variable “${op.name.trim()}”`;
     case "remove_variable": return `Remove variable #${op.id}`;
+    case "controller_file": return describeFile(op.change);
+    case "controller_shell": return `Run on the controller as root${op.cwd ? `, in ${op.cwd}` : ""}: ${op.command}`;
     default: return describeAgentOp(op, agentCtx);
   }
 }
@@ -1882,6 +1895,11 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "controller_net_test":
     case "log_level":
       return systemAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
+    case "list_controller_files":
+    case "read_controller_file":
+    case "download_controller_file":
+    case "change_controller_file":
+      return filesAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
     case "mqtt_watch":
     case "mqtt_snapshot":
     case "mqtt_subscribe":
@@ -2631,6 +2649,20 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       return logStart(String(a.file), (e) => emit("controller-log", e));
     case "controller_log_stop":
       logStop(Number(a.id));
+      return null;
+    case "terminal_open": {
+      const mode = config.directors.find((d) => d.id === config.active_director)?.mode ?? "approve";
+      const opened = terminalOpen(mode, a.confirmed === true, (e) => emit("terminal-output", e));
+      log("You (openComposer)", "terminal", `opened a root shell on ${opened.director} (${opened.host})`);
+      return opened;
+    }
+    case "terminal_input":
+      terminalInput(Number(a.id), String(a.data), (e) => emit("terminal-output", e), (e) => emit("terminal-exit", e));
+      return null;
+    case "terminal_resize":
+      return null;
+    case "terminal_close":
+      terminalClose(Number(a.id), (e) => emit("terminal-exit", e));
       return null;
     case "set_ui_context":
       uiContext = a.context as UiContext;

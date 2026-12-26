@@ -1247,7 +1247,11 @@ export type Op =
   /** Only ever produced by `load_backup`; the XML is not serialized back. */
   | { op: "load_project"; label: string }
   /** Only ever produced by `clear_project`. */
-  | { op: "clear_project" };
+  | { op: "clear_project" }
+  /** Only ever produced by `change_controller_file` (and its undo). */
+  | { op: "controller_file"; change: FileChange }
+  /** Only ever produced by `controller_shell`. */
+  | { op: "controller_shell"; command: string; cwd?: string };
 
 // ---- project move (crates/opencomposer-core/src/migration.rs, crates/c4-migrate/src/lib.rs) -----------------------------
 
@@ -1333,6 +1337,8 @@ export interface Approval {
   undo_of?: string | null;
   /** What each driver file being installed or updated is, read from the file. */
   drivers?: DriverFile[];
+  /** What each controller file change touches now, with the diff of a text edit. */
+  files?: FilePreview[];
 }
 
 /** A driver file an approval puts on the controller (crates/opencomposer-core/src/approvals.rs `DriverFile`). */
@@ -1501,6 +1507,8 @@ export interface Events {
   "update-progress": { version?: string; downloaded: number; total: number | null };
   "takeover-progress": TakeoverProgress;
   "controller-log": ControllerLogEvent;
+  "terminal-output": TerminalOutputEvent;
+  "terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
 }
 
@@ -1992,3 +2000,86 @@ export type SysmanAction =
 export interface BugReport { text: string; version: string; os: string; controller: string | null; removed: [string, number][] }
 
 export interface ControllerLogEvent { id: number; lines: string[]; ended?: boolean; error?: string | null }
+
+// ---- the controller's files and terminal (crates/c4-files, opencomposer-core files.rs, terminal.rs) ----
+
+export type FileKind = "file" | "folder" | "link" | "other";
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  kind: FileKind;
+  size: number;
+  /** Seconds since 1970. */
+  modified: number;
+  /** `rwxr-xr-x` */
+  mode: string;
+  owner: string;
+  group: string;
+  target?: string;
+  target_kind?: FileKind;
+}
+
+export interface FileListing {
+  path: string;
+  entries: FileEntry[];
+  /** How many there were, when more than 5000 were left out. */
+  truncated_from?: number;
+}
+
+export interface FileText {
+  path: string;
+  size: number;
+  text?: string;
+  binary: boolean;
+  truncated: boolean;
+  note?: string;
+}
+
+/** What a change kept of what it replaced (undo puts it back). */
+export type FileKept =
+  | { kind: "nothing" }
+  | { kind: "file"; copy: string; size: number }
+  | { kind: "folder"; copy: string; size: number }
+  | { kind: "link"; target: string };
+
+export type FileChange =
+  | { change: "write"; path: string; text?: string; from?: string; kept?: FileKept }
+  | { change: "delete"; path: string; kept?: FileKept }
+  | { change: "rename"; from: string; to: string }
+  | { change: "new_folder"; path: string }
+  | { change: "restore"; path: string; copy: FileKept; kept?: FileKept };
+
+/** A change as the window asks for it. */
+export type FileEdit =
+  | { change: "write"; path: string; text: string }
+  | { change: "upload"; from: string; to: string; name?: string }
+  | { change: "delete"; path: string }
+  | { change: "rename"; from: string; to: string }
+  | { change: "new_folder"; path: string };
+
+export interface FilePreview {
+  path: string;
+  /** What's there now, in a few words. */
+  now: string;
+  /** A unified diff, for text written over text or a new text file. */
+  diff?: string;
+}
+
+export interface TerminalOpened {
+  id: number;
+  director: string;
+  host: string;
+}
+
+/** `data` is base64. */
+export interface TerminalOutputEvent {
+  id: number;
+  data: string;
+}
+
+export interface TerminalExitEvent {
+  id: number;
+  code: number | null;
+  error: string | null;
+}

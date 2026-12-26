@@ -16,6 +16,7 @@ c4-director = { version = "0.4.0", path = "../c4-director" }
 c4-driver-dev = { version = "0.4.0", path = "../c4-driver-dev" }
 c4-driver-pack = { version = "0.4.0", path = "../c4-driver-pack" }
 c4-drivers = { version = "0.4.0", path = "../c4-drivers" }
+c4-files = { version = "0.4.0", path = "../c4-files" }
 c4-doctor = { version = "0.4.0", path = "../c4-doctor" }
 c4-media = { version = "0.4.0", path = "../c4-media" }
 c4-mqtt = { version = "0.4.0", path = "../c4-mqtt" }
