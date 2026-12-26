@@ -2,19 +2,13 @@
 //! in-app agent. One process; the only children are the user's own agent CLIs, bound to it
 //! (see `opencomposer_core::proc`).
 
-#[cfg(feature = "desktop")]
 pub mod commands;
-#[cfg(feature = "desktop")]
 pub mod updates;
 
-#[cfg(feature = "desktop")]
 use tauri::{Emitter, Manager};
-#[cfg(feature = "desktop")]
 use tauri_plugin_notification::NotificationExt;
-#[cfg(feature = "desktop")]
 use opencomposer_core::{config, driver_updates, init_logging, state};
 
-#[cfg(feature = "desktop")]
 pub fn run() {
     let paths = config::Paths::resolve().expect("app data directory");
     let _log_guard = init_logging(&paths);
