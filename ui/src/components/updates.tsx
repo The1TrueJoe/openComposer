@@ -1,12 +1,15 @@
-/** Self-update in the window: the launch check, a toast for versions found later, and helpers.
- *  The dialogs and Settings' card are in UpdateWindows.tsx (with the markdown renderer, so it
- *  loads only when one opens). Checking and installing live in app/src/updates.rs; nothing
- *  installs without a click. */
+/** Self-update in the window: the launch check, a toast for versions found or downloaded later,
+ *  and helpers. The dialogs and Settings' card are in UpdateWindows.tsx (with the markdown
+ *  renderer, so it loads only when one opens). Checking, the background download and installing
+ *  live in app/src/updates.rs; nothing installs without a click or a quit, and the app never
+ *  restarts on its own. */
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, on, type Config, type UpdateStatus, type WhatsNew } from "../api";
+import { updateOffer } from "../lib/updateOffer";
 import { useBackendEvent } from "../lib/ui";
+import { useDialog } from "./Dialogs";
 
 export const REPO = "https://github.com/The1TrueJoe/openComposer";
 export const CHANGELOG_URL = `${REPO}/blob/main/CHANGELOG.md`;
@@ -28,11 +31,13 @@ export function releaseDay(s: string | null | undefined): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 }
 
-/** Download and install with progress in one toast. On success the app restarts, so only a
- *  failure ever comes back. */
-export async function installUpdate(version: string) {
+/** Install with progress in one toast: straight away when the update is already downloaded
+ *  (`ready`), otherwise after downloading it. On success the app restarts, so only a failure
+ *  ever comes back. */
+export async function installUpdate(version: string, ready = false) {
   const id = "update-install";
-  toast.loading(`Downloading openComposer ${version}…`, { id, duration: Infinity });
+  if (ready) toast.loading(`Installing openComposer ${version}…`, { id, duration: Infinity, description: "openComposer restarts when it's done." });
+  else toast.loading(`Downloading openComposer ${version}…`, { id, duration: Infinity });
   const off = await on("update-progress", (p) => {
     const done = p.total && p.downloaded >= p.total;
     toast.loading(done ? `Installing openComposer ${version}…` : `Downloading openComposer ${version}…`, {
@@ -49,9 +54,33 @@ export async function installUpdate(version: string) {
   }
 }
 
+type Confirm = ReturnType<typeof useDialog>["confirm"];
+
+/** Restart to update, after a warning when changes are waiting for approval: restarting drops
+ *  them, and stops running agent replies. */
+export async function restartToUpdate(version: string, ready: boolean, pending: number, confirm: Confirm) {
+  if (pending > 0) {
+    const ok = await confirm({
+      title: "Restart to update?",
+      description: `${pending === 1 ? "1 change is" : `${pending} changes are`} waiting for approval. Restarting drops ${pending === 1 ? "it" : "them"} and stops running agent replies.`,
+      confirmLabel: "Restart to update",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await installUpdate(version, ready);
+}
+
 /** Versions already put in front of the person this run (dialog or toast), so they aren't
- *  offered twice. */
+ *  offered twice; `offeredReady` for "downloaded and ready", which is offered once more. */
 const offered = new Set<string>();
+const offeredReady = new Set<string>();
+
+/** The launch dialog showed `version`, and showed it ready to install when `ready`. */
+export function noteOffered(version: string, ready: boolean) {
+  offered.add(version);
+  if (ready) offeredReady.add(version);
+}
 
 type LaunchPhase = "checking" | "offer" | "ready";
 
@@ -73,7 +102,7 @@ export function useLaunchUpdate(config: Config | null) {
       clearTimeout(timer);
       const v = s?.available?.version;
       if (s?.supported && v && !s.installing && v !== config.updates.skipped) {
-        offered.add(v);
+        noteOffered(v, updateOffer(s).kind === "ready");
         setFound(s);
         setPhase("offer");
       } else {
@@ -107,17 +136,37 @@ export function useWhatsNew() {
   return { news, dismiss };
 }
 
-/** Mounted once in App: offers a version found after launch (the 6-hourly check, Settings)
- *  once per run, unless it was skipped or already offered at launch. */
-export function UpdateToasts({ skipped }: { skipped: string | null }) {
+const RESTART_DROPS = "Restarting drops changes waiting for approval and stops running agent replies.";
+
+/** Mounted once in App: offers a version once it's downloaded in the background, or, when it
+ *  isn't being downloaded, once it's found (the 6-hourly check, Settings). Once per run each,
+ *  never for a skipped version, and not again for what the launch dialog already showed. */
+export function UpdateToasts({ skipped, pending, installOnQuit }: { skipped: string | null; pending: number; installOnQuit: boolean }) {
+  const { confirm } = useDialog();
+  // Read when the toast's button is clicked, which can be long after it appeared.
+  const waiting = useRef(pending);
+  waiting.current = pending;
   useBackendEvent("update", (s) => {
-    const v = s.available?.version;
-    if (!v || s.installing || offered.has(v) || v === skipped) return;
+    const o = updateOffer(s);
+    if (o.kind === "none" || o.kind === "downloading" || s.installing || o.version === skipped) return;
+    const v = o.version;
+    if (o.kind === "ready") {
+      if (offeredReady.has(v)) return;
+      offered.add(v);
+      offeredReady.add(v);
+      toast.message(`openComposer ${v} is ready to install`, {
+        id: "update-available", duration: Infinity,
+        description: installOnQuit ? `It installs when you quit, or restart now. ${RESTART_DROPS}` : RESTART_DROPS,
+        action: { label: "Restart to update", onClick: () => void restartToUpdate(v, true, waiting.current, confirm) },
+      });
+      return;
+    }
+    if (offered.has(v)) return;
     offered.add(v);
     toast.message(`openComposer ${v} is available`, {
       id: "update-available", duration: Infinity,
-      description: "Restarting drops changes waiting for approval and stops running agent replies.",
-      action: { label: "Restart to update", onClick: () => void installUpdate(v) },
+      description: RESTART_DROPS,
+      action: { label: "Restart to update", onClick: () => void restartToUpdate(v, false, waiting.current, confirm) },
     });
   });
   return null;

@@ -646,9 +646,18 @@ pub async fn install_update(handle: tauri::AppHandle) -> R<()> {
     crate::updates::install(&handle).await
 }
 
+/// Automatic checks, and with them background downloads: off stops one in progress.
 #[tauri::command]
-pub async fn set_auto_update(app: S<'_>, enabled: bool) -> R<()> {
-    app.update_config(|c| c.updates.auto_check = enabled).map(|_| ()).map_err(err)
+pub async fn set_auto_update(handle: tauri::AppHandle, app: S<'_>, enabled: bool) -> R<()> {
+    app.update_config(|c| c.updates.auto_check = enabled).map_err(err)?;
+    crate::updates::set_auto(&handle, enabled).await;
+    Ok(())
+}
+
+/// Install an update downloaded in the background when the app quits normally.
+#[tauri::command]
+pub async fn set_install_on_quit(app: S<'_>, enabled: bool) -> R<()> {
+    app.update_config(|c| c.updates.install_on_quit = enabled).map(|_| ()).map_err(err)
 }
 
 /// The header on reports: dealer name, a contact line and a logo. `logo_path` replaces the logo
@@ -701,11 +710,15 @@ pub async fn print_window(window: tauri::WebviewWindow) -> R<()> {
     window.print().map_err(err)
 }
 
-/// Don't offer this version at launch again (`None` offers everything again). Settings still
-/// lists it, so it can be installed later.
+/// Don't offer this version at launch again or download it (`None` offers everything again).
+/// Settings still lists it, so it can be installed later.
 #[tauri::command]
-pub async fn skip_update(app: S<'_>, version: Option<String>) -> R<()> {
-    app.update_config(|c| c.updates.skipped = version).map(|_| ()).map_err(err)
+pub async fn skip_update(handle: tauri::AppHandle, app: S<'_>, version: Option<String>) -> R<()> {
+    app.update_config(|c| c.updates.skipped = version.clone()).map_err(err)?;
+    if let Some(v) = &version {
+        crate::updates::skip(&handle, v);
+    }
+    Ok(())
 }
 
 /// What changed since the version that ran last, once after an update.

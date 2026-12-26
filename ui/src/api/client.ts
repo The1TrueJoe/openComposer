@@ -262,6 +262,7 @@ export const api = {
    *  only ever resolves in the browser fixture. */
   installUpdate: () => call<void>("install_update"),
   setAutoUpdate: (enabled: boolean) => call<void>("set_auto_update", { enabled }),
+  setInstallOnQuit: (enabled: boolean) => call<void>("set_install_on_quit", { enabled }),
   /** A report as data, to render and print. */
   report: (kind: ReportKind) => action<{ report: Report }>("project_report", { kind, format: "json" }).then((r) => r.report),
   /** Save one of a report's tables as CSV at `path`. */

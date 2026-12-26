@@ -40,7 +40,8 @@ export interface Config {
   /** Absent from configs written before it existed. */
   appearance?: Appearance;
   agent: { provider: Provider; claude_path: string | null; codex_path: string | null; model: string | null };
-  updates: { auto_check: boolean; skipped?: string | null };
+  /** `install_on_quit` is absent from configs written before background downloads: on. */
+  updates: { auto_check: boolean; skipped?: string | null; install_on_quit?: boolean };
   /** Scheduled driver updates (crates/opencomposer-core/src/driver_updates.rs); off by default. */
   driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
   /** The header on reports (absent in configs from before reports). */
@@ -110,8 +111,17 @@ export interface UpdateStatus {
   installing: boolean;
   available: { version: string; notes: string | null; date: string | null } | null;
   checked_at: string | null;
+  /** The last check's or click's error; a background download's is in `download`. */
   error: string | null;
+  /** The download of `available`, once one started (absent from older backends). */
+  download?: UpdateDownload | null;
 }
+
+/** An update's download (app/src/updates.rs `Download`). */
+export type UpdateDownload =
+  | { state: "downloading"; version: string; downloaded: number; total: number | null }
+  | { state: "ready"; version: string }
+  | { state: "failed"; version: string; error: string };
 
 // ---- cameras (crates/opencomposer-core/src/cameras.rs) ---------------------------------------------------------------
 
@@ -1488,7 +1498,7 @@ export interface Events {
   "mcp-auth-decided": { id: string; approve: boolean };
   identity: { unlocked: boolean };
   update: UpdateStatus;
-  "update-progress": { downloaded: number; total: number | null };
+  "update-progress": { version?: string; downloaded: number; total: number | null };
   "takeover-progress": TakeoverProgress;
   "controller-log": ControllerLogEvent;
   migration: { director: string; outcome: MigrationOutcome };
