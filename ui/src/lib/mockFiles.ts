@@ -66,7 +66,7 @@ function entry(path: string, n: Node): FileEntry {
   const target = n.target ? (n.target.startsWith("/") ? n.target : joinPath(parentOf(path), n.target)) : undefined;
   return {
     name: baseOf(path), path, kind: n.kind, size: n.size ?? 0, modified: n.modified, mode: n.mode, owner: n.owner ?? owner(path), group: "root",
-    ...(n.target ? { target: n.target, target_kind: target && fs.get(target)?.kind } : {}),
+    ...(n.target ? { target: n.target, target_kind: target ? fs.get(target)?.kind : undefined } : {}),
   };
 }
 
