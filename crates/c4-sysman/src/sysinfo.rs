@@ -56,7 +56,8 @@ pub struct ProcPoll {
     pub processes: Vec<Process>,
 }
 
-/// A service the system manager runs, and whether it starts at boot.
+/// A service the system manager runs, and whether it's on: enabled services are kept running
+/// and start at boot; disabled ones are stopped.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Service {
     pub name: String,

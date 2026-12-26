@@ -576,8 +576,8 @@ pub enum Op {
     /// Set a controller logger's level, as Composer's controller Logging tab does (see
     /// [`c4_sysman`]). Changes no project data, so it takes no restore point.
     SetLogLevel { logger: String, level: String },
-    /// Have the controller's system manager start, stop or restart a service, change what
-    /// starts at boot, set the clock or zone, or restart the controller (see
+    /// Have the controller's system manager start, stop, restart, pause or continue a service,
+    /// set the clock or zone, or restart the controller (see
     /// [`c4_sysman::SysmanAction`]). Changes no project data, so it takes no restore point.
     ControllerAction { action: c4_sysman::SysmanAction },
     /// Enrol the controller in openComposer's own relay at `relay` (`host:port`, see

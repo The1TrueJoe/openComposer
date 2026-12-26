@@ -33,6 +33,7 @@ const SHOTS = [
   }, optional: true },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
+  { name: "system-services", go: async (p) => { await systemTab(p, "Services"); await p.locator(".sys-svc").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-files", go: (p) => systemFiles(p), optional: true },
   { name: "system-terminal", go: (p) => systemTerminal(p), optional: true },
   { name: "network-scan", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Network scan$/ }).click(); await p.getByRole("button", { name: /^Scan$/ }).click(); await p.locator(".ns-table").waitFor({ timeout: 20_000 }); }, optional: true },

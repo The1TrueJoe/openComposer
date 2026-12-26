@@ -45,6 +45,12 @@ What changed in each openComposer release. Every release gets a section here bef
 - Assistants can read the broker with the new `mqtt_snapshot` and `mqtt_subscribe` tools, and publish with `mqtt_publish`, which asks for approval the same way.
 - On OS 3 controllers the broker only accepts certificates from its own authority, which openComposer's takeover doesn't add yet, so the tab says why it can't connect there.
 
+### Fixed
+- Stop and Restart in System › Services now really stop and restart a service. Before, they only paused it, so a stopped service sat frozen instead of stopping, and Restart paused it and let it carry on.
+- A stopped service stays stopped, after a controller restart too, until you start it again. That's how the controller works, so the separate Boot switch is gone: each service now shows On or Off.
+- Pause and Continue are their own buttons now, for the rare case you want a service frozen in place, or need to unfreeze one an earlier version paused. Pausing Director or the MQTT broker hangs the controller, so the confirm says so.
+- Restarting Director, the MQTT broker, the web API or a Zigbee service says what it interrupts before you approve it. Restarting the broker drops Zigbee and other clients, which may not reconnect until the controller restarts.
+
 ## 0.4.0 — 2026-12-25
 
 The biggest release yet: printable reports with a whole-house wiring chart, virtual room remotes, moving a project to a new controller, AND/OR programming, the rest of the agents, tuner channel lists, favorites, a System update tab for every device, Z-Wave, your own relay, and colours and themes you can set.

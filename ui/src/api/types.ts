@@ -1992,7 +1992,7 @@ export interface SysLogger { logger: string; type: string; level: string; status
 export interface SysLogs { files: string[]; loggers: SysLogger[]; levels: string[] }
 /** What the controller's system manager may be asked to do (crates/c4-sysman/src/lib.rs). */
 export type SysmanAction =
-  | { action: "start_service" | "stop_service" | "restart_service" | "enable_service" | "disable_service"; service: string }
+  | { action: "start_service" | "stop_service" | "restart_service" | "pause_service" | "continue_service"; service: string }
   | { action: "sync_time" }
   | { action: "set_timezone"; timezone: string }
   | { action: "reboot" };

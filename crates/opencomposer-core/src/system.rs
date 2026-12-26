@@ -94,7 +94,10 @@ pub struct ControllerActionArgs {
     pub director: Option<String>,
     /// What to do, e.g. `{"action": "restart_service", "service": "ntpd"}` (service names come
     /// from controller_system's services), `{"action": "set_timezone", "timezone":
-    /// "America/Denver"}`, `{"action": "sync_time"}` or `{"action": "reboot"}`.
+    /// "America/Denver"}`, `{"action": "sync_time"}` or `{"action": "reboot"}`. `stop_service`
+    /// keeps a service stopped, boot included, until `start_service`. `pause_service` freezes
+    /// one in place until `continue_service`; pausing director or mosquitto hangs the controller's
+    /// control system or its MQTT clients, so prefer a restart.
     pub change: SysmanAction,
     #[serde(default)]
     pub reason: Option<String>,
@@ -117,12 +120,16 @@ pub async fn controller_action(app: &Arc<App>, a: ControllerActionArgs, source: 
         SysmanAction::StartService { service }
         | SysmanAction::StopService { service }
         | SysmanAction::RestartService { service }
-        | SysmanAction::EnableService { service }
-        | SysmanAction::DisableService { service } => {
+        | SysmanAction::PauseService { service }
+        | SysmanAction::ContinueService { service } => {
             let services = sysman::services(&host, &identity, pin.as_deref()).await.map_err(sys_err)?;
-            if !services.iter().any(|x| &x.name == service) {
+            let Some(found) = services.iter().find(|x| &x.name == service) else {
                 let names: Vec<&str> = services.iter().map(|x| x.name.as_str()).collect();
                 return Err(AppError::Other(format!("The controller has no service “{service}”; it has {}.", names.join(", "))));
+            };
+            // The system manager only brings back services it keeps running.
+            if matches!(a.change, SysmanAction::RestartService { .. }) && !found.enabled {
+                return Err(AppError::Other(format!("{service} is stopped, so there's nothing to restart; start it instead.")));
             }
         }
         SysmanAction::SyncTime | SysmanAction::Reboot => {}

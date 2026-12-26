@@ -100,7 +100,7 @@ export function Overview({ o, live, shell, onChanged, go }: { o: SysOverview; li
       <section className="sys-card services">
         <h3><Layers size={14} strokeWidth={1.8} />Services<span className="grow" /><button className="act quiet small" onClick={() => go("services")}>Manage</button></h3>
         <div className="sys-svc-sum">
-          <div><b>{enabled}</b><span>start at boot</span></div>
+          <div><b>{enabled}</b><span>on</span></div>
           <div><b>{services.length - enabled}</b><span>off</span></div>
         </div>
         <div className="sys-svc-chips">
