@@ -200,7 +200,8 @@ export default function App() {
     return (
       <div className="boot">
         {error ? <Failure error={error} retry={refreshStatus} />
-          : launch.phase === "offer" && launch.found ? <Suspense fallback={null}><UpdateDialog status={launch.found} onDone={launch.done} /></Suspense>
+          : launch.phase === "offer" && launch.found ? <Suspense fallback={null}><UpdateDialog status={launch.found} onDone={launch.done}
+            installOnQuit={status?.config.updates?.install_on_quit ?? true} /></Suspense>
           : <Loading what={shell ? "Checking for updates" : "Starting"} />}
       </div>
     );
@@ -245,7 +246,8 @@ export default function App() {
         <StatusBar status={shell.status} info={shell.info} />
         <ApprovalsDrawer approvals={approvals} open={drawer} onOpenChange={setDrawer} />
         <McpAuthPrompt />
-        <UpdateToasts skipped={shell.status.config.updates?.skipped ?? null} />
+        <UpdateToasts skipped={shell.status.config.updates?.skipped ?? null} pending={pending}
+          installOnQuit={shell.status.config.updates?.install_on_quit ?? true} />
         {whatsNew.news && <Suspense fallback={null}><WhatsNewDialog news={whatsNew.news} onClose={whatsNew.dismiss} /></Suspense>}
           <BugReportDialog open={bug} onOpenChange={setBug} />
           <Toaster theme={mode} richColors position="bottom-right" closeButton />

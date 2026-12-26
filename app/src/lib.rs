@@ -114,6 +114,7 @@ pub fn run() {
             commands::check_for_update,
             commands::install_update,
             commands::set_auto_update,
+            commands::set_install_on_quit,
             commands::set_report_branding,
             commands::print_window,
             commands::set_driver_auto_update,
@@ -131,9 +132,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building openComposer")
         .run(|handle, event| {
+            // Every way out ends here, a quit or the last window closed, and so does the
+            // restart after Restart to update (whose bytes are already taken, so nothing
+            // installs twice).
             if let tauri::RunEvent::Exit = event {
                 let app = handle.state::<std::sync::Arc<state::App>>().inner().clone();
                 tauri::async_runtime::block_on(app.agents.stop_all());
+                // Last: on Windows it starts the installer and ends this process.
+                updates::install_on_quit(handle, app.config().updates.install_on_quit);
             }
         });
 }

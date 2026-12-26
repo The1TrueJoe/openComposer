@@ -5,41 +5,53 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { CircleCheck, CircleX, Copy, Download, ExternalLink, FolderOpen, RefreshCw, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, on, type ReleaseNotes, type UpdateStatus, type WhatsNew } from "../api";
+import { api, errText, type ReleaseNotes, type UpdateStatus, type WhatsNew } from "../api";
 import type { Shell } from "../lib/shell";
 import { ago, dateTime, useBackendEvent } from "../lib/ui";
+import { updateOffer, type Progress } from "../lib/updateOffer";
 import { Spinner, Switch } from "./controls";
+import { useDialog } from "./Dialogs";
 import { Markdown } from "./Markdown";
-import { CHANGELOG_URL, installUpdate, isDev, mb, releaseDay, releaseUrl } from "./updates";
+import { CHANGELOG_URL, isDev, mb, noteOffered, releaseDay, releaseUrl, restartToUpdate } from "./updates";
 
-/** The launch's "a new version is available": the notes, then update now, not now, or skip it. */
-export function UpdateDialog({ status, onDone }: { status: UpdateStatus; onDone: () => void }) {
-  const avail = status.available!;
+/** The launch's "a new version is available": the notes and where the download is. With
+ *  automatic checks on it is already downloading in the background: Later or Skip until it's
+ *  ready, then Restart to update installs it with no wait. Without a background download
+ *  (checks off, or it failed) the button downloads it first. */
+export function UpdateDialog({ status, installOnQuit, onDone }: { status: UpdateStatus; installOnQuit: boolean; onDone: () => void }) {
+  const [latest, setLatest] = useState(status);
+  const [live, setLive] = useState<Progress | null>(null);
+  useBackendEvent("update", setLatest);
+  useBackendEvent("update-progress", setLive);
+  const shown = latest.available ? latest : status;
+  const avail = shown.available!;
+  const offer = updateOffer(shown, live);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<{ downloaded: number; total: number | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const released = releaseDay(avail.date);
+
+  // Seen ready here: no "ready to install" toast for it after Later.
+  useEffect(() => { if (offer.kind === "ready") noteOffered(avail.version, true); }, [offer.kind, avail.version]);
 
   const install = async () => {
     setBusy(true);
     setError(null);
-    setProgress(null);
-    const off = await on("update-progress", setProgress);
     try {
       await api.installUpdate(); // restarts on success
     } catch (e) {
       setError(errText(e));
       setBusy(false);
-    } finally {
-      off();
     }
   };
   const skip = () => {
     void api.skipUpdate(avail.version).catch(() => {});
     onDone();
   };
-  const unpacking = !!progress?.total && progress.downloaded >= progress.total;
-  const pct = progress?.total ? Math.min(100, (progress.downloaded / progress.total) * 100) : null;
+  const downloading = offer.kind === "downloading" && !(offer.total && offer.downloaded >= offer.total) ? offer : null;
+  const bar = (pct: number | null) => (
+    <div className="upd-bar"><i className={pct == null ? "indeterminate" : ""} style={pct == null ? undefined : { width: `${pct}%` }} /></div>
+  );
+  const amount = (o: { downloaded: number; total: number | null }) => (o.total ? `${mb(o.downloaded)} of ${mb(o.total)}` : mb(o.downloaded));
 
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onDone(); }}>
@@ -52,8 +64,8 @@ export function UpdateDialog({ status, onDone }: { status: UpdateStatus; onDone:
             <div>
               <Dialog.Title className="dlg-title">openComposer {avail.version} is available</Dialog.Title>
               <Dialog.Description className="dlg-desc">
-                You have {status.current}{released ? ` · released ${released}` : ""}
-                {status.channel === "dev" ? " · dev channel" : ""}
+                You have {shown.current}{released ? ` · released ${released}` : ""}
+                {shown.channel === "dev" ? " · dev channel" : ""}
               </Dialog.Description>
             </div>
           </header>
@@ -66,22 +78,42 @@ export function UpdateDialog({ status, onDone }: { status: UpdateStatus; onDone:
           {error && <p className="upd-error" role="alert"><CircleX size={14} strokeWidth={1.8} />{error}</p>}
           {busy ? (
             <div className="upd-progress" role="status">
-              <div className="upd-bar"><i className={pct == null ? "indeterminate" : ""} style={pct == null ? undefined : { width: `${pct}%` }} /></div>
+              {bar(downloading ? downloading.pct : offer.kind === "download" ? null : 100)}
               <span className="dim small">
-                {unpacking ? "Installing… openComposer restarts when it's done."
-                  : progress ? `Downloading ${progress.total ? `${mb(progress.downloaded)} of ${mb(progress.total)}` : mb(progress.downloaded)}`
-                  : "Starting the download…"}
+                {downloading ? `Downloading ${amount(downloading)}` : "Installing… openComposer restarts when it's done."}
               </span>
             </div>
           ) : (
-            <footer className="upd-foot">
-              <button className="link dim small" onClick={skip}>Skip this version</button>
-              <span className="grow" />
-              <button className="act" onClick={onDone}>Not now</button>
-              <button className="act primary" onClick={() => void install()} autoFocus>
-                <Download size={14} strokeWidth={1.9} />{error ? "Try again" : "Update and restart"}
-              </button>
-            </footer>
+            <>
+              {offer.kind === "downloading" && (
+                <div className="upd-progress" role="status">
+                  {bar(offer.pct)}
+                  <span className="dim small">Downloading {avail.version} in the background · {amount(offer)}</span>
+                </div>
+              )}
+              {offer.kind === "ready" && (
+                <p className="upd-ready small" role="status">
+                  <CircleCheck size={14} strokeWidth={1.8} className="ok" />
+                  {installOnQuit ? "Downloaded. Restart now, or it installs when you quit." : "Downloaded and ready to install."}
+                </p>
+              )}
+              <footer className="upd-foot">
+                <button className="link dim small" onClick={skip}>Skip this version</button>
+                <span className="grow" />
+                {offer.kind === "downloading" ? (
+                  <button className="act primary" onClick={onDone} autoFocus>Later</button>
+                ) : (
+                  <>
+                    <button className="act" onClick={onDone}>Later</button>
+                    <button className="act primary" onClick={() => void install()} autoFocus>
+                      {offer.kind === "ready"
+                        ? <><RefreshCw size={14} strokeWidth={1.9} />Restart to update</>
+                        : <><Download size={14} strokeWidth={1.9} />{error ? "Try again" : "Update and restart"}</>}
+                    </button>
+                  </>
+                )}
+              </footer>
+            </>
           )}
         </Dialog.Content>
       </Dialog.Portal>
@@ -133,10 +165,16 @@ export function WhatsNewDialog({ news, onClose: close }: { news: WhatsNew; onClo
 
 export function UpdatesCard({ shell }: { shell: Shell }) {
   const [s, setS] = useState<UpdateStatus | null>(null);
+  const [live, setLive] = useState<Progress | null>(null);
   useEffect(() => { api.updateStatus().then(setS, () => {}); }, []);
   useBackendEvent("update", setS);
+  useBackendEvent("update-progress", setLive);
+  const { confirm } = useDialog();
   const auto = shell.status.config.updates?.auto_check ?? true;
+  const onQuit = shell.status.config.updates?.install_on_quit ?? true;
   const skipped = shell.status.config.updates?.skipped ?? null;
+  const pending = shell.approvals.filter((a) => a.status === "pending").length;
+  const offer = updateOffer(s, live);
 
   const check = () => api.checkForUpdate().then(setS, (e) => toast.error(errText(e)));
 
@@ -161,7 +199,7 @@ export function UpdatesCard({ shell }: { shell: Shell }) {
     <section className="card" id="updates">
       <h3>Updates &amp; diagnostics</h3>
       <p className="hint flush">
-        openComposer looks for a newer build of the channel it came from. Updates are signed; nothing installs until you restart.
+        openComposer looks for a newer build of the channel it came from and, with automatic checks on, downloads it in the background. Updates are signed, and nothing installs until you restart or quit.
       </p>
       {s && (
         <div className="kv">
@@ -173,19 +211,32 @@ export function UpdatesCard({ shell }: { shell: Shell }) {
             {!s.supported ? <span className="dim">Development build: update by rebuilding.</span>
               : s.checking ? <><Spinner /><span className="dim">Checking…</span></>
               : s.error ? <><CircleX size={14} strokeWidth={1.8} className="err" /><span className="err">{s.error}</span></>
+              : offer.kind === "ready" ? <><CircleCheck size={14} strokeWidth={1.8} className="ok" /><span><b className="mono">{offer.version}</b> is downloaded and ready to install</span></>
+              : offer.kind === "downloading" ? <><Spinner /><span>Downloading <span className="mono">{offer.version}</span>{s.installing ? "" : " in the background"}
+                  <span className="dim small"> · {offer.total ? `${mb(offer.downloaded)} of ${mb(offer.total)}` : mb(offer.downloaded)}</span></span></>
               : s.available ? <><Download size={14} strokeWidth={1.8} className="ok" /><span><b className="mono">{s.available.version}</b> is available</span></>
               : s.checked_at ? <><CircleCheck size={14} strokeWidth={1.8} className="ok" /><span>Up to date</span></>
               : <span className="dim">Not checked yet</span>}
             {s.checked_at && !s.checking && <span className="dim small" title={dateTime(s.checked_at)}>checked {ago(s.checked_at)}</span>}
           </span>
+          {offer.kind === "download" && offer.failed && !s.installing && (
+            <>
+              <span className="k" />
+              <span className="dim small">Couldn't download it in the background, so Restart to update downloads it first. {offer.failed}</span>
+            </>
+          )}
           {s.supported && (
             <>
               <span className="k" />
               <span className="row">
-                {s.available && (
-                  <button className="act small primary" disabled={s.installing} onClick={() => void installUpdate(s.available!.version)}>
+                {(offer.kind === "ready" || offer.kind === "download") && (
+                  <button className="act small primary" disabled={s.installing}
+                    onClick={() => void restartToUpdate(offer.version, offer.kind === "ready", pending, confirm)}>
                     <Download size={13} strokeWidth={1.8} />{s.installing ? "Installing…" : "Restart to update"}
                   </button>
+                )}
+                {offer.kind !== "none" && skipped !== offer.version && !s.installing && (
+                  <button className="act small" onClick={() => api.skipUpdate(offer.version).catch((e) => toast.error(errText(e)))}>Skip this version</button>
                 )}
                 <button className="act small" disabled={s.checking || s.installing} onClick={() => void check()}>
                   <RefreshCw size={13} strokeWidth={1.8} />Check now
@@ -194,7 +245,12 @@ export function UpdatesCard({ shell }: { shell: Shell }) {
               <span className="k">Automatic</span>
               <label className="inline-switch">
                 <Switch checked={auto} onCheckedChange={(v) => api.setAutoUpdate(v).catch((e) => toast.error(errText(e)))} label="Check for updates automatically" />
-                {auto ? "Check at launch and every 6 hours" : "Only when you click Check now"}
+                {auto ? "Check at launch and every 6 hours, and download new versions in the background" : "Only when you click Check now"}
+              </label>
+              <span className="k">On quit</span>
+              <label className="inline-switch">
+                <Switch checked={onQuit} onCheckedChange={(v) => api.setInstallOnQuit(v).catch((e) => toast.error(errText(e)))} label="Install downloaded updates when I quit" />
+                Install downloaded updates when I quit
               </label>
             </>
           )}
@@ -206,7 +262,7 @@ export function UpdatesCard({ shell }: { shell: Shell }) {
                 <span className="row small">
                   <a className="upd-link" href={releaseUrl(s.available.version)}>Release page<ExternalLink size={12} strokeWidth={1.9} aria-hidden /></a>
                   {skipped === s.available.version && (
-                    <><span className="dim">Skipped at launch</span>
+                    <><span className="dim">Skipped</span>
                       <button className="link small" onClick={() => api.skipUpdate(null).catch((e) => toast.error(errText(e)))}>Offer it again</button></>
                   )}
                 </span>

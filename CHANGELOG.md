@@ -6,6 +6,12 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Updates
+- New versions download in the background while you keep working. The update window and Settings show the download's progress, and once it's done, Restart to update installs it straight away with no wait.
+- Quit as usual and a downloaded update installs on the way out, so openComposer opens on the new version next time. Turn this off in Settings with "Install downloaded updates when I quit".
+- openComposer never restarts on its own. Restarting to update asks first when changes are waiting for approval.
+- With automatic checks off, nothing is downloaded until you click, and a version you skip is never downloaded. If a background download fails, Settings says why and Restart to update downloads it again.
+
 ## 0.4.0 — 2026-12-25
 
 The biggest release yet: printable reports with a whole-house wiring chart, virtual room remotes, moving a project to a new controller, AND/OR programming, the rest of the agents, tuner channel lists, favorites, a System update tab for every device, Z-Wave, your own relay, and colours and themes you can set.
