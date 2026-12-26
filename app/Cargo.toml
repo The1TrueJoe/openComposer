@@ -17,11 +17,11 @@ required-features = ["desktop"]
 
 [dependencies]
 base64 = "0.23.1"
-c4-director = { version = "0.3.13", path = "../crates/c4-director" }
-c4-takeover = { version = "0.3.13", path = "../crates/c4-takeover" }
+c4-director = { version = "0.4.0", path = "../crates/c4-director" }
+c4-takeover = { version = "0.4.0", path = "../crates/c4-takeover" }
 chrono = { version = "0.4.45", features = ["serde"] }
-opencomposer-core = { version = "0.3.13", path = "../crates/opencomposer-core" }
-opencomposer-mcp = { version = "0.3.13", path = "../crates/opencomposer-mcp" }
+opencomposer-core = { version = "0.4.0", path = "../crates/opencomposer-core" }
+opencomposer-mcp = { version = "0.4.0", path = "../crates/opencomposer-mcp" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 # Comparing dev builds by their +build number (see updates.rs).
 semver = "1"

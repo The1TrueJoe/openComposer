@@ -11,7 +11,7 @@ axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 hex = "0.4.3"
-opencomposer-core = { version = "0.3.13", path = "../opencomposer-core" }
+opencomposer-core = { version = "0.4.0", path = "../opencomposer-core" }
 rmcp = { version = "3.6.0", features = ["server", "transport-streamable-http-server", "macros", "schemars"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
