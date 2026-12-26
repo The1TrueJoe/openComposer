@@ -16,6 +16,7 @@ use crate::agents::{self, AgentData, AgentKind, AgentState, LightStep};
 use c4_project::ItemKind;
 use crate::ops::{Op, OpError};
 use crate::soap::Call;
+use control4_soap::devicecommand::DeviceCommand;
 
 /// What a light has in a scene now, filled in by [`prepare`] for `SetSceneLight`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +32,7 @@ pub enum MemberNow {
 const MAX_STEPS: usize = 20;
 
 fn send(agent: u32, command: &str, params: &[(&str, &str, &str)]) -> Call {
-    Call::new("SendToDevice").num("iddevice", agent).xml("data", agents::device_command(command, params))
+    Call::new("SendToDevice").num("iddevice", agent).xml("data", DeviceCommand::new(command).params(params.iter().copied()))
 }
 
 fn bad(msg: impl Into<String>) -> OpError {

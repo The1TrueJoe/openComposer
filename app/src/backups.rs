@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use c4_project::c4p::{self, Backup, Extras, NewBackup};
-use c4::director::Snapshot;
+use c4::snapshot::Snapshot;
 use c4_project::Project;
 use serde::Serialize;
 

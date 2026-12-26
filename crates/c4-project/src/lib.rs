@@ -217,7 +217,7 @@ pub struct Project {
     pub rooms: BTreeMap<u32, RoomLists>,
     // Built-in agents' stored state (Scheduler entries, lighting scenes, announcements…) is NOT
     // here: it is app-domain and lives in `agents::AgentState`, parsed from the same document and
-    // carried beside the project (see `director::Snapshot`), so the model names no agent types.
+    // carried beside the project (see `Snapshot` in c4), so the model names no agent types.
 }
 
 /// What a room's navigators show: one list per menu (Watch, Listen, Lights…), each naming the

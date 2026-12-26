@@ -3793,6 +3793,7 @@ dependencies = [
  "c4-zwave",
  "chacha20poly1305",
  "chrono",
+ "control4-soap",
  "csv",
  "directories",
  "futures-util",

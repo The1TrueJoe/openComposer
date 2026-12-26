@@ -38,7 +38,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &d.info.server_fingerprint[..16],
         t.elapsed()
     );
-    let s = d.snapshot().await?;
+    let s = c4::snapshot::Snapshot::read(&d).await?;
     println!("read-only snapshot: {} items, {} connections", s.project.items.len(), s.project.bindings.len());
     println!("OK: the controller accepts a client certificate minted from this folder's CA");
     Ok(())

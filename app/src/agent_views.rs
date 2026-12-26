@@ -287,7 +287,7 @@ async fn timers(d: &Director, p: &Project, id: u32) -> AppResult<Value> {
     let reply = d.agent_read(id, "GetTimers", &[]).await?;
     // Anything but a timer list is a failed read, not "no timers".
     if !reply.contains("<timers") {
-        let why = c4::devicecommand::reply_failure(&reply).unwrap_or_else(|| "it answered without a timer list".into());
+        let why = control4_soap::devicecommand::reply_failure(&reply).unwrap_or_else(|| "it answered without a timer list".into());
         return Err(crate::state::AppError::Other(format!("could not read the timers: {why}")));
     }
     let rows: Vec<Value> = agents::parse_timers(&reply)

@@ -11,7 +11,6 @@
 pub mod agent_ops;
 pub mod agents;
 pub mod camera;
-pub mod devicecommand;
 pub mod diff;
 pub mod director;
 pub mod intercom;
@@ -22,6 +21,7 @@ pub mod ops;
 pub mod program;
 pub mod reach;
 pub mod scenes;
+pub mod snapshot;
 pub mod sddp;
 pub mod state_tree;
 pub mod swap;
@@ -38,6 +38,6 @@ pub mod user_access;
 pub mod variable_events;
 pub mod zigbee_status;
 
-pub use director::{Director, DirectorError, DirectorInfo, Snapshot};
+pub use director::{Director, DirectorError, DirectorInfo};
 pub use ops::Op;
 pub use soap::Identity;

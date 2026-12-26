@@ -12,6 +12,7 @@ use crate::director::{Applied, Director, DirectorError};
 use c4_project::catalog::Catalog;
 use c4_project::{Binding, Item, ItemKind, NetworkBinding, Project};
 use crate::soap::Call;
+use control4_soap::devicecommand::DeviceCommand;
 
 /// `SetRoomVisibility`'s list for "every menu the device is in".
 pub const ROOM_LISTS_ALL: &str = "ALL";
@@ -1693,10 +1694,10 @@ impl Op {
             // (`C4:SendToDevice(room, "SET_DEVICE_HIDDEN_STATE", {PROXY_GROUP, DEVICE_ID, IS_HIDDEN})`).
             // IS_HIDDEN is `True`/`False`: an EA-1 on OS 3.3 reads lower-case "true" as not hidden.
             Op::SetRoomVisibility { room, list, device, hidden } => {
-                let cmd = crate::devicecommand::device_command(
-                    "SET_DEVICE_HIDDEN_STATE",
-                    &[("PROXY_GROUP", "STRING", list), ("DEVICE_ID", "INT", &device.to_string()), ("IS_HIDDEN", "BOOL", if *hidden { "True" } else { "False" })],
-                );
+                let cmd = DeviceCommand::new("SET_DEVICE_HIDDEN_STATE")
+                    .param("PROXY_GROUP", "STRING", list)
+                    .param("DEVICE_ID", "INT", device.to_string())
+                    .param("IS_HIDDEN", "BOOL", if *hidden { "True" } else { "False" });
                 vec![Call::new("SendToDevice").num("iddevice", *room).xml("data", cmd)]
             }
             // Composer's Refresh Navigators; checked on the Virtual Director (it answers result 1).
@@ -1706,7 +1707,7 @@ impl Op {
             Op::SetRoomMenuOrder { room, list, devices, hidden } => {
                 let Some(command) = c4_project::navigator::order_command(list) else { return vec![] };
                 let data = c4_project::navigator::order_xml(devices, hidden);
-                vec![Call::new("SendToDevice").num("iddevice", *room).xml("data", crate::agents::device_command(command, &[("DEVICE_DATA_XML", "XML", &data)]))]
+                vec![Call::new("SendToDevice").num("iddevice", *room).xml("data", DeviceCommand::new(command).param("DEVICE_DATA_XML", "XML", data))]
             }
             // To the agent, as checked on the Virtual Director: it raises an event added (or
             // removed) for each button's Press and Release.
@@ -1801,15 +1802,15 @@ impl Op {
                 vec![Call::new("SendToDevice").num("iddevice", *device).xml("data", cmd)]
             }
             Op::AddScheduleEntry { agent, entry } => {
-                let cmd = crate::agents::device_command("ADD_ENTRY", &[("ENTRY_XML", "XML", &entry.to_xml(0, 0, "", false))]);
+                let cmd = DeviceCommand::new("ADD_ENTRY").param("ENTRY_XML", "XML", entry.to_xml(0, 0, "", false));
                 vec![Call::new("SendToDevice").num("iddevice", *agent).xml("data", cmd)]
             }
             Op::ModifyScheduleEntry { agent, id, entry, creator, category } => {
-                let cmd = crate::agents::device_command("MODIFY_ENTRY", &[("ENTRY_XML", "XML", &entry.to_xml(*id, *creator, category, false))]);
+                let cmd = DeviceCommand::new("MODIFY_ENTRY").param("ENTRY_XML", "XML", entry.to_xml(*id, *creator, category, false));
                 vec![Call::new("SendToDevice").num("iddevice", *agent).xml("data", cmd)]
             }
             Op::RemoveScheduleEntry { agent, id } => {
-                let cmd = crate::agents::device_command("DELETE_ENTRY", &[("EVENT_ID", "INT", &id.to_string())]);
+                let cmd = DeviceCommand::new("DELETE_ENTRY").param("EVENT_ID", "INT", id.to_string());
                 vec![Call::new("SendToDevice").num("iddevice", *agent).xml("data", cmd)]
             }
             // Parameters as Director took them on a 3.4.3 controller; it answers AddVariable with
@@ -1853,10 +1854,11 @@ impl Op {
                 prefs
                     .into_iter()
                     .map(|(name, value)| {
-                        let cmd = crate::devicecommand::device_command(
-                            "SET_LOCATION_PREFERENCE",
-                            &[("LOCATION_ID", "INTEGER", &room), ("NAME", "STRING", name), ("USERNAME", "STRING", WALLPAPER_USER), ("VALUE", "STRING", value)],
-                        );
+                        let cmd = DeviceCommand::new("SET_LOCATION_PREFERENCE")
+                            .param("LOCATION_ID", "INTEGER", room.as_str())
+                            .param("NAME", "STRING", name)
+                            .param("USERNAME", "STRING", WALLPAPER_USER)
+                            .param("VALUE", "STRING", value);
                         Call::new("SendToDevice").num("iddevice", *agent).xml("data", cmd)
                     })
                     .collect()
@@ -1943,7 +1945,7 @@ fn drop_button_code(p: &mut Project, agent: u32, id: u32) {
 }
 
 fn button_call(agent: u32, command: &str, params: &[(&str, &str, &str)]) -> Call {
-    Call::new("SendToDevice").num("iddevice", agent).xml("data", crate::agents::device_command(command, params))
+    Call::new("SendToDevice").num("iddevice", agent).xml("data", DeviceCommand::new(command).params(params.iter().copied()))
 }
 
 fn expect_button_agent(p: &Project, agent: u32) -> Result<(), OpError> {

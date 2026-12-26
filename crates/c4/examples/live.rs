@@ -18,7 +18,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let t = std::time::Instant::now();
         let d = Director::connect(host, &id, None).await?;
         println!("== {host}: {} {} (verified dialect: {}) fp {}…", d.info.name, d.info.version, d.info.verified_version, &d.info.server_fingerprint[..16]);
-        let s = d.snapshot().await?;
+        let s = c4::snapshot::Snapshot::read(&d).await?;
         let p = &s.project;
         println!("   snapshot: {} items, {} connections, {} network, {} variables, {} events with code  ({:?})",
             p.items.len(), p.bindings.len(), p.network_bindings.len(), p.variables.len(), p.programming.len(), t.elapsed());

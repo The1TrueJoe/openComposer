@@ -141,10 +141,6 @@ impl AgentKind {
     }
 }
 
-// The `<devicecommand>` request builder, the read-command gate and the refusal reader moved to
-// `crate::devicecommand` (protocol, not agent-feature logic) so the Director client can use them
-// without depending on this module. Re-exported for agents' own callers (agent_ops, ops, zigbee…).
-pub use crate::devicecommand::{device_command, is_read_command, reply_failure};
 
 fn text(n: Node<'_, '_>, path: &str) -> String {
     let mut cur = Some(n);

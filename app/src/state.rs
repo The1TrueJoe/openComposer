@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
-use c4::director::Snapshot;
+use c4::snapshot::Snapshot;
 use c4_project::catalog::Catalog;
 use c4::Director;
 use c4_project::Names;
@@ -399,7 +399,7 @@ impl Session {
                 return Ok(s.clone());
             }
         }
-        let s = Arc::new(self.director.snapshot().await?);
+        let s = Arc::new(Snapshot::read(&self.director).await?);
         self.store_snapshot(s.clone()).await;
         Ok(s)
     }
@@ -433,7 +433,7 @@ impl Session {
             if s.snapshot.read().await.as_ref().is_some_and(|(at, _)| *at >= started) {
                 continue;
             }
-            let Ok(new) = s.director.snapshot().await else { continue };
+            let Ok(new) = Snapshot::read(&s.director).await else { continue };
             let changed = without_ciphertext(&new.xml) != without_ciphertext(&old.xml);
             s.store_snapshot(Arc::new(new)).await;
             drop(_one);

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use c4_dialect::Dialect;
 use c4_project::catalog::{self, Catalog, ConnectionDef};
-use c4_project::{ModelError, Project};
+use c4_project::ModelError;
+use control4_soap::devicecommand::{DeviceCommand, reply_failure};
 use crate::soap::{Call, Connection, Identity, SoapError, TLS_PORT};
 use crate::xml::{child_text, to_json};
 
@@ -33,16 +34,6 @@ pub struct DirectorInfo {
     pub version: String,
     pub verified_version: bool,
     pub server_fingerprint: String,
-}
-
-/// A project as of one moment, with the XML it came from (kept for backups).
-#[derive(Clone, Debug)]
-pub struct Snapshot {
-    pub project: Project,
-    /// Built-in agents' stored state, parsed from the same `xml`. Kept beside `project` so the
-    /// model carries no agent types; predict/diff/approval take it alongside the project.
-    pub agents: crate::agents::AgentState,
-    pub xml: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -215,7 +206,7 @@ impl Director {
     /// name. Sends only a question: nothing changes on the controller.
     pub async fn evaluate_driver(&self, agent: u32, filename: &str, new_xml: &str) -> Result<c4_updates::driver_update::Evaluation> {
         let r = self.conn.call(c4_updates::driver_update::evaluate_call(agent, filename, new_xml)).await?;
-        if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
+        if let Some(why) = reply_failure(r.body()) {
             return Err(DirectorError::Other(format!("the Driver Update agent refused the question: {why}")));
         }
         c4_updates::driver_update::parse_evaluation(r.body())
@@ -352,15 +343,13 @@ impl Director {
         Ok(Applied { created: vec![], notes: vec![format!("sent {} (no reply is expected)", call.method)] })
     }
 
-    /// The whole project, as a backup would capture it.
-    pub async fn snapshot(&self) -> Result<Snapshot> {
+    /// The whole project as `Upload` returns it: the `<currentstate>` document a backup stores.
+    pub async fn upload(&self) -> Result<String> {
         let r = self
             .conn
             .call(Call::new("Upload").num("flags", self.dialect.upload_flags).timeout(Duration::from_secs(180)))
             .await?;
-        let xml = r.body().to_string();
-        let agents = crate::agents::AgentState::parse(&xml);
-        Ok(Snapshot { project: Project::parse(&xml)?, agents, xml })
+        Ok(r.body().to_string())
     }
 
     /// Driver definitions for every item (connection names, events, property schemas).
@@ -518,7 +507,7 @@ impl Director {
     /// `GET_…` devicecommand, answered synchronously); returns the reply's XML. Only reads
     /// are sent: anything else is a change and goes through an [`Op`].
     pub async fn agent_read(&self, agent: u32, command: &str, params: &[(&str, &str, &str)]) -> Result<String> {
-        if !crate::devicecommand::is_read_command(command) {
+        if !is_read_command(command) {
             return Err(DirectorError::Other(format!("{command} is not a read (only GET_*/IS_* agent commands are sent here)")));
         }
         self.send_device_command(agent, command, params).await
@@ -568,7 +557,7 @@ impl Director {
     /// ([`Self::agent_read`] gates on `GET_*`/`IS_*`; [`Self::history_events`] sends the
     /// History agent's query commands, which change nothing).
     async fn send_device_command(&self, device: u32, command: &str, params: &[(&str, &str, &str)]) -> Result<String> {
-        let data = crate::devicecommand::device_command(command, params);
+        let data = DeviceCommand::new(command).params(params.iter().copied());
         let r = self.conn.call(Call::new("SendToDevice").num("iddevice", device).xml("data", data)).await?;
         Ok(r.body().to_string())
     }
@@ -651,7 +640,7 @@ async fn wait_for_event(rx: &mut tokio::sync::broadcast::Receiver<crate::soap::E
 fn read_reply(r: &crate::soap::Reply, applied: &mut Applied) -> Result<()> {
     // Agents answer a change they refuse with `<failure>why</failure>` rather than an error.
     if r.method == "SendToDevice" {
-        if let Some(why) = crate::devicecommand::reply_failure(r.body()) {
+        if let Some(why) = reply_failure(r.body()) {
             return Err(DirectorError::Other(format!("the agent refused it: {why}")));
         }
         // What the driver answered (its ExecuteCommand return), for the caller to read.
@@ -692,6 +681,17 @@ fn read_reply(r: &crate::soap::Reply, applied: &mut Applied) -> Result<()> {
     Ok(())
 }
 
+/// Commands that only read: what [`Director::agent_read`] and [`Director::device_read`] send
+/// without an approval. Wider than `control4_soap::devicecommand::is_read_command`: the Timer
+/// agent names its list read without the underscore, the Communication agent its gateway reads,
+/// and the Access agent asks for a user's settings with QUERY_.
+pub fn is_read_command(command: &str) -> bool {
+    let c = command.to_ascii_uppercase();
+    c.starts_with("GET_")
+        || c.starts_with("IS_")
+        || matches!(c.as_str(), "GETTIMERS" | "GETGATEWAYSTATUS" | "GETGATEWAYTLS" | "GETGATEWAYSRTP" | "GETSIPPROXYIP" | "QUERY_CURRENT_SETTINGS")
+}
+
 /// A device's answer to a command as JSON when it is XML, else as text.
 pub fn reply_json(body: &str) -> serde_json::Value {
     match roxmltree::Document::parse(body) {
@@ -722,3 +722,20 @@ mod reply_tests {
     }
 }
 
+#[cfg(test)]
+mod read_gate_tests {
+    use super::is_read_command;
+
+    #[test]
+    fn read_gate_allows_gets_and_refuses_mutations() {
+        // device_read / agent_read send a command only if this says it reads. Media browse
+        // (GET_AUDIO_MEDIA) and queries must pass; anything that acts must not.
+        assert!(is_read_command("GET_AUDIO_MEDIA"));
+        assert!(is_read_command("is_muted"));
+        assert!(is_read_command("GetTimers"));
+        assert!(is_read_command("getSipProxyIP") && is_read_command("GetGatewayStatus"));
+        assert!(!is_read_command("GatewayChanged") && !is_read_command("QUERY_ACCESS_CODE"));
+        assert!(!is_read_command("SELECT_AUDIO_DEVICE"));
+        assert!(!is_read_command("SET_VOLUME_LEVEL"));
+    }
+}
