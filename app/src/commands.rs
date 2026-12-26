@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use tauri::State;
 
 use opencomposer_core::actions;
+use opencomposer_core::driver_dev;
 use opencomposer_core::agent::{self, ConversationInfo, ProviderStatus};
 use opencomposer_core::approvals::Approval;
 use opencomposer_core::certs;
@@ -364,9 +365,27 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "set_keypad_leds" => opencomposer_core::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
         "set_light_leds" => opencomposer_core::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
         "set_camera" => opencomposer_core::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
+        "driver_projects" => driver_dev::driver_projects(app, self::args(a)?).await,
+        "driver_dev_tools" => Ok(driver_dev::driver_dev_tools()),
+        "new_driver_project" => driver_dev::new_driver_project(app, req(a)?).await,
+        "add_driver_project" => driver_dev::add_driver_project(app, req(a)?),
+        "remove_driver_project" => driver_dev::remove_driver_project(app, req(a)?),
+        "build_driver" => driver_dev::build_driver(app, req(a)?).await,
+        "driver_build_log" => driver_dev::driver_build_log(app, req(a)?),
+        "push_driver" => driver_dev::push_driver(app, req(a)?, UI_SOURCE).await,
+        "watch_driver" => driver_dev::watch_driver(app, req(a)?, UI_SOURCE).await,
+        "driver_event_tap" => driver_dev::driver_event_tap(app, req(a)?, UI_SOURCE).await,
+        "driver_bench" => driver_dev::driver_bench(app, req(a)?).await,
+        "driver_tests" => driver_dev::driver_tests(app, req(a)?),
+        "add_driver_test_step" => driver_dev::add_driver_test_step(app, req(a)?),
+        "save_driver_tests" => driver_dev::save_driver_tests(app, req(a)?),
+        "run_driver_tests" => driver_dev::run_driver_tests(app, req(a)?, UI_SOURCE).await,
+        "work_on_registry_driver" => driver_dev::work_on_registry_driver(app, req(a)?).await,
+        "prepare_driver_pull_request" => driver_dev::prepare_driver_pull_request(app, req(a)?).await,
+        "open_driver_pull_request" => driver_dev::open_driver_pull_request(app, req(a)?).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "clear_project" | "apply_migration" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "cancel_os_update" | "zwave_control" | "zwave_bind" | "diagnostics_ignore" | "reset_zigbee_counters" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators" | "update_favorites" | "reset_favorites" | "clear_user_favorites") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "clear_project" | "apply_migration" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "cancel_os_update" | "zwave_control" | "zwave_bind" | "diagnostics_ignore" | "reset_zigbee_counters" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators" | "update_favorites" | "reset_favorites" | "clear_user_favorites" | "new_driver_project" | "build_driver" | "push_driver" | "watch_driver" | "driver_event_tap" | "run_driver_tests" | "work_on_registry_driver" | "prepare_driver_pull_request" | "open_driver_pull_request") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)

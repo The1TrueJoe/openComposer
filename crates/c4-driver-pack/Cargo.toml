@@ -1,0 +1,18 @@
+# Packs a Control4 driver folder into a .c4z: an unencrypted zip with driver.xml at the root,
+# an ignore list, and the version and modified date stamped into the packed driver.xml. For
+# folders with no build of their own; a project with a Makefile builds itself.
+[package]
+name = "c4-driver-pack"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+chrono = "0.4.45"
+ignore = "0.4"
+roxmltree = "0.21.1"
+thiserror = "2.0.21"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

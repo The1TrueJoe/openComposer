@@ -1,0 +1,20 @@
+# Driver development without a controller: projects made from the Finite Labs template (run
+# with the user's own copier), how a project builds, the saved test steps and their runner, and
+# the git/gh commands for forking a registry driver and preparing a pull request. Runs the
+# user's own tools; bundles none.
+[package]
+name = "c4-driver-dev"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+walkdir = "2.5.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.0", features = ["rt", "macros", "time"] }

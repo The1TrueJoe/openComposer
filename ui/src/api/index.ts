@@ -1,3 +1,5 @@
 // Import from here: `import { api, type Approval } from "../api"`.
 export { api, on, errText, isMock, type ConnectionsFilter } from "./client";
 export type * from "./types";
+export { devApi } from "./driverdev";
+export type * from "./driverdev";

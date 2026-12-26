@@ -44,7 +44,7 @@ export function errText(e: unknown): string {
 
 // Project reads and writes all go through the one `action` command, named after the MCP tool
 // they mirror. Arguments keep the Rust (snake_case) field names: serde reads them, not Tauri.
-const action = <T>(name: string, args?: Record<string, unknown>) => call<T>("action", { name, args: args ?? null });
+export const action = <T>(name: string, args?: Record<string, unknown>) => call<T>("action", { name, args: args ?? null });
 
 export interface ConnectionsFilter {
   device?: number;
