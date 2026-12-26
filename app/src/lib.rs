@@ -1,5 +1,5 @@
-//! openComposer: a desktop app (Tauri) over the `c4` Director client, with an MCP
-//! server and an in-app agent. One process; the only children are the user's own
+//! openComposer: a desktop app (Tauri) over the `c4-director` client and `c4-ops`, with an
+//! MCP server and an in-app agent. One process; the only children are the user's own
 //! agent CLIs, bound to it (see `proc`).
 
 pub mod actions;
@@ -33,6 +33,12 @@ pub mod takeover;
 pub mod updates;
 pub mod views;
 pub mod webui;
+pub mod zigbee_status;
+
+/// How openComposer identifies itself to a controller's HTTP services (the web API broker and
+/// driver web tabs): the honest product name and version. It deliberately does not impersonate
+/// Composer.
+pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"));
 
 #[cfg(feature = "desktop")]
 use tauri::{Emitter, Manager};

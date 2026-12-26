@@ -1,4 +1,4 @@
-// Every shape the backend answers with. Mirrors app/src/*.rs and crates/c4/src/{diff,ops}.rs;
+// Every shape the backend answers with. Mirrors app/src/*.rs and crates/c4-ops/src/{lib,diff}.rs;
 // field names are serde's, so snake_case throughout.
 
 // ---- settings ------------------------------------------------------------------------------
@@ -160,7 +160,7 @@ export interface CameraInfo {
 
 export type CameraStream = "snapshot" | "mjpeg" | "video";
 
-/** A setting on Composer's Camera Properties page (crates/c4/src/camera.rs). */
+/** A setting on Composer's Camera Properties page (crates/c4-ops/src/camera.rs). */
 export type CameraSetting =
   | "address" | "http_port" | "https_port" | "rtsp_port" | "snapshot_refresh_rate"
   | "publicly_accessible" | "use_https" | "authentication_required" | "authentication_type"
@@ -351,7 +351,7 @@ export interface Announcement {
 }
 
 /** A Composer Pro remote-support session detected on this computer (app/src/actions.rs
- *  detect_sidecar / crates/c4/src/sidecar.rs). */
+ *  detect_sidecar / crates/c4-director/src/sidecar.rs). */
 export interface SidecarSession {
   /** The virtual adapter's own IPv4 address (10.123.x.y). */
   adapter_ip: string;
@@ -463,7 +463,7 @@ export interface CodeLineView {
   target?: number;
   /** Director's code item type: 1 command, 2 If, 3 While, 4 Else, 5 comment, 6 AND/OR. */
   kind?: number;
-  /** What the line is (crates/c4/src/program.rs `role`). */
+  /** What the line is (crates/c4-ops/src/program.rs `role`). */
   role?: LineRole;
   /** The line's template as stored (NAME for the target), its command and parameters — what
    *  `add_code` needs to put the same line somewhere else. */
@@ -480,7 +480,7 @@ export interface CodeLineView {
   head?: string | null;
 }
 
-/** "and" / "or": how an AND/OR part joins its test on (crates/c4/src/program.rs `Joiner`). */
+/** "and" / "or": how an AND/OR part joins its test on (crates/c4-ops/src/program.rs `Joiner`). */
 export type Joiner = "and" | "or";
 
 /** One AND/OR part of an If's test (app/src/views.rs `code_lines`). Not a line: it goes with its If. */
@@ -533,7 +533,7 @@ export interface VariableRow {
 
 export interface VarRef { device: number; id: number }
 
-/** What an If or While tests (crates/c4/src/program.rs `Condition`). */
+/** What an If or While tests (crates/c4-ops/src/program.rs `Condition`). */
 export type Condition =
   | { type: "device"; target: number; name: string; logic?: Logic | null; params?: CommandParam[] }
   | { type: "variable"; variable: VarRef; logic: Logic; value?: string | null; other?: VarRef | null };
@@ -604,7 +604,7 @@ export interface CommandDef {
   params: ParamDef[];
 }
 
-/** One parameter of a command being sent (crates/c4/src/ops.rs `CodeParam`). */
+/** One parameter of a command being sent (crates/c4-ops/src/lib.rs `CodeParam`). */
 export interface CommandParam {
   name: string;
   /** STRING, INTEGER, … as the driver declares it; STRING when left out. */
@@ -677,7 +677,7 @@ export interface PhysicalDevice {
 
 export type ZigbeeQuery = "server" | "mesh" | "nodes" | "zaps";
 
-/** Every Zigbee mesh in the project, decoded (crates/c4/src/zigbee_status.rs). */
+/** Every Zigbee mesh in the project, decoded (app/src/zigbee_status.rs). */
 export interface ZigbeeOverview {
   meshes: ZigbeeMesh[];
   summary: { meshes: number; nodes: number; identified: number; online: number; healthy: number; warning: number; critical: number };
@@ -777,7 +777,7 @@ export interface ZigbeeNode {
   device: ZigbeeDeviceRef | null;
 }
 
-/** A Zigbee mesh management action (crates/c4/src/zigbee.rs). */
+/** A Zigbee mesh management action (crates/c4-zigbee/src/control.rs). */
 /** Radio stations (`audio`) or TV channels (`video`) in Director's media database. */
 export type ChannelKind = "audio" | "video";
 
@@ -1022,7 +1022,7 @@ export interface AddDriverArgs {
   reason?: string;
 }
 
-// ---- semantic diff (crates/c4/src/diff.rs) ---------------------------------------------------
+// ---- semantic diff (crates/c4-ops/src/diff.rs) ---------------------------------------------------
 
 /** `ItemKind` serialized by serde: a word, or `{ other: code }` for kinds we don't name. */
 export type ItemKind = Exclude<KindLabel, "item"> | { other: number };
@@ -1086,7 +1086,7 @@ export interface Diff {
   summary: { added: number; removed: number; changed: number };
 }
 
-// ---- ops (crates/c4/src/ops.rs) ----------------------------------------------------------------
+// ---- ops (crates/c4-ops/src/lib.rs) ----------------------------------------------------------------
 
 export type LocationKind = "site" | "building" | "floor";
 
@@ -1158,7 +1158,7 @@ export type Op =
   /** Project variables (the Variables agent, device 100001). Director picks the new id. */
   | { op: "add_variable"; name: string; type: "boolean" | "color" | "device" | "float" | "number" | "string"; value?: string }
   | { op: "remove_variable"; id: number }
-  /** Other built-in agents (crates/c4/src/agent_ops.rs); ids come from `agent_view`. */
+  /** Other built-in agents (crates/c4-ops/src/agent_ops.rs); ids come from `agent_view`. */
   | { op: "add_lighting_scene"; agent: number; name: string }
   | { op: "rename_lighting_scene"; agent: number; scene: number; name: string }
   | { op: "remove_lighting_scene"; agent: number; scene: number }
@@ -1237,7 +1237,7 @@ export type Op =
   /** Only ever produced by `clear_project`. */
   | { op: "clear_project" };
 
-// ---- project move (app/src/migration.rs, crates/c4/src/migrate.rs) -----------------------------
+// ---- project move (app/src/migration.rs, crates/c4-migrate/src/lib.rs) -----------------------------
 
 export interface MigrationArgs {
   /** `live`, `live:<director>` or `backup:<file>`. */
@@ -1362,7 +1362,7 @@ export interface SceneImportOutcome extends Outcome {
 }
 
 /** What `propose_changes` / `load_backup` resolve with once a decision is made. */
-/** `plan_driver_swap` (crates/c4/src/swap.rs `SwapPlan`). */
+/** `plan_driver_swap` (crates/c4-ops/src/swap.rs `SwapPlan`). */
 export type SwapConfidence = "chosen" | "same" | "name" | "guess";
 export interface SwapConn { owner: number; id: number; name: string; consumer: boolean; conn_type: number; classes: string[] }
 export interface SwapMapping {
@@ -1492,7 +1492,7 @@ export interface Events {
   migration: { director: string; outcome: MigrationOutcome };
 }
 
-// ---- built-in agents' own views (app/src/agent_views.rs, crates/c4/src/agents.rs) --------------
+// ---- built-in agents' own views (app/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------
 
 export type Weekday = "sunday" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday";
 export type Frequency = "once" | "daily" | "weekly" | "monthly" | "yearly";
@@ -1892,7 +1892,7 @@ export interface RoomRemoteInfo {
 /** What `copy_room_navigator` answers: an outcome, plus rooms with no stored menus to copy onto. */
 export type CopyOutcome = Outcome & { skipped?: { id: number; name: string }[] };
 
-// ---- the controller itself (crates/c4/src/sysinfo.rs, app/src/system.rs) ------------------------
+// ---- the controller itself (crates/c4-sysman/src/sysinfo.rs, app/src/system.rs) ------------------------
 
 export interface SysMemory {
   total_kb: number; free_kb: number; available_kb: number; used_kb: number;
@@ -1927,7 +1927,7 @@ export interface SysOverview {
 }
 export interface SysLogger { logger: string; type: string; level: string; status: string; appender: string; destination: string }
 export interface SysLogs { files: string[]; loggers: SysLogger[]; levels: string[] }
-/** What the controller's system manager may be asked to do (crates/c4/src/sysman.rs). */
+/** What the controller's system manager may be asked to do (crates/c4-sysman/src/lib.rs). */
 export type SysmanAction =
   | { action: "start_service" | "stop_service" | "restart_service" | "enable_service" | "disable_service"; service: string }
   | { action: "sync_time" }

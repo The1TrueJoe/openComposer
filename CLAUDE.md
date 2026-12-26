@@ -23,19 +23,21 @@
 - Errors are written for the person reading them: what happened and what to do.
 - One registry per concept: tools are the typed functions in `app/src/actions.rs`, wrapped
   for MCP in `mcp.rs` and for the UI in `commands.rs`. Add a capability there, once.
-- Crates: `crates/c4` (Director session, ops, agents, programming, diffs; being split up),
-  `crates/c4-dialect` (Director versions and per-version behaviour), `crates/c4-project` (project
+- Crates: `crates/c4-ops` (every change as an `Op`, agents, programming, diffs, undo, driver
+  swap, the project snapshot), `crates/c4-director` (the Director client: session, event readers,
+  SDDP discovery, reach checks, the sidecar relay finder), `crates/c4-migrate` (project move
+  planning), `crates/c4-dialect` (Director versions and per-version behaviour), `crates/c4-project` (project
   model, `.c4p`, navigator lists, remotes, the catalog of driver definitions), `crates/c4-relay`
   (the own relay's config and scripts), `crates/c4-drivers` (driver database, Open C4 Drivers
   registry, driver files and docs, the update comparison), `crates/c4-updates` (OS update catalog,
   Update Manager and Driver Update agents' calls), `crates/c4-takeover` (the takeover: CA, chain
   swap, root SSH, bootstrap, MQTT, backup files over SSH), `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
-  API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-director`
-  (sidecar relay finder for now; the Director client moves here), `crates/c4-mgmt-package`
+  API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-zwave`, `crates/c4-media`,
+  `crates/c4-mgmt-package`
   (driver packages). The c4soap wire protocol is the separate `control4-soap` library, pinned
   once in `[workspace.dependencies]`. A split-out crate is a standalone library: its own docs,
-  no openComposer app types, and consumers depend on it directly (no re-export from `c4`).
-- Every change to a Director is an `Op` (`crates/c4/src/ops.rs`) with `predict` (applies to a
+  no openComposer app types, and consumers depend on it directly (no re-exports).
+- Every change to a Director is an `Op` (`crates/c4-ops/src/lib.rs`) with `predict` (applies to a
   model, validates) and `calls` (what Composer would send). Writes go through
   `approvals::propose`; nothing else calls `Director::apply`.
 - Version differences go in `crates/c4-dialect`, not inline.
@@ -48,7 +50,7 @@ npm --prefix ui run build
 ```
 Live, read-only smoke test (needs a client cert the controller trusts):
 ```bash
-C4_CERT=client.pem C4_KEY=client.key cargo run -p c4 --example live -- vd.local 192.168.1.50
+C4_CERT=client.pem C4_KEY=client.key cargo run -p opencomposer --example live -- vd.local 192.168.1.50
 ```
 Headless MCP server for end-to-end tests (auto-approves writes on the first host only —
 point it at the Virtual Director). It listens on loopback only and writes its token and web UI
@@ -98,7 +100,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `driver_version`. A registry file name several drivers share (forks) is skipped. Several
   `UpdateDriver` ops for one agent in a row upload one by one, then go to the agent as one
   `UPDATE_DRIVERS` listing every file (`approvals::apply_all`).
-- Programming (`crates/c4/src/program.rs`): commands, If/While on a device conditional or a
+- Programming (`crates/c4-ops/src/program.rs`): commands, If/While on a device conditional or a
   variable, Else, Delay/Stop/Break, comments, variable set/toggle/math, `move_code` and
   `set_code_enabled`. Checked on the Virtual Director (stored as predicted): If/While on
   light_v2 LOAD_ON/OFF and a Boolean variable, Else, Delay, Stop, comments, toggle, moves (an
@@ -175,9 +177,9 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 - New sites/buildings/floors/rooms copy an existing one's `<itemdata>` (`ops::template_for`)
   with a fresh `<tag>`.
 - Built-in agents without a driver web tab are driven with `SendToDevice` and the
-  agent's own commands (`crates/c4/src/agents.rs`). Scheduler, Advanced Lighting (scenes,
+  agent's own commands (`crates/c4-ops/src/agents.rs`). Scheduler, Advanced Lighting (scenes,
   lights' steps), Announcements, Wake/Sleep room defaults and Push/Email notifications are
-  read/write; their ops are in `crates/c4/src/agent_ops.rs` (verified on the Virtual Director).
+  read/write; their ops are in `crates/c4-ops/src/agent_ops.rs` (verified on the Virtual Director).
   Their data is the agent item's `<state>` in the project (`Project::agent_data`), so diffs and
   verification see it; `Op::prepare` fills what a call needs from the predicted project.
   Agents refuse with `<failure>`/`<fail>` replies, which `Director::apply` turns into errors.
@@ -235,7 +237,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Verified: the probe reaches a real Director through a host:port loopback relay, and detection
   classification by unit test; untestable here — live detection of an actual 10.123 adapter (no
   Composer remote session was available).
-- Remote sites (`crates/c4/src/reach.rs`, `check_reach` tool): openComposer does not open Control4's
+- Remote sites (`crates/c4-director/src/reach.rs`, `check_reach` tool): openComposer does not open Control4's
   own remote-access relay. Control4's my.control4.com terms forbid reaching its services "by
   means other than through the interface that is provided by Control4", and its dealer policies
   treat remote-access use as computer access under 18 U.S.C. § 1030. A controller off this LAN is
@@ -266,7 +268,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 - Transport parity: the SOAP side already matches a standard client (`category="composer"`,
   mutual TLS with legacy RSA keys, pinned self-signed cert, NUL-terminated XML — unchanged). For
   the HTTP side, the broker and driver-web-tab clients and `App::http` all send
-  `User-Agent: openComposer/<version>` (`c4::soap::USER_AGENT`): an honest identifier, not a
+  `User-Agent: openComposer/<version>` (`opencomposer::USER_AGENT`): an honest identifier, not a
   Composer build string — controllers accept on the cert and route, so the minimal truthful UA is
   enough and we deliberately do not impersonate Composer.
 - Certificate discovery (`certs::discover` / `discover_certs` command, Certificate form): offers
@@ -286,7 +288,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   artifacts, so they need no key. The window checks at launch, before the connect screen (at
   most 5 s), and offers a newer version in a dialog: update now, not now, or skip it (Settings
   can still install it). Then every 6 h by toast; installing always waits for a click.
-- Cameras (`app/src/cameras.rs`, `crates/c4/src/camera.rs`; tools `camera`/`camera_url`/`set_camera`;
+- Cameras (`app/src/cameras.rs`, `crates/c4-ops/src/camera.rs`; tools `camera`/`camera_url`/`set_camera`;
   Properties → Camera / Stream URLs): a camera device has a camera proxy (`camera.c4i`). Seen from
   Composer's Camera Properties and Camera Test on the EA-1:
   - `GET_PROPERTIES` to the proxy answers `<camera_properties>` (address, http/https/rtsp ports,
@@ -348,14 +350,14 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   controller yet**; sysmand itself is refused. Not sent on purpose: `kill`, `nice`, `shutdown`,
   `restart` (all daemons), `net` writes, `backup`, `snapshot`, `setupvpnhost`, `date`/`time` set.
   Only the primary controller (Director's host); secondaries would need their own pins.
-- Driver swap (`crates/c4/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
+- Driver swap (`crates/c4-ops/src/swap.rs`, `plan_driver_swap`/`apply_driver_swap`, Design → device →
   Swap driver…): moves one device's wiring, same-named settings and name onto a device running a
   different driver. Two approvals: add the new device, then one card that unwires the old, wires
   the new and renames the old "(old)" (kept, not removed). Connections match by role, the class in
   use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
   Not done: moving programming (listed only) and agent references. The planner's ops equal a
   hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.
-- Zigbee (`crates/c4-zigbee` reads the answers, `crates/c4/src/zigbee_status.rs` names devices, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
+- Zigbee (`crates/c4-zigbee` reads the answers, `app/src/zigbee_status.rs` names devices, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
   every controller running a Zigbee server owns a mesh; `GetZservers` lists their device ids and
   each async read (`GetZigbeeMeshInfo`, `GetZigbeeZaps`, `GetAllZigbeeNodes`,
   `GetZigbeeZserverInfo`) is answered by a broadcast `OnZigbee*Changed` event whose `id` param

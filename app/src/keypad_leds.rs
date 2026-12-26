@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use c4::{Op, keypad::ButtonLed, ops::CodeParam};
+use c4_ops::{CodeParam, Op, keypad::ButtonLed};
 use c4_project::Project;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -73,7 +73,7 @@ fn changes(a: &KeypadLedArgs, buttons: &[ButtonLed]) -> AppResult<Vec<Op>> {
     }
     for (raw, current, name) in [(&a.on_color, &now.on_color, "SET_LED_ON"), (&a.off_color, &now.off_color, "SET_LED_OFF")] {
         let Some(raw) = raw else { continue };
-        let color = c4::keypad::color(raw).map_err(AppError::Other)?;
+        let color = c4_ops::keypad::color(raw).map_err(AppError::Other)?;
         if color != *current {
             ops.push(command(name, "COLOR", "STRING", color));
         }
@@ -92,7 +92,7 @@ pub async fn set_keypad_leds(app: &Arc<App>, a: KeypadLedArgs, source: &str) -> 
             "#{} isn't one of Control4's older keypads (control4_keypad_kpz-…). For a keypad with a keypad_proxy, use keypad_buttons.", a.id
         )));
     }
-    let buttons = s.director.item_state(a.id).await?.as_deref().and_then(c4::keypad::parse_button_leds)
+    let buttons = s.director.item_state(a.id).await?.as_deref().and_then(c4_ops::keypad::parse_button_leds)
         .ok_or_else(|| AppError::Other("This keypad does not report its button LEDs.".into()))?;
     let ops = changes(&a, &buttons)?;
     if ops.is_empty() {

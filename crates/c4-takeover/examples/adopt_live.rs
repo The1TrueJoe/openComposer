@@ -1,6 +1,6 @@
 //! Prove a CA folder yields a client identity a real controller accepts.
 //!
-//!   cargo run -p c4 --example adopt_live -- <ca-folder> <host>
+//!   cargo run -p c4-takeover --example adopt_live -- <ca-folder> <host>
 //!
 //! Finds the CA in the folder (by content), issues a Composer client cert under it, and
 //! makes a read-only connection to the controller — the same thing the app's "Adopt a CA
@@ -8,7 +8,8 @@
 //! succeeds if the controller already trusts that CA.
 
 use c4_takeover::ca::Ca;
-use c4::{Director, Identity};
+use c4_director::Director;
+use control4_soap::soap::Identity;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -38,7 +39,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &d.info.server_fingerprint[..16],
         t.elapsed()
     );
-    let s = d.snapshot().await?;
+    let s = c4_ops::snapshot::Snapshot::read(&d).await?;
     println!("read-only snapshot: {} items, {} connections", s.project.items.len(), s.project.bindings.len());
     println!("OK: the controller accepts a client certificate minted from this folder's CA");
     Ok(())

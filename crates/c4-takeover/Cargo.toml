@@ -35,4 +35,7 @@ tokio = { version = "1.54.0", features = ["net", "io-util", "sync", "time", "rt"
 russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
 
 [dev-dependencies]
+# adopt_live connects with the adopted identity and reads the project.
+c4-director = { path = "../c4-director" }
+c4-ops = { path = "../c4-ops" }
 tokio = { version = "1.54.0", features = ["rt-multi-thread", "macros"] }

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use c4::Op;
+use c4_ops::Op;
 use c4_sysman::{self as sysman, SysmanAction};
 use schemars::JsonSchema;
 use serde::Deserialize;

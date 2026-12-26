@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use c4_project::Project;
 use crate::agents::{AgentData, AgentState, AnnouncementSpec};
 use c4_project::{CodeItem, event_key, is_sensitive_property};
-use crate::ops::Op;
+use crate::Op;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Undo {
@@ -84,7 +84,7 @@ fn inverse(
             let before: Vec<(&String, bool)> = lists
                 .into_iter()
                 .flatten()
-                .filter(|(k, _)| list == crate::ops::ROOM_LISTS_ALL || *k == list)
+                .filter(|(k, _)| list == crate::ROOM_LISTS_ALL || *k == list)
                 .filter_map(|(k, es)| es.iter().find(|e| e.device == *device).map(|e| (k, e.hidden)))
                 .collect();
             if before.is_empty() {
@@ -570,7 +570,7 @@ fn inverse(
         Op::AddVariable { name: var, .. } => {
             let agent = crate::program::VARIABLES_AGENT;
             let had = |id: u32| bp.variables.iter().any(|v| v.device == agent && v.id == id);
-            match a.project.variables.iter().find(|v| v.device == agent && !had(v.id) && crate::ops::same_name(&v.name, var)) {
+            match a.project.variables.iter().find(|v| v.device == agent && !had(v.id) && crate::same_name(&v.name, var)) {
                 Some(v) => u.ops.push(Op::RemoveVariable { id: v.id }),
                 None => skip(format!("the variable “{var}”")),
             }
@@ -633,8 +633,8 @@ fn inverse(
         Op::ZwaveControl { action, .. } => skip(action.describe().to_lowercase()),
         Op::ResetZigbeeCounters { .. } => skip("resetting the Zigbee node health counters".into()),
         // Put the list back as it was; one made by this change is emptied.
-        Op::SetDiagnosticsIgnored { .. } => match crate::ops::diagnostics_ignored(a.project) {
-            (Some(id), _) => u.ops.push(Op::SetDiagnosticsIgnored { devices: crate::ops::diagnostics_ignored(bp).1, variable: Some(id) }),
+        Op::SetDiagnosticsIgnored { .. } => match crate::diagnostics_ignored(a.project) {
+            (Some(id), _) => u.ops.push(Op::SetDiagnosticsIgnored { devices: crate::diagnostics_ignored(bp).1, variable: Some(id) }),
             (None, _) => skip("the diagnostics ignore list".into()),
         },
     }
@@ -795,7 +795,7 @@ mod tests {
     use super::*;
     use crate::agents::{LightStep, LightingMember, LightingScene};
     use c4_project::{Item, ItemKind};
-    use crate::ops::LocationKind;
+    use crate::LocationKind;
 
     fn project() -> Project {
         let mut p = Project::parse(include_str!("../../c4-project/tests/fixtures/sample-project.xml")).unwrap();
@@ -906,7 +906,7 @@ mod tests {
         let (p0, a0) = (project(), agents());
         let (mut p, mut a) = (p0.clone(), a0.clone());
         // The Receiver is hidden in Watch; showing it everywhere and undoing hides it again.
-        let ops = [Op::SetRoomVisibility { room: 10, list: crate::ops::ROOM_LISTS_ALL.into(), device: 21, hidden: false }];
+        let ops = [Op::SetRoomVisibility { room: 10, list: crate::ROOM_LISTS_ALL.into(), device: 21, hidden: false }];
         run(&mut p, &mut a, &ops);
         assert!(!p.rooms[&10].lists["OrderedWatchList"][1].hidden);
         let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });

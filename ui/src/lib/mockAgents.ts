@@ -1,7 +1,7 @@
 /** The browser preview's built-in agents: a Scheduler with a week of events, Advanced
  *  Lighting scenes, announcements, a Wake/Sleep room and notifications, answering
  *  `agent_view` and the agents' ops roughly the way app/src/agent_views.rs and
- *  crates/c4/src/agent_ops.rs do. Fixture data only. */
+ *  crates/c4-ops/src/agent_ops.rs do. Fixture data only. */
 
 import type {
   AgentCatalogEntry, AgentKind, AgentView, AnnouncementSpec, CommServerMode, FeatureMode, MediaSceneRoom, MemberOptions, RingType, SceneSettings, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec, TimerSpec,
@@ -135,7 +135,7 @@ const ACCESS_FEATURES = ["control4_home", "experience_menu", "back_button", "fav
   "intercom", "settings", "edit_lighting_scenes", "thermostat_schedule", "thermostat_presets", "lock_screen"];
 const label = (f: string) => f.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-/** The agents `agent_catalog` lists (crates/c4/src/agents.rs `AgentKind::ALL`). */
+/** The agents `agent_catalog` lists (crates/c4-ops/src/agents.rs `AgentKind::ALL`). */
 const CATALOG: [AgentKind, string, string][] = [
   ["scheduler", "Scheduler", "control4_agent_scheduler.c4i"], ["advanced_lighting", "Advanced Lighting", "control4_agent_adv_lighting.c4i"],
   ["announcements", "Announcements", "control4_agent_announcements.c4i"], ["wake_sleep", "Wake/Sleep", "control4_agent_wakeup_goodnight.c4i"],
@@ -202,7 +202,7 @@ const TIMER_EVENTS = ["Expires", "Started", "Stopped", "Reset", "Paused", "Resum
 const intervalText = (n: number) => [[Math.floor(n / 3_600_000), "h"], [Math.floor(n / 60_000) % 60, "min"], [Math.floor(n / 1000) % 60, "s"]]
   .filter(([v]) => v).map(([v, u]) => `${v} ${u}`).join(" ");
 
-/** What Programming lists for the Timer agent (crates/c4/src/agents.rs `events`, `commands`). */
+/** What Programming lists for the Timer agent (crates/c4-ops/src/agents.rs `events`, `commands`). */
 export const timerProgramming = () => ({
   events: timers.flatMap((t) => TIMER_EVENTS.map((e, i) => ({ id: (i + 1) * 100_000 + t.id, name: `When Timer '${t.spec.name}' ${i ? `has been ${e.toLowerCase()}` : "expires"}` }))),
   commands: ["Start", "Stop", "Restart", "Reset", "Pause", "Resume"].map((v) => ({ name: `${v}Timer`, description: `${v} Timer 'id'`, params: [

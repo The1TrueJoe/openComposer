@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
-use c4::director::Snapshot;
+use c4_ops::snapshot::Snapshot;
 use c4_project::catalog::Catalog;
-use c4::Director;
+use c4_director::Director;
 use c4_project::Names;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -89,7 +89,7 @@ pub enum AppError {
     #[error("{0} is read-only in openComposer; switch it to “approve each write” in Directors to allow changes")]
     ReadOnly(String),
     #[error(transparent)]
-    Director(#[from] c4::DirectorError),
+    Director(#[from] c4_director::DirectorError),
     #[error("{0}")]
     Other(String),
 }
@@ -124,7 +124,7 @@ impl App {
             activity: Mutex::new(VecDeque::new()),
             activity_seq: AtomicU64::new(0),
             http: reqwest::Client::builder()
-                .user_agent(c4::USER_AGENT)
+                .user_agent(crate::USER_AGENT)
                 .timeout(std::time::Duration::from_secs(30))
                 .build()
                 .expect("http client"),
@@ -151,7 +151,7 @@ impl App {
     }
 
     /// The client identity, waiting (up to two minutes) for the keychain unlock at startup.
-    async fn identity_for_use(&self) -> AppResult<c4::Identity> {
+    async fn identity_for_use(&self) -> AppResult<control4_soap::soap::Identity> {
         let mut rx = self.unlocked.subscribe();
         if tokio::time::timeout(std::time::Duration::from_secs(120), rx.wait_for(|v| *v)).await.is_err() {
             return Err(AppError::Other("still waiting for keychain access to the certificate — answer the macOS prompt".into()));
@@ -296,9 +296,9 @@ impl App {
         let identity = self.identity_for_use().await?;
         // A Director reached through a forwarded port has its web API somewhere else; without a
         // web API address of its own, assume the usual port on the same host.
-        let addr = saved.web_api_addr.clone().unwrap_or_else(|| c4::soap::split_addr(&saved.host, 0).0);
+        let addr = saved.web_api_addr.clone().unwrap_or_else(|| control4_soap::soap::split_addr(&saved.host, 0).0);
         let b = Arc::new(
-            c4_webapi::Broker::connect(&addr, &identity, saved.web_api_fingerprint.as_deref(), c4::USER_AGENT)
+            c4_webapi::Broker::connect(&addr, &identity, saved.web_api_fingerprint.as_deref(), crate::USER_AGENT)
                 .await
                 .map_err(|e| AppError::Other(e.to_string()))?,
         );
@@ -329,9 +329,9 @@ impl App {
     /// Where the controller's system manager is and how to reach it: the Director's own host,
     /// with the Director's identity, pinned to the certificate the live Director connection
     /// presented (the system manager presents the same one).
-    pub async fn sysman_target(&self, s: &Session) -> AppResult<(String, c4::Identity, Option<String>)> {
+    pub async fn sysman_target(&self, s: &Session) -> AppResult<(String, control4_soap::soap::Identity, Option<String>)> {
         let saved = self.resolve_director(Some(&s.id))?;
-        let (host, port) = c4::soap::split_addr(&saved.host, 0);
+        let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
         // A forwarded Director's port leads only to Director; the system manager isn't there.
         if port != 0 {
             return Err(AppError::Other(format!(
@@ -399,7 +399,7 @@ impl Session {
                 return Ok(s.clone());
             }
         }
-        let s = Arc::new(self.director.snapshot().await?);
+        let s = Arc::new(Snapshot::read(&self.director).await?);
         self.store_snapshot(s.clone()).await;
         Ok(s)
     }
@@ -433,7 +433,7 @@ impl Session {
             if s.snapshot.read().await.as_ref().is_some_and(|(at, _)| *at >= started) {
                 continue;
             }
-            let Ok(new) = s.director.snapshot().await else { continue };
+            let Ok(new) = Snapshot::read(&s.director).await else { continue };
             let changed = without_ciphertext(&new.xml) != without_ciphertext(&old.xml);
             s.store_snapshot(Arc::new(new)).await;
             drop(_one);
@@ -455,9 +455,9 @@ impl Session {
         };
         let snap = self.snapshot.read().await.as_ref().map(|(_, s)| s.clone());
         let c = match snap {
-            Some(s) if !c4::agents::has_schedule_events(&c, &s.agents) => {
+            Some(s) if !c4_ops::agents::has_schedule_events(&c, &s.agents) => {
                 let mut fresh = (*c).clone();
-                c4::agents::set_schedule_events(&mut fresh, &s.agents);
+                c4_ops::agents::set_schedule_events(&mut fresh, &s.agents);
                 Arc::new(fresh)
             }
             _ => c,
@@ -477,7 +477,7 @@ impl Session {
                 // Its buttons, and so its events, are added at runtime.
                 let read = self.director.agent_read(id, "GET_PROPERTIES", &[]);
                 let Ok(Ok(reply)) = tokio::time::timeout(LIVE_EVENTS_WAIT, read).await else { continue };
-                let events = c4::keypad::button_events(&c4::keypad::parse_buttons(&reply).unwrap_or_default());
+                let events = c4_ops::keypad::button_events(&c4_ops::keypad::parse_buttons(&reply).unwrap_or_default());
                 if !events.is_empty() {
                     Arc::make_mut(&mut cat).add_runtime_events(id, events);
                 }

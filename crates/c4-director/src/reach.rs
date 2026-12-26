@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::soap::{TLS_PORT, split_addr};
+use control4_soap::soap::{TLS_PORT, split_addr};
 
 /// One service and where it was looked for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

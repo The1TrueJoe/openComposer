@@ -14,9 +14,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use c4_project::Project;
-use c4::agents::mask_url_credentials;
-use c4::camera::CameraSetting;
-use c4::ops::Op;
+use c4_ops::agents::mask_url_credentials;
+use c4_ops::camera::CameraSetting;
+use c4_ops::Op;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,7 +25,7 @@ use crate::actions::ItemArgs;
 use crate::approvals;
 use crate::state::{App, AppError, AppResult, Session};
 
-const CAMERA_PROXY: &str = c4::camera::CAMERA_PROXY;
+const CAMERA_PROXY: &str = c4_ops::camera::CAMERA_PROXY;
 /// A snapshot bigger than this is not a snapshot.
 const MAX_SNAPSHOT: usize = 8 * 1024 * 1024;
 

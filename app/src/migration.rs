@@ -8,16 +8,16 @@
 //! verification, and the move stops at the first one that fails.
 //! What it is not: a mover of what lives in the controller rather than the project (the Zigbee
 //! mesh, Z-Wave, licences, the account). The plan's checklist says what to do about those.
-//! The planning itself is `c4::migrate`, which knows nothing about the app.
+//! The planning itself is `c4_migrate`, which knows nothing about the app.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use c4::Op;
+use c4_ops::Op;
 use c4_project::catalog::Catalog;
-use c4::migrate::{self, ChannelList, DriverState, DriverUpload, ModelDef, Outcome, Plan, StepKind, StepResult, TargetFacts};
+use c4_migrate::{ChannelList, DriverState, DriverUpload, ModelDef, Outcome, Plan, StepKind, StepResult, TargetFacts};
 use c4_project::{ItemKind, Project};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -103,7 +103,7 @@ async fn read_source(app: &Arc<App>, src: &str) -> AppResult<Source> {
     if let Some(file) = src.strip_prefix("backup:") {
         let path = backups::resolve(app, file)?;
         let (xml, project) = backups::read_project(&path)?;
-        let version = migrate::project_version(&xml).map(|v| format!("{}.{}.{}.{}", v.major, v.minor, v.patch, v.build)).unwrap_or_default();
+        let version = c4_migrate::project_version(&xml).map(|v| format!("{}.{}.{}.{}", v.major, v.minor, v.patch, v.build)).unwrap_or_default();
         return Ok(Source { label: format!("backup {file}"), xml, project, version, controller: None, address: None, catalog: None, session: None, backup: Some(path) });
     }
     let Some(rest) = src.strip_prefix("live") else {
@@ -114,7 +114,7 @@ async fn read_source(app: &Arc<App>, src: &str) -> AppResult<Source> {
     let saved = app.resolve_director(Some(&s.id))?;
     let snap = s.snapshot(true).await?;
     let catalog = s.catalog(false).await?;
-    let (host, port) = c4::soap::split_addr(&saved.host, 0);
+    let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
     let address = (port == 0 && host.parse::<std::net::Ipv4Addr>().is_ok()).then_some(host);
     let info = &s.director.info;
     Ok(Source {
@@ -164,17 +164,17 @@ async fn read_target(app: &Arc<App>, a: &MigrationArgs) -> AppResult<Target> {
     if model.is_none() {
         model = a.target_model.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(String::from);
     }
-    let (host, port) = c4::soap::split_addr(&saved.host, 0);
+    let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
     // Still missing the model or the identity: ask the network, when the target is on this LAN.
     if (model.is_none() || usn.is_empty()) && port == 0 {
         let addrs: Vec<String> = match tokio::net::lookup_host((host.as_str(), 0)).await {
             Ok(it) => it.map(|sa| sa.ip().to_string()).collect(),
             Err(_) => vec![],
         };
-        if let Ok(found) = c4::sddp::discover("*", Duration::from_secs(3)).await {
+        if let Ok(found) = c4_director::discovery::discover("*", Duration::from_secs(3)).await {
             if let Some(d) = found.iter().find(|d| d.is_controller() && addrs.contains(&d.address)) {
                 if usn.is_empty() {
-                    usn = migrate::controller_usn(&d.device_type, &d.host);
+                    usn = c4_migrate::controller_usn(&d.device_type, &d.host);
                     search_type = d.device_type.clone();
                 }
                 if model.is_none() {
@@ -306,7 +306,7 @@ async fn driver_plan(app: &Arc<App>, src: &Source, target: &Target) -> (Vec<Driv
 async fn read_channels(s: &Session, p: &Project, cat: &Catalog) -> (Vec<ChannelList>, Option<String>) {
     let mut out = Vec::new();
     let mut failed = Vec::new();
-    for device in migrate::tuners(p, cat) {
+    for device in c4_migrate::tuners(p, cat) {
         match tokio::time::timeout(Duration::from_secs(30), s.director.channels(device)).await {
             Ok(Ok(channels)) if !channels.is_empty() => out.push(ChannelList { device, name: p.name_of(device), channels }),
             Ok(Ok(_)) => {}
@@ -325,7 +325,7 @@ async fn gather(app: &Arc<App>, a: &MigrationArgs) -> AppResult<Gathered> {
         return Err(AppError::Other("the project is already on that Director; pick the controller it moves to".into()));
     }
     let p = &source.project;
-    let old = migrate::primary_controller(p, a.controller.or(source.controller));
+    let old = c4_migrate::primary_controller(p, a.controller.or(source.controller));
     let old_driver = old.and_then(|o| p.items.get(&o)).and_then(|i| i.driver.clone());
 
     let mut known: Vec<(&Project, &Catalog)> = vec![(&target.project, target.catalog.as_ref())];
@@ -343,7 +343,7 @@ async fn gather(app: &Arc<App>, a: &MigrationArgs) -> AppResult<Gathered> {
             old_model = Some(m);
             old_from = Some(from);
         } else {
-            old_model = Some(migrate::model_from_wiring(p, o, d, new_model.as_ref().map(|x| &x.0)));
+            old_model = Some(c4_migrate::model_from_wiring(p, o, d, new_model.as_ref().map(|x| &x.0)));
             old_inferred = true;
             old_from = Some("its wiring".to_string());
         }
@@ -355,7 +355,7 @@ async fn gather(app: &Arc<App>, a: &MigrationArgs) -> AppResult<Gathered> {
         (Some(s), Some(cat)) => read_channels(s, p, cat).await,
         _ => (vec![], Some("A backup doesn't hold the channel lists in a form openComposer reads: move from the live controller to copy them, or enter them again.".to_string())),
     };
-    let input = migrate::Input {
+    let input = c4_migrate::Input {
         source: Some(p),
         source_label: source.label.clone(),
         source_version: source.version.clone(),
@@ -371,7 +371,7 @@ async fn gather(app: &Arc<App>, a: &MigrationArgs) -> AppResult<Gathered> {
         channels,
         channels_note,
     };
-    let plan = migrate::plan(&input);
+    let plan = c4_migrate::plan(&input);
     let models = json!({ "old": old_from, "new": new_model.as_ref().map(|x| x.1.clone()) });
     Ok(Gathered { plan, source, target, uploads, models })
 }
@@ -522,7 +522,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
     ops.push(Op::ClearProject);
     ops.push(Op::LoadProject { label: format!("“{}” from {}", g.source.project.name, g.source.label), xml: g.source.xml.clone() });
     let room = plan.controller.as_ref().map(|c| g.source.project.name_of(c.room)).unwrap_or_default();
-    let after: Vec<String> = migrate::follow_ups(plan, &room).into_iter().map(|l| format!("• {l}")).collect();
+    let after: Vec<String> = c4_migrate::follow_ups(plan, &room).into_iter().map(|l| format!("• {l}")).collect();
     let reason = format!(
         "Move “{}” from {} to {}. {} was backed up first ({}).{}\nThis card covers the whole move: the changes below, then these steps, which run after it without cards of their own:\n{}",
         g.source.project.name,
@@ -547,13 +547,13 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
     }
     let s = app.session(Some(target)).await?;
     let loaded = s.snapshot(true).await?;
-    run.outcome.lost_items = migrate::lost_items(&g.source.project, &loaded.project);
-    run.outcome.lost_connections = migrate::lost_connections(&g.source.project, &loaded.project);
+    run.outcome.lost_items = c4_migrate::lost_items(&g.source.project, &loaded.project);
+    run.outcome.lost_connections = c4_migrate::lost_connections(&g.source.project, &loaded.project);
     let lost = run.outcome.lost_connections.len();
     run.set(StepKind::Load, "done", if lost == 0 { "every connection kept".to_string() } else { format!("{lost} connection{} didn't survive the load; listed below", if lost == 1 { "" } else { "s" }) });
 
     // 3. The controller: a device for the new model, then the wiring and identity onto it.
-    let old = migrate::primary_controller(&loaded.project, plan.controller.as_ref().map(|c| c.device).or(g.source.controller));
+    let old = c4_migrate::primary_controller(&loaded.project, plan.controller.as_ref().map(|c| c.device).or(g.source.controller));
     if let Some(c) = &plan.controller {
         run.set(StepKind::AddController, "running", "");
         let add = Op::AddDevice { room: c.room, name: c.to_name.clone(), driver: c.to_driver.clone() };
@@ -571,10 +571,10 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
         run.set(StepKind::Rewire, "running", "");
         let snap = s.snapshot(true).await?;
         let cat = s.catalog(true).await?;
-        match migrate::swap_ops(&snap.project, &cat, c.device, new, &a.ports, &plan.target) {
+        match c4_migrate::swap_ops(&snap.project, &cat, c.device, new, &a.ports, &plan.target) {
             Ok((ops, sp)) => {
                 let ops = onto_owners(ops, &snap.project, &cat);
-                let left = c4::swap::left_behind(&sp).count();
+                let left = c4_ops::swap::left_behind(&sp).count();
                 let r = approvals::propose_preapproved(app, Some(target), &parent, ops, Some(format!("Project move: move the wiring and identity onto the {}", c.to_model)), source).await?;
                 if let Some(why) = not_applied(&r) {
                     run.stop(StepKind::Rewire, why);
@@ -592,7 +592,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
         && let Some(old) = old
     {
         run.set(StepKind::Identity, "running", "");
-        let ops = migrate::identity_ops(&loaded.project, old, old, None, &plan.target);
+        let ops = c4_migrate::identity_ops(&loaded.project, old, old, None, &plan.target);
         if !ops.is_empty() {
             let r = approvals::propose_preapproved(app, Some(target), &parent, ops, Some("Project move: identify the new controller".into()), source).await?;
             if let Some(why) = not_applied(&r) {
@@ -606,7 +606,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
     // 4. Settings that held the old controller's address.
     if run.has(StepKind::Addresses) {
         run.set(StepKind::Addresses, "running", "");
-        let r = approvals::propose_preapproved(app, Some(target), &parent, migrate::address_ops(plan), Some("Project move: point settings at the new controller".into()), source).await?;
+        let r = approvals::propose_preapproved(app, Some(target), &parent, c4_migrate::address_ops(plan), Some("Project move: point settings at the new controller".into()), source).await?;
         if let Some(why) = not_applied(&r) {
             run.stop(StepKind::Addresses, why);
             return Ok(());
@@ -688,7 +688,7 @@ pub fn report(app: &App, plan: &Plan, outcome: Option<&Outcome>) -> Report {
         let mut t = Table::new("ports", "Ports", &["Kind", "Old port", "New port", "Wired to"]).widths(&[1, 2, 3, 4]);
         for m in &plan.ports {
             let to = match (&m.to_name, m.status) {
-                (Some(n), migrate::PortStatus::Check) => format!("{n} (check)"),
+                (Some(n), c4_migrate::PortStatus::Check) => format!("{n} (check)"),
                 (Some(n), _) => n.clone(),
                 (None, _) => match &m.suggestion {
                     Some(s) => format!("Reassign (suggested: {})", s.name),

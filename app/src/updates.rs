@@ -283,7 +283,7 @@ async fn find(handle: &AppHandle, c: Channel) -> Result<Option<Update>, String> 
         .endpoints(vec![url])
         .map_err(|e| e.to_string())?
         .version_comparator(|current, remote| is_newer(&current, &remote.version))
-        .header("User-Agent", c4::USER_AGENT)
+        .header("User-Agent", crate::USER_AGENT)
         .map_err(|e| e.to_string())?
         .build()
         .map_err(|e| e.to_string())?;

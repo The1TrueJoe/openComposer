@@ -170,7 +170,7 @@ pub fn endpoint(app: &App) -> AppResult<Endpoint> {
 }
 
 fn ssh_host(saved: &SavedDirector) -> String {
-    c4::soap::split_addr(&saved.host, 0).0
+    control4_soap::soap::split_addr(&saved.host, 0).0
 }
 
 /// Enrol: issue the controller a client certificate under the relay CA and install the

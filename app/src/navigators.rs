@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use c4_project::ItemKind;
 use c4_project::navigator::{self, MAX_BUTTONS, MAX_MENUS};
-use c4::Op;
+use c4_ops::Op;
 use c4_project::Project;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -204,7 +204,7 @@ pub async fn custom_buttons(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> 
 
 /// Fills in the Custom Buttons ops' menus from what the agent lists, in batch order: where a
 /// new menu goes and its button ids, and what a changed or removed one is now.
-pub async fn resolve_button_menus(d: &c4::Director, ops: &mut [Op]) -> Result<(), String> {
+pub async fn resolve_button_menus(d: &c4_director::Director, ops: &mut [Op]) -> Result<(), String> {
     let mut lists: std::collections::BTreeMap<u32, Vec<navigator::Screen>> = Default::default();
     for op in ops.iter_mut() {
         let agent = match op {

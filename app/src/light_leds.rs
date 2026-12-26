@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use c4::{Op, ops::CodeParam};
+use c4_ops::{CodeParam, Op};
 use c4_project::{ItemKind, Project, Variable};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -41,7 +41,7 @@ fn colors(vars: &[Variable], id: u32) -> Option<[String; 4]> {
     for (i, (button, state)) in SLOTS.iter().enumerate() {
         let key = format!("{button}_BUTTON_{state}_COLOR");
         let var = vars.iter().find(|v| v.device == id && v.name == key)?;
-        values[i] = c4::keypad::color(&var.value).ok()?;
+        values[i] = c4_ops::keypad::color(&var.value).ok()?;
     }
     Some(values)
 }
@@ -60,7 +60,7 @@ fn changes(a: &LightLedArgs, device: u32, current: &[String; 4]) -> AppResult<Ve
     let input = [&a.top_on, &a.top_off, &a.bottom_on, &a.bottom_off];
     for (i, (button, state)) in SLOTS.iter().enumerate() {
         let Some(raw) = input[i] else { continue };
-        let color = c4::keypad::color(raw).map_err(|_| AppError::Other(format!("Use six RGB digits for {button} {state}, for example #0088ff.")))?;
+        let color = c4_ops::keypad::color(raw).map_err(|_| AppError::Other(format!("Use six RGB digits for {button} {state}, for example #0088ff.")))?;
         if color != current[i] {
             ops.push(command(format!("SET_{button}_LED_{state}"), "RGB", "STRING", color));
         }

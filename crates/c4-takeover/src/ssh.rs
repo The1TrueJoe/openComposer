@@ -4,7 +4,7 @@
 //! This uses the pure-Rust [`russh`] client, so the takeover needs **no external
 //! `sshpass`/`plink` helper** on any platform — the missing helper used to be the one
 //! thing that made "Set up access" fail on a stock Windows box. russh builds on `ring`
-//! (same crypto backend as the rest of `c4`, and it cross-compiles to Windows cleanly),
+//! (same crypto backend as the rest of the takeover, and it cross-compiles to Windows cleanly),
 //! so there is nothing to install.
 //!
 //! These controllers' sshd ranges from modern (Dropbear 2020: curve25519-sha256,

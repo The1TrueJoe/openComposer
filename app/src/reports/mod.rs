@@ -136,7 +136,7 @@ async fn keypads(s: &Session, p: &c4_project::Project) -> Vec<KeypadRead> {
     let d = &s.director;
     let proxy_reads = futures_util::future::join_all(proxies.into_iter().map(|id| async move {
         let read = match tokio::time::timeout(LIVE_WAIT, d.agent_read(id, "GET_PROPERTIES", &[])).await {
-            Ok(Ok(reply)) => c4::keypad::parse_buttons(&reply).ok_or_else(|| "it reported no buttons".to_string()),
+            Ok(Ok(reply)) => c4_ops::keypad::parse_buttons(&reply).ok_or_else(|| "it reported no buttons".to_string()),
             Ok(Err(e)) => Err(e.to_string()),
             Err(_) => Err("it didn't answer in time".into()),
         };
@@ -144,7 +144,7 @@ async fn keypads(s: &Session, p: &c4_project::Project) -> Vec<KeypadRead> {
     }));
     let older_reads = futures_util::future::join_all(older.into_iter().map(|id| async move {
         let read = match tokio::time::timeout(LIVE_WAIT, d.item_state(id)).await {
-            Ok(Ok(state)) => state.as_deref().and_then(c4::keypad::parse_button_leds).ok_or_else(|| "its saved state has no button settings".to_string()),
+            Ok(Ok(state)) => state.as_deref().and_then(c4_ops::keypad::parse_button_leds).ok_or_else(|| "its saved state has no button settings".to_string()),
             Ok(Err(e)) => Err(e.to_string()),
             Err(_) => Err("it didn't answer in time".into()),
         };

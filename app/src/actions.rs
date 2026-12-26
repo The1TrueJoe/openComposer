@@ -9,9 +9,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use c4::diff::{DiffOptions, diff};
-use c4::director::ZigbeeQuery;
-use c4::Op;
+use c4_ops::diff::{DiffOptions, diff};
+use c4_director::ZigbeeQuery;
+use c4_ops::Op;
 use c4_project::Project;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -360,7 +360,7 @@ pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
     // An older keypad's LEDs are in its saved state, which changes without a project change.
     if crate::keypad_leds::is_keypad(&p, a.id) {
         let state = s.director.item_state(a.id).await.ok().flatten();
-        item["keypad_leds"] = json!(state.as_deref().and_then(c4::keypad::parse_button_leds));
+        item["keypad_leds"] = json!(state.as_deref().and_then(c4_ops::keypad::parse_button_leds));
     }
     Ok(item)
 }
@@ -391,7 +391,7 @@ pub async fn programming(app: &Arc<App>, a: ProgrammingArgs) -> AppResult<Value>
     }
     let cat = s.with_live_events(cat, &snap.project, owners).await;
     let mut p = snap.project.clone();
-    for d in c4::program::variable_devices_in(&shown) {
+    for d in c4_ops::program::variable_devices_in(&shown) {
         if let Ok(live) = s.director.live_variables(d).await {
             p.add_runtime_variables(live);
         }
@@ -437,13 +437,13 @@ pub async fn network(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
         .filter(|d| !bound.contains(d.uuid.as_str()) && !bound.contains(d.address.as_str()))
         .filter(|d| !d.device_type.starts_with("c4:director"))
         .collect();
-    let ignored = c4::ops::diagnostics_ignored(p).1;
+    let ignored = c4_ops::diagnostics_ignored(p).1;
     Ok(json!({ "identified": identified, "discovered": found, "discovered_not_in_project": unidentified, "diagnostics_ignored": ignored }))
 }
 
 pub async fn discover_sddp(a: SddpArgs) -> AppResult<Value> {
     let secs = a.seconds.unwrap_or(4).clamp(1, 15);
-    let found = c4::sddp::discover(a.pattern.as_deref().unwrap_or("*"), Duration::from_secs(secs))
+    let found = c4_director::discovery::discover(a.pattern.as_deref().unwrap_or("*"), Duration::from_secs(secs))
         .await
         .map_err(|e| AppError::Other(format!("SDDP discovery failed: {e}")))?;
     Ok(json!({ "devices": found }))
@@ -543,14 +543,14 @@ pub async fn check_reach(app: &Arc<App>, a: ReachArgs) -> AppResult<Value> {
             (d.host.clone(), d.web_api_addr.clone(), Some(d.name.clone()))
         }
     };
-    let probes = c4::reach::probe(c4::reach::targets(&host, web_api_addr.as_deref()), Duration::from_secs(3)).await;
+    let probes = c4_director::reach::probe(c4_director::reach::targets(&host, web_api_addr.as_deref()), Duration::from_secs(3)).await;
     let director_up = probes.iter().any(|p| p.target.service == "director" && p.reachable);
     Ok(json!({
         "host": host,
         "director": name,
         "director_reachable": director_up,
         "services": probes,
-        "note": c4::reach::verdict(&probes),
+        "note": c4_director::reach::verdict(&probes),
     }))
 }
 
@@ -569,12 +569,12 @@ pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult
     let overview = zigbee_overview_of(&s, &snap.project, a.server).await;
     let mut v = serde_json::to_value(overview).map_err(|e| AppError::Other(e.to_string()))?;
     // Composer's Zigbee Health page leaves these out; say which, don't hide them.
-    v["diagnostics_ignored"] = json!(c4::ops::diagnostics_ignored(&snap.project).1);
+    v["diagnostics_ignored"] = json!(c4_ops::diagnostics_ignored(&snap.project).1);
     Ok(v)
 }
 
 /// The meshes of every Zigbee server (or just `server`), with the project's devices named.
-pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: Option<u32>) -> c4::zigbee_status::Overview {
+pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: Option<u32>) -> crate::zigbee_status::Overview {
     let servers = match server {
         Some(id) => vec![id],
         None => s.director.zigbee_servers().await,
@@ -586,7 +586,7 @@ pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: 
     for id in servers {
         meshes.push(s.director.zigbee_mesh(id, now).await);
     }
-    c4::zigbee_status::overview(meshes, p)
+    crate::zigbee_status::overview(meshes, p)
 }
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {
@@ -724,7 +724,7 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
         }
         Err(e) => note = Some(format!("project only, no driver files: {e}")),
     }
-    let (host, port) = c4::soap::split_addr(&saved.host, 0);
+    let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
     if port != 0 {
         extras_notes.push(format!(
             "the media and identity databases and images were left out: {} is reached through a forwarded port, and they are copied over SSH",
@@ -764,7 +764,7 @@ async fn save_zwave_memory(app: &Arc<App>, s: &Arc<crate::state::Session>, sourc
     if r.status != Status::Applied {
         return Err(AppError::Other(format!("the Z-Wave memory save wasn't applied, so no backup was taken: {}", outcome(&r)["message"].as_str().unwrap_or_default())));
     }
-    let done = |m: &c4::ui_events::UiMessage| {
+    let done = |m: &c4_director::ui_events::UiMessage| {
         m.command == "ManageNvmMsg" && m.params.get("operation").is_some_and(|o| o == "save") && m.params.get("result").is_some_and(|r| r != "inProgress")
             || m.command == "MANAGE_NVM" && m.params.get("result").is_some_and(|r| r != "success" && r != "inProgress")
     };
@@ -1145,7 +1145,7 @@ pub struct UiRequestArgs {
     pub command: String,
     /// Params as `{name, type, value}`, exactly as the page sends them.
     #[serde(default)]
-    pub params: Vec<c4::ops::CodeParam>,
+    pub params: Vec<c4_ops::CodeParam>,
     /// The command the driver answers with; the call returns once it arrives.
     #[serde(default)]
     pub reply: Option<String>,
@@ -1166,7 +1166,7 @@ pub struct UiRequestArgs {
 }
 
 /// `data` as the page sends it: `(the param, its request id)`.
-fn page_data(mut data: serde_json::Map<String, Value>, param: Option<String>) -> (c4::ops::CodeParam, String) {
+fn page_data(mut data: serde_json::Map<String, Value>, param: Option<String>) -> (c4_ops::CodeParam, String) {
     use base64::Engine;
     let request = match data.get("request").and_then(Value::as_str) {
         Some(id) => id.to_string(),
@@ -1177,7 +1177,7 @@ fn page_data(mut data: serde_json::Map<String, Value>, param: Option<String>) ->
         }
     };
     let value = base64::engine::general_purpose::STANDARD.encode(Value::Object(data).to_string());
-    (c4::ops::CodeParam { name: param.unwrap_or_else(|| "DATA".into()), r#type: "STRING".into(), value }, request)
+    (c4_ops::CodeParam { name: param.unwrap_or_else(|| "DATA".into()), r#type: "STRING".into(), value }, request)
 }
 
 /// Drive a driver's own UI the way its page does: send the command, return what the driver
@@ -1358,7 +1358,7 @@ pub struct KeypadButtonsArgs {
 pub async fn keypad_buttons(app: &Arc<App>, a: KeypadButtonsArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let reply = s.director.agent_read(a.keypad, "GET_PROPERTIES", &[]).await?;
-    let buttons = c4::keypad::parse_buttons(&reply).ok_or_else(|| {
+    let buttons = c4_ops::keypad::parse_buttons(&reply).ok_or_else(|| {
         AppError::Other(format!("#{} reports no keypad buttons; give the keypad's proxy (get_item on the keypad → children)", a.keypad))
     })?;
     // Each button's connection is named after it; match by name rather than by a numbering rule.
@@ -1374,7 +1374,7 @@ pub async fn keypad_buttons(app: &Arc<App>, a: KeypadButtonsArgs) -> AppResult<V
                 "button": b.id,
                 "name": b.name,
                 "slots": b.slots,
-                "led_behavior": c4::keypad::LedBehavior::name_of(b.led_behavior),
+                "led_behavior": c4_ops::keypad::LedBehavior::name_of(b.led_behavior),
                 "on_color": b.on_color,
                 "off_color": b.off_color,
                 "current_color": b.current_color,
@@ -1510,11 +1510,11 @@ pub async fn watch_variables(app: &Arc<App>, a: WatchVariablesArgs) -> AppResult
     Ok(r)
 }
 
-async fn load_source(app: &Arc<App>, src: &str) -> AppResult<(String, Project, c4::agents::AgentState, c4_project::Names)> {
+async fn load_source(app: &Arc<App>, src: &str) -> AppResult<(String, Project, c4_ops::agents::AgentState, c4_project::Names)> {
     if let Some(file) = src.strip_prefix("backup:") {
         let path = backups::resolve(app, file)?;
         let (xml, p) = backups::read_project(&path)?;
-        return Ok((format!("backup {file}"), p, c4::agents::AgentState::parse(&xml), c4_project::Names::default()));
+        return Ok((format!("backup {file}"), p, c4_ops::agents::AgentState::parse(&xml), c4_project::Names::default()));
     }
     let which = src.strip_prefix("live").map(|r| r.trim_start_matches(':')).filter(|r| !r.is_empty());
     let s = app.session(which).await?;
@@ -1565,8 +1565,8 @@ async fn wait_for_ui(
     device: u32,
     mark: u64,
     wait: Duration,
-    done: impl Fn(&c4::ui_events::UiMessage) -> bool,
-) -> Vec<c4::ui_events::UiMessage> {
+    done: impl Fn(&c4_director::ui_events::UiMessage) -> bool,
+) -> Vec<c4_director::ui_events::UiMessage> {
     let deadline = tokio::time::Instant::now() + wait;
     loop {
         let got = s.director.ui.since(device, mark);
@@ -1592,7 +1592,7 @@ async fn zwave_controllers(s: &crate::state::Session, agent: u32) -> AppResult<V
 }
 
 /// What the agent pushed lately, newest last, each with what it means.
-fn zwave_log(messages: &[c4::ui_events::UiMessage]) -> Vec<Value> {
+fn zwave_log(messages: &[c4_director::ui_events::UiMessage]) -> Vec<Value> {
     messages
         .iter()
         .filter_map(|m| c4_zwave::parse_push(m.params.get("xml")?))
@@ -1602,7 +1602,7 @@ fn zwave_log(messages: &[c4::ui_events::UiMessage]) -> Vec<Value> {
 }
 
 /// What the agent is waiting for an answer to: the S2 PIN, or whether to restore a saved network.
-fn zwave_prompt(messages: &[c4::ui_events::UiMessage]) -> Option<Value> {
+fn zwave_prompt(messages: &[c4_director::ui_events::UiMessage]) -> Option<Value> {
     let last = messages.iter().rev().filter_map(|m| c4_zwave::parse_push(m.params.get("xml")?)).find(|p| {
         p.command == "AddRemoveNodeMsg" || p.command == "ADD_DSK" || p.command == "ManageNvmMsg" || p.command == "MANAGE_NVM" || p.command == "ConfigurationMsg"
     })?;
@@ -1777,7 +1777,7 @@ pub async fn diagnostics_ignore(app: &Arc<App>, a: DiagnosticsIgnoreArgs, source
     let s = app.session(a.director.as_deref()).await?;
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
     let snap = s.snapshot(false).await?;
-    let (variable, mut devices) = c4::ops::diagnostics_ignored(&snap.project);
+    let (variable, mut devices) = c4_ops::diagnostics_ignored(&snap.project);
     let before = devices.clone();
     if a.ignore {
         devices.extend(a.devices.iter().copied().filter(|d| !before.contains(d)));
@@ -1883,7 +1883,7 @@ pub async fn load_backup(app: &Arc<App>, a: LoadBackupArgs, source: &str) -> App
             .entries()
             .into_iter()
             .filter_map(|e| e.strip_prefix(c4_project::c4p::CUSTOM_WALLPAPERS).map(String::from))
-            .filter(|n| c4::ops::is_wallpaper_name(n))
+            .filter(|n| c4_ops::is_wallpaper_name(n))
             .collect();
         let s = app.session(a.director.as_deref()).await?;
         let have = match app.broker(&s).await {
@@ -1953,8 +1953,8 @@ pub struct ExportScenesArgs {
 pub async fn export_scenes(app: &Arc<App>, a: ExportScenesArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
-    let agent = c4::scenes::lighting_agent(&snap.project).ok_or_else(|| AppError::Other("this project has no Advanced Lighting agent".into()))?;
-    let file = c4::scenes::export(&snap.project, &snap.agents, agent, &a.scenes).map_err(AppError::Other)?;
+    let agent = c4_ops::scenes::lighting_agent(&snap.project).ok_or_else(|| AppError::Other("this project has no Advanced Lighting agent".into()))?;
+    let file = c4_ops::scenes::export(&snap.project, &snap.agents, agent, &a.scenes).map_err(AppError::Other)?;
     if let Some(path) = &a.path {
         let json = serde_json::to_vec_pretty(&file).map_err(|e| AppError::Other(e.to_string()))?;
         std::fs::write(path, json).map_err(|e| AppError::Other(format!("couldn't write {path}: {e}")))?;
@@ -1968,7 +1968,7 @@ pub struct ImportScenesArgs {
     pub director: Option<String>,
     /// The scenes file, as export_scenes returns it.
     #[serde(default)]
-    pub file: Option<c4::scenes::SceneFile>,
+    pub file: Option<c4_ops::scenes::SceneFile>,
     /// Or a scenes file on disk (the app's Open dialog).
     #[serde(default)]
     #[schemars(skip)]
@@ -1990,8 +1990,8 @@ pub async fn import_scenes(app: &Arc<App>, a: ImportScenesArgs, source: &str) ->
     };
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(true).await?;
-    let agent = c4::scenes::lighting_agent(&snap.project).ok_or_else(|| AppError::Other("this project has no Advanced Lighting agent".into()))?;
-    let plan = c4::scenes::import(&file, &snap.project, &snap.agents, agent).map_err(AppError::Other)?;
+    let agent = c4_ops::scenes::lighting_agent(&snap.project).ok_or_else(|| AppError::Other("this project has no Advanced Lighting agent".into()))?;
+    let plan = c4_ops::scenes::import(&file, &snap.project, &snap.agents, agent).map_err(AppError::Other)?;
     if plan.ops.is_empty() {
         return Err(AppError::Other(match plan.unmatched.is_empty() {
             true => "the file has no scenes".into(),
@@ -2040,13 +2040,13 @@ pub struct SwapOverride {
     pub to_id: Option<u32>,
 }
 
-fn swap_plan_for(snap: &c4::director::Snapshot, cat: &c4_project::catalog::Catalog, a: &DriverSwapArgs) -> AppResult<c4::swap::SwapPlan> {
+fn swap_plan_for(snap: &c4_ops::snapshot::Snapshot, cat: &c4_project::catalog::Catalog, a: &DriverSwapArgs) -> AppResult<c4_ops::swap::SwapPlan> {
     let overrides = a
         .overrides
         .iter()
         .map(|o| ((o.from_owner, o.from_id), o.to_owner.zip(o.to_id)))
         .collect();
-    c4::swap::plan(&snap.project, cat, a.old, a.new, &overrides).map_err(AppError::Other)
+    c4_ops::swap::plan(&snap.project, cat, a.old, a.new, &overrides).map_err(AppError::Other)
 }
 
 /// How one device's wiring, settings and name would move onto another: read-only.
@@ -2055,7 +2055,7 @@ pub async fn plan_driver_swap(app: &Arc<App>, a: DriverSwapArgs) -> AppResult<Va
     // Fresh: the new device was usually added a moment ago.
     let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
     let plan = swap_plan_for(&snap, &cat, &a)?;
-    let ops = c4::swap::ops(&plan);
+    let ops = c4_ops::swap::ops(&plan);
     let mut out = json!(plan);
     out["old_name"] = json!(snap.project.name_of(a.old));
     out["new_name"] = json!(snap.project.name_of(a.new));
@@ -2068,12 +2068,12 @@ pub async fn apply_driver_swap(app: &Arc<App>, a: DriverSwapArgs, source: &str) 
     let s = app.session(a.director.as_deref()).await?;
     let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
     let plan = swap_plan_for(&snap, &cat, &a)?;
-    let ops = c4::swap::ops(&plan);
+    let ops = c4_ops::swap::ops(&plan);
     if ops.is_empty() {
         return Err(AppError::Other("nothing to move: the old device has no wiring, settings or name the new one lacks".into()));
     }
     let mut why = format!("Swap “{}” onto “{}”", snap.project.name_of(a.old), snap.project.name_of(a.new));
-    let left = c4::swap::left_behind(&plan).count();
+    let left = c4_ops::swap::left_behind(&plan).count();
     if left > 0 {
         why.push_str(&format!("; {} stay on the old device", plural(left, "connection")));
     }
@@ -2132,7 +2132,7 @@ pub struct LogSource {
 /// identified as Control4 hardware that runs a system manager (other controllers, touch
 /// screens). Composer lists the devices with a connection on the system manager's port 5810;
 /// the project's network identities name the same devices, with the address and id it sends.
-pub fn log_sources(p: &Project, info: &c4::DirectorInfo) -> Vec<LogSource> {
+pub fn log_sources(p: &Project, info: &c4_director::DirectorInfo) -> Vec<LogSource> {
     let mut out = vec![LogSource {
         device: info.device_id,
         name: p.name_of(info.device_id),
@@ -2228,7 +2228,7 @@ type Offered = (&'static str, &'static str, c4_updates::Release);
 /// The controller's OS as Composer asks the catalog about it: the agent's full string
 /// (`4.2.1.757028-res`) when it reported the controller. Without the suffix the catalog also
 /// lists `+Composer` builds.
-fn os_version(d: &c4::Director, devices: &[c4_updates::DeviceStatus]) -> String {
+fn os_version(d: &c4_director::Director, devices: &[c4_updates::DeviceStatus]) -> String {
     devices.iter().find(|s| s.id == d.info.device_id).map(|s| s.version.clone()).unwrap_or_else(|| d.info.version.clone())
 }
 
@@ -2254,7 +2254,7 @@ async fn offered(app: &Arc<App>, version: &str) -> AppResult<(Vec<Offered>, Vec<
 }
 
 /// Every device the Update Manager agent updates (controllers, touch screens), as it reports them.
-async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4_updates::DeviceStatus>> {
+async fn os_devices(d: &c4_director::Director, agent: u32) -> AppResult<Vec<c4_updates::DeviceStatus>> {
     let mark = d.ui.mark();
     d.os_update_status(agent).await?;
     // One `device_status` per device, all within a moment of the first.
@@ -2758,7 +2758,7 @@ pub struct CommandArgs {
     /// Command name as the driver declares it (get_item → commands), e.g. ON, SET_LEVEL.
     pub command: String,
     #[serde(default)]
-    pub params: Vec<c4::ops::CodeParam>,
+    pub params: Vec<c4_ops::CodeParam>,
     /// Seconds to watch after sending (default 0: answer at once; at most 60). The answer then
     /// has a `timeline` of the variable changes and Lua output that followed, in order.
     #[serde(default)]
@@ -2792,7 +2792,7 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
         if r.status != Status::Applied {
             return Ok(outcome(&r));
         }
-        let notes: Vec<Value> = r.applied.iter().flat_map(|x| x.notes.iter()).map(|n| c4::director::reply_json(n)).collect();
+        let notes: Vec<Value> = r.applied.iter().flat_map(|x| x.notes.iter()).map(|n| c4_director::reply_json(n)).collect();
         // The project isn't re-read after Lua (it would make every run take seconds); a run
         // that called C4 setters can ask for that with refresh_project.
         let out = json!({ "status": "sent", "reply": notes, "approval_id": r.id,
@@ -2803,7 +2803,7 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
         let sent = std::time::Instant::now();
         let r = op.apply(&s.director, None).await?;
         let reply_ms = sent.elapsed().as_millis();
-        (json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4::director::reply_json(n)).collect::<Vec<_>>() }), sent, Some(reply_ms))
+        (json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4_director::reply_json(n)).collect::<Vec<_>>() }), sent, Some(reply_ms))
     };
     if watch.is_zero() {
         return Ok(out);
@@ -2879,7 +2879,7 @@ pub struct DeviceReadArgs {
     pub command: String,
     /// Command params as `{name, type, value}`, e.g. a browse cursor for `GET_AUDIO_MEDIA`.
     #[serde(default)]
-    pub params: Vec<c4::ops::CodeParam>,
+    pub params: Vec<c4_ops::CodeParam>,
 }
 
 /// Read a device/room/proxy with a `GET_*`/`IS_*` command and return its reply — how Composer
@@ -2980,7 +2980,7 @@ fn identity_agent(p: &c4_project::Project) -> Option<u32> {
 /// the controller path (`/media/wallpaper/…`), None when it has none.
 async fn room_wallpaper_setting(s: &crate::state::Session, agent: u32, room: u32) -> AppResult<Option<String>> {
     let room = room.to_string();
-    let params = [("IDS", "STRING", c4_webapi::WALLPAPER_PREFS), ("LOCATION_ID", "STRING", room.as_str()), ("USERNAME", "STRING", c4::ops::WALLPAPER_USER)];
+    let params = [("IDS", "STRING", c4_webapi::WALLPAPER_PREFS), ("LOCATION_ID", "STRING", room.as_str()), ("USERNAME", "STRING", c4_ops::WALLPAPER_USER)];
     let prefs = s.director.device_read(agent, "GET_LOCATION_PREFERENCES", &params).await?;
     Ok(c4_webapi::wallpaper_path(&prefs).map(|served| format!("/media{served}")))
 }
@@ -3018,7 +3018,7 @@ pub async fn wallpapers(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
             .into_iter()
             .map(|n| {
                 let path = format!("/media/wallpaper/onscreen/{folder}/{n}");
-                json!({ "label": c4::ops::wallpaper_label(&path), "name": n, "path": path })
+                json!({ "label": c4_ops::wallpaper_label(&path), "name": n, "path": path })
             })
             .collect::<Vec<_>>()
     };
@@ -3038,7 +3038,7 @@ pub struct WallpaperArgs {
 
 /// One wallpaper image, as a data URL (for showing it). Read-only.
 pub async fn wallpaper_image(app: &Arc<App>, a: WallpaperArgs) -> AppResult<Value> {
-    if !c4::ops::is_wallpaper_path(&a.path) {
+    if !c4_ops::is_wallpaper_path(&a.path) {
         return Err(AppError::Other(format!("“{}” isn't a wallpaper path from wallpapers", a.path)));
     }
     let s = app.session(a.director.as_deref()).await?;
@@ -3208,13 +3208,13 @@ pub async fn agent_catalog(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
     let p = &snap.project;
-    let rows: Vec<Value> = c4::agents::AgentKind::ALL
+    let rows: Vec<Value> = c4_ops::agents::AgentKind::ALL
         .iter()
         .map(|k| {
             let have = p
                 .items
                 .values()
-                .find(|i| i.kind == c4_project::ItemKind::Agent && i.driver.as_deref().and_then(c4::agents::AgentKind::from_driver) == Some(*k));
+                .find(|i| i.kind == c4_project::ItemKind::Agent && i.driver.as_deref().and_then(c4_ops::agents::AgentKind::from_driver) == Some(*k));
             serde_json::json!({ "kind": k, "title": k.title(), "driver": k.driver_file(), "id": have.map(|i| i.id) })
         })
         .collect();
@@ -3292,8 +3292,8 @@ mod log_source_tests {
     use super::*;
     use c4_project::{Item, ItemKind, NetworkBinding};
 
-    fn info() -> c4::DirectorInfo {
-        c4::DirectorInfo {
+    fn info() -> c4_director::DirectorInfo {
+        c4_director::DirectorInfo {
             host: "controller".into(), name: "Main".into(), uuid: "c4:control4_ea1-000fff000001".into(), device_id: 30,
             version: "3.3.3".into(), verified_version: true, server_fingerprint: String::new(),
         }

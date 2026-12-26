@@ -1,13 +1,14 @@
 //! Read-only smoke test against real Directors.
 //!
-//!   C4_CERT=client.pem C4_KEY=client.key cargo run -p c4 --example live -- <host> [<other-host>]
+//!   C4_CERT=client.pem C4_KEY=client.key cargo run -p opencomposer --example live -- <host> [<other-host>]
 //!
 //! Connects, snapshots, reads the driver catalog, discovered devices and Zigbee nodes,
 //! and with a second host prints the semantic diff between the two projects.
 
-use c4::diff::{DiffOptions, diff};
-use c4::director::ZigbeeQuery;
-use c4::{Director, Identity};
+use c4_ops::diff::{DiffOptions, diff};
+use c4_director::ZigbeeQuery;
+use c4_director::Director;
+use control4_soap::soap::Identity;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -18,7 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let t = std::time::Instant::now();
         let d = Director::connect(host, &id, None).await?;
         println!("== {host}: {} {} (verified dialect: {}) fp {}…", d.info.name, d.info.version, d.info.verified_version, &d.info.server_fingerprint[..16]);
-        let s = d.snapshot().await?;
+        let s = c4_ops::snapshot::Snapshot::read(&d).await?;
         let p = &s.project;
         println!("   snapshot: {} items, {} connections, {} network, {} variables, {} events with code  ({:?})",
             p.items.len(), p.bindings.len(), p.network_bindings.len(), p.variables.len(), p.programming.len(), t.elapsed());
@@ -34,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
         for server in d.zigbee_servers().await {
             let mut m = d.zigbee_mesh(server, now).await;
-            c4::zigbee_status::attach_devices(&mut m, p);
+            opencomposer::zigbee_status::attach_devices(&mut m, p);
             println!("   zigbee mesh {} ({}): channel {:?}, {} access points, {} nodes ({} identified){}", m.server, m.name,
                 m.channel, m.zaps.len(), m.nodes.len(), m.nodes.iter().filter(|n| n.device.is_some()).count(),
                 if m.errors.is_empty() { String::new() } else { format!(", errors: {:?}", m.errors) });

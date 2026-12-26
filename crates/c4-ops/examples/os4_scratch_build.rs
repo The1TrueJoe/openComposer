@@ -4,7 +4,7 @@
 //! actually lands (not just a non-error reply).
 //!
 //!   OS4_WRITE_PROBE=1 C4_CERT=… C4_KEY=… \
-//!     cargo run -p c4 --example os4_scratch_build -- <host> [<driver.c4z>]
+//!     cargo run -p c4-ops --example os4_scratch_build -- <host> [<driver.c4z>]
 //!
 //! This is the live check behind "OS4 write support": a blank project has no site/building/
 //! floor/room to copy a template from, so AddLocation/AddRoom fall back to the built-in
@@ -14,8 +14,9 @@
 //! THIS WRITES — disposable Virtual Director only; it refuses to run without OS4_WRITE_PROBE=1.
 
 use c4_project::ItemKind;
-use c4::ops::{template_for, LocationKind, Op};
-use c4::{Director, Identity};
+use c4_ops::{template_for, LocationKind, Op};
+use c4_director::Director;
+use control4_soap::soap::Identity;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -34,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let d = Director::connect(&host, &id, None).await?;
     println!("== {host}: {} {} (verified dialect: {})", d.info.name, d.info.version, d.info.verified_version);
 
-    let start = d.snapshot().await?;
+    let start = c4_ops::snapshot::Snapshot::read(&d).await?;
     let root = start
         .project
         .items
@@ -50,9 +51,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let cat = d.catalog().await?;
         let tmpl = template_for(&cat, &op);
         let is_fallback = tmpl.map(|t| t.contains(".gif") || t.contains("roomdevice.c4i")).unwrap_or(false);
-        let before: std::collections::BTreeSet<u32> = d.snapshot().await?.project.items.keys().copied().collect();
+        let before: std::collections::BTreeSet<u32> = c4_ops::snapshot::Snapshot::read(&d).await?.project.items.keys().copied().collect();
         let applied = op.apply(d, tmpl).await?;
-        let snap = d.snapshot().await?;
+        let snap = c4_ops::snapshot::Snapshot::read(&d).await?;
         // The new item of the wanted kind that wasn't there before.
         let new = snap
             .project
@@ -84,7 +85,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let device = step(&d, Op::AddDevice { room, name: "oC Test Device".into(), driver: driver.clone() }, ItemKind::Device, "AddDevice").await?;
 
     // Prove the whole chain is connected parent→child in a fresh read.
-    let snap = d.snapshot().await?;
+    let snap = c4_ops::snapshot::Snapshot::read(&d).await?;
     let p = &snap.project;
     let par = |id: u32| p.items.get(&id).and_then(|i| i.parent);
     let chain_ok = par(site) == Some(root)
@@ -100,13 +101,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Clean up: remove the site; report whether Director cascades the subtree.
     Op::RemoveItem { id: site }.apply(&d, None).await?;
-    let after = d.snapshot().await?;
+    let after = c4_ops::snapshot::Snapshot::read(&d).await?;
     let remaining: Vec<u32> = [site, bldg, floor, room, device].into_iter().filter(|id| after.project.items.contains_key(id)).collect();
     println!("   cleanup RemoveItem site {site}: remaining probe items {remaining:?} ({} items left)", after.project.items.len());
     for id in remaining {
         let _ = Op::RemoveItem { id }.apply(&d, None).await;
     }
-    let final_snap = d.snapshot().await?;
+    let final_snap = c4_ops::snapshot::Snapshot::read(&d).await?;
     println!("   final: {} items", final_snap.project.items.len());
     Ok(())
 }

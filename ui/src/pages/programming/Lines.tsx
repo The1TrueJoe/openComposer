@@ -1,7 +1,7 @@
 /** What can go into a script besides a device command — an If or While on a device's
  *  conditional or a variable, an Else, a variable change, Delay, Stop, Break, a comment — and
  *  the dialog that asks for the values a line needs before it's proposed. The approval card
- *  still follows, with the diff; the backend (crates/c4/src/program.rs) checks it all again
+ *  still follows, with the diff; the backend (crates/c4-ops/src/program.rs) checks it all again
  *  and writes the line's text when the op leaves it empty. */
 
 import * as Dialog from "@radix-ui/react-dialog";

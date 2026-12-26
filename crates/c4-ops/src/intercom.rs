@@ -537,7 +537,7 @@ impl CommServerController {
     }
 
     fn xml(&self) -> String {
-        let e = crate::xml::escape;
+        let e = control4_soap::xml::escape;
         format!(
             "<controller><name>{}</name><address>{}</address><extension>{}</extension><group>{}</group></controller>",
             e(self.name.trim()),
@@ -889,7 +889,7 @@ impl IntercomChange {
             Self::RemoveCommServerController { name } => {
                 let inner = format!(
                     "<controller><name>{}</name></controller>",
-                    crate::xml::escape(name.trim())
+                    control4_soap::xml::escape(name.trim())
                 );
                 vec![Command::new(
                     "REMOVE_COMMSERVER_CONTROLLER",

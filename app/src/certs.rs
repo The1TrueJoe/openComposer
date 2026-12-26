@@ -22,8 +22,8 @@ pub struct StoredIdentity {
 }
 
 impl StoredIdentity {
-    pub fn identity(&self) -> anyhow::Result<c4::Identity> {
-        Ok(c4::Identity::from_pem(self.cert_pem.as_bytes(), self.key_pem.as_bytes())?)
+    pub fn identity(&self) -> anyhow::Result<control4_soap::soap::Identity> {
+        Ok(control4_soap::soap::Identity::from_pem(self.cert_pem.as_bytes(), self.key_pem.as_bytes())?)
     }
 }
 

@@ -264,16 +264,16 @@ fn connections_of(p: &Project, cat: &Catalog, id: u32) -> Vec<Value> {
 fn code_lines(p: &Project, code: &[CodeItem], depth: usize, out: &mut Vec<Value>) {
     for c in code {
         // The command and its parameters, so a line can be re-added elsewhere (moved).
-        let (command, params) = c4::program::code_command(c).unzip();
-        out.push(json!({ "depth": depth, "text": c4::program::code_text(c, p), "enabled": c.enabled, "id": c.id, "target": c.device,
-            "kind": c.kind, "role": c4::program::role(c), "display": c.display, "command": command,
+        let (command, params) = c4_ops::program::code_command(c).unzip();
+        out.push(json!({ "depth": depth, "text": c4_ops::program::code_text(c, p), "enabled": c.enabled, "id": c.id, "target": c.device,
+            "kind": c.kind, "role": c4_ops::program::role(c), "display": c.display, "command": command,
             "params": params.unwrap_or_default(),
             // What an If/While tests and a Delay/comment holds, so a line can be edited in place.
-            "condition": c4::program::parse_condition(c), "control": c4::program::parse_control(c),
+            "condition": c4_ops::program::parse_condition(c), "control": c4_ops::program::parse_control(c),
             // An If's AND/OR parts in order (an AND or OR, then a test…), and its own test without them.
-            "head": (!c.expression.is_empty()).then(|| c4::program::render(&c.display, c.device, p)),
-            "parts": c.expression.iter().map(|x| json!({ "id": x.id, "kind": x.kind, "text": c4::program::code_text(x, p), "target": x.device,
-                "operator": c4::program::Joiner::of(x), "condition": c4::program::parse_condition(x) })).collect::<Vec<_>>() }));
+            "head": (!c.expression.is_empty()).then(|| c4_ops::program::render(&c.display, c.device, p)),
+            "parts": c.expression.iter().map(|x| json!({ "id": x.id, "kind": x.kind, "text": c4_ops::program::code_text(x, p), "target": x.device,
+                "operator": c4_ops::program::Joiner::of(x), "condition": c4_ops::program::parse_condition(x) })).collect::<Vec<_>>() }));
         code_lines(p, &c.children, depth + 1, out);
     }
 }
@@ -389,9 +389,9 @@ pub fn tuner(p: &Project, cat: &Catalog, id: u32) -> Option<(u32, String, c4_med
 fn conditionals(d: &DeviceInfo) -> Vec<Value> {
     d.conditionals
         .iter()
-        .chain(&c4::program::builtin_conditionals(d))
+        .chain(&c4_ops::program::builtin_conditionals(d))
         .map(|c| {
-            let s = c4::program::shape(c);
+            let s = c4_ops::program::shape(c);
             json!({ "id": c.id, "name": c.name, "type": c.kind, "description": c.description,
                 "statement": c.statement, "logic": s.logic, "params": s.params, "unsupported": s.unsupported })
         })
@@ -408,11 +408,11 @@ pub fn variables(p: &Project, device: Option<u32>, hidden: bool) -> Value {
         .filter(|v| hidden || !v.hidden)
         .map(|v| {
             // The project's own variables belong to the Variables agent, which isn't an item.
-            let owner = if p.item(v.device).is_none() && v.device == c4::program::VARIABLES_AGENT { "Variables".into() } else { p.name_of(v.device) };
+            let owner = if p.item(v.device).is_none() && v.device == c4_ops::program::VARIABLES_AGENT { "Variables".into() } else { p.name_of(v.device) };
             json!({ "device": v.device, "id": v.id, "name": v.name, "owner": owner,
-                "type": v.var_type, "type_name": c4::program::var_type::label(v.var_type), "readonly": v.readonly,
+                "type": v.var_type, "type_name": c4_ops::program::var_type::label(v.var_type), "readonly": v.readonly,
                 "hidden": v.hidden, "value": masked(&v.name, &v.value),
-                "programmable": c4::program::var_type::programmable(v.var_type) })
+                "programmable": c4_ops::program::var_type::programmable(v.var_type) })
         })
         .collect();
     json!({ "variables": rows })
@@ -461,8 +461,8 @@ pub fn programming(p: &Project, cat: &Catalog, device: Option<u32>) -> Value {
             code_lines(p, code, 0, &mut lines);
             // A project variable's change event: owned by the Variables agent (no item) and
             // numbered by the variable, so neither the catalog nor the items name it.
-            if d == c4::program::VARIABLES_AGENT && p.item(d).is_none() {
-                let name = c4::program::variable_event_name(p, d, e);
+            if d == c4_ops::program::VARIABLES_AGENT && p.item(d).is_none() {
+                let name = c4_ops::program::variable_event_name(p, d, e);
                 return Some(json!({ "device": { "id": d, "name": "Variables", "kind": "agent" }, "event": e, "event_name": name,
                     "variable": { "device": d, "id": e }, "lines": lines }));
             }
@@ -489,7 +489,7 @@ mod tests {
             device: 100001, id: 945, name: "LockTest.".into(), var_type: 2, readonly: false, hidden: false,
             description: String::new(), value: "0".into(),
         });
-        let op = c4::Op::AddCode {
+        let op = c4_ops::Op::AddCode {
             device: 100001, event: 945, parent: 0, before: 0, target: 21, command: "OPEN".into(), params: vec![],
             display: "Lock the NAME".into(),
         };

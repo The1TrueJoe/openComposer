@@ -13,7 +13,8 @@
 //! identity. `verify` mints a fresh cert under the same CA and makes a read-only connection —
 //! proving the controller now trusts openComposer-signed certs, i.e. the app will connect.
 
-use c4::{Director, Identity};
+use c4_director::Director;
+use control4_soap::soap::Identity;
 use opencomposer::{config, state, takeover};
 
 #[tokio::main]
@@ -64,7 +65,7 @@ async fn main() -> anyhow::Result<()> {
                 d.info.verified_version,
                 &d.info.server_fingerprint[..16.min(d.info.server_fingerprint.len())]
             );
-            let s = d.snapshot().await?;
+            let s = c4_ops::snapshot::Snapshot::read(&d).await?;
             println!(
                 "read-only snapshot: {} items, {} connections",
                 s.project.items.len(),

@@ -1,12 +1,12 @@
 //! What each report says, built from a project snapshot (and the few live reads `mod.rs` did
 //! for it). Pure functions: no Director here, so they can be tested on a fixture project.
 
-use c4::agents::{AgentData, AgentState};
-use c4::director::DirectorInfo;
+use c4_ops::agents::{AgentData, AgentState};
+use c4_director::DirectorInfo;
 use c4_project::catalog::Catalog;
-use c4::keypad::{ButtonLed, KeypadButton, LedBehavior};
+use c4_ops::keypad::{ButtonLed, KeypadButton, LedBehavior};
 use c4_project::{ItemKind, is_sensitive_property};
-use c4::zigbee_status::Overview;
+use crate::zigbee_status::Overview;
 use c4_zigbee::Health;
 use c4_project::Project;
 use serde_json::Value;
@@ -413,7 +413,7 @@ pub fn lighting(p: &Project, cat: &Catalog, agents: &AgentState, keypads: Vec<Ke
     // Advanced Lighting scenes.
     let mut st = Table::new("scenes", "Scenes", &["Scene", "Room", "Light", "Steps"]).widths(&[0, 22, 28, 50]).group_by(0).empty("No Advanced Lighting scenes.");
     let mut n_scenes = 0;
-    if let Some(AgentData::Lighting { scenes }) = c4::scenes::lighting_agent(p).and_then(|a| agents.agent_data.get(&a)) {
+    if let Some(AgentData::Lighting { scenes }) = c4_ops::scenes::lighting_agent(p).and_then(|a| agents.agent_data.get(&a)) {
         let mut scenes: Vec<_> = scenes.iter().collect();
         scenes.sort_by_key(|s| lower(&s.name));
         n_scenes = scenes.len();
