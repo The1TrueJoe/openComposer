@@ -20,6 +20,7 @@ pub mod light_leds;
 pub mod mcp_status;
 pub mod migration;
 pub mod navigators;
+pub mod os_update;
 pub mod proc;
 pub mod relay;
 pub mod remotes;

@@ -243,9 +243,23 @@ impl Director {
         Ok(self.conn.send_async(&c4_updates::status_call(agent)).await?)
     }
 
-    /// Have the Update Manager agent install `release` from `catalog`. Answered by events.
+    /// Have the Update Manager agent install `release` from `catalog`, then ask what it will
+    /// fetch (`GET_UPDATE_INFO`), as Composer does. Answered by events.
     pub async fn start_os_update(&self, agent: u32, release: &str, catalog: &str) -> Result<()> {
-        Ok(self.conn.send_async(&c4_updates::start_call(agent, release, catalog)).await?)
+        self.conn.send_async(&c4_updates::start_call(agent, release, catalog)).await?;
+        Ok(self.conn.send_async(&c4_updates::manager::read_call(agent, c4_updates::manager::Read::UpdateInfo)).await?)
+    }
+
+    /// Ask the Update Manager agent one of its parameterless questions. Those answered in the
+    /// reply return its XML; the rest return "" and answer with events in [`Self::ui`].
+    /// Changes nothing.
+    pub async fn os_update_read(&self, agent: u32, read: c4_updates::manager::Read) -> Result<String> {
+        let call = c4_updates::manager::read_call(agent, read);
+        if read.in_reply() {
+            return Ok(self.conn.call(call).await?.body().to_string());
+        }
+        self.conn.send_async(&call).await?;
+        Ok(String::new())
     }
 
     /// Ask the Z-Wave agent for its controllers; it answers with a `GET_CONTROLLER_STATUS`

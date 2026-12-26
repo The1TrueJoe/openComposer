@@ -94,6 +94,7 @@ macro_rules! agent_op {
             | Op::SetMediaSceneOptions { .. }
             | Op::SetAccess { .. }
             | Op::IdentityUser { .. }
+            | Op::UiFavorites { .. }
             | Op::SetTouchScreenUi { .. }
     };
 }
@@ -189,7 +190,8 @@ pub enum Op {
         was: Option<c4_project::navigator::Screen>,
     },
     /// Replace a room's navigator favorites with `favorites`, in order (`before` is what the
-    /// favorites list read for the room, for undo). Not sent yet.
+    /// favorites list read for the room, for undo). Refused: how one room's list is stored
+    /// isn't known.
     SetFavorites {
         room: u32,
         favorites: Vec<c4_project::navigator::Favorite>,
@@ -495,6 +497,9 @@ pub enum Op {
     /// Add, change or remove an Identity agent user, or clear their preferences or favorites.
     /// Not yet sent to a controller.
     IdentityUser { agent: u32, change: crate::user_access::IdentityChange },
+    /// Add experience favorites to every room, or reset every user's favorites, on the UI
+    /// Configuration agent (`agent`). Accepted by the Virtual Director, which keeps no favorites.
+    UiFavorites { agent: u32, change: crate::user_access::FavoritesChange },
     /// One of a touch screen's UI settings, on its navigator (`uidevice.c4i`). Needs a touch
     /// screen to try; not yet sent to one.
     SetTouchScreenUi { device: u32, setting: crate::user_access::TouchScreenSetting },
@@ -798,6 +803,7 @@ impl Op {
                 | Op::RefreshNavigators
                 // Kept by the controller's web API, not the project; undo uses `before`.
                 | Op::SetFavorites { .. }
+                | Op::UiFavorites { .. }
                 | Op::ZwaveControl { .. }
                 | Op::ResetZigbeeCounters { .. }
         )
@@ -808,9 +814,10 @@ impl Op {
     /// Each needs its calls captured on the Virtual Director before it can be sent.
     pub fn not_captured(&self) -> Option<&'static str> {
         match self {
-            // Composer has no per-room favorite edit (navigators make their own); writing a room's
-            // list means an Identity agent preference whose name and format nobody has seen.
-            Op::SetFavorites { .. } => Some("a format for storing one room's favorites (Composer itself only resets them)"),
+            // Composer has no per-room favorite edit (navigators make their own). The Identity agent's
+            // room preferences don't hold them: `GET_LOCATION_PREFERENCES` for `favorites` answers
+            // nothing on a controller whose rooms have favorites.
+            Op::SetFavorites { .. } => Some("a way to store one room's favorites (Composer only adds or resets them for every room)"),
             _ => None,
         }
     }
@@ -2995,6 +3002,25 @@ mod tests {
         let set = Op::SetFavorites { room: 10, favorites: vec![fav("/v1/rooms/10/items/22"), fav("/v1/rooms/10/items/22")], before: vec![] };
         assert!(matches!(set.predict(&mut sample(), &mut AgentState::default()), Err(OpError::Navigator(_))), "a favorite twice");
         assert!(set.not_captured().is_some() && !set.changes_project());
+    }
+
+    #[test]
+    fn favorites_resets_go_to_the_ui_configuration_agent() {
+        let mut p = sample();
+        p.items.insert(991, Item { id: 991, name: "UI Configuration".into(), kind: ItemKind::Agent, parent: Some(1), children: vec![], driver: Some("control4_agent_uiconfiguration.c4i".into()), properties: Default::default() });
+        let add = Op::UiFavorites { agent: 991, change: crate::user_access::FavoritesChange::AddExperiences { experiences: vec!["watch".into(), "lights".into()] } };
+        add.predict(&mut p.clone(), &mut AgentState::default()).unwrap();
+        let x = add.calls(None)[0].encode(false);
+        assert!(x.contains("UPDATE_FAVORITES") && x.contains("<name>FILTER</name>") && x.contains("lights,watch") && x.contains(">991<"), "{x}");
+        assert!(add.not_captured().is_none() && !add.changes_project());
+        let reset = Op::UiFavorites { agent: 991, change: crate::user_access::FavoritesChange::Reset };
+        assert!(reset.calls(None)[0].encode(false).contains("RESET_FAVORITES"));
+        let wrong = Op::UiFavorites { agent: 10, change: crate::user_access::FavoritesChange::Reset };
+        assert!(matches!(wrong.predict(&mut p, &mut AgentState::default()), Err(OpError::WrongAgent { .. })), "a room isn't the agent");
+        assert_eq!(
+            serde_json::from_value::<Op>(serde_json::json!({ "op": "ui_favorites", "agent": 991, "change": { "action": "reset" } })).unwrap(),
+            reset
+        );
     }
 
     #[test]

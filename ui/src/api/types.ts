@@ -1123,7 +1123,7 @@ export type Op =
   | { op: "add_button_menu"; agent: number; menu: ButtonMenu }
   | { op: "modify_button_menu"; agent: number; room: number | null; name: string; menu: ButtonMenu }
   | { op: "remove_button_menu"; agent: number; room: number | null; name: string }
-  /** Replace a room's favorites, in order (`before` as read, for undo). Refused: Composer has no per-room favorites edit. */
+  /** Replace a room's favorites, in order (`before` as read, for undo). Refused: how one room's list is stored isn't known. */
   | { op: "set_favorites"; room: number; favorites: FavoriteRef[]; before: FavoriteRef[] }
   | { op: "add_wallpaper"; name: string }
   | { op: "remove_wallpaper"; name: string }
@@ -1207,6 +1207,8 @@ export type Op =
   /** Access and Identity agents. Untested on a controller; codes and passwords are never sent back. */
   | { op: "set_access"; agent: number; user?: string; change: AccessChange }
   | { op: "identity_user"; agent: number; change: IdentityChange }
+  /** Every room's favorites, on the UI Configuration agent: add experience favorites, or reset them all (no undo). */
+  | { op: "ui_favorites"; agent: number; change: FavoritesChange }
   /** A touch screen's UI settings, on its navigator (uidevice.c4i). Untested, needs a touch screen. */
   | { op: "set_touch_screen_ui"; device: number; setting: TouchScreenSetting }
   /** One of each built-in agent per project; `agent_catalog` lists them. */
@@ -1731,6 +1733,8 @@ export type AccessChange =
 export type IdentityChange =
   | { action: "add_user"; username: string; password: string } | { action: "set_password"; username: string; password: string }
   | { action: "remove_user"; username: string } | { action: "clear_preferences"; username: string } | { action: "clear_favorites"; username: string };
+/** `experiences` empty adds all of them (FAVORITE_EXPERIENCES). */
+export type FavoritesChange = { action: "add_experiences"; experiences: string[] } | { action: "reset" };
 export type TouchScreenSetting =
   | { setting: "default_user"; username: string } | { setting: "return_home_timeout"; seconds: number }
   | { setting: "screensaver_mode"; mode: string } | { setting: "screensaver_start_time"; seconds: number };
@@ -1856,7 +1860,48 @@ export interface RoomNavigator {
 export interface FavoriteRef { id: string; room: number; path: string; menu?: string | null }
 /** A favorite as `favorites` reads it: a name (the device's, or what it opens), its room's name and the device a pin opens. */
 export interface Favorite extends FavoriteRef { name: string; room_name: string; item: number | null }
-export interface Favorites { favorites: Favorite[] }
+export interface Favorites { favorites: Favorite[]; /** Users who have favorites, for clearing one user's. */ users?: string[] }
+
+/** One controller OS release a catalog offers (`os_updates`), and the devices it would update. */
+export interface OsRelease { release: string; catalog: string; updates: string[] }
+export interface OsUpdates {
+  controller: { version: string };
+  devices: { id: number; name: string; model: string; address: string; version: string; online: boolean; state: string }[];
+  available: OsRelease[];
+  target: { release: string; catalog: string; updates: { device: string; from: string; packages: { packages: number; bytes: number } | null }[] } | null;
+  catalog_errors: string[];
+}
+export type OsDeviceKind = "controller" | "touch_screen" | "remote" | "other";
+/** One device the Update Manager agent updates, as `os_update_status` reports it. */
+export interface OsUpdateDevice {
+  id: number; name: string; room: string | null; kind: OsDeviceKind; model: string; address: string; version: string;
+  online: boolean; state: string; failed?: string; percent: number | null; step: { state: string; package: string } | null; controller: boolean;
+}
+export interface OsUpdateStatus {
+  agent: number | null;
+  /** Whether the agent answered this time (a Virtual Director answers nothing). */
+  answered: boolean;
+  state?: "unknown" | "idle" | "updating" | "pending" | null;
+  windows?: boolean | null;
+  restriction?: string | null;
+  devices: OsUpdateDevice[];
+  update_info?: { model: string; packages: number | null; bytes: number | null; target_version: string; count: number | null }[];
+  retrieved?: Record<string, number>;
+  downloaded?: { done: number; total: number } | null;
+  updated?: { done: number; total: number } | null;
+  messages?: string[];
+  restarting?: boolean;
+  finished?: boolean;
+  firmware_note: string;
+  note: string | null;
+}
+export interface OsUpdateCheck {
+  release: string; answered: boolean; can_update?: boolean | null; status?: string;
+  tests?: { kind: string; title: string; passed: boolean; message: string }[];
+  disallowed_drivers?: { device: number | null; name: string; room: string; driver: string }[];
+  note: string;
+}
+export type StartOsUpdateOutcome = Outcome & { messages?: string[]; started?: boolean; note?: string };
 
 /** A Custom Buttons menu: a named screen of up to six buttons, in one room or every room (`room: null`). */
 export interface ButtonMenu { room: number | null; name: string; buttons: string[] }

@@ -555,6 +555,11 @@ function describe(op: Op): string {
     case "modify_button_menu": return `Change Custom Buttons menu “${op.name.trim()}”${op.menu.name.trim() !== op.name.trim() ? `, now “${op.menu.name.trim()}”` : ""}`;
     case "remove_button_menu": return `Remove Custom Buttons menu “${op.name.trim()}” from ${op.room == null ? "every room" : n(op.room)}`;
     case "set_favorites": return `Set the favorites of ${n(op.room)}: ${op.favorites.length} (was ${op.before.length})`;
+    case "ui_favorites":
+      if (op.change.action === "reset") return "Reset every user's favorites to each room's defaults (can't be undone)";
+      return op.change.experiences.length
+        ? `Add experience favorites (${op.change.experiences.join(", ").replace(/_/g, " ")}) to the rooms they apply to`
+        : "Add every experience favorite to the rooms they apply to";
     case "set_touch_screen_ui": return `Change a UI setting of ${n(op.device)}: ${op.setting.setting.replace(/_/g, " ")} (untested, needs a touch screen)`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
@@ -695,6 +700,7 @@ function predict(ops: Op[]): Change[] {
       case "media_channel":
       case "media_scan":
       case "cancel_os_update":
+      case "ui_favorites":
         break;
       case "add_schedule_entry":
       case "modify_schedule_entry":
@@ -838,6 +844,7 @@ function apply(op: Op): number[] {
     case "reset_zigbee_counters":
     case "media_scan":
     case "cancel_os_update":
+    case "ui_favorites":
       return [];
     case "set_diagnostics_ignored":
       diagnosticsIgnored = [...op.devices];
@@ -1506,9 +1513,27 @@ function mockSwapPlan(old: number, next: number, overrides: SwapOverride[]): Swa
   };
 }
 
+/** The release a mock OS update is installing, if one was started. */
+let osUpdating: string | null = null;
+
+/** The devices the mock Update Manager agent updates: the controller, a touch screen and a remote. */
+function mockOsDevices() {
+  const busy = osUpdating;
+  const row = (id: number, name: string, room: string, kind: "controller" | "touch_screen" | "remote", model: string, address: string, version: string, percent: number) => ({
+    id, name, room, kind, model, address, version, online: true, controller: kind === "controller",
+    state: busy ? (percent >= 100 ? "Complete" : percent > 40 ? "Updating" : "Downloading") : "Idle",
+    percent: busy ? percent : null, step: busy && percent < 100 ? { state: percent > 40 ? "upgrading" : "downloading", package: "navigator" } : null,
+  });
+  return [
+    row(30, "Controller", "Equipment Closet", "controller", "ea1", "192.168.1.20", "3.3.3.660628-res", 35),
+    row(52, "Kitchen touch screen", "Kitchen", "touch_screen", "ts-t4-tabletop8", "192.168.1.60", "3.3.3.660628-res", 62),
+    row(61, "Living room remote", "Living", "remote", "sr260", "", "3.3.3.660628-res", 100),
+  ];
+}
+
 /** Mirrors `Op::not_captured`: ops openComposer models but can't send until Composer's calls are seen. */
 const NOT_CAPTURED: Partial<Record<Op["op"], string>> = {
-  set_favorites: "a format for storing one room's favorites (Composer itself only resets them)",
+  set_favorites: "a way to store one room's favorites (Composer only adds or resets them for every room)",
 };
 
 function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string, review = false): Promise<Outcome> {
@@ -2213,11 +2238,11 @@ async function act(name: string, a: Args): Promise<unknown> {
       await sleep(140);
       // As the controller lists them: per room, a device, a menu or wake up.
       const raw = [
-        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e01", path: "/v1/rooms/10/items/21", menu: "watch", locationId: 10 },
-        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e02", path: "/v1/rooms/10/items/25", menu: "watch", locationId: 10 },
-        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e03", path: "/v1/rooms/10/listen", menu: "listen", locationId: 10 },
-        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e04", path: "/v1/rooms/11/items/31", locationId: 11 },
-        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e05", path: "/v1/rooms/13/wakeup", locationId: 13 },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e01", path: "/v1/rooms/10/items/21", menu: "watch", locationId: 10, username: "primaryuser" },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e02", path: "/v1/rooms/10/items/25", menu: "watch", locationId: 10, username: "primaryuser" },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e03", path: "/v1/rooms/10/listen", menu: "listen", locationId: 10, username: "primaryuser" },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e04", path: "/v1/rooms/11/items/31", locationId: 11, username: "guest" },
+        { id: "5b1c0e7a-1f0e-4b7e-9a51-0d2f6c1a7e05", path: "/v1/rooms/13/wakeup", locationId: 13, username: "primaryuser" },
       ];
       const words: Record<string, string> = { wakeup: "Wake up", goodnight: "Good night", scenes: "Lighting scene" };
       const favorites = raw.filter((f) => a.room == null || f.locationId === Number(a.room)).map((f) => {
@@ -2225,7 +2250,51 @@ async function act(name: string, a: Args): Promise<unknown> {
         const name = pin != null ? item(pin).name : words[last] ?? last.charAt(0).toUpperCase() + last.slice(1);
         return { id: f.id, room: f.locationId, path: f.path, ...(f.menu ? { menu: f.menu } : {}), name, room_name: item(f.locationId).name, item: pin };
       });
-      return { favorites };
+      return { favorites, users: [...new Set(raw.map((f) => f.username))].sort() };
+    }
+    case "update_favorites": {
+      const experiences = (a.experiences as string[] | undefined) ?? [];
+      return propose([{ op: "ui_favorites", agent: 7, change: { action: "add_experiences", experiences } }], null, "You (openComposer)");
+    }
+    case "reset_favorites":
+      return propose([{ op: "ui_favorites", agent: 7, change: { action: "reset" } }], null, "You (openComposer)");
+    case "clear_user_favorites":
+      return propose([{ op: "identity_user", agent: 6, change: { action: "clear_favorites", username: String(a.username) } }], null, "You (openComposer)");
+    case "os_updates": {
+      await sleep(300);
+      const devices = mockOsDevices().map(({ id, name, model, address, version, online, state }) => ({ id, name, model, address, version, online, state }));
+      const behind = (r: string) => devices.filter((d) => d.version !== r).map((d) => d.name);
+      const available = ["3.4.3.741643-res", "3.4.2.709259-res", "3.3.3.660628-res"].map((release) => ({ release, catalog: "release", updates: behind(release) }));
+      return {
+        controller: { version: "3.3.3.660628-res" }, devices, available, catalog_errors: [],
+        target: { release: available[0].release, catalog: "release", updates: devices.filter((d) => d.version !== available[0].release).map((d) => ({ device: d.name, from: d.version, packages: { packages: d.model.startsWith("ts-") ? 41 : 212, bytes: d.model.startsWith("ts-") ? 96_000_000 : 310_000_000 } })) },
+      };
+    }
+    case "os_update_status": {
+      await sleep(a.ask === false ? 60 : 400);
+      return {
+        agent: 100116, answered: true, state: osUpdating ? "updating" : "idle", windows: false, restriction: null, devices: mockOsDevices(),
+        update_info: osUpdating ? [{ model: "ea1", packages: 212, bytes: 310_000_000, target_version: osUpdating, count: 1 }, { model: "ts-t4-tabletop8", packages: 41, bytes: 96_000_000, target_version: osUpdating, count: 1 }] : [],
+        retrieved: {}, downloaded: { done: osUpdating ? 120 : 0, total: osUpdating ? 253 : 0 }, updated: { done: osUpdating ? 18 : 0, total: osUpdating ? 253 : 0 },
+        messages: osUpdating ? ["Downloading packages"] : [], restarting: false, finished: false,
+        firmware_note: "Touch screen and remote firmware comes with the system update: the controller updates every device that isn't on the release.",
+        note: null,
+      };
+    }
+    case "os_update_check":
+      await sleep(500);
+      return { release: String(a.release), answered: false, note: "The Update Manager agent didn't answer within 120 s. This check matches what Composer sends but hasn't been seen answering on a controller yet." };
+    case "start_os_update": {
+      const release = String(a.release);
+      const changes = mockOsDevices().filter((d) => d.version !== release).map((d) => `${d.name} (${d.version.replace(/-res$/, "")})`);
+      const o = await propose([{ op: "start_os_update", agent: 100116, release, catalog: "https://services.control4.com/Updates2x/v2_0/Updates.asmx", changes }], null, "You (openComposer)");
+      if (o.status === "applied") osUpdating = release;
+      return { ...o, started: o.status === "applied", messages: [], note: o.status === "applied" ? "Updating. Devices restart when done." : undefined };
+    }
+    case "cancel_os_update": {
+      const o = await propose([{ op: "cancel_os_update", agent: 100116 }], null, "You (openComposer)");
+      if (o.status === "applied") osUpdating = null;
+      return o;
     }
     case "room_remote_info": {
       await sleep(120);

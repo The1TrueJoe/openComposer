@@ -294,6 +294,7 @@ pub fn describe(op: &Op, p: &Project, agents: &AgentState) -> Option<String> {
         Op::SetAccess { user, change, .. } if user.trim() == crate::user_access::PRIMARY_USER => change.describe(user),
         Op::SetAccess { user, change, .. } => format!("{} (untested for users other than the main one)", change.describe(user)),
         Op::IdentityUser { change, .. } => format!("{} (untested)", change.describe()),
+        Op::UiFavorites { change, .. } => change.describe(),
         Op::SetTouchScreenUi { device, setting } => format!("Have {} {} (untested, needs a touch screen)", n(*device), setting.describe()),
         _ => return None,
     })
@@ -335,6 +336,7 @@ pub fn predict(op: &Op, p: &mut Project, agents: &mut AgentState) -> Option<Resu
         Op::AddMediaScene { .. } | Op::ModifyMediaScene { .. } | Op::RemoveMediaScene { .. } | Op::SetMediaSceneOptions { .. } => media_scenes(op, p, agents),
         Op::SetAccess { agent, user, change } => access(p, agents, *agent, user, change),
         Op::IdentityUser { agent, change } => expect_agent(p, *agent, AgentKind::Identity).and_then(|_| change.validate().map_err(bad)),
+        Op::UiFavorites { agent, change } => ui_configuration(p, *agent).and_then(|_| change.validate().map_err(bad)),
         Op::SetTouchScreenUi { device, setting } => touch_screen(p, *device, setting),
         _ => return None,
     })
@@ -828,6 +830,15 @@ fn expect_agent(p: &Project, agent: u32, want: AgentKind) -> Result<(), OpError>
     Ok(())
 }
 
+/// `agent` is the UI Configuration agent (not one `AgentKind` models: it has no editor here).
+fn ui_configuration(p: &Project, agent: u32) -> Result<(), OpError> {
+    let it = p.item(agent).ok_or(OpError::NoSuchItem(agent))?;
+    if !it.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(crate::user_access::UI_CONFIGURATION_DRIVER)) {
+        return Err(OpError::WrongAgent { id: agent, name: it.name.clone(), want: "UI Configuration" });
+    }
+    Ok(())
+}
+
 fn media_scenes(op: &Op, p: &mut Project, agents: &mut AgentState) -> Result<(), OpError> {
     let agent = match op {
         Op::AddMediaScene { agent, .. } | Op::ModifyMediaScene { agent, .. } | Op::RemoveMediaScene { agent, .. } | Op::SetMediaSceneOptions { agent, .. } => *agent,
@@ -1095,6 +1106,7 @@ pub fn calls(op: &Op) -> Option<Vec<Call>> {
         }
         Op::SetAccess { agent, user, change } => send_all(*agent, change.commands(user.trim())),
         Op::IdentityUser { agent, change } => send_all(*agent, change.commands()),
+        Op::UiFavorites { agent, change } => send_all(*agent, vec![change.command()]),
         Op::SetTouchScreenUi { device, setting } => send_all(*device, vec![setting.command()]),
         _ => return None,
     })

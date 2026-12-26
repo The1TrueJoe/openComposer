@@ -477,6 +477,7 @@ fn inverse(
         }
         Op::SetAccess { change, user, .. } => skip(format!("{} (the earlier setting isn't kept)", change.describe(user).to_lowercase())),
         Op::IdentityUser { change, .. } => skip(change.describe().to_lowercase()),
+        Op::UiFavorites { change, .. } => skip(change.describe().to_lowercase()),
         Op::SetTouchScreenUi { device, setting } => skip(format!("“{}” set to {} (the earlier setting isn't kept)", name(*device), setting.describe())),
         Op::SetMediaSessionVolume { agent, .. } => match b.agents.agent_data.get(agent) {
             Some(AgentData::MediaSessions(crate::agents::MediaSessions { upper_volume: Some(v), .. })) => {

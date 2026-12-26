@@ -1,5 +1,6 @@
 //! Navigator tools beyond a room's show/hide switches: copying one room's menus to others
-//! (Composer's "Apply To"), Refresh Navigators, favorites and the Custom Buttons agent.
+//! (Composer's "Apply To"), Refresh Navigators, favorites (read, and Composer's add and reset
+//! for every room) and the Custom Buttons agent.
 //!
 //! Reads come from the project, the agent and the controller's web API; every change is an
 //! `Op` proposed through approvals. The rules themselves (what a copy changes, what a favorite or
@@ -149,7 +150,7 @@ fn target_label(t: &str) -> String {
 
 /// The navigators' favorites, room by room in the controller's order: each one's id, room, path
 /// (a device, a room menu or a scene), menu, and a name (the device's, or what it opens).
-/// Favorites are kept per user; who saved them isn't passed on.
+/// Favorites are kept per user; `users` lists who has some (for clearing one user's).
 pub async fn favorites(app: &Arc<App>, a: FavoritesArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let b = app.broker(&s).await?;
@@ -169,7 +170,79 @@ pub async fn favorites(app: &Arc<App>, a: FavoritesArgs) -> AppResult<Value> {
             v
         })
         .collect();
-    Ok(json!({ "favorites": list }))
+    let mut users: Vec<&str> = raw.get("favorites").and_then(Value::as_array).into_iter().flatten().filter_map(|f| f.get("username")?.as_str()).collect();
+    users.sort_unstable();
+    users.dedup();
+    Ok(json!({ "favorites": list, "users": users }))
+}
+
+/// The project's UI Configuration agent, which adds and resets favorites for every room.
+fn ui_configuration_agent(p: &Project) -> AppResult<u32> {
+    p.items
+        .values()
+        .find(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(c4_ops::user_access::UI_CONFIGURATION_DRIVER)))
+        .map(|i| i.id)
+        .ok_or_else(|| AppError::Other("this project has no UI Configuration agent, which keeps the navigators' favorites".into()))
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct UpdateFavoritesArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Experiences to add as favorites: custom_buttons, services, history, goodnight, wakeup,
+    /// intercom, security, comfort, shades, lights, listen, watch. Empty adds all of them.
+    #[serde(default)]
+    pub experiences: Vec<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Add experience favorites (Watch, Lights…) to every room they apply to, as Composer's
+/// Update Favorites does. One approval; there's no undo.
+pub async fn update_favorites(app: &Arc<App>, a: UpdateFavoritesArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let agent = ui_configuration_agent(&s.snapshot(false).await?.project)?;
+    let change = c4_ops::user_access::FavoritesChange::AddExperiences { experiences: a.experiences };
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::UiFavorites { agent, change }], a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
+/// Clear every user's favorites and put each room's navigator icons back to its defaults, as
+/// Composer's Reset Favorites does. One approval; can't be undone.
+pub async fn reset_favorites(app: &Arc<App>, a: RefreshArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let agent = ui_configuration_agent(&s.snapshot(false).await?.project)?;
+    let op = Op::UiFavorites { agent, change: c4_ops::user_access::FavoritesChange::Reset };
+    let r = approvals::propose(app, a.director.as_deref(), vec![op], a.reason, source).await?;
+    Ok(outcome(&r))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ClearUserFavoritesArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The user whose favorites go, in every room: `primaryuser` (the default) or a user
+    /// `favorites` lists.
+    pub username: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Clear one user's favorites in every room (the Identity agent's `CLEAR_LOCATION_FAVORITES`).
+/// One approval; can't be undone.
+pub async fn clear_user_favorites(app: &Arc<App>, a: ClearUserFavoritesArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let snap = s.snapshot(false).await?;
+    let agent = snap
+        .project
+        .items
+        .values()
+        .find(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("control4_agent_identity.c4i")))
+        .map(|i| i.id)
+        .ok_or_else(|| AppError::Other("this project has no Identity agent, which keeps each user's favorites".into()))?;
+    let change = c4_ops::user_access::IdentityChange::ClearFavorites { username: a.username };
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::IdentityUser { agent, change }], a.reason, source).await?;
+    Ok(outcome(&r))
 }
 
 /// The project's Custom Buttons agent, if it has one.

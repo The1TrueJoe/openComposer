@@ -3,14 +3,16 @@
  *  Refresh Navigators.
  *
  *  A menu's order and Custom Buttons menus are sent as Composer sends them. Favorites can be
- *  arranged here, but Composer has no per-room favorites edit (navigators save their own), so
- *  the backend refuses that op and its Save stays off (`SENDABLE`). */
+ *  arranged here, but Composer has no per-room favorites edit (navigators save their own) and
+ *  how one room's list is stored isn't known, so the backend refuses that op and its Save stays
+ *  off (`SENDABLE`). What Composer does do for every room (add experience favorites, clear a
+ *  user's, reset them all) is under "Every room". */
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowDown, ArrowUp, Copy, LayoutPanelTop, RefreshCw, Star, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api, type ButtonMenu, type CopyOutcome, type CustomButtonMenu, type FavoriteRef, type ItemDetail, type NavigatorMenu, type RoomNavigator, type TreeNode } from "../../api";
+import { api, type Outcome, type ButtonMenu, type CopyOutcome, type CustomButtonMenu, type FavoriteRef, type ItemDetail, type NavigatorMenu, type RoomNavigator, type TreeNode } from "../../api";
 import { useDialog } from "../../components/Dialogs";
 import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
@@ -18,7 +20,7 @@ import { cx, useLoad } from "../../lib/ui";
 
 /** Which of these writes the backend sends. */
 const SENDABLE = { order: true, favorites: false, buttons: true } as const;
-const NOT_YET = "openComposer can't send this: Composer has no per-room favorites edit (the navigators save their own). Reset favorites in Composer for now.";
+const NOT_YET = "openComposer can't send one room's list: Composer has no per-room edit (the navigators save their own) and how a room's list is stored isn't known. Use “Every room” below.";
 
 function Frame({ title, open, onOpenChange, children, wide }: {
   title: string; open: boolean; onOpenChange: (open: boolean) => void; children: React.ReactNode; wide?: boolean;
@@ -187,6 +189,77 @@ export function ApplyToDialog({ room, nav, shell, open, onOpenChange }: {
 
 // ---- favorites ---------------------------------------------------------------------------------
 
+/** What UPDATE_FAVORITES can add, as the agent names them, with their labels. */
+const EXPERIENCES: [string, string][] = [
+  ["watch", "Watch"], ["listen", "Listen"], ["lights", "Lights"], ["comfort", "Comfort"], ["shades", "Shades"], ["security", "Security"],
+  ["intercom", "Intercom"], ["wakeup", "Wake up"], ["goodnight", "Good night"], ["history", "History"], ["services", "Services"], ["custom_buttons", "Custom buttons"],
+];
+
+/** Composer's favorites actions for every room: add experience favorites, clear one user's, reset them all. */
+function EveryRoomFavorites({ shell, users, done }: { shell: Shell; users: string[]; done: () => void }) {
+  const { confirm } = useDialog();
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(["watch", "listen", "lights"]));
+  const [user, setUser] = useState("primaryuser");
+  const [busy, setBusy] = useState(false);
+  const who = useMemo(() => [...new Set(["primaryuser", ...users])], [users]);
+  const run = async (p: () => Promise<Outcome>) => {
+    setBusy(true);
+    const o = await shell.settle(p());
+    setBusy(false);
+    if (o?.status === "applied") done();
+  };
+  const add = () => {
+    // Every one checked: no filter, as Composer sends it.
+    const list = picked.size === EXPERIENCES.length ? [] : EXPERIENCES.map(([k]) => k).filter((k) => picked.has(k));
+    void run(() => api.updateFavorites(list));
+  };
+  const clearUser = async () => {
+    const ok = await confirm({
+      title: `Clear ${user === "primaryuser" ? "the default user's" : `“${user}”'s`} favorites?`,
+      description: "Their favorites go from every room. This can't be undone, and no restore point covers it.",
+      confirmLabel: "Clear favorites", danger: true,
+    });
+    if (ok) void run(() => api.clearUserFavorites(user));
+  };
+  const reset = async () => {
+    const ok = await confirm({
+      title: "Reset every user's favorites?",
+      description: "Every user's favorites are cleared in every room, and each room's navigator icons go back to their defaults. This can't be undone, and no restore point covers it.",
+      confirmLabel: "Reset favorites", danger: true,
+    });
+    if (ok) void run(() => api.resetFavorites());
+  };
+  const why = shell.writable ? undefined : `${shell.director?.name ?? "This Director"} is read-only`;
+  return (
+    <fieldset className="navtool-form">
+      <legend>Every room</legend>
+      <span className="navtool-sub">Add experience favorites to the rooms they apply to</span>
+      <div className="navtool-grid">
+        {EXPERIENCES.map(([k, label]) => (
+          <label key={k} className="navtool-check">
+            <input type="checkbox" checked={picked.has(k)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; })} />{label}
+          </label>
+        ))}
+      </div>
+      <div className="dlg-row">
+        <button type="button" className="act small quiet" onClick={() => setPicked(new Set(picked.size === EXPERIENCES.length ? [] : EXPERIENCES.map(([k]) => k)))}>
+          {picked.size === EXPERIENCES.length ? "Select none" : "Select all"}</button>
+        <button type="button" className="act" disabled={!!why || busy || picked.size === 0} title={why} onClick={add}>Add to every room</button>
+      </div>
+      <div className="navtool-add">
+        <select value={user} onChange={(e) => setUser(e.target.value)} aria-label="User whose favorites to clear">
+          {who.map((u) => <option key={u} value={u}>{u === "primaryuser" ? "Default user (primaryuser)" : u}</option>)}
+        </select>
+        <button type="button" className="act danger" disabled={!!why || busy} title={why} onClick={() => void clearUser()}>Clear their favorites…</button>
+      </div>
+      <div className="dlg-row">
+        <span className="dim small grow">Clears every user's favorites and resets each room's icons. Can't be undone.</span>
+        <button type="button" className="act danger" disabled={!!why || busy} title={why} onClick={() => void reset()}>Reset all favorites…</button>
+      </div>
+    </fieldset>
+  );
+}
+
 // The menus the controller names on a device favorite.
 const FAVORITE_MENUS = new Set(["watch", "listen", "security"]);
 /** Just what an op carries. */
@@ -218,7 +291,7 @@ export function FavoritesDialog({ room, nav, shell, open, onOpenChange }: {
   return (
     <Frame title="Favorites" open={open} onOpenChange={onOpenChange}>
       <p className="dlg-desc">What {room.name}'s touch screens and apps pin, in order: devices, menus, wake up and good night, lighting scenes.</p>
-      {!SENDABLE.favorites && <NotYet what="Favorites" />}
+      {!SENDABLE.favorites && <p className="navtab-note"><span>This room's list is shown as the controller keeps it. {NOT_YET}</span></p>}
       {!favs.data ? (favs.error ? <Failure error={favs.error} retry={favs.reload} /> : <Loading what="Reading the favorites" />) : (
         <>
           {rows.length === 0 ? <p className="dim small">No favorites yet.</p> : (
@@ -227,13 +300,15 @@ export function FavoritesDialog({ room, nav, shell, open, onOpenChange }: {
                 <li key={f.path} className="navtool-row">
                   <Star size={13} strokeWidth={2} className="navtool-star" />
                   <span className="navtool-text"><b>{f.name || f.path}</b><small>{f.menu ?? f.path}</small></span>
-                  <Move i={i} n={rows.length} label={f.name || f.path} move={(a, b) => setRows((r) => moved(r, a, b))} />
-                  <button type="button" className="icon-btn" onClick={() => setRows((r) => r.filter((_, j) => j !== i))} aria-label={`Remove ${f.name || f.path}`}><Trash2 size={13} strokeWidth={2} /></button>
+                  {SENDABLE.favorites && <>
+                    <Move i={i} n={rows.length} label={f.name || f.path} move={(a, b) => setRows((r) => moved(r, a, b))} />
+                    <button type="button" className="icon-btn" onClick={() => setRows((r) => r.filter((_, j) => j !== i))} aria-label={`Remove ${f.name || f.path}`}><Trash2 size={13} strokeWidth={2} /></button>
+                  </>}
                 </li>
               ))}
             </ol>
           )}
-          {offer.length > 0 && (
+          {offer.length > 0 && SENDABLE.favorites && (
             <div className="navtool-add">
               <select value={add} onChange={(e) => setAdd(e.target.value)} aria-label={`A device in ${room.name} to add`}>
                 <option value="">Add from {room.name}…</option>
@@ -244,9 +319,10 @@ export function FavoritesDialog({ room, nav, shell, open, onOpenChange }: {
           )}
         </>
       )}
+      <EveryRoomFavorites shell={shell} users={favs.data?.users ?? []} done={favs.reload} />
       <div className="dlg-row">
-        <Dialog.Close asChild><button type="button" className="act">Cancel</button></Dialog.Close>
-        <button type="button" className="act primary" disabled={!shell.writable || !changed || !SENDABLE.favorites} title={SENDABLE.favorites ? undefined : NOT_YET} onClick={() => void save()}>Save favorites</button>
+        <Dialog.Close asChild><button type="button" className="act">Close</button></Dialog.Close>
+        {SENDABLE.favorites && <button type="button" className="act primary" disabled={!shell.writable || !changed} onClick={() => void save()}>Save favorites</button>}
       </div>
     </Frame>
   );

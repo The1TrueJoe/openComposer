@@ -321,6 +321,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "start_os_update" => actions::start_os_update(app, req(a)?, UI_SOURCE).await,
         "os_update_check" => actions::os_update_check(app, req(a)?).await,
         "cancel_os_update" => actions::cancel_os_update(app, self::args(a)?, UI_SOURCE).await,
+        "os_update_status" => opencomposer_core::os_update::os_update_status(app, req(a)?).await,
         "log_sources" => actions::device_log_sources(app, self::args(a)?).await,
         "media_channels" => actions::media_channels(app, req(a)?).await,
         "media_scan_settings" => actions::media_scan_settings(app, self::args(a)?).await,
@@ -347,6 +348,9 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "copy_room_navigator" => opencomposer_core::navigators::copy_room_navigator(app, req(a)?, UI_SOURCE).await,
         "refresh_navigators" => opencomposer_core::navigators::refresh_navigators(app, self::args(a)?, UI_SOURCE).await,
         "favorites" => opencomposer_core::navigators::favorites(app, self::args(a)?).await,
+        "update_favorites" => opencomposer_core::navigators::update_favorites(app, self::args(a)?, UI_SOURCE).await,
+        "reset_favorites" => opencomposer_core::navigators::reset_favorites(app, self::args(a)?, UI_SOURCE).await,
+        "clear_user_favorites" => opencomposer_core::navigators::clear_user_favorites(app, req(a)?, UI_SOURCE).await,
         "custom_buttons" => opencomposer_core::navigators::custom_buttons(app, self::args(a)?).await,
         "wallpapers" => actions::wallpapers(app, req(a)?).await,
         "wallpaper_image" => actions::wallpaper_image(app, req(a)?).await,
@@ -362,7 +366,7 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "set_camera" => opencomposer_core::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         other => return Err(format!("unknown action {other}")),
     };
-    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "clear_project" | "apply_migration" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "cancel_os_update" | "zwave_control" | "zwave_bind" | "diagnostics_ignore" | "reset_zigbee_counters" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators") {
+    if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "clear_project" | "apply_migration" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "cancel_os_update" | "zwave_control" | "zwave_bind" | "diagnostics_ignore" | "reset_zigbee_counters" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators" | "update_favorites" | "reset_favorites" | "clear_user_favorites") {
         app.log(UI_SOURCE, &name, String::new(), r.is_ok(), t.elapsed().as_millis() as u64);
     }
     r.map_err(err)
