@@ -37,7 +37,7 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
     setBusy(true);
     try {
       const waiting = await api.decide(a.id, approve, note.trim() || undefined);
-      if (!waiting) toast.warning("That proposal isn't waiting any more — it may have expired.");
+      if (!waiting) toast.warning("That proposal isn't waiting any more. It may have expired.");
     } catch (e) {
       toast.error(errText(e));
     } finally {
@@ -81,7 +81,7 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
               descriptions: a.descriptions.length > 1 ? a.descriptions : undefined, drivers,
             }} empty={
               drivers.length || a.ops.every((o) => o.op === "controller_file" || o.op === "controller_shell") ? null
-                : a.ops.some((o) => o.op === "run_action") ? "No change to the project — the action runs on the device itself."
+                : a.ops.some((o) => o.op === "run_action") ? "No change to the project: the action runs on the device itself."
                 : a.ops.every((o) => o.op === "set_camera_setting") ? "The camera's proxy keeps these settings, so they don't show as project changes."
                 : undefined} />
             {a.ops.map((o, i) => o.op === "controller_shell" && <pre key={i} className="ac-command mono">{o.cwd ? `cd ${o.cwd}\n` : ""}{o.command}</pre>)}
@@ -148,7 +148,7 @@ function Footer({ a, note, setNote, busy, decide }: {
       return (
         <div className="ac-foot pending">
           {a.source !== "You (openComposer)" && (
-            <textarea className="ac-note" rows={1} placeholder="Note for the AI (optional) — e.g. why you're declining"
+            <textarea className="ac-note" rows={1} placeholder="Note for the AI (optional), e.g. why you're declining"
                       value={note} onChange={(e) => setNote(e.target.value)} />
           )}
           <div className="ac-actions">
@@ -185,7 +185,7 @@ function Footer({ a, note, setNote, busy, decide }: {
     case "denied":
       return (
         <div className="ac-foot">
-          <p className="ac-line"><CircleSlash size={14} strokeWidth={1.8} />Declined — nothing was changed.</p>
+          <p className="ac-line"><CircleSlash size={14} strokeWidth={1.8} />Declined. Nothing was changed.</p>
           {a.note && <blockquote className="dv-reason">{a.note}</blockquote>}
         </div>
       );
@@ -221,7 +221,7 @@ function UndoView({ a }: { a: Approval }) {
     <div className="ac-undo">
       {!!u.not_undone.length && (
         <div className="ac-missing">
-          <span className="label">{u.changes ? "Undo won't put back" : "Can't be undone with changes — use the restore point"}</span>
+          <span className="label">{u.changes ? "Undo won't put back" : "Can't be undone with changes (use the restore point)"}</span>
           <ul>{u.not_undone.map((m) => <li key={m}>{m}</li>)}</ul>
         </div>
       )}

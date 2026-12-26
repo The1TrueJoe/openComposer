@@ -938,7 +938,7 @@ fn check_connections(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_proj
             }
             if let Some(proxy) = crate::views::proxy_connection_owner(p, cat, dev, c, class) {
                 return Err(AppError::Other(format!(
-                    "“{}” (#{dev}) has no {class} connection #{binding} — it belongs to its proxy #{proxy} “{}”",
+                    "“{}” (#{dev}) has no {class} connection #{binding}: it belongs to its proxy #{proxy} “{}”",
                     p.name_of(dev),
                     p.name_of(proxy)
                 )));

@@ -68,7 +68,7 @@ impl OpenComposerMcp {
         let ms = t.elapsed().as_millis() as u64;
         let detail = match &r {
             Ok(_) => summary,
-            Err(e) => format!("{summary} — {e}"),
+            Err(e) => format!("{summary}: {e}"),
         };
         self.app.log(self.source, tool, detail, r.is_ok(), ms);
         result(r)
@@ -307,7 +307,7 @@ impl OpenComposerMcp {
         (passwords and codes are never shown back), add_agent {kind (agent_catalog lists them), name} (one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
-        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point — for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}), \
+        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point; for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}), \
         media_channel {device (the tuner, from media_channels), change: {action: add, kind: audio|video, channel: {name, channel (the number, e.g. 101.1 or 7.1), genre?, description?}} | \
         {action: modify, id, kind, channel} | {action: remove, id, kind}} (a tuner's channel list; a name and number the tuner already has is refused; the new id comes back in notes), \
         and media_scan {action: {scan: set_schedule, schedule} | {scan: scan_now, schedule} | {scan: stop}} (schedule as media_scan_settings returns it; untested). \
@@ -710,7 +710,7 @@ impl OpenComposerMcp {
     #[tool(description = "Add a device to a room from a driver file, installing the file first when the controller \
         doesn't have it (from the library, another Director or Control4's driver database, checksum verified, as \
         Composer does; or from `from`, e.g. a search result's `install_from` such as `registry:<id>`) and optionally \
-        identifying it on the network — one approval. Use this rather than propose_changes when adding drivers.",
+        identifying it on the network, in one approval. Use this rather than propose_changes when adding drivers.",
         annotations(read_only_hint = false, destructive_hint = false))]
     async fn add_driver(&self, Parameters(a): Parameters<AddDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.filename, a.room);
@@ -797,7 +797,7 @@ impl OpenComposerMcp {
         self.run("set_property_from_file", s, actions::set_property_from_file(&self.app, a, self.source)).await
     }
 
-    #[tool(description = "Read a device/room/proxy with a GET_*/IS_* command and get its reply — how Composer \
+    #[tool(description = "Read a device/room/proxy with a GET_*/IS_* command and get its reply. This is how Composer \
         browses a room's audio media (GET_AUDIO_MEDIA, to find and play a station into a room) or reads live \
         settings (GET_VOLUME_LEVEL, IS_MUTED). Read-only, no approval. Non-read commands go through send_command.",
         annotations(read_only_hint = true))]
@@ -859,7 +859,7 @@ impl OpenComposerMcp {
         self.run("camera_url", s, f).await
     }
 
-    #[tool(description = "The History agent's records, newest first — what Composer's History Agent › History Data and \
+    #[tool(description = "The History agent's records, newest first: what Composer's History Agent › History Data and \
         the app's History list show (lock and door changes with who did them, sign-ins, driver updates). Filter by \
         device, category or start time. Read-only.",
         annotations(read_only_hint = true))]

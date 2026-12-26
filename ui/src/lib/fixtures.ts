@@ -584,7 +584,7 @@ export function historyApprovals(): Approval[] {
       diff: { summary: { added: 1, removed: 0, changed: 0 }, changes: [
         { kind: "item_added", item: ref(1002, "Office", "room", ["Home", "Main House", "Upstairs"]), driver: "roomdevice.c4i", descendants: 0 },
       ] },
-      status: "denied", note: "Wrong floor — the office is on the main floor.",
+      status: "denied", note: "Wrong floor. The office is on the main floor.",
     },
     {
       ...base, id: "ap-failed", created: ago(300), decided: ago(299), source: "You (openComposer)", reason: null,
@@ -654,7 +654,7 @@ export function seedConversations(): ConversationInfo[] {
           "| Theater Receiver | `anthem_mrx1140.c4z` | HDMI OUT 1 → Projector |",
           "| EA-5 Controller | `controller_ea5.c4i` | IR 1 → Living Receiver, IR 3 → Bedroom TV |",
           "",
-          "Nothing feeds the receiver's **HDMI IN 1** yet — want me to connect a source?",
+          "Nothing feeds the receiver's **HDMI IN 1** yet. Want me to connect a source?",
         ].join("\n") },
       ],
     },

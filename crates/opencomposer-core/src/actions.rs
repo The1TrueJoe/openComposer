@@ -490,7 +490,7 @@ pub async fn detect_sidecar() -> AppResult<Value> {
         "Add the director_addr of a reachable session as a Director (approve-each-write or \
          read-only as you like) and connect; its web API is derived from the same host."
     } else {
-        "A Composer relay adapter is present but no Director answered on 5021 — the remote \
+        "A Composer relay adapter is present but no Director answered on 5021. The remote \
          session may be starting up or already closed."
     };
     Ok(json!({ "detected": !sessions.is_empty(), "any_reachable": any_reachable, "sessions": sessions, "note": note }))
@@ -933,7 +933,7 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
     };
     // A forced update replaces an equal or newer version: say so on the card being approved.
     let reason = match (ev.prompt_overwrite, a.reason) {
-        (true, r) => Some(format!("Forced: {}{}", ev.prompt_overwrite_message.trim(), r.map(|r| format!(" — {r}")).unwrap_or_default())),
+        (true, r) => Some(format!("Forced: {}{}", ev.prompt_overwrite_message.trim(), r.map(|r| format!(" ({r})")).unwrap_or_default())),
         (false, r) => r,
     };
     let r = approvals::propose(app, a.director.as_deref(), vec![op], reason, source).await?;

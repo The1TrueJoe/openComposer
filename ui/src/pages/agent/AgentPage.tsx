@@ -83,7 +83,7 @@ export function AgentPage({ shell }: { shell: Shell }) {
   };
 
   const providerOptions = (providerList ?? []).map((p) => ({
-    value: p.provider, label: p.installed ? `${NAMES[p.provider]}${p.version ? ` · ${p.version.split(" ")[0]}` : ""}` : `${NAMES[p.provider]} — not installed`,
+    value: p.provider, label: p.installed ? `${NAMES[p.provider]}${p.version ? ` · ${p.version.split(" ")[0]}` : ""}` : `${NAMES[p.provider]} (not installed)`,
     disabled: !p.installed,
   }));
 
@@ -115,7 +115,7 @@ export function AgentPage({ shell }: { shell: Shell }) {
       <Grip />
       <MainPane id="chat">
         <Chat key={current?.id ?? "new"} conv={current} shell={shell} onSend={send} prefs={prefs} onPrefs={setPrefs} onNew={() => void create()}
-              notInstalled={status && !status.installed ? `${NAMES[status.provider]} isn't installed on this computer — install it or set its path in Settings › Agent.` : null} />
+              notInstalled={status && !status.installed ? `${NAMES[status.provider]} isn't installed on this computer. Install it or set its path in Settings › Agent.` : null} />
       </MainPane>
     </Panes>
   );
@@ -200,7 +200,7 @@ function Chat({ conv, shell, onSend, notInstalled, prefs, onPrefs, onNew }: {
                         void submit();
                       }
                     }} />
-          {!text && <span className="ask-ph" aria-hidden>{busy ? "Working… (Stop to interrupt)" : "Message the agent — Enter to send, Shift+Enter for a new line"}</span>}
+          {!text && <span className="ask-ph" aria-hidden>{busy ? "Working… (Stop to interrupt)" : "Message the agent (Enter to send, Shift+Enter for a new line)"}</span>}
           </span>
           {busy ? (
             <Tip text="Stop"><button className="send stop" aria-label="Stop" onClick={() => conv && api.agentStop(conv.id).catch((e) => toast.error(errText(e)))}>

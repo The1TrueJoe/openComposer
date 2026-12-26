@@ -729,7 +729,7 @@ pub enum OpError {
     #[error(
         "can't identify {device} as {search_type} with the IP address {address}: an SDDP device is \
          identified by its USN (e.g. {search_type}-<host>), which the Director resolves to the dial \
-         address — a bare IP is not a USN and the Director leaves the address empty (the device stays \
+         address. A bare IP is not a USN, and the Director leaves the address empty (the device stays \
          offline). Use the discovered device's `uuid` from network_status as the address."
     )]
     IdentifyWithIp { device: String, address: String, search_type: String },

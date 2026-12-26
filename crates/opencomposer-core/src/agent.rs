@@ -93,7 +93,7 @@ read the project, the item and its connections first. Changes go through propose
 shows the user a project diff to approve; batch related changes into one proposal with a clear \
 reason, and report what actually happened from the tool result. If something is ambiguous (which \
 room, which input), ask. Be concise and use the project's own names for rooms and devices. \
-Messages may start with [Looking at: …] — what the user has open in the app; \"this\" and \"here\" refer \
+Messages may start with [Looking at: …], which is what the user has open in the app; \"this\" and \"here\" refer \
 to it (ui_context has the details). Use ui_show to bring up what you're talking about, and add_driver to \
 add devices (it installs driver files as needed). ", crate::driver_guidance!(), crate::diagnostics_guidance!(), crate::controller_guidance!());
 

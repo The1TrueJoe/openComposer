@@ -82,7 +82,7 @@ export function Locations({ shell, idx, sel, onAdded }: {
                 <span className="spread loc-target" onClick={(e) => e.stopPropagation()}>
                   <span className="dim small">in</span>
                   <Select value={t.id != null ? String(t.id) : ""} onValueChange={(v) => setChosen((c) => ({ ...c, [g.kind]: v }))} label={`${g.title} go in`}
-                          options={t.all.map((f) => ({ value: String(f.node.id), label: f.location ? `${f.node.name} — ${f.location.split(" › ").pop()}` : f.node.name }))} />
+                          options={t.all.map((f) => ({ value: String(f.node.id), label: f.location ? `${f.node.name} (${f.location.split(" › ").pop()})` : f.node.name }))} />
                 </span>
               )}
             </div>

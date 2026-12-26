@@ -52,7 +52,7 @@ export function DiffGraph({ changes }: { changes: readonly Change[] }) {
           const p = layout.pos.get(n.key)!;
           return (
             <g key={n.key} className={`dg-node ${n.effect ?? ""}`} transform={`translate(${p.x},${p.y})`}>
-              <title>{n.room ? `${n.name} — ${n.room}` : n.name}</title>
+              <title>{n.room ? `${n.name} in ${n.room}` : n.name}</title>
               <rect width={NODE_W} height={NODE_H} rx={7} />
               <text x={10} y={15} className="dg-name">{clip(n.name, 24)}</text>
               <text x={10} y={28} className="dg-room">{clip(n.room, 28)}</text>

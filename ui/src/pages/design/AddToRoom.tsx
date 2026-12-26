@@ -53,7 +53,7 @@ export function useAddToRoom(rooms: Room[]) {
           <form className="add-form" onSubmit={(e) => { e.preventDefault(); if (ok) finish({ room: Number(room), name: name.trim() }); }}>
             <span className="label">Room</span>
             <Select value={room} onValueChange={setRoom} label="Room" placeholder="Choose a room"
-                    options={rooms.map((r) => ({ value: String(r.id), label: r.location ? `${r.name} — ${r.location}` : r.name }))} />
+                    options={rooms.map((r) => ({ value: String(r.id), label: r.location ? `${r.name} (${r.location})` : r.name }))} />
             <span className="label">Name</span>
             <input className="dlg-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" />
             <div className="dlg-row">

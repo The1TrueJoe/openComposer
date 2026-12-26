@@ -156,7 +156,7 @@ function Scan({ shell }: { shell: Shell }) {
       <div className="filters flush">
         <button className="act primary" onClick={scan} disabled={scanning}>{scanning ? <Spinner /> : <Radar size={14} strokeWidth={1.8} />}Scan</button>
         <Select value={seconds} onValueChange={setSeconds} label="Listen for" options={["2", "4", "8", "15"].map((s) => ({ value: s, label: `Listen ${s} s` }))} />
-        <span className="hint flush">Listens for SDDP on this computer's network — the same announcements Director uses to find devices.</span>
+        <span className="hint flush">Listens for SDDP on this computer's network, the same announcements Director uses to find devices.</span>
       </div>
       {!found && !scanning && <p className="empty">Not scanned yet.</p>}
       {scanning && !found && <Loading what={`Listening for ${seconds} seconds`} />}
@@ -207,7 +207,7 @@ function Drivers({ a, writable, onAdd }: { a: Announcement; writable: boolean; o
             <b>{d.name}</b> <span className="dim">{d.manufacturer} · {d.model}</span>
             <div className="mono dim small">{d.filename} · {d.control_method}{d.certified ? " · certified" : ""}{a.driver === d.filename ? " · announced by the device" : ""}</div>
           </div>
-          <Tip text={writable ? "Add a device with this driver and identify it as this one — one approval, installing the file first if needed" : "This Director is read-only"}>
+          <Tip text={writable ? "Add a device with this driver and identify it as this one in one approval, installing the file first if needed" : "This Director is read-only"}>
             <span><button className="act small" disabled={!writable} onClick={() => onAdd(d)}><Plus size={13} strokeWidth={1.8} />Add + identify</button></span>
           </Tip>
         </div>

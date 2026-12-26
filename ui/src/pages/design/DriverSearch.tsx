@@ -119,7 +119,7 @@ export function DriverSearch({ shell, local, controllerError, query, onQuery, pi
                  empty={searching && online.loading ? <span className="dim"><Spinner />Searching…</span>
                    : <p className="empty">{searching ? <>No drivers match{query.type ? <> <code>{query.type}</code></> : ` “${query.text}”`}.</> : "Nothing installed or in the library yet."}</p>} />
       {online.data && online.data.total > online.data.drivers.length && (
-        <p className="hint pad-t dim small">Showing {online.data.drivers.length} of {online.data.total} online matches — narrow the search to see others.</p>
+        <p className="hint pad-t dim small">Showing {online.data.drivers.length} of {online.data.total} online matches. Narrow the search to see others.</p>
       )}
     </WithDetail>
   );

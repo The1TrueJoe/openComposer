@@ -80,9 +80,9 @@ pub struct Activity {
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    #[error("no client certificate yet — import a certificate and its key (or a .p12) in Settings")]
+    #[error("no client certificate yet: import a certificate and its key (or a .p12) in Settings")]
     NoIdentity,
-    #[error("no Director is set up — add one in Directors")]
+    #[error("no Director is set up: add one in Directors")]
     NoDirector,
     #[error("no Director called “{0}” (use list_directors to see the names)")]
     UnknownDirector(String),
@@ -154,7 +154,7 @@ impl App {
     async fn identity_for_use(&self) -> AppResult<control4_soap::soap::Identity> {
         let mut rx = self.unlocked.subscribe();
         if tokio::time::timeout(std::time::Duration::from_secs(120), rx.wait_for(|v| *v)).await.is_err() {
-            return Err(AppError::Other("still waiting for keychain access to the certificate — answer the macOS prompt".into()));
+            return Err(AppError::Other("still waiting for keychain access to the certificate: answer the macOS prompt".into()));
         }
         Ok(self.identity.read().unwrap().clone().ok_or(AppError::NoIdentity)?.identity()?)
     }

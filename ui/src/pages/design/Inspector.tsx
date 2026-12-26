@@ -247,7 +247,7 @@ function WebTab({ name, url, shown }: { name: string; url: string; shown: boolea
       {state === "error" ? (
         <div className="placeholder">
           <AppWindow size={22} strokeWidth={1.5} />
-          <p><b>“{name}” couldn't be shown.</b> {error} The driver's page is served by openComposer from the driver package, through the controller's web API — check that the web API is on for this Director.</p>
+          <p><b>“{name}” couldn't be shown.</b> {error} The driver's page is served by openComposer from the driver package, through the controller's web API. Check that the web API is on for this Director.</p>
           <div className="row">
             <button className="act" onClick={() => setAttempt((n) => n + 1)}><RefreshCw size={14} strokeWidth={1.8} />Try again</button>
             {/* The check can be wrong (a webview that refuses the probe but not the frame). */}

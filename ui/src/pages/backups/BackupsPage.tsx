@@ -53,8 +53,8 @@ export function BackupsPage({ shell }: { shell: Shell }) {
   const [moving, setMoving] = useState<string | null>(null);
 
   const sources = useMemo(() => [
-    { value: "live", label: `Live — ${shell.director?.name ?? "active Director"}` },
-    ...shell.status.config.directors.filter((d) => d.id !== shell.director?.id).map((d) => ({ value: `live:${d.id}`, label: `Live — ${d.name}` })),
+    { value: "live", label: `Live: ${shell.director?.name ?? "active Director"}` },
+    ...shell.status.config.directors.filter((d) => d.id !== shell.director?.id).map((d) => ({ value: `live:${d.id}`, label: `Live: ${d.name}` })),
     ...backups.map((b) => ({ value: `backup:${b.file}`, label: b.file.replace(/\.c4p$/i, "") })),
   ], [backups, shell.director, shell.status.config.directors]);
 
@@ -67,7 +67,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
       setLastSaved(b);
       // The library itself updates from the `backups` event the save emits.
       if (b.note) {
-        toast.warning(`Saved ${b.file} — project only`, { description: b.note, duration: 12_000 });
+        toast.warning(`Saved ${b.file} (project only)`, { description: b.note, duration: 12_000 });
       } else if (b.extras_notes.length) {
         toast.warning(`Saved ${b.file}`, { description: b.extras_notes.join("; "), duration: 12_000 });
       } else if (b.drivers_missing.length) {
@@ -225,7 +225,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
           <div className="panel-body pad">
             {compareError && <Failure error={compareError} retry={() => compare()} />}
             {!result && !compareError && !comparing && (
-              <p className="hint flush">Pick two projects — the live one on a Director, or any backup — to see what differs in Composer's terms: rooms, devices, properties, connections, network identities, variables and programming. “Runtime changes” adds things that move on their own (variable values, online status).</p>
+              <p className="hint flush">Pick two projects (the live one on a Director, or any backup) to see what differs in Composer's terms: rooms, devices, properties, connections, network identities, variables and programming. “Runtime changes” adds things that move on their own (variable values, online status).</p>
             )}
             {comparing && !result && <Loading what="Comparing" />}
             {result && (

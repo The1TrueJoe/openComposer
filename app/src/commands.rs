@@ -623,7 +623,7 @@ pub async fn take_over_controller(
     confirm: bool,
 ) -> R<opencomposer_core::takeover::Report> {
     if !confirm {
-        return Err("the takeover changes the controller and reboots it — confirm it first".into());
+        return Err("the takeover changes the controller and reboots it: confirm it first".into());
     }
     opencomposer_core::takeover::run(app.inner(), params).await.map_err(err)
 }
@@ -638,7 +638,7 @@ pub async fn revert_takeover(
     confirm: bool,
 ) -> R<opencomposer_core::takeover::Report> {
     if !confirm {
-        return Err("reverting changes the controller and reboots it — confirm it first".into());
+        return Err("reverting changes the controller and reboots it: confirm it first".into());
     }
     opencomposer_core::takeover::revert(app.inner(), params).await.map_err(err)
 }

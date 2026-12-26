@@ -112,13 +112,13 @@ export function CertificateForm({ identity, onChanged, onTakeover }: { identity:
       <div ref={drop.ref} {...drop.handlers} className={cx("cert-drop", drop.over && "over")}>
         {busy ? <Spinner /> : <FileKey2 size={22} strokeWidth={1.5} />}
         <b>{identity.loaded ? "Drop a different certificate here" : "Drop the certificate and its key here"}</b>
-        <span className="dim">or a <code>.p12</code> export — kept encrypted on this computer, with the key in the OS keychain</span>
+        <span className="dim">or a <code>.p12</code> export, kept encrypted on this computer with the key in the OS keychain</span>
         <button className="act" disabled={busy} onClick={choose}><FileKey2 size={14} strokeWidth={1.8} />Choose files…</button>
       </div>
       {error && <p className="err">{error}</p>}
       {locked && (
         <div className="cert-locked">
-          <b>That's Composer's own export — it can't be opened here.</b>
+          <b>That's Composer's own export. It can't be opened here.</b>
           <span className="dim small">
             Its password is stored inside Windows, not one you can type. Set up access over SSH instead:
             openComposer installs its own certificate, so no export is needed. Make sure SSH is enabled on

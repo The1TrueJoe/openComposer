@@ -69,7 +69,7 @@ export function AgentSettings({ conv, prefs, onPrefs, onProvider, compact, align
                 ? <Select value={provider} disabled={!onProvider && !!conv} label="Agent"
                           onValueChange={(p) => { onPrefs({ provider: p }); onProvider?.(p); }}
                           options={providers.map((p) => ({ value: p.provider, disabled: !p.installed,
-                            label: p.installed ? `${PROVIDER_NAMES[p.provider]}${p.version ? ` · ${p.version.split(" ")[0]}` : ""}` : `${PROVIDER_NAMES[p.provider]} — not installed` }))} />
+                            label: p.installed ? `${PROVIDER_NAMES[p.provider]}${p.version ? ` · ${p.version.split(" ")[0]}` : ""}` : `${PROVIDER_NAMES[p.provider]} (not installed)` }))} />
                 : <Spinner />}
               <Tip text="Refresh installed CLIs">
                 <button type="button" className="icon-btn" aria-label="Refresh installed CLIs" onClick={() => void refresh()} disabled={loading}>
@@ -187,7 +187,7 @@ export function useAttachments() {
 
 export function AttachButton({ onPick, disabled }: { onPick: () => void; disabled?: boolean }) {
   return (
-    <Tip text="Attach files (PDFs, images, text) — or drop them here">
+    <Tip text="Attach files (PDFs, images, text), or drop them here">
       <button className="icon-btn attach-btn" aria-label="Attach files" disabled={disabled} onClick={onPick}><Paperclip size={14} strokeWidth={1.8} /></button>
     </Tip>
   );

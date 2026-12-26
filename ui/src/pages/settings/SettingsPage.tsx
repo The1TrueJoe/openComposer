@@ -234,7 +234,7 @@ function Mcp({ shell }: { shell: Shell }) {
             : <><CircleX size={14} strokeWidth={1.8} className="err" /><span className="err">{mcp.error ?? "Not listening"}</span></>}
           {busy && <Spinner />}
         </span>
-        {mcp.listening && mcp.error && <><span className="k" /><span className="warn small">{mcp.error}{mcp.port && mcp.port !== config.mcp.port ? ` — the in-app agent uses port ${mcp.port} meanwhile.` : ""}</span></>}
+        {mcp.listening && mcp.error && <><span className="k" /><span className="warn small">{mcp.error}{mcp.port && mcp.port !== config.mcp.port ? ` (the in-app agent uses port ${mcp.port} meanwhile)` : ""}</span></>}
         <span className="k">Network</span>
         <label className="inline-switch">
           <Switch checked={config.mcp.lan} onCheckedChange={(lan) => update({ lan })} label="Listen on the local network" />
@@ -261,12 +261,12 @@ function Mcp({ shell }: { shell: Shell }) {
       </div>
       <Grants rev={config} />
       <div className="section flush">Connect a client</div>
-      <Snippet title="Claude Code — run in a terminal; the first use opens the browser to sign in, and you allow it here" text={claude} />
-      <Snippet title="Codex — ~/.codex/config.toml (stdio bridge; this app must be running)" text={codex} />
+      <Snippet title="Claude Code: run in a terminal. The first use opens the browser to sign in, and you allow it here" text={claude} />
+      <Snippet title="Codex: ~/.codex/config.toml (stdio bridge; this app must be running)" text={codex} />
       <details className="advanced">
         <summary>Advanced: connect with the fixed token instead of signing in</summary>
         <Snippet title="Claude Code with the token header" text={claudeToken} shown={reveal ? claudeToken : t(claudeToken)} />
-        <Snippet title="Other clients — JSON" text={generic} shown={reveal ? generic : t(generic)} />
+        <Snippet title="Other clients (JSON)" text={generic} shown={reveal ? generic : t(generic)} />
       </details>
     </section>
   );
@@ -325,7 +325,7 @@ function Agent({ shell }: { shell: Shell }) {
   return (
     <section className="card" id="agent">
       <h3>Agent</h3>
-      <p className="hint flush">The Agent tab drives your own Claude Code or Codex CLI, signed in with your own subscription. It gets openComposer's tools and nothing else — no shell, no files.</p>
+      <p className="hint flush">The Agent tab drives your own Claude Code or Codex CLI, signed in with your own subscription. It gets openComposer's tools and nothing else: no shell, no files.</p>
       <div className="kv">
         <span className="k">Default</span>
         <Select value={a.provider} onValueChange={(provider) => save({ provider })} label="Default agent"

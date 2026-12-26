@@ -188,10 +188,10 @@ export function UpdatesCard({ shell }: { shell: Shell }) {
     }
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Logs copied — paste them to whoever's helping");
+      toast.success("Logs copied. Paste them to whoever's helping");
     } catch {
       await api.openLogsDir().catch(() => {});
-      toast.message("Opened the logs folder", { description: "Couldn't copy automatically — attach the newest file." });
+      toast.message("Opened the logs folder", { description: "Couldn't copy automatically. Attach the newest file." });
     }
   };
 
@@ -205,7 +205,7 @@ export function UpdatesCard({ shell }: { shell: Shell }) {
         <div className="kv">
           <span className="k">Version</span>
           <span className="row"><span className="mono">{s.current}</span>
-            <span className="dim small">{s.channel === "dev" ? "dev channel — every build of main" : "releases"}</span></span>
+            <span className="dim small">{s.channel === "dev" ? "dev channel (every build of main)" : "releases"}</span></span>
           <span className="k">Status</span>
           <span className="row">
             {!s.supported ? <span className="dim">Development build: update by rebuilding.</span>

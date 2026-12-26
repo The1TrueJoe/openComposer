@@ -25,7 +25,7 @@ export function McpAuthPrompt() {
     setBusy(true);
     try {
       const still = await api.mcpAuthDecide(req.id, approve);
-      if (!still) toast.warning(`${req.client_name}'s sign-in isn't waiting any more — it may have timed out. Try connecting again from the client.`);
+      if (!still) toast.warning(`${req.client_name}'s sign-in isn't waiting any more. It may have timed out. Try connecting again from the client.`);
       else if (approve) toast.success(`${req.client_name} is signed in. Revoke it any time in Settings › MCP.`);
     } catch (e) {
       toast.error(errText(e));

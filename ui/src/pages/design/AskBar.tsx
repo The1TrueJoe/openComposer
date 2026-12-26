@@ -196,7 +196,7 @@ export function AskBar({ shell, focus, project }: { shell: Shell; focus: FocusIt
                onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
             {turn.length ? <Transcript entries={turn} busy={!!conv?.busy} approvals={shell.approvals} />
               : sending ? <p className="dim small"><Spinner />Starting the conversation…</p>
-              : <p className="dim small ask-empty">Ask about <b>{chip}</b>, or tell me what to change — renames, connections, new devices. Every change comes back as a card for you to approve. Drop a PDF or photo of the rack to attach it.</p>}
+              : <p className="dim small ask-empty">Ask about <b>{chip}</b>, or tell me what to change: renames, connections, new devices. Every change comes back as a card for you to approve. Drop a PDF or photo of the rack to attach it.</p>}
             {loose.map((a) => <div key={a.id} className="msg-card"><ApprovalCard approval={a} /></div>)}
           </div>
         </div>

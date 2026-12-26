@@ -98,7 +98,7 @@ function PickTarget({ shell, device, onPicked, onCancel }: {
           : (
             <select className="dlg-input" value={file} onChange={(e) => setFile(e.target.value)} aria-label="Driver file">
               <option value="">Choose a driver…</option>
-              {files.map((f) => <option key={f.filename} value={f.filename}>{f.label} — {f.filename} ({f.detail})</option>)}
+              {files.map((f) => <option key={f.filename} value={f.filename}>{f.label} · {f.filename} ({f.detail})</option>)}
             </select>
           )
       ) : (
