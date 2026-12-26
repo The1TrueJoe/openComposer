@@ -2040,7 +2040,7 @@ pub struct SwapOverride {
     pub to_id: Option<u32>,
 }
 
-fn swap_plan_for(snap: &c4::director::Snapshot, cat: &c4::Catalog, a: &DriverSwapArgs) -> AppResult<c4::swap::SwapPlan> {
+fn swap_plan_for(snap: &c4::director::Snapshot, cat: &c4_project::catalog::Catalog, a: &DriverSwapArgs) -> AppResult<c4::swap::SwapPlan> {
     let overrides = a
         .overrides
         .iter()

@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use super::*;
 use c4_dialect::{Dialect, Version};
-use c4::director::{Catalog, DeviceInfo};
+use c4_project::catalog::{Catalog, DeviceInfo};
 
 /// The staged real sample's version dir, from `C4_MGMT_PACKAGE`. `None` → the test self-skips.
 fn real_sample() -> Option<PathBuf> {

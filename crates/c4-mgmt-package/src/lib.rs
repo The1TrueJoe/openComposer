@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use c4_dialect::Version;
-use c4::director::{device_info_from_devicedata, DeviceInfo};
+use c4_project::catalog::{device_info_from_devicedata, DeviceInfo};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackageError {
@@ -235,7 +235,7 @@ fn collect_driver_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
 // These extend `c4`'s `Catalog`/`Dialect` from outside, so this crate depends on `c4` and `c4`
 // never depends on this one. They are free functions rather than methods for the same reason.
 
-/// Fill in built-in proxy event names on a Director's [`c4::director::Catalog`] from a loaded
+/// Fill in built-in proxy event names on a Director's [`c4_project::catalog::Catalog`] from a loaded
 /// package.
 ///
 /// `GetItems` returns a built-in-proxy device (a light, a TV) with its event *ids* but no names —
@@ -246,7 +246,7 @@ fn collect_driver_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
 /// one Director already gave, and does nothing when no package is loaded. Returns the number added.
 ///
 /// Whether a package *applies* to a given Director is version policy — see [`package_applies`].
-pub fn name_proxy_events(catalog: &mut c4::director::Catalog, package: &MgmtPackage) -> usize {
+pub fn name_proxy_events(catalog: &mut c4_project::catalog::Catalog, package: &MgmtPackage) -> usize {
     let mut added = 0;
     for device in catalog.devices.values_mut() {
         for proxy in &device.proxies {

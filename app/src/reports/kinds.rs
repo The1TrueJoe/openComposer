@@ -2,7 +2,8 @@
 //! for it). Pure functions: no Director here, so they can be tested on a fixture project.
 
 use c4::agents::{AgentData, AgentState};
-use c4::director::{Catalog, DirectorInfo};
+use c4::director::DirectorInfo;
+use c4_project::catalog::Catalog;
 use c4::keypad::{ButtonLed, KeypadButton, LedBehavior};
 use c4_project::{ItemKind, is_sensitive_property};
 use c4::zigbee_status::Overview;

@@ -4,7 +4,7 @@
 //! what a question needs: the room tree, one item in depth, the connection list.
 //! Credential-like property values are masked here, at the boundary.
 
-use c4::director::{Catalog, ConnectionDef, DeviceInfo};
+use c4_project::catalog::{Catalog, ConnectionDef, DeviceInfo};
 use c4_project::{CodeItem, ItemKind, REDACTED, is_sensitive_property, event_key};
 use c4_project::Project;
 use serde_json::{Value, json};
@@ -514,8 +514,8 @@ mod lock_event_tests {
     fn a_lock_proxys_events_are_named() {
         let mut p = Project::parse(include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml")).unwrap();
         p.programming.insert(c4_project::event_key(21, 5), vec![]);
-        let mut info = c4::director::DeviceInfo { id: 21, ..Default::default() };
-        c4::director::add_builtin_proxy_events(&mut info, "lock.c4i");
+        let mut info = c4_project::catalog::DeviceInfo { id: 21, ..Default::default() };
+        c4_project::catalog::add_builtin_proxy_events(&mut info, "lock.c4i");
         let cat = Catalog { devices: [(21, info)].into(), ..Default::default() };
         let v = programming(&p, &cat, Some(21));
         assert_eq!(v["events"][0]["event_name"], "Locked Proxy");

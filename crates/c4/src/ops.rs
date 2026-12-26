@@ -8,7 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentState;
-use crate::director::{Applied, Catalog, Director, DirectorError};
+use crate::director::{Applied, Director, DirectorError};
+use c4_project::catalog::Catalog;
 use c4_project::{Binding, Item, ItemKind, NetworkBinding, Project};
 use crate::soap::Call;
 
@@ -2983,7 +2984,7 @@ mod tests {
             device: 100001, id: 1125, name: "Garage Timer".into(), var_type: 4, readonly: false, hidden: false,
             description: String::new(), value: "0".into(),
         });
-        let cat = crate::director::Catalog::default();
+        let cat = c4_project::catalog::Catalog::default();
         let mut op = Op::AddVariableCommand {
             device: 20, event: 1, parent: 0, before: 0, variable: VarRef { device: 100001, id: 1125 },
             action: VarAction::Set { value: "true".into() }, display: String::new(), var_type: 0,
@@ -3005,8 +3006,8 @@ mod tests {
     fn a_thermostat_hvac_mode_condition_is_sent_as_composer_sends_it() {
         use crate::program::Condition;
         let p = sample();
-        let mut cat = crate::director::Catalog::default();
-        cat.devices.insert(21, crate::director::DeviceInfo { manufacturer: "Control4".into(), model: "ThermostatV2".into(), ..Default::default() });
+        let mut cat = c4_project::catalog::Catalog::default();
+        cat.devices.insert(21, c4_project::catalog::DeviceInfo { manufacturer: "Control4".into(), model: "ThermostatV2".into(), ..Default::default() });
         let cond = |name: &str, value: &str| Condition::Device {
             target: 21,
             name: name.into(),

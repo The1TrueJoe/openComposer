@@ -46,6 +46,6 @@ pub mod updates;
 pub mod variable_events;
 pub mod zigbee_status;
 
-pub use director::{Catalog, Director, DirectorError, DirectorInfo, Snapshot};
+pub use director::{Director, DirectorError, DirectorInfo, Snapshot};
 pub use ops::Op;
 pub use soap::Identity;

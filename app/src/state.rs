@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
-use c4::director::{Catalog, Snapshot};
+use c4::director::Snapshot;
+use c4_project::catalog::Catalog;
 use c4::Director;
 use c4_project::Names;
 use chrono::{DateTime, Utc};
@@ -454,9 +455,9 @@ impl Session {
         };
         let snap = self.snapshot.read().await.as_ref().map(|(_, s)| s.clone());
         let c = match snap {
-            Some(s) if !c.has_schedule_events(&s.agents) => {
+            Some(s) if !c4::agents::has_schedule_events(&c, &s.agents) => {
                 let mut fresh = (*c).clone();
-                fresh.set_schedule_events(&s.agents);
+                c4::agents::set_schedule_events(&mut fresh, &s.agents);
                 Arc::new(fresh)
             }
             _ => c,

@@ -690,6 +690,7 @@ version = "0.3.13"
 dependencies = [
  "c4",
  "c4-dialect",
+ "c4-project",
  "control4-soap",
  "hex",
  "md-5",

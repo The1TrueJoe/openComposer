@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::director::{Catalog, ConnectionDef};
+use c4_project::catalog::{Catalog, ConnectionDef};
 use c4_project::{ItemKind, Project};
 use crate::ops::Op;
 
@@ -400,7 +400,7 @@ pub fn left_behind<'a>(plan: &'a SwapPlan) -> impl Iterator<Item = &'a Mapping> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::director::DeviceInfo;
+    use c4_project::catalog::DeviceInfo;
     use c4_project::{Binding, Item};
 
     fn item(p: &mut Project, id: u32, name: &str, kind: ItemKind, parent: u32) {

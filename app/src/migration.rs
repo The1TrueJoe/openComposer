@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use c4::Op;
-use c4::director::Catalog;
+use c4_project::catalog::Catalog;
 use c4::migrate::{self, ChannelList, DriverState, DriverUpload, ModelDef, Outcome, Plan, StepKind, StepResult, TargetFacts};
 use c4_project::{ItemKind, Project};
 use schemars::JsonSchema;

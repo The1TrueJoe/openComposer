@@ -9,7 +9,7 @@
 //! module only reads: changes are ops (`c4::agent_ops`), proposed like any other change.
 
 use c4::agents::{self, AgentKind, AgentState};
-use c4::director::Catalog;
+use c4_project::catalog::Catalog;
 use c4_project::{CodeItem, event_key};
 use c4::Director;
 use c4_project::Project;

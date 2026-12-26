@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::director::{Catalog, ConditionalDef, PropertyDef};
+use c4_project::catalog::{Catalog, ConditionalDef, PropertyDef};
 use c4_project::{CodeItem, Project};
 use crate::ops::{CodeParam, Op};
 use crate::xml::escape;
@@ -451,7 +451,7 @@ fn macros(description: &str) -> Vec<&str> {
 /// Conditionals Composer offers on Control4's built-in proxies that their definitions don't list,
 /// each as Composer was seen sending it on a Control4 controller. Only those seen are here; the
 /// rest stay refused rather than guessed.
-pub fn builtin_conditionals(d: &crate::director::DeviceInfo) -> Vec<ConditionalDef> {
+pub fn builtin_conditionals(d: &c4_project::catalog::DeviceInfo) -> Vec<ConditionalDef> {
     let builtin = |name: &str, description: &str, params: &[&str]| ConditionalDef {
         name: name.into(),
         kind: "BUILTIN".into(),
@@ -465,33 +465,6 @@ pub fn builtin_conditionals(d: &crate::director::DeviceInfo) -> Vec<ConditionalD
         vec![builtin("IF_HVAC_MODE", "the HVAC mode on NAME is MODE", &["MODE"])]
     } else {
         vec![]
-    }
-}
-
-/// Events Composer offers on Control4's built-in proxies that Director doesn't list: `GetItems`
-/// leaves such a proxy's `<events>` empty (and `GET_EVENTS` answers with the driver's own),
-/// yet programming under these ids is stored and runs. Keyed by the proxy's driver file. Each
-/// was measured on a Control4 controller by a rule under every id, fired by the lock's own
-/// notices; Director stores no names for them, so the names are the ones Composer shows.
-pub fn builtin_proxy_events(driver: &str) -> &'static [(u32, &'static str)] {
-    match driver.to_ascii_lowercase().as_str() {
-        // lock.c4i (measured on OS 3.4): 1/2 on every change to locked/unlocked; 3/4 when the
-        // driver says the change was manual (LOCK_STATUS_CHANGED MANUAL true), 5/6 when it
-        // wasn't (false or left out); 7 on a change to fault; 8-10 on each BATTERY_STATUS_CHANGED.
-        // A status that doesn't change fires nothing.
-        "lock.c4i" => &[
-            (1, "Locked"),
-            (2, "Unlocked"),
-            (3, "Locked Manually"),
-            (4, "Unlocked Manually"),
-            (5, "Locked Proxy"),
-            (6, "Unlocked Proxy"),
-            (7, "Fault"),
-            (8, "Battery Normal"),
-            (9, "Battery Warning"),
-            (10, "Battery Critical"),
-        ],
-        _ => &[],
     }
 }
 

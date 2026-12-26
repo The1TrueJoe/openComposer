@@ -701,7 +701,7 @@ async fn gone_from_store(b: &c4_webapi::Broker, filename: &str) -> Result<bool, 
 
 /// Property values are checked against the driver's declared schema, as Composer's
 /// property grid would restrict them.
-fn check_properties(ops: &[Op], cat: &c4::Catalog, p: &c4_project::Project) -> AppResult<()> {
+fn check_properties(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Project) -> AppResult<()> {
     for op in ops {
         let Op::SetProperty { device, name, value } = op else { continue };
         let who = p.name_of(*device);
@@ -762,7 +762,7 @@ fn code_event(op: &Op) -> Option<(&u32, &u32)> {
 
 /// Programming lines must hang off an event the device declares and send a command the
 /// target declares (when it declares any — proxies' built-in commands aren't listed).
-fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4_project::Project) -> AppResult<()> {
+fn check_code(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Project) -> AppResult<()> {
     for op in ops {
         let Some((device, event)) = code_event(op) else { continue };
         if let Some(d) = cat.devices.get(device) {
@@ -797,7 +797,7 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4_project::Project) -> AppResu
     Ok(())
 }
 
-fn check_actions(ops: &[Op], cat: &c4::Catalog, p: &c4_project::Project) -> AppResult<()> {
+fn check_actions(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Project) -> AppResult<()> {
     for op in ops {
         let Op::RunAction { device, command } = op else { continue };
         let actions = cat.devices.get(device).map(|d| &d.actions);
@@ -858,7 +858,7 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4_project::P
 /// A connection a driver adds at runtime isn't in its driver file, so the catalog lacks it.
 /// For each device a new connection names a connection the catalog doesn't have, read what
 /// Director has for it now, so [`check_connections`] sees the same connections Composer does.
-async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4::Catalog>) -> Arc<c4::Catalog> {
+async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4_project::catalog::Catalog>) -> Arc<c4_project::catalog::Catalog> {
     let declared = |dev: u32, binding: u32| catalog.devices.get(&dev).is_some_and(|d| d.connections.iter().any(|c| c.id == binding));
     let mut missing: Vec<u32> = ops
         .iter()
@@ -891,7 +891,7 @@ async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4
 
 /// Director accepts `AddBinding` for connections that don't exist (and silently does
 /// nothing), so check both ends against the drivers' declared connections first.
-fn check_connections(ops: &[Op], cat: &c4::Catalog, p: &c4_project::Project) -> AppResult<()> {
+fn check_connections(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Project) -> AppResult<()> {
     let declared = |dev: u32, binding: u32| cat.devices.get(&dev).and_then(|d| d.connections.iter().find(|c| c.id == binding));
     for op in ops {
         let Op::AddConnection { consumer_device, consumer_binding, provider_device, provider_binding, class, .. } = op else {
@@ -1286,7 +1286,7 @@ fn verify(predicted: &Diff, actual: Diff) -> Verification {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use c4::director::{Catalog, ConnectionDef, DeviceInfo};
+    use c4_project::catalog::{Catalog, ConnectionDef, DeviceInfo};
     use c4_project::{Item, ItemKind, Project};
     use serde_json::json;
 
@@ -1355,7 +1355,7 @@ mod tests {
             control: c4::program::Control::Comment { text: "x".into() },
         };
         let mut lock = DeviceInfo { id: 937, ..Default::default() };
-        c4::director::add_builtin_proxy_events(&mut lock, "lock.c4i");
+        c4_project::catalog::add_builtin_proxy_events(&mut lock, "lock.c4i");
         let own = DeviceInfo { id: 936, events: [(10, "Online".to_string())].into(), ..Default::default() };
         let catalog = Catalog { devices: [(937, lock), (936, own)].into(), ..Default::default() };
         let project = Project::default();

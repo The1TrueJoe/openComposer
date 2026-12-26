@@ -8,10 +8,11 @@
 //! provider side, property schemas, event names). Those come from the driver files or
 //! from `GetBindingsByDevice`/`GetItems`, and are layered on via [`Names`].
 //!
-//! Also here: `.c4p` backups ([`c4p`]), navigator lists ([`navigator`]) and the handheld
-//! remotes openComposer draws ([`remote`]).
+//! Also here: `.c4p` backups ([`c4p`]), driver definitions ([`catalog`]), navigator lists
+//! ([`navigator`]) and the handheld remotes openComposer draws ([`remote`]).
 
 pub mod c4p;
+pub mod catalog;
 pub mod navigator;
 pub mod remote;
 
