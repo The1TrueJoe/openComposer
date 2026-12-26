@@ -307,3 +307,71 @@ input[type="range"].rc-slider:focus-visible { outline: 2px solid var(--accent); 
 .tstat .q-row { grid-template-columns: 72px minmax(0, 1fr); }
 .tstat-mode { height: 30px; gap: 5px; }
 .tstat-wait { margin: 2px 0 0; }
+
+/* ---- amplifier ----------------------------------------------------------------------------- */
+
+.amp { align-self: stretch; display: flex; flex-direction: column; gap: 14px; min-width: 0; user-select: none; -webkit-user-select: none; }
+.amp-card { gap: 12px; padding: 12px 14px 14px; }
+.amp-head { display: flex; align-items: center; gap: 7px; min-height: 22px; font-size: 13px; font-weight: 600; color: var(--text); }
+.amp-head svg { color: var(--dim); }
+/* Sentence case for the cards beside it too. */
+.amp-stage .control-card-head, .amp-stage .control-log .control-card-head { text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--text); }
+
+/* Routing: the matrix grid, flat inside its card. */
+.amp-grid { max-height: none; padding: 0; background: none; border: 0; box-shadow: none; }
+.amp-grid table { margin: 0; border-spacing: 5px 4px; }
+.amp-grid thead th, .amp-grid tbody th { background: var(--bg); }
+.amp-grid .rc-cell { width: 44px; height: 30px; border-radius: 8px; }
+.amp-none-col span { color: var(--dim); font-weight: 500; }
+.rc-cell.none { color: var(--faint); }
+.rc-cell.none.on, .rc-cell.none.on:hover:not(:disabled) { color: var(--text); background: var(--fill-strong); border-color: var(--rc-key-hover); box-shadow: none; }
+.rc-cell.none.sent { color: var(--dim); background: var(--fill); border: 1.5px dashed var(--rc-key-hover); }
+
+/* Output levels: a row per output, its levels wrapping into as many columns as fit. */
+.amp-rows { display: flex; flex-direction: column; }
+.amp-row { display: grid; grid-template-columns: minmax(110px, 150px) minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 9px 0; border-top: 1px solid var(--divider); }
+.amp-row:first-child { border-top: 0; padding-top: 0; }
+.amp-row:last-child { padding-bottom: 0; }
+.amp-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.amp-name b { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amp-name small { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amp-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px 14px; min-width: 0; }
+.amp-level { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.amp-level-top { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--dim); }
+.amp-val { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.amp-level-ctl { display: flex; align-items: center; gap: 6px; }
+.amp-step { width: 22px; height: 22px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--btn); color: var(--text); cursor: pointer; transition: border-color .15s, background-color .15s; }
+.amp-step:hover:not(:disabled) { border-color: var(--dim); }
+.amp-step:active:not(:disabled) { background: var(--rc-key-down); }
+.amp-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.amp-step:disabled { opacity: .4; cursor: not-allowed; }
+.amp-toggles { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.amp-toggle { height: 26px; padding: 0 10px; justify-content: center; display: inline-flex; align-items: center; gap: 5px; border-radius: 7px; border: 1px solid var(--line);
+  background: var(--btn); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
+.amp-toggle:hover:not(:disabled) { border-color: var(--dim); }
+.amp-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.amp-toggle:disabled { opacity: .45; cursor: not-allowed; }
+.amp-toggle.on { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 10%, var(--btn)); }
+
+/* Input levels: a tile per input. */
+.amp-gains { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 18px; }
+.amp-gain { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+
+/* The compact slider: a thin track filled to the value, a small thumb. */
+input[type="range"].amp-slider { -webkit-appearance: none; appearance: none; flex: 1; min-width: 48px; height: 18px; margin: 0; background: transparent; cursor: pointer;
+  --amp-track: linear-gradient(90deg, var(--accent) 0 calc(100% * var(--p, 0)), var(--fill-strong) calc(100% * var(--p, 0)) 100%); }
+input[type="range"].amp-slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--amp-track); }
+input[type="range"].amp-slider::-moz-range-track { height: 6px; border-radius: 3px; background: var(--amp-track); }
+input[type="range"].amp-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -4px; border-radius: 50%;
+  background: #fff; border: 1px solid rgb(0 0 0 / .2); box-shadow: 0 1px 3px rgb(0 0 0 / .3); }
+input[type="range"].amp-slider::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 1px solid rgb(0 0 0 / .2); box-shadow: 0 1px 3px rgb(0 0 0 / .3); }
+input[type="range"].amp-slider.idle::-webkit-slider-thumb { opacity: .45; }
+input[type="range"].amp-slider.idle::-moz-range-thumb { opacity: .45; }
+input[type="range"].amp-slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+input[type="range"].amp-slider:disabled { cursor: not-allowed; opacity: .55; }
+
+/* A narrow dialog: the output's name above its levels. */
+@container (max-width: 620px) {
+  .amp-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

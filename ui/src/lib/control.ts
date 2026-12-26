@@ -1,6 +1,6 @@
 /** Device control without the UI: reading a device's live variables, telling what kind of
  *  device it is, finding the commands its remote sends, and the arithmetic behind the remotes
- *  (light colours, matrix routes). No components here (pages/design/DeviceControl.tsx draws
+ *  (light colours, matrix routes, amplifier levels). No components here (pages/design/DeviceControl.tsx draws
  *  the panel). */
 
 import type { CommandDef, CommandParam, ConnectionDef, ConnectionRow, ItemDetail, ParamDef, ShortItem, TreeNode } from "../api/types.ts";
@@ -140,6 +140,8 @@ const CHANNEL_PROXY = /^(tv|tuner|satellite|cable|dvr)/;
 const AUDIO_PROXY = /^(tv|receiver|amplifier|projector)/;
 const INPUT_PROXY = /^(tv|receiver|amplifier|projector)/;
 const LIGHT_PROXY = /^light|dimmer/;
+/** Proxies that route and level by output (Control4's AV switch and amplifier proxies). */
+const AMP_PROXY = /^(avswitch|amplifier)/;
 const DIGIT_KEYS = /^(NUMBER_\d|DASH|STAR|POUND)$/;
 const DPAD_KEYS = /^(UP|DOWN|LEFT|RIGHT|ENTER)$/;
 const TRANSPORT = new Set(["PLAY", "PAUSE", "STOP", "SCAN_FWD", "SCAN_REV", "SKIP_FWD", "SKIP_REV", "RECORD"]);
@@ -194,7 +196,7 @@ export interface ProgrammedCommand { target: number; command: string; params: { 
 function evidenced(x: ItemDetail, role: string, caps: Record<string, string>, vars: LiveVar[]): [CommandDef, string][] {
   const out: [CommandDef, string][] = [];
   const cap = (k: string, ...defs: CommandDef[]) => { if (truthy(caps[k])) defs.forEach((d) => out.push([d, `capability ${k}`])); };
-  if (/^avswitch/.test(role)) cap("can_switch", c("SET_INPUT", "Route input INPUT to output OUTPUT on NAME", p("INPUT", "INTEGER"), p("OUTPUT", "INTEGER")));
+  if (AMP_PROXY.test(role)) ampEvidence(role, cap);
   if (INPUT_PROXY.test(role)) cap("has_discrete_input_select", c("SET_INPUT", "Select input INPUT on NAME", p("INPUT", "INTEGER")));
   if (AUDIO_PROXY.test(role)) {
     cap("has_up_down_volume_control", c("PULSE_VOL_UP", "Volume up on NAME"), c("PULSE_VOL_DOWN", "Volume down on NAME"));
@@ -516,6 +518,253 @@ export function routesFrom(vars: LiveVar[], inputs: Port[], outputs: Port[]): Ma
     if (i) out.set(o.key, i.key);
   }
   return out;
+}
+
+// ---- amplifiers and audio matrices ---------------------------------------------------------------
+// A multi-zone amplifier routes its inputs to its outputs and sets each output's levels. The
+// commands and their parameters follow Control4's AV switch proxy protocol (public DriverWorks
+// docs): OUTPUT and INPUT are binding ids, LEVEL a number. Checked on the Virtual Director with
+// Control4's 16-channel amp (amp3_ip_control4.c4i, amplifier proxy): SET_INPUT, DISCONNECT_OUTPUT,
+// SET_VOLUME_LEVEL, SET_BASS_LEVEL, SET_TREBLE_LEVEL and SET_BALANCE changed its variables;
+// levels run 0-100 and SET_BALANCE_LEVEL is accepted but changes nothing.
+
+/** Commands an amplifier proxy that declares none takes, from its capabilities. */
+function ampEvidence(role: string, cap: (k: string, ...defs: CommandDef[]) => void) {
+  const out = p("OUTPUT", "INTEGER");
+  const level = p("LEVEL", "INTEGER", { minimum: "0", maximum: "100" });
+  const set = (name: string, what: string) => c(name, `Set output OUTPUT ${what} to LEVEL on NAME`, out, level);
+  const step = (name: string, what: string) => c(name, `${what} on output OUTPUT of NAME`, out);
+  cap("can_switch", c("SET_INPUT", "Route input INPUT to output OUTPUT on NAME", p("INPUT", "INTEGER"), out));
+  if (/^amplifier/.test(role)) cap("can_switch", c("DISCONNECT_OUTPUT", "Disconnect output OUTPUT on NAME", out));
+  cap("has_discrete_volume_control", set("SET_VOLUME_LEVEL", "volume"));
+  cap("has_up_down_volume_control", step("PULSE_VOL_UP", "Volume up"), step("PULSE_VOL_DOWN", "Volume down"));
+  cap("has_discrete_bass_control", set("SET_BASS_LEVEL", "bass"));
+  cap("has_up_down_bass_control", step("PULSE_BASS_UP", "Bass up"), step("PULSE_BASS_DOWN", "Bass down"));
+  cap("has_discrete_treble_control", set("SET_TREBLE_LEVEL", "treble"));
+  cap("has_up_down_treble_control", step("PULSE_TREBLE_UP", "Treble up"), step("PULSE_TREBLE_DOWN", "Treble down"));
+  cap("has_discrete_balance_control", set("SET_BALANCE", "balance"));
+  cap("has_discrete_mute_control", step("MUTE_ON", "Mute"), step("MUTE_OFF", "Unmute"));
+  cap("has_toggle_mute_control", step("MUTE_TOGGLE", "Toggle mute"));
+  cap("has_discrete_loudness_control", step("LOUDNESS_ON", "Loudness on"), step("LOUDNESS_OFF", "Loudness off"));
+  cap("has_toggle_loudness_control", step("LOUDNESS_TOGGLE", "Toggle loudness"));
+}
+
+export type AmpLevelKind = "volume" | "bass" | "treble" | "balance";
+
+export interface AmpLevel {
+  kind: AmpLevelKind;
+  /** Sets the level outright (OUTPUT and LEVEL). */
+  set?: Available;
+  /** Steps it (OUTPUT only). */
+  up?: Available;
+  down?: Available;
+  min: number;
+  max: number;
+}
+
+export interface AmpToggle { on?: Available; off?: Available; toggle?: Available }
+
+/** What an amplifier panel draws and sends. */
+export interface Amp {
+  route: NonNullable<ReturnType<typeof routeCommand>> | null;
+  /** What sends an output to nothing: its own command, or the route command with the driver's
+   *  "none" option as the input. */
+  none: { a: Available; input?: string } | null;
+  inputs: Port[];
+  outputs: Port[];
+  /** Only the kinds the driver has. */
+  levels: AmpLevel[];
+  mute: AmpToggle | null;
+  loudness: AmpToggle | null;
+  /** A per-input gain (INPUT and a level). */
+  gain: { a: Available; min: number; max: number } | null;
+}
+
+/** Audio a speaker or line connection carries (a room's selection and volume aren't ports). */
+const AMP_AUDIO = /AUDIO|STEREO|DIGITAL|COAX|OPTICAL|SPDIF|SPEAKER|TOSLINK|ANALOG/;
+const ROOM_SIDE = /_SELECTION|_VOLUME|END_?POINT/;
+const OUTPUT_PARAM = /OUTPUT|ZONE|DEST/i;
+const INPUT_PARAM = /INPUT|SOURCE/i;
+/** An input option that means "route to nothing". */
+const NONE_OPTION = /^(none|off|disconnect(ed)?|no input)$/i;
+/** What drivers report for an output routed to nothing: the amp above says 0 before its first
+ *  route and 4294967295 after DISCONNECT_OUTPUT. */
+const NONE_VALUE = /^(0|-1|4294967295|65535|none|off|disconnected?)$/i;
+
+const isAudioPort = (x: ConnectionDef) => x.type !== 7 && x.classes.some((k) => AMP_AUDIO.test(k) && !ROOM_SIDE.test(k));
+const uniqueById = (list: ConnectionDef[]) => {
+  const seen = new Set<number>();
+  return list.filter((x) => !seen.has(x.id) && seen.add(x.id)).sort((a, b) => a.id - b.id);
+};
+const peerNames = (x: ConnectionDef) => [...new Set(x.connected_to.map((pe) => pe.device.name).filter(Boolean))].join(", ");
+
+/** An amplifier's inputs or outputs: the routing command's own options when it lists them (less
+ *  its "none"), else the device's audio connections that way, each with what is wired to it. An
+ *  output with nothing on it is named by the room on the room selection of the same position
+ *  (Control4's amps pair Audio Output n with Room Selection n). */
+export function ampPorts(param: ParamDef | undefined, connections: ConnectionDef[], role: "input" | "output"): Port[] {
+  if (param?.items.length) {
+    return param.items.map((o, i) => ({ key: o, label: param.labels?.[i] ?? o, detail: "", value: o })).filter((o) => !NONE_OPTION.test(o.value));
+  }
+  const mine = uniqueById(connections.filter((x) => x.role === role && isAudioPort(x)));
+  const rooms = role === "output" ? uniqueById(connections.filter((x) => x.role === "output" && x.classes.includes("AUDIO_SELECTION"))) : [];
+  return mine.map((x, i) => ({ key: String(x.id), label: x.name, value: String(x.id), detail: peerNames(x) || (rooms[i] ? peerNames(rooms[i]) : "") }));
+}
+
+const takesOutput = (a: Available) => a.def.params.some((x) => OUTPUT_PARAM.test(x.name));
+/** The parameter a level command takes its number in. */
+const levelParam = (def: CommandDef) => def.params.find((x) => !OUTPUT_PARAM.test(x.name) && !INPUT_PARAM.test(x.name) && !/RATE|TIME/i.test(x.name));
+
+const LEVEL_NAMES: Record<AmpLevelKind, [string[], string[], string[]]> = {
+  volume: [["SET_VOLUME_LEVEL", "SET_VOLUME", "SET_OUTPUT_VOLUME", "SET_ZONE_VOLUME"], ["PULSE_VOL_UP", "VOLUME_UP", "VOL_UP"], ["PULSE_VOL_DOWN", "VOLUME_DOWN", "VOL_DOWN"]],
+  bass: [["SET_BASS_LEVEL", "SET_BASS"], ["PULSE_BASS_UP", "BASS_UP"], ["PULSE_BASS_DOWN", "BASS_DOWN"]],
+  treble: [["SET_TREBLE_LEVEL", "SET_TREBLE"], ["PULSE_TREBLE_UP", "TREBLE_UP"], ["PULSE_TREBLE_DOWN", "TREBLE_DOWN"]],
+  balance: [["SET_BALANCE_LEVEL", "SET_BALANCE"], ["PULSE_BALANCE_UP", "BALANCE_UP"], ["PULSE_BALANCE_DOWN", "BALANCE_DOWN"]],
+};
+
+/** An amplifier's ports and the per-output commands it takes (only commands with an OUTPUT). */
+export function ampOf(available: Available[], connections: ConnectionDef[]): Amp {
+  const ok = available.filter((a) => !a.unsupported);
+  const perOutput = ok.filter(takesOutput);
+  const route = routeCommand(ok);
+  const routed = route?.output ? route : null;
+  const inputs = ampPorts(routed?.input, connections, "input");
+  const outputs = ampPorts(routed?.output, connections, "output");
+  const disconnect = findCommand(perOutput, "DISCONNECT_OUTPUT", "DISCONNECT");
+  const noneItem = routed?.input?.items.find((o) => NONE_OPTION.test(o));
+  const levels: AmpLevel[] = [];
+  for (const kind of Object.keys(LEVEL_NAMES) as AmpLevelKind[]) {
+    const [setN, upN, downN] = LEVEL_NAMES[kind];
+    const set = findCommand(perOutput.filter((a) => levelParam(a.def)), ...setN);
+    const up = findCommand(perOutput, ...upN), down = findCommand(perOutput, ...downN);
+    if (!set && !(up && down)) continue;
+    const lp = set && levelParam(set.def);
+    levels.push({ kind, set, up, down, min: Number(lp?.minimum ?? 0), max: Number(lp?.maximum ?? 100) });
+  }
+  const toggle = (prefix: string): AmpToggle | null => {
+    const on = findCommand(perOutput, `${prefix}_ON`), off = findCommand(perOutput, `${prefix}_OFF`), tg = findCommand(perOutput, `${prefix}_TOGGLE`);
+    return on || off || tg ? { on, off, toggle: tg } : null;
+  };
+  const gainCmd = ok.find((a) => /GAIN|TRIM|INPUT_LEVEL/.test(normName(a.def.name)) && a.def.params.some((x) => INPUT_PARAM.test(x.name) && !OUTPUT_PARAM.test(x.name)) && levelParam(a.def));
+  const gp = gainCmd && levelParam(gainCmd.def);
+  return {
+    route: routed, inputs, outputs, levels,
+    none: disconnect ? { a: disconnect } : routed && noneItem ? { a: routed.a, input: noneItem } : null,
+    mute: toggle("MUTE"), loudness: toggle("LOUDNESS"),
+    gain: gainCmd ? { a: gainCmd, min: Number(gp?.minimum ?? 0), max: Number(gp?.maximum ?? 100) } : null,
+  };
+}
+
+/** Whether a device gets the amplifier panel: several audio outputs and something that routes
+ *  or levels them by output. An amplifier proxy decides it; otherwise a device with video
+ *  outputs stays a video matrix, and receivers, TVs and projectors keep their remotes. */
+export function isAmplifier(proxies: (string | null | undefined)[], amp: Amp, connections: ConnectionDef[]): boolean {
+  const p = proxies.filter(Boolean).map((x) => proxyName(x!));
+  if (p.some((x) => /^(receiver|tv|projector)/.test(x))) return false;
+  if (amp.outputs.length < 2 || (!amp.route && !amp.levels.length)) return false;
+  if (p.some((x) => /^amplifier|audio_?(matrix|switch)/.test(x))) return true;
+  return !connections.some((x) => x.role === "output" && x.classes.some((k) => AV.test(k)));
+}
+
+/** A command's value for an output: its binding id, or the driver's option at the same position
+ *  when the parameter is a list of its own. */
+function portValue(param: ParamDef | undefined, port: Port, index: number): string {
+  if (!param?.items.length || param.items.includes(port.value)) return port.value;
+  return param.items[index] ?? port.value;
+}
+
+/** The parameters of a per-output command (SET_BASS_LEVEL, MUTE_ON…), with `level` when it takes one. */
+export function outputParams(def: CommandDef, output: Port, index: number, level?: number): CommandParam[] {
+  const lp = levelParam(def);
+  return fillParams(def, [
+    [OUTPUT_PARAM, (x) => portValue(x, output, index)],
+    ...(lp && level != null ? [[new RegExp(`^${lp.name}$`), () => String(Math.round(level))] as [RegExp, (x: ParamDef) => string]] : []),
+  ], [{ name: "OUTPUT", type: "INTEGER", value: output.value }]);
+}
+
+/** The parameters of a per-input command (an input gain). */
+export function inputParams(def: CommandDef, input: Port, index: number, level: number): CommandParam[] {
+  const lp = levelParam(def);
+  return fillParams(def, [
+    [/INPUT|SOURCE/i, (x) => portValue(x, input, index)],
+    ...(lp ? [[new RegExp(`^${lp.name}$`), () => String(Math.round(level))] as [RegExp, (x: ParamDef) => string]] : []),
+  ]);
+}
+
+/** The parameters to route `input` (an input's value, or the driver's "none" option) to an output. */
+export function routeParams(route: NonNullable<Amp["route"]>, input: string, output: Port, index: number): CommandParam[] {
+  const inName = route.input?.name ?? "INPUT", outName = route.output?.name ?? "OUTPUT";
+  return fillParams(route.a.def, [
+    [new RegExp(`^${outName}$`), (x) => portValue(x, output, index)],
+    [new RegExp(`^${inName}$`), () => input],
+    [/^AUDIO$/i, (x) => x.default ?? "True"],
+    [/^VIDEO$/i, (x) => x.default ?? "False"],
+  ], [{ name: "INPUT", type: "INTEGER", value: input }, { name: "OUTPUT", type: "INTEGER", value: output.value }]);
+}
+
+export interface AmpOutputState { volume?: number; bass?: number; treble?: number; balance?: number; mute?: boolean; loudness?: boolean }
+
+export interface AmpState {
+  /** Output key to input key; null when it is routed to nothing. Outputs not reported are absent. */
+  routes: Map<string, string | null>;
+  outputs: Map<string, AmpOutputState>;
+  /** Input key to its gain. */
+  gains: Map<string, number>;
+  /** The variables read into the above (`owner:id`), so the rest can be listed as they are. */
+  used: Set<string>;
+}
+
+/** An amplifier's live state from its variables: AUDIO_OUTPUT_01_INPUT, OUTPUT_01_VOLUME_LEVEL,
+ *  OUTPUT_01_MUTE (Control4's amp), "Zone 2 Bass", INPUT_3_GAIN… A level outside the command's
+ *  range (the amp reports -1 before it is first set) is taken as not reported. */
+export function ampStateOf(vars: LiveVar[], amp: Amp): AmpState {
+  const st: AmpState = { routes: new Map(), outputs: new Map(), gains: new Map(), used: new Set() };
+  const port = (list: Port[], n: string) => list.find((x) => x.value === n) ?? list[Number(n) - 1];
+  const range = (kind: AmpLevelKind) => amp.levels.find((l) => l.kind === kind);
+  for (const v of vars) {
+    const name = v.name.toUpperCase();
+    const val = v.value.trim();
+    const num = numberOf(val);
+    const out = /(?:OUT(?:PUT)?|ZONE)[\s_#-]*(\d+)/.exec(name);
+    if (out) {
+      const o = port(amp.outputs, out[1]);
+      if (!o) continue;
+      const rest = name.replace(out[0], " ");
+      const s = st.outputs.get(o.key) ?? {};
+      const kind = (["volume", "bass", "treble", "balance"] as const).find((k) => rest.includes(k === "volume" ? "VOL" : k.toUpperCase()));
+      if (kind) {
+        const r = range(kind);
+        if (num != null && (!r || (num >= r.min && num <= r.max))) s[kind] = num;
+      } else if (/MUTE/.test(rest)) s.mute = isOn(val);
+      else if (/LOUD/.test(rest)) s.loudness = isOn(val);
+      else if (/IN(?:PUT)?\b|IN(?:PUT)?_|SOURCE|ROUTE|SELECT/.test(rest)) {
+        const n = Number(val);
+        const i = amp.inputs.find((x) => x.value === val) ?? amp.inputs.find((x) => x.label.toLowerCase() === val.toLowerCase())
+          ?? (Number.isInteger(n) && n >= 1 ? amp.inputs[n - 1] : undefined);
+        if (i) st.routes.set(o.key, i.key);
+        else if (NONE_VALUE.test(val) || (amp.none?.input != null && val === amp.none.input)) st.routes.set(o.key, null);
+        else continue;
+      } else continue;
+      st.outputs.set(o.key, s);
+      st.used.add(`${v.owner}:${v.id}`);
+      continue;
+    }
+    const inp = /IN(?:PUT)?[\s_#-]*(\d+)/.exec(name);
+    if (inp && /GAIN|TRIM|LEVEL/.test(name.replace(inp[0], " ")) && amp.gain) {
+      const i = port(amp.inputs, inp[1]);
+      if (i && num != null && num >= amp.gain.min && num <= amp.gain.max) {
+        st.gains.set(i.key, num);
+        st.used.add(`${v.owner}:${v.id}`);
+      }
+    }
+  }
+  return st;
+}
+
+/** The command for a mute or loudness press: its discrete one for the way it should go, else the toggle. */
+export function togglePick(t: AmpToggle | null, now: boolean | undefined): Available | undefined {
+  if (!t) return undefined;
+  return (now ? t.off : t.on) ?? t.toggle;
 }
 
 // ---- rooms ---------------------------------------------------------------------------------------
