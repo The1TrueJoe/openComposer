@@ -585,8 +585,8 @@ function describe(op: Op): string {
     case "controller_file": return describeFile(op.change);
     case "controller_shell": return `Run on the controller as root${op.cwd ? `, in ${op.cwd}` : ""}: ${op.command}`;
     case "broker_trust": return op.trust
-      ? "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up) and restart the broker: apps and drivers using MQTT reconnect"
-      : "Take openComposer's certificate authority back out of the controller's MQTT broker chain and restart the broker: apps and drivers using MQTT reconnect";
+      ? "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up) and restart the broker: services using MQTT lose their connection for a moment"
+      : "Take openComposer's certificate authority back out of the controller's MQTT broker chain and restart the broker: services using MQTT lose their connection for a moment";
     default: return describeAgentOp(op, agentCtx);
   }
 }
@@ -2142,7 +2142,7 @@ async function act(name: string, a: Args): Promise<unknown> {
         ? { id: "broker_trust", state: "ok", title: "MQTT trusts openComposer", fix: null,
             detail: "openComposer's certificate authority is in the broker's chain, so the MQTT viewer can connect with openComposer's certificate." }
         : { id: "broker_trust", state: "problem", title: "MQTT doesn't trust openComposer yet", fix: "trust_broker",
-            detail: "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up) and restarts the broker: apps and drivers using MQTT reconnect within seconds." };
+            detail: "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up) and restarts the broker, then says whether the services connected to it came back." };
       return { director: d?.name ?? "", host: d?.host ?? "", checks: [check] } satisfies TakeoverHealth;
     }
     case "trust_broker": {

@@ -1080,8 +1080,8 @@ impl Op {
                 let kept = if *retain { ", retained: it stays on the broker for every later subscriber until replaced" } else { ", not retained" };
                 format!("Publish to MQTT topic “{topic}”{kept}. Message: {shown}{more}. A sent message can't be taken back, so this has no undo")
             }
-            Op::BrokerTrust { trust: true } => "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up) and restart the broker: apps and drivers using MQTT reconnect".into(),
-            Op::BrokerTrust { trust: false } => "Take openComposer's certificate authority back out of the controller's MQTT broker chain and restart the broker: apps and drivers using MQTT reconnect".into(),
+            Op::BrokerTrust { trust: true } => "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up) and restart the broker: services using MQTT lose their connection for a moment".into(),
+            Op::BrokerTrust { trust: false } => "Take openComposer's certificate authority back out of the controller's MQTT broker chain and restart the broker: services using MQTT lose their connection for a moment".into(),
         }
     }
 

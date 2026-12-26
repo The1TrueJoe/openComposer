@@ -1010,7 +1010,7 @@ async fn broker_check(app: &App, host: &str, era: TakeoverEra) -> Check {
         Some(Some(_)) => check(
             "problem",
             "MQTT doesn't trust openComposer yet",
-            "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up) and restarts the broker: apps and drivers using MQTT reconnect within seconds.",
+            "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up) and restarts the broker, then says whether the services connected to it came back.",
             Some("trust_broker"),
         ),
     }
