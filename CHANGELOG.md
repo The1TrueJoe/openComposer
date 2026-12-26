@@ -6,6 +6,16 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Driver development
+- A new Drivers page for writing your own drivers: keep a list of driver projects (folders on this computer), build each into a .c4z, and see the build output as it runs.
+- New driver starts a project from the Control4 driver template by Finite Labs, using your own copier (or uvx copier). It shows the exact command and the licence first: the template is AGPL-3.0, and so is a driver made from it. If copier isn't installed, it says how to get it. Template projects build with their own make package.
+- A folder with no build of its own (a driver that ships plain source) is packed by openComposer into a plain, unencrypted .c4z. Encrypted drivers aren't supported.
+- Install on controller puts the driver on the controller, or moves the devices already running it onto the new build and reloads them. Turn on Rebuild and push on save to do that every time you save a file. Each push is an approval on controllers set to Approve.
+- The test bench sends a device any of its driver's commands and shows the events it fires, its variable changes and its Lua output as they come, next to its properties. Director doesn't report fired events, so Show events adds a small tap inside the driver that prints them.
+- Saved tests live in the project folder (opencomposer-tests.json): send a command, wait for an event or a variable value, check the Lua output, pause. Run all shows pass or fail for every step.
+- Work on this driver, on an Open C4 Drivers driver's documentation tab, forks and clones it (with GitHub CLI, or a plain git clone without it) so you can fix it here. When it works, commit it on a new branch and click Open a pull request: the pull request form opens in your browser, and you send it from there.
+- Assistants can do all of this over MCP: driver_projects, new_driver_project, build_driver, push_driver, watch_driver, driver_event_tap, driver_bench, driver_tests, add_driver_test_step, run_driver_tests, work_on_registry_driver and prepare_driver_pull_request. Writes still go through approvals, and an assistant only prepares a pull request; opening it is your click.
+
 ### Updates
 - New versions download in the background while you keep working. The update window and Settings show the download's progress, and once it's done, Restart to update installs it straight away with no wait.
 - Quit as usual and a downloaded update installs on the way out, so openComposer opens on the new version next time. Turn this off in Settings with "Install downloaded updates when I quit".

@@ -109,6 +109,36 @@ pub struct Config {
     /// The header on printed and exported reports.
     #[serde(default)]
     pub reports: ReportsConfig,
+    /// Driver projects being developed on this computer (Drivers › My driver projects).
+    #[serde(default, deserialize_with = "lenient")]
+    pub driver_projects: Vec<DriverProject>,
+}
+
+/// A driver folder on this computer that openComposer builds, installs and tests.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DriverProject {
+    /// Absolute path of the project folder.
+    pub path: String,
+    #[serde(default)]
+    pub name: String,
+    /// The user's own build command, run in the folder. Unset: the project's `make package`, or
+    /// openComposer's packager for a folder with no build.
+    #[serde(default)]
+    pub build_command: Option<String>,
+    /// The driver file name on the controller. Unset: the built package's name.
+    #[serde(default)]
+    pub filename: Option<String>,
+    /// Set when the project is a clone of an Open C4 Drivers driver.
+    #[serde(default)]
+    pub registry: Option<RegistryLink>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RegistryLink {
+    /// The registry's driver id.
+    pub id: String,
+    /// The original repository, `owner/repo`.
+    pub upstream: String,
 }
 
 /// Who prepared a report: shown in its header.
@@ -277,6 +307,7 @@ impl Default for Config {
             last_seen_version: None,
             reports: ReportsConfig::default(),
             driver_updates: DriverUpdatesConfig::default(),
+            driver_projects: vec![],
         }
     }
 }

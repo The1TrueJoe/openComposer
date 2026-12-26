@@ -20,6 +20,7 @@ const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({
 const NetworkPage = lazy(() => import("./pages/network/NetworkPage").then((m) => ({ default: m.NetworkPage })));
 const SystemPage = lazy(() => import("./pages/system/SystemPage").then((m) => ({ default: m.SystemPage })));
 const ProgrammingPage = lazy(() => import("./pages/programming/ProgrammingPage").then((m) => ({ default: m.ProgrammingPage })));
+const DriversPage = lazy(() => import("./pages/drivers/DriversPage").then((m) => ({ default: m.DriversPage })));
 const AgentPage = lazy(() => import("./pages/agent/AgentPage").then((m) => ({ default: m.AgentPage })));
 const BackupsPage = lazy(() => import("./pages/backups/BackupsPage").then((m) => ({ default: m.BackupsPage })));
 const ReportsPage = lazy(() => import("./pages/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })));
@@ -33,6 +34,7 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "network", label: "Network" },
   { id: "system", label: "System" },
   { id: "programming", label: "Programming" },
+  { id: "drivers", label: "Drivers" },
   { id: "agent", label: "Agent" },
   { id: "backups", label: "Backups" },
   { id: "reports", label: "Reports" },
@@ -233,6 +235,7 @@ export default function App() {
                 : view === "network" ? <NetworkPage shell={shell} />
                 : view === "system" ? <SystemPage shell={shell} />
                 : view === "programming" ? <ProgrammingPage shell={shell} />
+                : view === "drivers" ? <DriversPage shell={shell} />
                 : view === "agent" ? <AgentPage shell={shell} />
                 : view === "backups" ? <BackupsPage shell={shell} />
                 : view === "reports" ? <ReportsPage shell={shell} />

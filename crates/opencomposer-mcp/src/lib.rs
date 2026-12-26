@@ -24,6 +24,7 @@ use rmcp::{ErrorData as McpError, ServerHandler, tool, tool_handler, tool_router
 use serde_json::{Value, json};
 
 use opencomposer_core::actions::{self, *};
+use opencomposer_core::driver_dev;
 use opencomposer_core::state::{App, AppResult};
 use opencomposer_core::mcp_status::{self, McpStatus};
 
@@ -1076,6 +1077,149 @@ impl OpenComposerMcp {
     async fn apply_migration(&self, Parameters(a): Parameters<opencomposer_core::migration::MigrationArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} -> {}", a.source, a.target);
         self.run("apply_migration", s, opencomposer_core::migration::apply_migration(&self.app, a, self.source)).await
+    }
+
+    // ---- driver development (opencomposer_core::driver_dev) ----
+
+    #[tool(description = "The user's driver projects (folders on this computer openComposer builds, pushes and tests): \
+        how each builds (its own make package, a set command, or openComposer's packager for a plain folder), the last \
+        build, whether watch mode is on, how many saved tests it has, and the devices running its driver when the \
+        Director is connected.", annotations(read_only_hint = true))]
+    async fn driver_projects(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
+        self.run("driver_projects", String::new(), driver_dev::driver_projects(&self.app, a)).await
+    }
+
+    #[tool(description = "What driver development needs on this computer: copier/uvx/pipx (new projects), make (template \
+        builds), git and gh (registry forks and pull requests), each found or not with where to get it; plus the Finite \
+        Labs template's link, credit and licence (AGPL-3.0) to tell the user.", annotations(read_only_hint = true))]
+    async fn driver_dev_tools(&self) -> Result<CallToolResult, McpError> {
+        self.run("driver_dev_tools", String::new(), async { Ok(driver_dev::driver_dev_tools()) }).await
+    }
+
+    #[tool(description = "Start a new driver project from Finite Labs' Copier template (the only template openComposer \
+        offers), run with the user's own copier or uvx copier into folder/project_name. First call without run: it \
+        answers with the exact command and the licence note (the template, and drivers made from it, are AGPL-3.0; \
+        credit Finite Labs). Show both to the user; call again with run=true only once they agree (copier --trust runs \
+        the template's own setup). Without copier it says how to install it. The project is then in driver_projects; \
+        it builds with make init then make package.", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn new_driver_project(&self, Parameters(a): Parameters<driver_dev::NewDriverArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} in {}", a.answers.project_name, a.folder);
+        self.run("new_driver_project", s, driver_dev::new_driver_project(&self.app, a)).await
+    }
+
+    #[tool(description = "Add an existing driver folder to the projects, or change one's build command or driver file \
+        name. Local only.", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn add_driver_project(&self, Parameters(a): Parameters<driver_dev::AddProjectArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.path.clone();
+        self.run("add_driver_project", s, async { driver_dev::add_driver_project(&self.app, a) }).await
+    }
+
+    #[tool(description = "Take a project off the list (its folder isn't touched; watch mode stops).",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn remove_driver_project(&self, Parameters(a): Parameters<driver_dev::ProjectArg>) -> Result<CallToolResult, McpError> {
+        let s = a.project.clone();
+        self.run("remove_driver_project", s, async { driver_dev::remove_driver_project(&self.app, a) }).await
+    }
+
+    #[tool(description = "Build a driver project into a .c4z: its own build command or make package (make init first \
+        when needed), or for a folder with no build, openComposer's packager (a plain unencrypted zip with driver.xml at \
+        the root, version kept, modified date stamped). Returns the package, its version and the last lines of output \
+        (driver_build_log has all of it). Changes nothing on a controller.", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn build_driver(&self, Parameters(a): Parameters<driver_dev::ProjectArg>) -> Result<CallToolResult, McpError> {
+        let s = a.project.clone();
+        self.run("build_driver", s, driver_dev::build_driver(&self.app, a)).await
+    }
+
+    #[tool(description = "A project's build output: lines after `after` (an earlier answer's last_seq), whether a build \
+        is running, and the last build's result.", annotations(read_only_hint = true))]
+    async fn driver_build_log(&self, Parameters(a): Parameters<driver_dev::BuildLogArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.project.clone();
+        self.run("driver_build_log", s, async { driver_dev::driver_build_log(&self.app, a) }).await
+    }
+
+    #[tool(description = "Build a project and put it on the controller: devices already running the driver are moved \
+        onto the new file and reloaded (even at the same version), otherwise the file is installed. Needs approval on an \
+        Approve controller. A reloaded driver loses the event tap; turn it on again.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn push_driver(&self, Parameters(a): Parameters<driver_dev::PushArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.project.clone();
+        self.run("push_driver", s, driver_dev::push_driver(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Watch mode on or off for a project: on each save in its folder, rebuild and push it \
+        (push_driver). Every push is still an approval on an Approve controller.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn watch_driver(&self, Parameters(a): Parameters<driver_dev::WatchArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} {}", a.project, if a.on { "on" } else { "off" });
+        self.run("watch_driver", s, driver_dev::watch_driver(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Turn the event tap on in a driver (its protocol device): Director doesn't report the events a \
+        driver fires, so this runs a little Lua in the driver that prints each one; driver_bench and run_driver_tests \
+        then see them. Lasts until the driver reloads. Runs Lua, so it's an approval on an Approve controller.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn driver_event_tap(&self, Parameters(a): Parameters<driver_dev::EventTapArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("#{}", a.device);
+        self.run("driver_event_tap", s, driver_dev::driver_event_tap(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "The test bench for one driver device since the last read: its Lua output, the events it fired \
+        (with the event tap on), and its variable changes with names. Pass the last answer's last_lua and \
+        last_variable as after_lua / after_variable to follow it.", annotations(read_only_hint = true))]
+    async fn driver_bench(&self, Parameters(a): Parameters<driver_dev::BenchArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("#{}", a.device);
+        self.run("driver_bench", s, driver_dev::driver_bench(&self.app, a)).await
+    }
+
+    #[tool(description = "A project's saved tests (opencomposer-tests.json in its folder): each test's steps.",
+        annotations(read_only_hint = true))]
+    async fn driver_tests(&self, Parameters(a): Parameters<driver_dev::ProjectArg>) -> Result<CallToolResult, McpError> {
+        let s = a.project.clone();
+        self.run("driver_tests", s, async { driver_dev::driver_tests(&self.app, a) }).await
+    }
+
+    #[tool(description = "Add a step to a saved test (made if new). Steps (`kind`): send_command {command, params \
+        [{name, value, type}], to_proxy}, wait_event {event, timeout_ms}, wait_variable {variable, value, contains, \
+        timeout_ms}, lua_contains {text, timeout_ms}, delay {ms}. Timeouts default to 5000 ms. Waits count what \
+        happened since the last command. Writes the project's opencomposer-tests.json only.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn add_driver_test_step(&self, Parameters(a): Parameters<driver_dev::AddStepArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} / {}", a.project, a.test);
+        self.run("add_driver_test_step", s, async { driver_dev::add_driver_test_step(&self.app, a) }).await
+    }
+
+    #[tool(description = "Replace a project's whole saved test file (tests: {version: 1, tests: [{name, steps}]}).",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn save_driver_tests(&self, Parameters(a): Parameters<driver_dev::SaveTestsArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.project.clone();
+        self.run("save_driver_tests", s, async { driver_dev::save_driver_tests(&self.app, a) }).await
+    }
+
+    #[tool(description = "Run a project's saved tests (all, or `test`) on a device running its driver (omit device when \
+        there's one) and report pass or fail per step. Commands are sent at once, as send_command sends them; a test \
+        that waits for an event turns the event tap on first (an approval on an Approve controller).",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn run_driver_tests(&self, Parameters(a): Parameters<driver_dev::RunTestsArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} {:?}", a.project, a.test);
+        self.run("run_driver_tests", s, driver_dev::run_driver_tests(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Work on an Open C4 Drivers driver: clone its GitHub repository into folder and, with the \
+        user's gh signed in, fork it (the fork becomes origin, the original upstream); with plain git it only clones. \
+        It becomes a driver project with its own build. Makes a fork under the user's GitHub account, so do it when \
+        they asked to fix that driver.", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn work_on_registry_driver(&self, Parameters(a): Parameters<driver_dev::WorkOnArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} -> {}", a.id, a.folder);
+        self.run("work_on_registry_driver", s, driver_dev::work_on_registry_driver(&self.app, a)).await
+    }
+
+    #[tool(description = "Prepare a pull request for a registry driver project: make a branch and commit the changes, \
+        locally only, and hand back the push and gh pr create --web commands and GitHub's compare page. Nothing is \
+        pushed or posted: the user opens the pull request themselves (Open a pull request in openComposer, which opens \
+        the form in their browser, or the commands).", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn prepare_driver_pull_request(&self, Parameters(a): Parameters<driver_dev::PreparePrArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{}: {}", a.project, a.title);
+        self.run("prepare_driver_pull_request", s, driver_dev::prepare_driver_pull_request(&self.app, a)).await
     }
 }
 

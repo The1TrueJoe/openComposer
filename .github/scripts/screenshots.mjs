@@ -17,6 +17,20 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
+  { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers-new", go: async (p) => {
+    await tab(p, "Drivers");
+    await p.getByRole("button", { name: /^New driver/ }).first().click();
+    const d = p.locator(".dd-new");
+    await d.getByPlaceholder("Where the project folder goes").fill("/Users/you/Drivers");
+    await d.getByPlaceholder("control4-acme-shades").fill("control4-acme-shades");
+    await d.getByPlaceholder("Your GitHub user or organisation").fill("you");
+    await d.getByPlaceholder("Optional").fill("Acme motorised shades over their local API");
+    await d.getByRole("button", { name: /^Next$/ }).click();
+    await d.locator(".snippet").waitFor({ timeout: 10_000 });
+  }, optional: true },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
   { name: "system-files", go: (p) => systemFiles(p), optional: true },

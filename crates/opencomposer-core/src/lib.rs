@@ -13,6 +13,7 @@ pub mod bugreport;
 pub mod cameras;
 pub mod certs;
 pub mod config;
+pub mod driver_dev;
 pub mod driver_updates;
 pub mod files;
 pub mod keypad_leds;

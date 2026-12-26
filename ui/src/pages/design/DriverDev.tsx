@@ -1,12 +1,13 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { ArrowDownToLine, BookOpen, Bug, CircleDot, Eraser, ExternalLink, GitPullRequest, Pause, Play, RefreshCw, Search, Tag, Terminal } from "lucide-react";
+import { ArrowDownToLine, BookOpen, Bug, CircleDot, Eraser, ExternalLink, GitFork, GitPullRequest, Pause, Play, RefreshCw, Search, Tag, Terminal } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type DriverDocs, type ItemDetail, type LuaLine, type PropertyView } from "../../api";
+import { api, devApi, errText, type DriverDocs, type ItemDetail, type LuaLine, type PropertyView } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { CopyButton, Select, Spinner, Switch } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
+import { pickDir } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 
@@ -83,6 +84,7 @@ export function DocsTab({ d }: { d: ItemDetail }) {
           {reg.repo_url && <a className="doc-link" href={reg.repo_url}><GitPullRequest size={13} strokeWidth={1.8} />Code and pull requests</a>}
           {reg.issues_url && <a className="doc-link" href={reg.issues_url}><CircleDot size={13} strokeWidth={1.8} />Report a problem</a>}
           {reg.releases_url && <a className="doc-link" href={reg.releases_url}><Tag size={13} strokeWidth={1.8} />Releases</a>}
+          <WorkOn id={reg.id} />
         </div>
       )}
       {doc?.format === "pdf" && doc.pdf ? (
@@ -103,6 +105,30 @@ export function DocsTab({ d }: { d: ItemDetail }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Fork and clone an Open C4 Drivers driver to fix it: it becomes one of the Drivers page's
+ *  projects. With gh the fork is made under the user's account; with git alone it's a clone. */
+function WorkOn({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Tip text="Fork it on GitHub and clone it to this computer, to change, test and send back">
+      <button className="act small" disabled={busy} onClick={async () => {
+        const folder = await pickDir("Where should the copy go?");
+        if (!folder) return;
+        setBusy(true);
+        try {
+          const r = await devApi.workOn(id, folder);
+          if (r.status === "ready") toast.success("Added to your driver projects", { description: r.note });
+          else toast.error(r.message ?? "Couldn't clone it", { description: r.ran?.find((x) => !x.ok)?.output });
+        } catch (e) {
+          toast.error(errText(e));
+        } finally {
+          setBusy(false);
+        }
+      }}>{busy ? <Spinner /> : <GitFork size={13} strokeWidth={1.8} />}Work on this driver</button>
+    </Tip>
   );
 }
 
