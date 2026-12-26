@@ -47,6 +47,15 @@ What changed in each openComposer release. Every release gets a section here bef
 - Settings > Automation server exports the certificate and key for the server.
 - Assistants can check which of a controller's services answer over a VPN, tunnel or port forward to its site (Director, the web API and the system manager) before connecting, and get told what won't work if a port isn't forwarded.
 
+### Remotes
+- Control a room from a virtual SR-250, SR-260, Halo or Neeo Remote: Remote on a room (in its inspector or right-click menu) opens one, drawn key for key, and it starts on the remote the room has. Each press goes straight to the room and is logged with the controller's reply.
+- Watch, Listen, Room Off, volume and mute work the room; the d-pad, playback, channel, numbers and menu keys go through the room to whatever it's playing, and keys that source doesn't list are dimmed. The colour keys and Custom 1 to 3 fire the room's events for its programming.
+- The SR remotes' screens list the room's menus and Watch and Listen sources as the remote does (or pick the last source, as the remote is set). The Halo and Neeo screens show the room's navigator with its favorites, Custom Buttons screens and a Neeo's own buttons. The Halo's screen is modelled on the Neeo's.
+- Keyboard: arrows, Enter, Backspace for Back, + and - for volume, M for mute, digits.
+- Change the settings of a room's own remotes from the same window, each through an approval: an SR remote's Watch and Listen behaviour, home room, volume bar, wake on motion, backlight and timeouts, and a Neeo's or Halo's driver settings.
+- Pressing a Custom Buttons button sends PRESS_BUTTON and RELEASE_BUTTON to the agent; that hasn't been checked on a controller yet.
+- Assistants get room_remote, to press a remote button for a room by its name.
+
 ### Navigators
 - Apply a room's menus to other rooms: pick the menus and the rooms (or whole floors), and every device both rooms list is shown or hidden there as it is in this room, in one approval.
 - Refresh navigators from a room's Navigator tab, so touch screens, remotes, on-screen menus and apps pick up changes at once.

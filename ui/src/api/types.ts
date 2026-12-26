@@ -1819,6 +1819,22 @@ export interface CustomButtons {
   limits: { menus: number; buttons: number; name?: number };
 }
 
+/** A Control4 handheld remote openComposer draws (crates/c4/src/remote.rs `Model`). */
+export type RemoteModel = "sr250" | "sr260" | "neeo" | "halo";
+/** One of a room's own remotes and what an SR remote keeps in its state. */
+export interface BoundRemote {
+  id: number; name: string; driver: string | null; model: RemoteModel;
+  /** `ShowDeviceList` lists the sources when Watch or Listen is pressed; otherwise the last one is picked. */
+  settings: { button_behavior: string | null; discrete_volume_bar: boolean | null };
+}
+/** A Custom Buttons screen (the agent's GET_ALL_SCREENS); room 0 shows in every room. */
+export interface ButtonScreen { id: number; room: number; name: string; buttons: { id: number; name: string }[] }
+export interface RoomRemoteInfo {
+  room: number;
+  remotes: BoundRemote[];
+  custom_buttons: { agent: { id: number; name: string } | null; screens: ButtonScreen[] };
+}
+
 /** What `copy_room_navigator` answers: an outcome, plus rooms with no stored menus to copy onto. */
 export type CopyOutcome = Outcome & { skipped?: { id: number; name: string }[] };
 

@@ -14,6 +14,7 @@ import { CameraPanel, isCamera } from "./CameraPanel";
 import { ChannelsTab } from "./Channels";
 import { Connections } from "./Connections";
 import { RoomNavigatorTab } from "./RoomNavigator";
+import { RemoteIcon } from "./RemoteControl";
 import { AgentPanel, type NativeAgentView } from "./agents/AgentPanel";
 import { DocsTab, LuaTab } from "./DriverDev";
 
@@ -25,6 +26,8 @@ export interface ItemActions {
   addDevice: (room: number) => void;
   /** Open the device control panel. */
   control: (id: number) => void;
+  /** Open a room's virtual remote. */
+  remote: (room: number) => void;
 }
 
 const TABS: { id: InspectorTab; label: string }[] = [
@@ -127,6 +130,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
   const headerMenu = (): MenuItem[] => {
     const items: MenuItem[] = [];
     if (controllable) items.push({ label: d.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => actions.control(d.id) });
+    if (d.kind === "room") items.push({ label: "Remote…", icon: <RemoteIcon size={14} strokeWidth={1.8} />, onSelect: () => actions.remote(d.id) });
     if (d.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(d.id) });
     if (d.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(d.id) });
     if (d.kind !== "project") {
@@ -161,6 +165,11 @@ export function Inspector({ id, shell, onSelect, actions }: {
           {controllable && (
             <Tip text={w ? (d.kind === "room" ? "What to watch and listen to, volume and room off (or double-click the room in the tree)" : "Live state and commands (or double-click it in the tree)") : `${why}: you can watch its state, not send commands`}>
               <span><button className="act small" onClick={() => actions.control(d.id)}><Gamepad2 size={14} strokeWidth={1.8} />Control</button></span>
+            </Tip>
+          )}
+          {d.kind === "room" && (
+            <Tip text={w ? "Control the room from an SR-250, SR-260, Neeo Remote or Halo" : `${why}: you can look at the remote, not press it`}>
+              <span><button className="act small" onClick={() => actions.remote(d.id)}><RemoteIcon size={14} strokeWidth={1.8} />Remote</button></span>
             </Tip>
           )}
           {items.length > 0 && (
