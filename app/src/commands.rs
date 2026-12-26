@@ -18,7 +18,7 @@ use opencomposer_core::state::{Activity, App, AppError};
 type S<'a> = State<'a, Arc<App>>;
 type R<T> = Result<T, String>;
 
-pub use opencomposer_core::approvals::UI_SOURCE;
+use opencomposer_core::approvals::UI_SOURCE;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
