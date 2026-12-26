@@ -66,7 +66,7 @@ impl ArtRef {
         })
     }
 
-    /// A media record's `img`: an address, a driver file or a path on the controller.
+    /// A media record's `img`: an address, a driver file or an absolute path on the controller.
     pub fn from_media_image(s: &str) -> Option<Self> {
         let s = s.trim();
         if s.is_empty() {
@@ -80,12 +80,10 @@ impl ArtRef {
         if let Some(d) = Self::from_driver_url(s) {
             return Some(d);
         }
-        let p = if s.starts_with('/') {
-            s.to_string()
-        } else {
-            format!("/{s}")
-        };
-        safe_path(&p[1..]).then_some(Self::Controller(p))
+        // A controller keeps a store key here (`7e/7e2d…`, no extension) whose web path isn't
+        // known, so only an absolute path is taken as one.
+        let p = s.strip_prefix('/')?;
+        safe_path(p).then(|| Self::Controller(s.to_string()))
     }
 }
 
@@ -325,6 +323,11 @@ mod tests {
         );
         assert_eq!(ArtRef::from_media_image("  "), None);
         assert_eq!(ArtRef::from_media_image("../../etc/passwd"), None);
+        assert_eq!(
+            ArtRef::from_media_image("7e/7e2d2931-f0b3-4bf2-b71c-ded7fbd2d4bc"),
+            None,
+            "a store key"
+        );
     }
 
     #[test]
