@@ -43,14 +43,25 @@ const SHOTS = [
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
   { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
+  { name: "settings-takeover", go: async (p) => { await tab(p, "Settings"); const c = p.locator("#takeover"); await c.getByRole("button", { name: /^Fix$/ }).waitFor({ timeout: 20_000 }); await c.evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
   // The design shot again with another accent, then back to the built-in blue.
   { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
+  // A multi-zone amplifier's control panel: routes, output levels and input gains.
+  { name: "control-amp", go: (p) => control(p, "Whole House Audio", ".amp-grid .rc-cell.on") },
   { name: "remote", go: (p) => remote(p, "SR-260", true) },
   // The other remotes, light only: the SR-250's text screen and the Halo's and Neeo's navigator.
   { name: "remote-sr250", go: (p) => remote(p, "SR-250", true), only: "light" },
   { name: "remote-halo", go: (p) => remote(p, "Halo"), only: "light" },
   { name: "remote-neeo", go: (p) => remote(p, "Neeo Remote"), only: "light" },
 ];
+
+/** A device's control panel, opened from Design once its live state is in. */
+async function control(p, device, ready) {
+  await tab(p, "Design");
+  await p.getByRole("treeitem", { name: new RegExp(device) }).first().click();
+  await p.locator(".insp-acts button", { hasText: /^Control$/ }).first().click();
+  await p.locator(ready).first().waitFor({ timeout: 20_000 });
+}
 
 /** A remote for the living room; on an SR remote, Watch pressed so its screen lists the sources. */
 async function remote(p, model, watch = false) {

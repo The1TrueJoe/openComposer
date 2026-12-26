@@ -17,10 +17,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use c4_dialect::{Dialect, TakeoverEra, Version};
-use c4_takeover::{bootstrap::Bootstrap, ca::Ca, ssh, swap};
+use c4_ops::Op;
+use c4_takeover::{bootstrap::Bootstrap, ca::Ca, certchain, ssh, swap};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
-use crate::state::{App, AppError, AppResult};
+use crate::approvals;
+use crate::state::{App, AppError, AppResult, Session};
 
 /// The common name openComposer issues its own client certificate under. Must start with
 /// `Composer_` for a controller to accept it as a Composer client.
@@ -343,6 +347,8 @@ pub struct Report {
     pub mqtt_patched: bool,
     /// Whether openComposer's durable SSH key was installed, so later logins need no password.
     pub key_installed: bool,
+    /// A chain changed and the controller wasn't restarted: the change applies when it next is.
+    pub restart_needed: bool,
 }
 
 fn stamp() -> String {
@@ -391,6 +397,38 @@ impl<'a> Prog<'a> {
 /// `patched/already/missing` as a short line for the `trust` stage detail.
 fn trust_summary(a: &swap::Applied) -> String {
     format!("{} patched, {} already trusted, {} not present", a.patched.len(), a.already.len(), a.missing.len())
+}
+
+/// Keep the original of each patched chain in openComposer's own backups too, so a revert never
+/// depends on the controller.
+fn keep_local(app: &App, stamp: &str, patched: &[(String, String)]) {
+    if patched.is_empty() {
+        return;
+    }
+    let dir = local_backups(app);
+    let _ = std::fs::create_dir_all(&dir);
+    for (path, original) in patched {
+        let _ = std::fs::write(dir.join(format!("{}.{stamp}.backup", local_name(path))), original);
+    }
+}
+
+fn local_name(path: &str) -> String {
+    path.trim_start_matches('/').replace('/', "_")
+}
+
+/// The local copies [`keep_local`] made of these chains, `(path, contents)`, newest first.
+fn local_originals(app: &App, paths: &[&str]) -> Vec<(String, String)> {
+    let Ok(entries) = std::fs::read_dir(local_backups(app)) else { return vec![] };
+    let mut found: Vec<(std::time::SystemTime, String, String)> = Vec::new();
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(path) = paths.iter().find(|p| name.starts_with(&format!("{}.", local_name(p))) && name.ends_with(".backup")) else { continue };
+        let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
+        let at = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        found.push((at, path.to_string(), text));
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, p, t)| (p, t)).collect()
 }
 
 /// Try the root SSH login ladder once, off the async runtime: openComposer's stored key
@@ -564,14 +602,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
     };
 
     // Keep the original chains locally too, so a revert never depends on the controller.
-    if !applied.patched.is_empty() {
-        let dir = local_backups(app);
-        let _ = std::fs::create_dir_all(&dir);
-        for (path, original) in &applied.patched {
-            let safe = path.trim_start_matches('/').replace('/', "_");
-            let _ = std::fs::write(dir.join(format!("{safe}.{stamp}.backup")), original);
-        }
-    }
+    keep_local(app, &stamp, &applied.patched);
 
     // 4. The MQTT bus (OS 4.2+, opt-in): append our signing cert to api.pem and restart the
     // broker plugin so it accepts tokens we sign. No reboot — the plugin respawns itself.
@@ -637,7 +668,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
             }
         }
     } else {
-        prog.skip("reboot", Some(if applied.reboot_needed() { "reboot it yourself to apply" } else { "nothing changed" }));
+        prog.skip("reboot", Some(if applied.reboot_needed() { "restart needed: the change takes effect when the controller next restarts" } else { "nothing changed" }));
     }
 
     // 6. Issue our client cert under the CA and import it as the identity to connect with.
@@ -662,6 +693,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
     prog.ok("identity", Some("client certificate ready"));
     tracing::info!(target: "takeover", host = %p.host, "takeover complete");
 
+    let restart_needed = applied.reboot_needed() && !rebooted;
     Ok(Report {
         era: format!("{era:?}"),
         patched: applied.patched.into_iter().map(|(p, _)| p).collect(),
@@ -672,6 +704,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         ca_label,
         mqtt_patched,
         key_installed,
+        restart_needed,
     })
 }
 
@@ -687,8 +720,9 @@ pub struct RevertParams {
     pub reboot: bool,
 }
 
-/// Undo a takeover: take our CA back out of every trust chain, strip our MQTT signing cert
-/// from `api.pem`, turn password SSH back off (OS 4.2+), and reboot if a chain changed. The
+/// Undo a takeover: take our CA back out of every trust chain (putting back the original file
+/// from a backup when one matches), strip our MQTT signing cert from `api.pem`, turn password SSH
+/// back off (OS 4.2+), and reboot if a chain changed (or say a restart is needed). The
 /// imported client identity is left in place for the owner to remove in Settings.
 pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
     let prog = Prog::new(app, &p.host);
@@ -733,6 +767,7 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
 
     prog.run("trust");
     let stamp = stamp();
+    let local = local_originals(app, &chains);
     let applied = {
         let session = session.clone();
         let ca_cert = ca_cert.clone();
@@ -740,9 +775,16 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
         let stamp = stamp.clone();
         let signing = load_or_generate_signing(app).ok();
         tokio::task::spawn_blocking(move || -> Result<_, String> {
-            // Take the CA back out of the trust chains.
+            // Take the CA back out of the trust chains, from the backups where one matches.
             let read = swap::read_chains(&session, &chains);
-            let plan = swap::plan_revert(&read, &ca_cert, &stamp);
+            let mut originals: Vec<(String, String)> = Vec::new();
+            for (path, contents) in &read {
+                if contents.is_some() {
+                    originals.extend(swap::read_backups(&session, path).into_iter().map(|c| (path.clone(), c)));
+                }
+            }
+            originals.extend(local);
+            let plan = swap::plan_revert(&read, &originals, &ca_cert, &stamp);
             let applied = swap::apply(&session, &plan).map_err(|e| e.to_string())?;
             // Strip our MQTT signing cert from api.pem and restart the plugin.
             if let Some(signing) = signing {
@@ -803,10 +845,11 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
             }
         }
     } else {
-        prog.skip("reboot", Some(if applied.reboot_needed() { "reboot it yourself to apply" } else { "nothing changed" }));
+        prog.skip("reboot", Some(if applied.reboot_needed() { "restart needed: the change takes effect when the controller next restarts" } else { "nothing changed" }));
     }
     tracing::info!(target: "takeover", host = %p.host, "revert complete");
 
+    let restart_needed = applied.reboot_needed() && !rebooted;
     Ok(Report {
         era: format!("{era:?}"),
         patched: applied.patched.into_iter().map(|(p, _)| p).collect(),
@@ -817,5 +860,172 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
         ca_label,
         mqtt_patched: false,
         key_installed: false,
+        restart_needed,
     })
+}
+
+// ---- Takeover health: what an earlier takeover left out, and the fix -------------------------
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct HealthArgs {
+    /// Director id, name or host. Omit for the active Director.
+    #[serde(default)]
+    pub director: Option<String>,
+}
+
+/// One thing the takeover sets up, checked on a controller.
+#[derive(Clone, Debug, Serialize)]
+pub struct Check {
+    pub id: String,
+    /// `ok`, `problem`, `restart` (done, applies at the next controller restart), `n/a` or `unknown`.
+    pub state: String,
+    pub title: String,
+    pub detail: String,
+    /// The action that puts it right (`trust_broker`, or `restart_controller`: the controller
+    /// restart op), when there is one.
+    pub fix: Option<String>,
+}
+
+fn check(state: &str, title: &str, detail: impl Into<String>, fix: Option<&str>) -> Check {
+    Check { id: "broker_trust".into(), state: state.into(), title: title.into(), detail: detail.into(), fix: fix.map(str::to_string) }
+}
+
+fn ssh_host_of(app: &App, director: &str) -> AppResult<String> {
+    let saved = app.resolve_director(Some(director))?;
+    Ok(control4_soap::soap::split_addr(&saved.host, 0).0)
+}
+
+/// Check what the takeover set up on a controller: for now, whether its MQTT broker trusts
+/// openComposer's CA (a controller taken over before openComposer patched the broker's chain
+/// doesn't). Reads over SSH only.
+pub async fn health(app: &Arc<App>, a: HealthArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let saved = app.resolve_director(Some(&s.id))?;
+    let host = ssh_host_of(app, &s.id)?;
+    let era = s.director.dialect.takeover_era();
+    let broker = broker_check(app, &host, era).await;
+    Ok(json!({ "director": saved.name, "host": host, "checks": [broker] }))
+}
+
+async fn broker_check(app: &App, host: &str, era: TakeoverEra) -> Check {
+    let title_ok = "MQTT trusts openComposer";
+    let Some(ca) = stored_ca(app).ok().flatten() else {
+        return check("n/a", title_ok, "openComposer has no certificate authority yet: it makes one when it takes over a controller.", None);
+    };
+    let ssh = match read_login(app, host, era).await {
+        Ok(s) => s,
+        Err(e) => return check("unknown", "Couldn't check MQTT trust", format!("Couldn't log in over SSH to look: {e}."), None),
+    };
+    let path = c4_takeover::paths::MOSQUITTO_CA_CHAIN;
+    // (chain, whether the running broker started before it changed)
+    let read = tokio::task::spawn_blocking(move || {
+        ssh.exists(path).then(|| {
+            let pending = ssh.run(&c4_takeover::mqtt::chain_pending_cmd(), false).is_ok_and(|o| o.contains(c4_takeover::mqtt::CHAIN_PENDING));
+            ssh.read_file(path).map(|c| (c, pending))
+        })
+    })
+    .await
+    .ok()
+    .flatten();
+    match read {
+        None => check("n/a", title_ok, format!("This controller has no MQTT broker chain at {path}, so there's nothing to add."), None),
+        Some(None) => check("unknown", "Couldn't check MQTT trust", format!("Couldn't read {path} on the controller."), None),
+        Some(Some((chain, true))) if certchain::contains(&chain, &ca.cert_pem) => check(
+            "restart",
+            "Restart needed for MQTT to trust openComposer",
+            "openComposer's certificate authority is in the broker's chain, but the broker reads its chain only when it starts, and it started before the change. Restarting the controller applies it; everything on the controller stops for a few minutes.",
+            Some("restart_controller"),
+        ),
+        Some(Some((chain, false))) if certchain::contains(&chain, &ca.cert_pem) => check(
+            "ok",
+            title_ok,
+            "openComposer's certificate authority is in the broker's chain, so the MQTT viewer can connect with openComposer's certificate.",
+            None,
+        ),
+        Some(Some(_)) => check(
+            "problem",
+            "MQTT doesn't trust openComposer yet",
+            "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up); it takes effect when the controller next restarts.",
+            Some("trust_broker"),
+        ),
+    }
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct TrustBrokerArgs {
+    /// Director id, name or host. Omit for the active Director.
+    #[serde(default)]
+    pub director: Option<String>,
+    /// Why, shown on the approval card.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Propose adding openComposer's CA to the controller's MQTT broker chain (one approval, with an
+/// undo that takes it back out).
+pub async fn trust_broker(app: &Arc<App>, a: TrustBrokerArgs, source: &str) -> AppResult<Value> {
+    app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
+    let r = approvals::propose(app, a.director.as_deref(), vec![Op::BrokerTrust { trust: true }], a.reason, source).await?;
+    Ok(crate::actions::outcome(&r))
+}
+
+/// Add openComposer's CA to the controller's MQTT broker chain (`trust`), or take it back out,
+/// putting the original file back from a backup when one matches, and read the chain again to
+/// check. The broker isn't restarted: that dropped Control4's own bus clients, so the change
+/// waits for a controller restart (`Op::ControllerAction` reboot). Runs from an approved
+/// `Op::BrokerTrust`.
+pub async fn broker_trust(app: &Arc<App>, session: &Session, trust: bool) -> AppResult<Vec<String>> {
+    let host = ssh_host_of(app, &session.id)?;
+    let era = session.director.dialect.takeover_era();
+    let ca = stored_ca(app)
+        .map_err(AppError::from)?
+        .ok_or_else(|| AppError::Other("openComposer has no certificate authority yet: take over the controller first".into()))?;
+    let ssh = read_login(app, &host, era).await.map_err(AppError::Other)?;
+    let path = c4_takeover::paths::MOSQUITTO_CA_CHAIN;
+    let local = local_originals(app, &[path]);
+    let stamp = stamp();
+    let ca_cert = ca.cert_pem.clone();
+    let stamp2 = stamp.clone();
+    let (applied, now_trusted) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let read = swap::read_chains(&ssh, &[path]);
+        if read.iter().all(|(_, c)| c.is_none()) {
+            return Err(format!("this controller has no MQTT broker chain at {path}"));
+        }
+        let plan = if trust {
+            swap::plan(&read, &ca_cert, &stamp2)
+        } else {
+            let mut originals: Vec<(String, String)> = swap::read_backups(&ssh, path).into_iter().map(|c| (path.to_string(), c)).collect();
+            originals.extend(local);
+            swap::plan_revert(&read, &originals, &ca_cert, &stamp2)
+        };
+        let applied = swap::apply(&ssh, &plan).map_err(|e| e.to_string())?;
+        let now_trusted = ssh.read_file(path).is_some_and(|c| certchain::contains(&c, &ca_cert));
+        Ok((applied, now_trusted))
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))?
+    .map_err(AppError::Other)?;
+    keep_local(app, &stamp, &applied.patched);
+
+    if now_trusted != trust {
+        return Err(AppError::Other(format!(
+            "wrote {path}, but reading it back it {} openComposer's certificate authority; its backup is beside it",
+            if trust { "doesn't hold" } else { "still holds" }
+        )));
+    }
+    let mut notes = Vec::new();
+    if !applied.patched.is_empty() {
+        let backup = swap::backup_path(path, &stamp);
+        notes.push(if trust {
+            format!("added openComposer's certificate authority to {path} (the original is kept as {backup})")
+        } else {
+            format!("took openComposer's certificate authority out of {path} (the file it replaced is kept as {backup})")
+        });
+    } else {
+        notes.push(format!("{path} already {} openComposer's certificate authority; nothing changed", if trust { "holds" } else { "leaves out" }));
+    }
+    if !applied.patched.is_empty() {
+        notes.push("it takes effect when the controller next restarts (Restart controller now in Settings › Takeover); the broker reads its chain only when it starts".into());
+    }
+    Ok(notes)
 }

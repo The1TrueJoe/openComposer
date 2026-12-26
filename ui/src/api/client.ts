@@ -6,7 +6,7 @@ import type {
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
   FileEdit, FileListing, FileText, TerminalOpened,
   Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
-  LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
+  LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 import type { Appearance } from "./types";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
@@ -335,4 +335,8 @@ export const api = {
   takeOver: (params: TakeoverParams) => call<TakeoverReport>("take_over_controller", { params, confirm: true }),
   /** Undo a takeover on a controller. `confirm` is sent true: the UI must confirm first. */
   revert: (params: RevertParams) => call<TakeoverReport>("revert_takeover", { params, confirm: true }),
+  /** What the takeover set up on the active controller, checked over SSH (reads only). */
+  takeoverHealth: () => action<TakeoverHealth>("takeover_health", {}),
+  /** Propose adding openComposer's CA to the active controller's MQTT broker chain (one approval). */
+  trustBroker: () => action<Outcome & { notes?: string[] }>("trust_broker", {}),
 };

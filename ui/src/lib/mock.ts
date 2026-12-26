@@ -8,7 +8,7 @@
 import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
+  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
@@ -96,6 +96,9 @@ let library: LibraryDriver[] = fresh ? [] : seedLibrary();
 const authPending: AuthRequest[] = [];
 /** The takeover CA, once generated or adopted (mock only). */
 let takeoverCa: { label: string; cn: string } | null = null;
+// The fixture controller was taken over before openComposer patched the broker's chain.
+let brokerTrusted = false;
+let brokerPending = false;
 let grants: McpGrant[] = fresh ? [] : [
   { id: "g-1", client_name: "Claude Code", created: new Date(Date.now() - 6 * 86_400_000).toISOString(), last_used: new Date(Date.now() - 20 * 60_000).toISOString() },
 ];
@@ -582,6 +585,9 @@ function describe(op: Op): string {
     case "remove_variable": return `Remove variable #${op.id}`;
     case "controller_file": return describeFile(op.change);
     case "controller_shell": return `Run on the controller as root${op.cwd ? `, in ${op.cwd}` : ""}: ${op.command}`;
+    case "broker_trust": return op.trust
+      ? "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up). It takes effect when the controller next restarts"
+      : "Put back the controller's MQTT broker chain without openComposer's certificate authority. It takes effect when the controller next restarts";
     default: return describeAgentOp(op, agentCtx);
   }
 }
@@ -1285,6 +1291,41 @@ const CAPS = new Map<number, Record<string, string>>();
     project.bindings.push({ provider_device: 64, provider_binding: 2000, consumer_device: 63, consumer_binding: 3000, consumer_name: "HDMI IN 1 (Cable)", classes: ["HDMI"] });
     vars(62, { POWER_STATE: "On", OUTPUT_1_SOURCE: "4", OUTPUT_2_SOURCE: "1", OUTPUT_3_SOURCE: "1", OUTPUT_4_SOURCE: "3" });
 
+    // A six-input, four-zone amplifier on Control4's amplifier proxy, shaped after Control4's own
+    // amp: the proxy declares no commands, so its capabilities say what it takes, and it reports
+    // AUDIO_OUTPUT_nn_INPUT (an input's binding id, 4294967295 for none) and OUTPUT_nn_* levels
+    // 0-100. The driver declares an input gain of its own.
+    add(74, "Whole House Audio", "device", 11, "example_amp_6x4.c4z", { manufacturer: "Example", model: "6x4 amplifier", driver_name: "Six-Input Amplifier",
+      control_method: "IP", proxies: ["amplifier"],
+      commands: [cmd("SET_INPUT_GAIN", prm("INPUT", "INTEGER"), prm("LEVEL", "RANGED_INTEGER", { minimum: "-12", maximum: "12" }))] });
+    add(75, "Whole House Audio", "proxy", 74, "amplifier.c4i", { model: "Amplifier", driver_name: "Amplifier", connections: [
+      { id: 5001, name: "AVSwitch", consumer: true, classes: ["AVSWITCH"] },
+      ...Array.from({ length: 6 }, (_, i) => ({ id: 3000 + i, name: `Audio Input ${i + 1}`, consumer: true, classes: ["STEREO"] })),
+      ...Array.from({ length: 4 }, (_, i) => ({ id: 4000 + i, name: `Audio Output ${i + 1}`, consumer: false, classes: ["SPEAKER"] })),
+      ...Array.from({ length: 4 }, (_, i) => ({ id: 7000 + i, name: `Room Selection ${i + 1}`, consumer: false, classes: ["AUDIO_SELECTION", "AUDIO_VOLUME"] })),
+    ] });
+    const amp = { can_switch: "True", has_discrete_input_select: "True", has_discrete_volume_control: "True", has_up_down_volume_control: "True",
+      has_discrete_bass_control: "True", has_up_down_bass_control: "True", has_discrete_treble_control: "True", has_up_down_treble_control: "True",
+      has_discrete_balance_control: "True", has_discrete_mute_control: "True", has_toggle_mute_control: "True", has_discrete_loudness_control: "True",
+      has_toggle_loudness_control: "False", audio_consumer_count: "6", audio_provider_count: "4", video_consumer_count: "0", video_provider_count: "0" };
+    CAPS.set(74, amp);
+    CAPS.set(75, amp);
+    project.bindings.push(
+      { provider_device: 24, provider_binding: 4100, consumer_device: 75, consumer_binding: 3000, consumer_name: "Audio Input 1", classes: ["STEREO"] },
+      { provider_device: 64, provider_binding: 4100, consumer_device: 75, consumer_binding: 3001, consumer_name: "Audio Input 2", classes: ["STEREO"] },
+      { provider_device: 42, provider_binding: 4002, consumer_device: 75, consumer_binding: 3002, consumer_name: "Audio Input 3", classes: ["STEREO"] },
+      ...[11, 13, 12].map((room, i) => ({ provider_device: 75, provider_binding: 7000 + i, consumer_device: room, consumer_binding: 2, consumer_name: "Audio End-Point 1", classes: ["AUDIO_SELECTION"] })),
+    );
+    const zone = (n: number, input: string, volume: number, bass: number, treble: number, balance: number, mute: boolean, loudness: boolean) => {
+      const z = String(n).padStart(2, "0");
+      return { [`AUDIO_OUTPUT_${z}_INPUT`]: input, [`OUTPUT_${z}_VOLUME_LEVEL`]: String(volume), [`OUTPUT_${z}_BASS_LEVEL`]: String(bass),
+        [`OUTPUT_${z}_TREBLE_LEVEL`]: String(treble), [`OUTPUT_${z}_BALANCE_LEVEL`]: String(balance), [`OUTPUT_${z}_MUTE`]: mute ? "1" : "0",
+        [`OUTPUT_${z}_LOUDNESS`]: loudness ? "1" : "0" };
+    };
+    vars(74, { ...zone(1, "3000", 38, 56, 50, 50, false, true), ...zone(2, "3003", 22, 50, 46, 50, false, false), ...zone(3, "4294967295", 30, 50, 50, 50, true, false),
+      ...zone(4, "3000", 45, 44, 55, 40, false, false), INPUT_1_GAIN: "0", INPUT_2_GAIN: "3", INPUT_3_GAIN: "-2", INPUT_4_GAIN: "0", INPUT_5_GAIN: "0", INPUT_6_GAIN: "-4",
+      FIRMWARE_VERSION: "1.4.2", AMP_TEMPERATURE_C: "38", SIGNAL_SENSE: "Inputs 1, 4" });
+
     // The living-room TV's proxy as a real tv.c4i is: its commands by template only (no names),
     // what the TV does in its capabilities, and Navigator's remote in TRANSPORTS_* variables
     // (a Samsung's, read from a real controller). Bass, treble and info are declared, not had.
@@ -1342,8 +1383,34 @@ const CAPS = new Map<number, Record<string, string>>();
   }
 }
 
+/** The amplifier's commands, as Control4's amp answers them (levels 0-100, none = 4294967295). */
+function ampCommand(d: number, cmd: string, p: (n: string) => string): boolean {
+  if (getVar(d, "AUDIO_OUTPUT_01_INPUT") == null) return false;
+  if (cmd === "SET_INPUT_GAIN") {
+    setVar(d, `INPUT_${(Number(p("INPUT")) % 1000) + 1}_GAIN`, String(Math.max(-12, Math.min(12, Math.round(Number(p("LEVEL")))))));
+    return true;
+  }
+  const z = String((Number(p("OUTPUT")) % 1000) + 1).padStart(2, "0");
+  const clamp = (n: number) => String(Math.max(0, Math.min(100, Math.round(n))));
+  const level = (k: string) => `OUTPUT_${z}_${k}`;
+  const flag = (k: string, on: boolean | null) => setVar(d, level(k), (on ?? getVar(d, level(k)) !== "1") ? "1" : "0");
+  const LEVELS: Record<string, string> = { SET_VOLUME_LEVEL: "VOLUME_LEVEL", SET_BASS_LEVEL: "BASS_LEVEL", SET_TREBLE_LEVEL: "TREBLE_LEVEL", SET_BALANCE: "BALANCE_LEVEL" };
+  const STEPS: Record<string, [string, number]> = { PULSE_VOL_UP: ["VOLUME_LEVEL", 2], PULSE_VOL_DOWN: ["VOLUME_LEVEL", -2], PULSE_BASS_UP: ["BASS_LEVEL", 4],
+    PULSE_BASS_DOWN: ["BASS_LEVEL", -4], PULSE_TREBLE_UP: ["TREBLE_LEVEL", 4], PULSE_TREBLE_DOWN: ["TREBLE_LEVEL", -4] };
+  if (cmd === "SET_INPUT") setVar(d, `AUDIO_OUTPUT_${z}_INPUT`, p("INPUT"));
+  else if (cmd === "DISCONNECT_OUTPUT") setVar(d, `AUDIO_OUTPUT_${z}_INPUT`, "4294967295");
+  else if (LEVELS[cmd]) setVar(d, level(LEVELS[cmd]), clamp(Number(p("LEVEL"))));
+  else if (STEPS[cmd]) setVar(d, level(STEPS[cmd][0]), clamp(Number(getVar(d, level(STEPS[cmd][0])) ?? 0) + STEPS[cmd][1]));
+  else if (/^(MUTE|LOUDNESS)_(ON|OFF|TOGGLE)$/.test(cmd)) {
+    const [k, how] = cmd.split("_");
+    flag(k, how === "TOGGLE" ? null : how === "ON");
+  } else return false;
+  return true;
+}
+
 /** The showcase devices' commands; false when the command is someone else's. */
 function showcaseCommand(d: number, cmd: string, p: (n: string) => string): boolean {
+  if (ampCommand(d, cmd, p)) return true;
   if (cmd === "SET_INPUT" && p("OUTPUT")) {
     setVar(d, `OUTPUT_${(Number(p("OUTPUT")) % 1000) + 1}_SOURCE`, String((Number(p("INPUT")) % 1000) + 1));
     return true;
@@ -1890,8 +1957,11 @@ function ensureSession(): string {
 async function act(name: string, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
   switch (name) {
-    case "controller_system":
     case "controller_action":
+      // A restart applies a broker chain change that's waiting for one.
+      if ((a.change as { action?: string } | undefined)?.action === "reboot") brokerPending = false;
+      return systemAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
+    case "controller_system":
     case "controller_net_test":
     case "log_level":
       return systemAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
@@ -2130,6 +2200,24 @@ async function act(name: string, a: Args): Promise<unknown> {
     }
     case "reset_zigbee_counters":
       return propose([{ op: "reset_zigbee_counters", server: Number(a.server ?? 5) }], null, "You (openComposer)");
+    case "takeover_health": {
+      await sleep(500);
+      const d = config.directors.find((x) => x.id === config.active_director);
+      const check: TakeoverCheck = !brokerTrusted
+        ? { id: "broker_trust", state: "problem", title: "MQTT doesn't trust openComposer yet", fix: "trust_broker",
+            detail: "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up); it takes effect when the controller next restarts." }
+        : brokerPending
+        ? { id: "broker_trust", state: "restart", title: "Restart needed for MQTT to trust openComposer", fix: "restart_controller",
+            detail: "openComposer's certificate authority is in the broker's chain, but the broker reads its chain only when it starts, and it started before the change. Restarting the controller applies it; everything on the controller stops for a few minutes." }
+        : { id: "broker_trust", state: "ok", title: "MQTT trusts openComposer", fix: null,
+            detail: "openComposer's certificate authority is in the broker's chain, so the MQTT viewer can connect with openComposer's certificate." };
+      return { director: d?.name ?? "", host: d?.host ?? "", checks: [check] } satisfies TakeoverHealth;
+    }
+    case "trust_broker": {
+      const o = await propose([{ op: "broker_trust", trust: true }], null, "You (openComposer)");
+      if (o.status === "applied") { brokerTrusted = true; brokerPending = true; }
+      return { ...o, notes: o.status === "applied" ? ["added openComposer's certificate authority to /etc/mosquitto/certs/ca-chain.pem", "it takes effect when the controller next restarts"] : [] };
+    }
     case "zigbee":
       await sleep(500);
       return ZIGBEE[String(a.query)] ?? "";
@@ -2892,7 +2980,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       await sleep(200);
       step("trust", "running");
       await sleep(800);
-      step("trust", "ok", modern ? "3 patched, 0 already trusted, 0 not present" : "1 patched, 0 already trusted, 0 not present");
+      step("trust", "ok", modern ? "3 patched, 0 already trusted, 0 not present" : "2 patched, 0 already trusted, 0 not present");
       if (modern && p.mqtt) {
         step("mqtt", "running");
         await sleep(400);
@@ -2900,12 +2988,14 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       } else {
         step("mqtt", "skip");
       }
+      brokerTrusted = true;
+      brokerPending = !p.reboot;
       if (p.reboot) {
         step("reboot", "running");
         await sleep(400);
         step("reboot", "ok", "rebooting — back in a few minutes");
       } else {
-        step("reboot", "skip", "nothing changed");
+        step("reboot", "skip", "restart needed: the change takes effect when the controller next restarts");
       }
       step("identity", "running");
       await sleep(300);
@@ -2914,12 +3004,11 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       identity = { loaded: true, unlocked: true, label: `issued by ${takeoverCa.cn}`, fingerprint: "b7:3c:91:de:04:2a:11:22", error: null };
       return {
         era: modern ? "Modern" : "Derived",
-        patched: modern
-          ? ["/opt/control4/etc/ssl/certs/clientca-prod.pem", "/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"]
-          : ["/etc/openvpn/clientca-prod.pem"],
+        patched: ["/opt/control4/etc/ssl/certs/clientca-prod.pem", "/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"].slice(modern ? 0 : 1),
         already_patched: [],
         missing: [],
         rebooted: !!p.reboot,
+        restart_needed: !p.reboot,
         issued_cn: "Composer_openComposer",
         ca_label: takeoverCa.label,
         mqtt_patched: modern && !!p.mqtt,
@@ -2933,11 +3022,10 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       if (modern && (!p.account_email || !p.account_password))
         throw "this controller (OS 4.2+) needs your Control4 account email and password to re-enable SSH for the revert";
       await sleep(1200);
+      brokerTrusted = false;
       return {
         era: modern ? "Modern" : "Derived",
-        patched: modern
-          ? ["/opt/control4/etc/ssl/certs/clientca-prod.pem", "/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"]
-          : ["/etc/openvpn/clientca-prod.pem"],
+        patched: ["/opt/control4/etc/ssl/certs/clientca-prod.pem", "/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"].slice(modern ? 0 : 1),
         already_patched: [],
         missing: [],
         rebooted: !!p.reboot,
