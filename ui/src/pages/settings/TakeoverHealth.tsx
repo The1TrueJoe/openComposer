@@ -1,4 +1,4 @@
-import { CircleCheck, CircleHelp, Minus, RefreshCw, TriangleAlert, Wrench } from "lucide-react";
+import { CircleCheck, CircleHelp, Minus, Power, RefreshCw, TriangleAlert, Wrench } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, errText, type TakeoverCheck, type TakeoverHealth } from "../../api";
 import { Spinner } from "../../components/controls";
@@ -7,12 +7,14 @@ import type { Shell } from "../../lib/shell";
 function CheckIcon({ state }: { state: TakeoverCheck["state"] }) {
   if (state === "ok") return <CircleCheck size={14} strokeWidth={1.8} className="ok" />;
   if (state === "problem") return <TriangleAlert size={14} strokeWidth={1.8} className="err" />;
+  if (state === "restart") return <TriangleAlert size={14} strokeWidth={1.8} style={{ color: "var(--warn)" }} />;
   if (state === "unknown") return <CircleHelp size={14} strokeWidth={1.8} className="dim" />;
   return <Minus size={14} strokeWidth={1.8} className="dim" />;
 }
 
 /** Settings › Takeover: checks what the takeover set up on the active controller and fixes what
- *  an older takeover left out (the MQTT broker's chain). Reads over SSH; a fix is one approval. */
+ *  an older takeover left out (the MQTT broker's chain). Reads over SSH; a fix is one approval,
+ *  and it applies at the next controller restart, which is offered as a second approval. */
 export function TakeoverHealthCard({ shell }: { shell: Shell }) {
   const [health, setHealth] = useState<TakeoverHealth | null>(null);
   const [loading, setLoading] = useState(false);
@@ -37,11 +39,13 @@ export function TakeoverHealthCard({ shell }: { shell: Shell }) {
     if (shell.connected) void check();
   }, [shell.connected, directorId, check]);
 
-  const fix = async () => {
+  const fix = async (kind: string) => {
     setFixing(true);
     try {
-      const o = await shell.settle(api.trustBroker());
-      if (o?.status === "applied") await check();
+      const o = await shell.settle(kind === "restart_controller"
+        ? api.systemAction({ action: "reboot" }, "Apply the MQTT broker's new chain")
+        : api.trustBroker());
+      if (o?.status === "applied" && kind !== "restart_controller") await check();
     } finally {
       setFixing(false);
     }
@@ -78,12 +82,12 @@ export function TakeoverHealthCard({ shell }: { shell: Shell }) {
                   <span className={c.state === "problem" ? "err" : undefined}>{c.title}</span>
                 </span>
                 <span className="dim small">{c.detail}</span>
-                {c.fix === "trust_broker" && (
+                {c.fix && (
                   <span className="row">
-                    <button className="act small" disabled={fixing || !shell.writable} onClick={() => void fix()}
+                    <button className="act small" disabled={fixing || !shell.writable} onClick={() => void fix(c.fix!)}
                             title={shell.writable ? undefined : "This controller is read-only in openComposer: switch it to approve each write in Directors"}>
-                      {fixing ? <Spinner /> : <Wrench size={13} strokeWidth={1.8} />}
-                      {fixing ? "Fixing…" : "Fix"}
+                      {fixing ? <Spinner /> : c.fix === "restart_controller" ? <Power size={13} strokeWidth={1.8} /> : <Wrench size={13} strokeWidth={1.8} />}
+                      {c.fix === "restart_controller" ? "Restart controller now" : fixing ? "Fixing…" : "Fix"}
                     </button>
                   </span>
                 )}

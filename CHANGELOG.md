@@ -43,8 +43,8 @@ What changed in each openComposer release. Every release gets a section here bef
 - A new MQTT tab under Network shows the controller's message broker live: every topic as a tree with its latest message, how many arrived and when, JSON laid out to read. Pause the view, filter topics, subscribe to a narrower filter and copy a topic or a message.
 - Publish a message from the same tab. It goes out only after you approve it, and the approval says plainly that a sent message can't be taken back.
 - Assistants can read the broker with the new `mqtt_snapshot` and `mqtt_subscribe` tools, and publish with `mqtt_publish`, which asks for approval the same way.
-- The takeover now adds openComposer to the controller's MQTT broker too, so the MQTT tab connects on OS 3 controllers. It keeps a copy of the broker's original list of trusted authorities and restarts just the broker, not the controller. Undoing the takeover puts the original back.
-- A new Takeover card in Settings checks a controller taken over before this. If it says "MQTT doesn't trust openComposer yet", click Fix: one approval adds openComposer to the broker, and you can undo it.
+- The takeover now adds openComposer to the controller's MQTT broker too, so the MQTT tab connects on OS 3 controllers once the controller restarts. It keeps a copy of the broker's original list of trusted authorities, and undoing the takeover puts that exact file back.
+- A new Takeover card in Settings checks a controller taken over before this. If it says "MQTT doesn't trust openComposer yet", click Fix: one approval adds openComposer to the broker, and you can undo it. The change takes effect when the controller next restarts, so the card then offers Restart controller now, which asks for its own approval.
 
 ## 0.4.0 — 2026-12-25
 

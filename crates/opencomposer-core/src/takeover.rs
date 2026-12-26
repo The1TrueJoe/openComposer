@@ -347,8 +347,8 @@ pub struct Report {
     pub mqtt_patched: bool,
     /// Whether openComposer's durable SSH key was installed, so later logins need no password.
     pub key_installed: bool,
-    /// Whether the MQTT broker was restarted to read its changed chain (no reboot needed for it).
-    pub broker_restarted: bool,
+    /// A chain changed and the controller wasn't restarted: the change applies when it next is.
+    pub restart_needed: bool,
 }
 
 fn stamp() -> String {
@@ -357,7 +357,7 @@ fn stamp() -> String {
 
 /// Emits a `takeover-progress` event and a log line for each stage, so the wizard shows a live
 /// checklist and the log captures where a run got to. Stages: `connect`, `trust`, `mqtt`,
-/// `broker`, `reboot`, `identity`; status is `running` | `ok` | `skip` | `error`. The account email and
+/// `reboot`, `identity`; status is `running` | `ok` | `skip` | `error`. The account email and
 /// password are never put in a detail string or the log.
 pub struct Prog<'a> {
     app: &'a Arc<App>,
@@ -429,84 +429,6 @@ fn local_originals(app: &App, paths: &[&str]) -> Vec<(String, String)> {
     }
     found.sort_by(|a, b| b.0.cmp(&a.0));
     found.into_iter().map(|(_, p, t)| (p, t)).collect()
-}
-
-/// How a broker restart went.
-enum Restart {
-    /// A new broker process is up; `before`/`after` count its clients either side.
-    Done { before: u32, after: u32 },
-    /// No broker was running: it reads the chain when it starts.
-    NotRunning,
-    /// openComposer knows no way to restart it here (a reboot applies it).
-    NoWay,
-}
-
-impl Restart {
-    fn note(&self) -> String {
-        match self {
-            Restart::Done { before, after } if after < before => format!(
-                "restarted the MQTT broker, but {} of the {before} services connected to it haven't reconnected yet: restart the controller if Zigbee or other services misbehave",
-                before - after
-            ),
-            Restart::Done { .. } => "restarted the MQTT broker so it reads its new chain; the services using it reconnected".into(),
-            Restart::NotRunning => "the MQTT broker wasn't running; it reads the new chain when it starts".into(),
-            Restart::NoWay => "restart the controller to apply the MQTT broker's new chain".into(),
-        }
-    }
-}
-
-/// Restart the MQTT broker so it reads its changed chain. Blocking.
-fn restart_broker(session: &ssh::Ssh) -> Result<Restart, String> {
-    use c4_takeover::mqtt::{BROKER_NO_RESTART, BROKER_NOT_RUNNING, parse_restart};
-    // Captured: sent once even if the login is retried, so a restart never runs twice.
-    let out = session
-        .run_captured(&c4_takeover::mqtt::restart_broker_cmd(), std::time::Duration::from_secs(120), 4096)
-        .map_err(|e| format!("couldn't restart the MQTT broker: {e}"))?;
-    let out = String::from_utf8_lossy(&out.stdout);
-    if let Some((before, after)) = parse_restart(&out) {
-        Ok(Restart::Done { before, after })
-    } else if out.contains(BROKER_NOT_RUNNING) {
-        Ok(Restart::NotRunning)
-    } else if out.contains(BROKER_NO_RESTART) {
-        Ok(Restart::NoWay)
-    } else {
-        Err("the MQTT broker didn't come back within a minute of its restart; restart the controller to bring it back".into())
-    }
-}
-
-/// Report the broker chain's part of a run on the `broker` stage, and restart the broker when it
-/// changed and no reboot follows. Returns whether it restarted. A failed restart is reported on
-/// the stage but doesn't stop the run: the chains are already written.
-async fn broker_stage(prog: &Prog<'_>, session: &ssh::Ssh, applied: &swap::Applied, rebooting: bool) -> bool {
-    let path = c4_takeover::paths::MOSQUITTO_CA_CHAIN;
-    if !applied.broker_changed() {
-        if applied.already.iter().any(|p| p == path) {
-            prog.ok("broker", Some("the MQTT broker's chain needed no change"));
-        } else {
-            prog.skip("broker", Some("no MQTT broker chain on this controller"));
-        }
-        return false;
-    }
-    if rebooting {
-        prog.skip("broker", Some("the reboot restarts the MQTT broker"));
-        return false;
-    }
-    prog.run("broker");
-    let session = session.clone();
-    match tokio::task::spawn_blocking(move || restart_broker(&session)).await.map_err(|e| e.to_string()).and_then(|r| r) {
-        Ok(r @ Restart::NoWay) => {
-            prog.skip("broker", Some(&r.note()));
-            false
-        }
-        Ok(r) => {
-            prog.ok("broker", Some(&r.note()));
-            true
-        }
-        Err(e) => {
-            prog.err("broker", &e);
-            false
-        }
-    }
 }
 
 /// Try the root SSH login ladder once, off the async runtime: openComposer's stored key
@@ -726,9 +648,6 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         prog.skip("mqtt", None);
     }
 
-    // 4b. The broker reads its chain only at start: restart it unless a reboot follows.
-    let broker_restarted = broker_stage(&prog, &session, &applied, applied.reboot_needed() && p.reboot).await;
-
     // 5. Reboot if a chain changed and the caller asked (so the new trust takes effect).
     let mut rebooted = false;
     if applied.reboot_needed() && p.reboot {
@@ -749,7 +668,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
             }
         }
     } else {
-        prog.skip("reboot", Some(if applied.reboot_needed() { "reboot it yourself to apply" } else { "nothing changed" }));
+        prog.skip("reboot", Some(if applied.reboot_needed() { "restart needed: the change takes effect when the controller next restarts" } else { "nothing changed" }));
     }
 
     // 6. Issue our client cert under the CA and import it as the identity to connect with.
@@ -774,6 +693,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
     prog.ok("identity", Some("client certificate ready"));
     tracing::info!(target: "takeover", host = %p.host, "takeover complete");
 
+    let restart_needed = applied.reboot_needed() && !rebooted;
     Ok(Report {
         era: format!("{era:?}"),
         patched: applied.patched.into_iter().map(|(p, _)| p).collect(),
@@ -784,7 +704,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         ca_label,
         mqtt_patched,
         key_installed,
-        broker_restarted,
+        restart_needed,
     })
 }
 
@@ -802,7 +722,7 @@ pub struct RevertParams {
 
 /// Undo a takeover: take our CA back out of every trust chain (putting back the original file
 /// from a backup when one matches), strip our MQTT signing cert from `api.pem`, turn password SSH
-/// back off (OS 4.2+), restart the MQTT broker if its chain changed, and reboot if another did. The
+/// back off (OS 4.2+), and reboot if a chain changed (or say a restart is needed). The
 /// imported client identity is left in place for the owner to remove in Settings.
 pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
     let prog = Prog::new(app, &p.host);
@@ -906,8 +826,6 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
         }
     };
 
-    let broker_restarted = broker_stage(&prog, &session, &applied, applied.reboot_needed() && p.reboot).await;
-
     let mut rebooted = false;
     if applied.reboot_needed() && p.reboot {
         prog.run("reboot");
@@ -927,10 +845,11 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
             }
         }
     } else {
-        prog.skip("reboot", Some(if applied.reboot_needed() { "reboot it yourself to apply" } else { "nothing changed" }));
+        prog.skip("reboot", Some(if applied.reboot_needed() { "restart needed: the change takes effect when the controller next restarts" } else { "nothing changed" }));
     }
     tracing::info!(target: "takeover", host = %p.host, "revert complete");
 
+    let restart_needed = applied.reboot_needed() && !rebooted;
     Ok(Report {
         era: format!("{era:?}"),
         patched: applied.patched.into_iter().map(|(p, _)| p).collect(),
@@ -941,7 +860,7 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
         ca_label,
         mqtt_patched: false,
         key_installed: false,
-        broker_restarted,
+        restart_needed,
     })
 }
 
@@ -958,11 +877,12 @@ pub struct HealthArgs {
 #[derive(Clone, Debug, Serialize)]
 pub struct Check {
     pub id: String,
-    /// `ok`, `problem`, `n/a` or `unknown`.
+    /// `ok`, `problem`, `restart` (done, applies at the next controller restart), `n/a` or `unknown`.
     pub state: String,
     pub title: String,
     pub detail: String,
-    /// The action that puts it right (`trust_broker`), when there is one.
+    /// The action that puts it right (`trust_broker`, or `restart_controller`: the controller
+    /// restart op), when there is one.
     pub fix: Option<String>,
 }
 
@@ -997,11 +917,26 @@ async fn broker_check(app: &App, host: &str, era: TakeoverEra) -> Check {
         Err(e) => return check("unknown", "Couldn't check MQTT trust", format!("Couldn't log in over SSH to look: {e}."), None),
     };
     let path = c4_takeover::paths::MOSQUITTO_CA_CHAIN;
-    let read = tokio::task::spawn_blocking(move || ssh.exists(path).then(|| ssh.read_file(path))).await.ok().flatten();
+    // (chain, whether the running broker started before it changed)
+    let read = tokio::task::spawn_blocking(move || {
+        ssh.exists(path).then(|| {
+            let pending = ssh.run(&c4_takeover::mqtt::chain_pending_cmd(), false).is_ok_and(|o| o.contains(c4_takeover::mqtt::CHAIN_PENDING));
+            ssh.read_file(path).map(|c| (c, pending))
+        })
+    })
+    .await
+    .ok()
+    .flatten();
     match read {
         None => check("n/a", title_ok, format!("This controller has no MQTT broker chain at {path}, so there's nothing to add."), None),
         Some(None) => check("unknown", "Couldn't check MQTT trust", format!("Couldn't read {path} on the controller."), None),
-        Some(Some(chain)) if certchain::contains(&chain, &ca.cert_pem) => check(
+        Some(Some((chain, true))) if certchain::contains(&chain, &ca.cert_pem) => check(
+            "restart",
+            "Restart needed for MQTT to trust openComposer",
+            "openComposer's certificate authority is in the broker's chain, but the broker reads its chain only when it starts, and it started before the change. Restarting the controller applies it; everything on the controller stops for a few minutes.",
+            Some("restart_controller"),
+        ),
+        Some(Some((chain, false))) if certchain::contains(&chain, &ca.cert_pem) => check(
             "ok",
             title_ok,
             "openComposer's certificate authority is in the broker's chain, so the MQTT viewer can connect with openComposer's certificate.",
@@ -1010,7 +945,7 @@ async fn broker_check(app: &App, host: &str, era: TakeoverEra) -> Check {
         Some(Some(_)) => check(
             "problem",
             "MQTT doesn't trust openComposer yet",
-            "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up) and restarts the broker, then says whether the services connected to it came back.",
+            "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up); it takes effect when the controller next restarts.",
             Some("trust_broker"),
         ),
     }
@@ -1035,8 +970,10 @@ pub async fn trust_broker(app: &Arc<App>, a: TrustBrokerArgs, source: &str) -> A
 }
 
 /// Add openComposer's CA to the controller's MQTT broker chain (`trust`), or take it back out,
-/// putting the original file back from a backup when one matches; then restart the broker and
-/// read the chain again to check. Runs from an approved `Op::BrokerTrust`.
+/// putting the original file back from a backup when one matches, and read the chain again to
+/// check. The broker isn't restarted: that dropped Control4's own bus clients, so the change
+/// waits for a controller restart (`Op::ControllerAction` reboot). Runs from an approved
+/// `Op::BrokerTrust`.
 pub async fn broker_trust(app: &Arc<App>, session: &Session, trust: bool) -> AppResult<Vec<String>> {
     let host = ssh_host_of(app, &session.id)?;
     let era = session.director.dialect.takeover_era();
@@ -1049,7 +986,7 @@ pub async fn broker_trust(app: &Arc<App>, session: &Session, trust: bool) -> App
     let stamp = stamp();
     let ca_cert = ca.cert_pem.clone();
     let stamp2 = stamp.clone();
-    let (applied, restarted, now_trusted) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+    let (applied, now_trusted) = tokio::task::spawn_blocking(move || -> Result<_, String> {
         let read = swap::read_chains(&ssh, &[path]);
         if read.iter().all(|(_, c)| c.is_none()) {
             return Err(format!("this controller has no MQTT broker chain at {path}"));
@@ -1062,17 +999,13 @@ pub async fn broker_trust(app: &Arc<App>, session: &Session, trust: bool) -> App
             swap::plan_revert(&read, &originals, &ca_cert, &stamp2)
         };
         let applied = swap::apply(&ssh, &plan).map_err(|e| e.to_string())?;
-        let restarted = applied.broker_changed().then(|| restart_broker(&ssh));
         let now_trusted = ssh.read_file(path).is_some_and(|c| certchain::contains(&c, &ca_cert));
-        Ok((applied, restarted, now_trusted))
+        Ok((applied, now_trusted))
     })
     .await
     .map_err(|e| AppError::Other(e.to_string()))?
     .map_err(AppError::Other)?;
     keep_local(app, &stamp, &applied.patched);
-    let restarted = restarted
-        .transpose()
-        .map_err(|e| AppError::Other(format!("{e}. The chain was changed; the file it replaced is kept as {}", swap::backup_path(path, &stamp))))?;
 
     if now_trusted != trust {
         return Err(AppError::Other(format!(
@@ -1091,8 +1024,8 @@ pub async fn broker_trust(app: &Arc<App>, session: &Session, trust: bool) -> App
     } else {
         notes.push(format!("{path} already {} openComposer's certificate authority; nothing changed", if trust { "holds" } else { "leaves out" }));
     }
-    if let Some(r) = restarted {
-        notes.push(r.note());
+    if !applied.patched.is_empty() {
+        notes.push("it takes effect when the controller next restarts (Restart controller now in Settings › Takeover); the broker reads its chain only when it starts".into());
     }
     Ok(notes)
 }

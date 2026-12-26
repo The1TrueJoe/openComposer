@@ -609,8 +609,8 @@ pub enum Op {
         retain: bool,
     },
     /// Add openComposer's CA to the controller's MQTT broker chain (`trust`), or take it back
-    /// out, over the takeover SSH login, then restart the broker so it reads the chain. The file
-    /// it replaces is kept beside it. Changes no project data.
+    /// out, over the takeover SSH login. The file it replaces is kept beside it. The broker reads
+    /// the chain at start, so it applies at the next controller restart. Changes no project data.
     BrokerTrust { trust: bool },
     /// Manage the Zigbee mesh (permit-join, remove a node, flash an access point). Changes
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
@@ -1080,8 +1080,8 @@ impl Op {
                 let kept = if *retain { ", retained: it stays on the broker for every later subscriber until replaced" } else { ", not retained" };
                 format!("Publish to MQTT topic “{topic}”{kept}. Message: {shown}{more}. A sent message can't be taken back, so this has no undo")
             }
-            Op::BrokerTrust { trust: true } => "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up) and restart the broker: services using MQTT lose their connection for a moment".into(),
-            Op::BrokerTrust { trust: false } => "Take openComposer's certificate authority back out of the controller's MQTT broker chain and restart the broker: services using MQTT lose their connection for a moment".into(),
+            Op::BrokerTrust { trust: true } => "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up). It takes effect when the controller next restarts".into(),
+            Op::BrokerTrust { trust: false } => "Put back the controller's MQTT broker chain without openComposer's certificate authority. It takes effect when the controller next restarts".into(),
         }
     }
 

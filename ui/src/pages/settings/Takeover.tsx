@@ -8,12 +8,11 @@ import { pickDir } from "../../lib/files";
 import { useBackendEvent, useLoad } from "../../lib/ui";
 
 /** The live stages a run reports, in order, with the labels shown in the checklist. */
-const STAGE_ORDER: TakeoverStage[] = ["connect", "trust", "mqtt", "broker", "reboot", "identity"];
+const STAGE_ORDER: TakeoverStage[] = ["connect", "trust", "mqtt", "reboot", "identity"];
 const STAGE_LABELS: Record<TakeoverStage, string> = {
   connect: "Get access",
   trust: "Install trust",
   mqtt: "Message bus",
-  broker: "MQTT broker",
   reboot: "Reboot",
   identity: "Finish",
 };
@@ -291,7 +290,7 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
               <span className="k">Done</span>
               <span className="row">
                 <CircleCheck size={14} strokeWidth={1.8} className="ok" />
-                {report.issued_cn ? "Access set up — certificate ready" : "Takeover undone"}{report.rebooted ? " · rebooting, back in a few minutes" : ""}
+                {report.issued_cn ? "Access set up — certificate ready" : "Takeover undone"}{report.rebooted ? " · rebooting, back in a few minutes" : report.restart_needed ? " · restart needed: it takes effect when the controller next restarts (Settings › Takeover offers Restart controller now)" : ""}
               </span>
             </>
           )}

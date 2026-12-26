@@ -133,15 +133,10 @@ pub struct Applied {
 }
 
 impl Applied {
-    /// A reboot is needed when a chain other than the MQTT broker's changed.
+    /// A reboot is needed exactly when at least one chain changed: the services read their
+    /// chains at start, the MQTT broker included.
     pub fn reboot_needed(&self) -> bool {
-        self.patched.iter().any(|(p, _)| !crate::is_broker_chain(p))
-    }
-
-    /// The MQTT broker's chain changed: restart the broker ([`crate::mqtt::restart_broker_cmd`])
-    /// unless the controller reboots anyway.
-    pub fn broker_changed(&self) -> bool {
-        self.patched.iter().any(|(p, _)| crate::is_broker_chain(p))
+        !self.patched.is_empty()
     }
 }
 
@@ -242,13 +237,11 @@ mod tests {
     fn applied_reboot_logic() {
         let a = Applied { patched: vec![("/x".into(), "old".into())], ..Default::default() };
         assert!(a.reboot_needed());
-        assert!(!a.broker_changed());
         let b = Applied { already: vec!["/y".into()], ..Default::default() };
         assert!(!b.reboot_needed());
-        // The broker's chain alone takes a broker restart, not a reboot.
+        // The broker's chain alone still needs the controller restarted.
         let c = Applied { patched: vec![(crate::paths::MOSQUITTO_CA_CHAIN.into(), "old".into())], ..Default::default() };
-        assert!(!c.reboot_needed());
-        assert!(c.broker_changed());
+        assert!(c.reboot_needed());
     }
 
     #[test]

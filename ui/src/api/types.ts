@@ -1817,17 +1817,18 @@ export interface TakeoverReport {
   mqtt_patched?: boolean;
   /** Whether openComposer installed its own SSH key for password-free logins next time. */
   key_installed?: boolean;
-  /** Whether the MQTT broker was restarted to read its changed chain. */
-  broker_restarted?: boolean;
+  /** A trust file changed and the controller wasn't restarted: it applies when it next is. */
+  restart_needed?: boolean;
 }
 
 /** One thing the takeover sets up, checked on the active controller (`takeover_health`). */
 export interface TakeoverCheck {
   id: string;
-  state: "ok" | "problem" | "n/a" | "unknown";
+  /** `restart`: done, but it applies when the controller next restarts. */
+  state: "ok" | "problem" | "restart" | "n/a" | "unknown";
   title: string;
   detail: string;
-  /** The action that fixes it (`trust_broker`), when there is one. */
+  /** What fixes it: `trust_broker`, or `restart_controller` (the controller restart op). */
   fix: string | null;
 }
 export interface TakeoverHealth {
@@ -1837,7 +1838,7 @@ export interface TakeoverHealth {
 }
 
 /** The stages a takeover/revert reports as it runs (crates/opencomposer-core/src/takeover.rs `Prog`). */
-export type TakeoverStage = "connect" | "trust" | "mqtt" | "broker" | "reboot" | "identity";
+export type TakeoverStage = "connect" | "trust" | "mqtt" | "reboot" | "identity";
 export type TakeoverStepStatus = "running" | "ok" | "skip" | "error";
 /** One live step update during a takeover or revert. */
 export interface TakeoverProgress {

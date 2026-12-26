@@ -40,7 +40,7 @@ pub mod paths {
     /// The client-CA chain under Control4's SSL dir (OS 4.2 moved certs here).
     pub const SSL_CLIENT_CA: &str = "/opt/control4/etc/ssl/certs/clientca-prod.pem";
     /// The chain mosquitto validates MQTT client certs against (OS 3.x and 4.2+). mosquitto
-    /// reads it only at start, so a change needs a broker restart, not a reboot.
+    /// reads it only at start, so a change applies when the controller next restarts.
     pub const MOSQUITTO_CA_CHAIN: &str = "/etc/mosquitto/certs/ca-chain.pem";
     /// The bundle the `mosquitto-jwt-auth` plugin reads (OS 4.2+); patched for the MQTT JWT.
     pub const API_PEM: &str = "/opt/control4/etc/ssl/certs/api.pem";
@@ -61,12 +61,6 @@ pub fn client_ca_chains(era: c4_dialect::TakeoverEra) -> &'static [&'static str]
     }
 }
 
-/// Is `path` the MQTT broker's chain? A change there takes a broker restart
-/// ([`mqtt::restart_broker_cmd`]), not a reboot.
-pub fn is_broker_chain(path: &str) -> bool {
-    path == paths::MOSQUITTO_CA_CHAIN
-}
-
 #[cfg(test)]
 mod tests {
     use c4_dialect::TakeoverEra;
@@ -82,8 +76,7 @@ mod tests {
     #[test]
     fn every_era_patches_the_broker_chain() {
         for era in [TakeoverEra::Legacy, TakeoverEra::Derived, TakeoverEra::Modern] {
-            assert_eq!(super::client_ca_chains(era).iter().filter(|p| super::is_broker_chain(p)).count(), 1, "{era:?}");
+            assert_eq!(super::client_ca_chains(era).iter().filter(|p| **p == super::paths::MOSQUITTO_CA_CHAIN).count(), 1, "{era:?}");
         }
-        assert!(!super::is_broker_chain(super::paths::OPENVPN_CLIENT_CA));
     }
 }

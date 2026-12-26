@@ -98,6 +98,7 @@ const authPending: AuthRequest[] = [];
 let takeoverCa: { label: string; cn: string } | null = null;
 // The fixture controller was taken over before openComposer patched the broker's chain.
 let brokerTrusted = false;
+let brokerPending = false;
 let grants: McpGrant[] = fresh ? [] : [
   { id: "g-1", client_name: "Claude Code", created: new Date(Date.now() - 6 * 86_400_000).toISOString(), last_used: new Date(Date.now() - 20 * 60_000).toISOString() },
 ];
@@ -585,8 +586,8 @@ function describe(op: Op): string {
     case "controller_file": return describeFile(op.change);
     case "controller_shell": return `Run on the controller as root${op.cwd ? `, in ${op.cwd}` : ""}: ${op.command}`;
     case "broker_trust": return op.trust
-      ? "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up) and restart the broker: services using MQTT lose their connection for a moment"
-      : "Take openComposer's certificate authority back out of the controller's MQTT broker chain and restart the broker: services using MQTT lose their connection for a moment";
+      ? "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up). It takes effect when the controller next restarts"
+      : "Put back the controller's MQTT broker chain without openComposer's certificate authority. It takes effect when the controller next restarts";
     default: return describeAgentOp(op, agentCtx);
   }
 }
@@ -1895,8 +1896,11 @@ function ensureSession(): string {
 async function act(name: string, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
   switch (name) {
-    case "controller_system":
     case "controller_action":
+      // A restart applies a broker chain change that's waiting for one.
+      if ((a.change as { action?: string } | undefined)?.action === "reboot") brokerPending = false;
+      return systemAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
+    case "controller_system":
     case "controller_net_test":
     case "log_level":
       return systemAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
@@ -2138,17 +2142,20 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "takeover_health": {
       await sleep(500);
       const d = config.directors.find((x) => x.id === config.active_director);
-      const check: TakeoverCheck = brokerTrusted
-        ? { id: "broker_trust", state: "ok", title: "MQTT trusts openComposer", fix: null,
-            detail: "openComposer's certificate authority is in the broker's chain, so the MQTT viewer can connect with openComposer's certificate." }
-        : { id: "broker_trust", state: "problem", title: "MQTT doesn't trust openComposer yet", fix: "trust_broker",
-            detail: "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up) and restarts the broker, then says whether the services connected to it came back." };
+      const check: TakeoverCheck = !brokerTrusted
+        ? { id: "broker_trust", state: "problem", title: "MQTT doesn't trust openComposer yet", fix: "trust_broker",
+            detail: "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up); it takes effect when the controller next restarts." }
+        : brokerPending
+        ? { id: "broker_trust", state: "restart", title: "Restart needed for MQTT to trust openComposer", fix: "restart_controller",
+            detail: "openComposer's certificate authority is in the broker's chain, but the broker reads its chain only when it starts, and it started before the change. Restarting the controller applies it; everything on the controller stops for a few minutes." }
+        : { id: "broker_trust", state: "ok", title: "MQTT trusts openComposer", fix: null,
+            detail: "openComposer's certificate authority is in the broker's chain, so the MQTT viewer can connect with openComposer's certificate." };
       return { director: d?.name ?? "", host: d?.host ?? "", checks: [check] } satisfies TakeoverHealth;
     }
     case "trust_broker": {
       const o = await propose([{ op: "broker_trust", trust: true }], null, "You (openComposer)");
-      if (o.status === "applied") brokerTrusted = true;
-      return { ...o, notes: o.status === "applied" ? ["added openComposer's certificate authority to /etc/mosquitto/certs/ca-chain.pem", "restarted the MQTT broker: apps and drivers using it reconnect"] : [] };
+      if (o.status === "applied") { brokerTrusted = true; brokerPending = true; }
+      return { ...o, notes: o.status === "applied" ? ["added openComposer's certificate authority to /etc/mosquitto/certs/ca-chain.pem", "it takes effect when the controller next restarts"] : [] };
     }
     case "zigbee":
       await sleep(500);
@@ -2920,19 +2927,14 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       } else {
         step("mqtt", "skip");
       }
-      if (p.reboot) step("broker", "skip", "the reboot restarts the MQTT broker");
-      else {
-        step("broker", "running");
-        await sleep(300);
-        step("broker", "ok", "restarted the MQTT broker so it reads its new chain");
-      }
       brokerTrusted = true;
+      brokerPending = !p.reboot;
       if (p.reboot) {
         step("reboot", "running");
         await sleep(400);
         step("reboot", "ok", "rebooting — back in a few minutes");
       } else {
-        step("reboot", "skip", "nothing changed");
+        step("reboot", "skip", "restart needed: the change takes effect when the controller next restarts");
       }
       step("identity", "running");
       await sleep(300);
@@ -2945,7 +2947,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
         already_patched: [],
         missing: [],
         rebooted: !!p.reboot,
-        broker_restarted: !p.reboot,
+        restart_needed: !p.reboot,
         issued_cn: "Composer_openComposer",
         ca_label: takeoverCa.label,
         mqtt_patched: modern && !!p.mqtt,

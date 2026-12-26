@@ -117,7 +117,7 @@ async fn broker(app: &Arc<App>, s: &Session) -> AppResult<(Broker, String, bool)
 fn explain(e: client::MqttError, modern: bool) -> String {
     match &e {
         client::MqttError::Certificate { .. } if !modern => format!(
-            "{e}. The broker only accepts certificates from the authorities in its own chain: if this controller was taken over before openComposer added its authority there, Settings › Takeover adds it"
+            "{e}. The broker only accepts certificates from the authorities in its own chain: if this controller was taken over before openComposer added its authority there, Settings › Takeover adds it, and a controller restart applies it"
         ),
         client::MqttError::Refused { .. } if modern => {
             format!("{e}. This OS also wants a token signed by a key it trusts; run the takeover's message bus step (Settings › Takeover)")
