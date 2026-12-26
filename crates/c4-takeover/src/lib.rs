@@ -5,8 +5,8 @@
 //!
 //!   * **Older firmware** (the "Gary tool" path) — root over SSH with a password
 //!     (`t0talc0ntr0l4!` up to OS 3.0, then the MAC-derived default from OS 3.1,
-//!     see [`authderive`]), and a single client-CA chain at
-//!     `/etc/openvpn/clientca-prod.pem` to append our CA to.
+//!     see [`authderive`]), and the client-CA chain at `/etc/openvpn/clientca-prod.pem`
+//!     to append our CA to, plus the MQTT broker's chain where the controller has one.
 //!   * **OS 4.2+** — password SSH is off, so root is reached by a REST bootstrap
 //!     (the owner's Control4 account authorises a driver command that re-enables
 //!     `sshd` password auth), there are three CA chains to patch, and the MQTT bus
@@ -39,7 +39,8 @@ pub mod paths {
     pub const OPENVPN_CLIENT_CA: &str = "/etc/openvpn/clientca-prod.pem";
     /// The client-CA chain under Control4's SSL dir (OS 4.2 moved certs here).
     pub const SSL_CLIENT_CA: &str = "/opt/control4/etc/ssl/certs/clientca-prod.pem";
-    /// The chain mosquitto validates the Composer cert against (OS 4.2+).
+    /// The chain mosquitto validates MQTT client certs against (OS 3.x and 4.2+). mosquitto
+    /// reads it only at start, so a change needs a broker restart, not a reboot.
     pub const MOSQUITTO_CA_CHAIN: &str = "/etc/mosquitto/certs/ca-chain.pem";
     /// The bundle the `mosquitto-jwt-auth` plugin reads (OS 4.2+); patched for the MQTT JWT.
     pub const API_PEM: &str = "/opt/control4/etc/ssl/certs/api.pem";
@@ -55,8 +56,15 @@ pub fn client_ca_chains(era: c4_dialect::TakeoverEra) -> &'static [&'static str]
     use paths::*;
     match era {
         TakeoverEra::Modern => &[SSL_CLIENT_CA, OPENVPN_CLIENT_CA, MOSQUITTO_CA_CHAIN],
-        _ => &[OPENVPN_CLIENT_CA],
+        // Older brokers check client certs against their own chain too (seen on OS 3.3).
+        _ => &[OPENVPN_CLIENT_CA, MOSQUITTO_CA_CHAIN],
     }
+}
+
+/// Is `path` the MQTT broker's chain? A change there takes a broker restart
+/// ([`mqtt::restart_broker_cmd`]), not a reboot.
+pub fn is_broker_chain(path: &str) -> bool {
+    path == paths::MOSQUITTO_CA_CHAIN
 }
 
 #[cfg(test)]
@@ -65,8 +73,17 @@ mod tests {
 
     #[test]
     fn chain_lists_by_era() {
-        assert_eq!(super::client_ca_chains(TakeoverEra::Legacy), &["/etc/openvpn/clientca-prod.pem"]);
-        assert_eq!(super::client_ca_chains(TakeoverEra::Derived), &["/etc/openvpn/clientca-prod.pem"]);
+        let older = ["/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"];
+        assert_eq!(super::client_ca_chains(TakeoverEra::Legacy), &older);
+        assert_eq!(super::client_ca_chains(TakeoverEra::Derived), &older);
         assert_eq!(super::client_ca_chains(TakeoverEra::Modern).len(), 3);
+    }
+
+    #[test]
+    fn every_era_patches_the_broker_chain() {
+        for era in [TakeoverEra::Legacy, TakeoverEra::Derived, TakeoverEra::Modern] {
+            assert_eq!(super::client_ca_chains(era).iter().filter(|p| super::is_broker_chain(p)).count(), 1, "{era:?}");
+        }
+        assert!(!super::is_broker_chain(super::paths::OPENVPN_CLIENT_CA));
     }
 }

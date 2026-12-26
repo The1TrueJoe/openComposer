@@ -138,6 +138,20 @@ pub fn strip(chain: &str, ca_pem: &str) -> Merge {
     Merge { changed: after != before, chain: after }
 }
 
+/// Does `chain` hold every certificate in `ca_pem`, byte for byte (by DER, so line endings and
+/// blank lines don't matter)? Unlike a subject match, an older CA of the same name doesn't count.
+pub fn contains(chain: &str, ca_pem: &str) -> bool {
+    let have: std::collections::HashSet<Vec<u8>> = cert_blocks(chain).iter().filter_map(|b| der_of(b)).collect();
+    let want: Vec<Vec<u8>> = cert_blocks(ca_pem).iter().filter_map(|b| der_of(b)).collect();
+    !want.is_empty() && want.iter().all(|d| have.contains(d))
+}
+
+/// Are two chains the same certificates in the same order, once deduped like [`merge`] does?
+/// Formatting (blank lines, trailing newline, text between blocks) is ignored.
+pub fn same_certs(a: &str, b: &str) -> bool {
+    join(&dedupe(cert_blocks(a))) == join(&dedupe(cert_blocks(b)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +224,22 @@ mod tests {
         assert!(!out.chain.contains(&a));
         // Stripping again changes nothing.
         assert!(!strip(&out.chain, &a).changed);
+    }
+
+    #[test]
+    fn contains_matches_bytes_not_names() {
+        let (a, b, a2) = (self_signed("alpha"), self_signed("beta"), self_signed("alpha"));
+        let chain = format!("{b}\r\n\n{a}\n");
+        assert!(contains(&chain, &a));
+        assert!(!contains(&chain, &a2), "a regenerated CA of the same name isn't trusted");
+        assert!(!contains(&chain, ""));
+    }
+
+    #[test]
+    fn same_certs_ignores_formatting() {
+        let (a, b) = (self_signed("alpha"), self_signed("beta"));
+        assert!(same_certs(&format!("{a}\n\n\n{b}"), &format!("{a}\n{b}\n")));
+        assert!(!same_certs(&format!("{a}\n{b}"), &format!("{b}\n{a}")));
     }
 
     #[test]

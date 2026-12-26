@@ -2,8 +2,9 @@
 //! what it has carried, and publish one message through an approval.
 //!
 //! The broker listens on TLS port 8883 and wants a client certificate issued by a CA in its own
-//! chain (`/etc/mosquitto/certs/ca-chain.pem`); on OS 4.2+ a signed token too, which the
-//! takeover's message-bus step makes possible. openComposer presents its own client
+//! chain (`/etc/mosquitto/certs/ca-chain.pem`), which the takeover adds openComposer's CA to
+//! (Settings › Takeover adds it on a controller taken over before that); on OS 4.2+ a signed
+//! token too, which the takeover's message-bus step makes possible. openComposer presents its own client
 //! certificate and, where the takeover set one up, a token signed with its own key.
 //!
 //! What it is not: a broker admin. Reads never send anything but a subscribe; a publish is an
@@ -116,7 +117,7 @@ async fn broker(app: &Arc<App>, s: &Session) -> AppResult<(Broker, String, bool)
 fn explain(e: client::MqttError, modern: bool) -> String {
     match &e {
         client::MqttError::Certificate { .. } if !modern => format!(
-            "{e}. On this OS the takeover adds openComposer's CA to Director's trust only, not to the broker's chain (/etc/mosquitto/certs/ca-chain.pem), so the broker refuses openComposer's certificate"
+            "{e}. The broker only accepts certificates from the authorities in its own chain: if this controller was taken over before openComposer added its authority there, Settings › Takeover adds it"
         ),
         client::MqttError::Refused { .. } if modern => {
             format!("{e}. This OS also wants a token signed by a key it trusts; run the takeover's message bus step (Settings › Takeover)")

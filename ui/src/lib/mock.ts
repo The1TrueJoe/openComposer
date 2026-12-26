@@ -8,7 +8,7 @@
 import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
+  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
@@ -96,6 +96,8 @@ let library: LibraryDriver[] = fresh ? [] : seedLibrary();
 const authPending: AuthRequest[] = [];
 /** The takeover CA, once generated or adopted (mock only). */
 let takeoverCa: { label: string; cn: string } | null = null;
+// The fixture controller was taken over before openComposer patched the broker's chain.
+let brokerTrusted = false;
 let grants: McpGrant[] = fresh ? [] : [
   { id: "g-1", client_name: "Claude Code", created: new Date(Date.now() - 6 * 86_400_000).toISOString(), last_used: new Date(Date.now() - 20 * 60_000).toISOString() },
 ];
@@ -582,6 +584,9 @@ function describe(op: Op): string {
     case "remove_variable": return `Remove variable #${op.id}`;
     case "controller_file": return describeFile(op.change);
     case "controller_shell": return `Run on the controller as root${op.cwd ? `, in ${op.cwd}` : ""}: ${op.command}`;
+    case "broker_trust": return op.trust
+      ? "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up) and restart the broker: apps and drivers using MQTT reconnect"
+      : "Take openComposer's certificate authority back out of the controller's MQTT broker chain and restart the broker: apps and drivers using MQTT reconnect";
     default: return describeAgentOp(op, agentCtx);
   }
 }
@@ -2130,6 +2135,21 @@ async function act(name: string, a: Args): Promise<unknown> {
     }
     case "reset_zigbee_counters":
       return propose([{ op: "reset_zigbee_counters", server: Number(a.server ?? 5) }], null, "You (openComposer)");
+    case "takeover_health": {
+      await sleep(500);
+      const d = config.directors.find((x) => x.id === config.active_director);
+      const check: TakeoverCheck = brokerTrusted
+        ? { id: "broker_trust", state: "ok", title: "MQTT trusts openComposer", fix: null,
+            detail: "openComposer's certificate authority is in the broker's chain, so the MQTT viewer can connect with openComposer's certificate." }
+        : { id: "broker_trust", state: "problem", title: "MQTT doesn't trust openComposer yet", fix: "trust_broker",
+            detail: "The controller's MQTT broker only accepts certificates from the authorities in its own chain, and openComposer's isn't there, so the MQTT viewer can't connect. Fix adds it (the original is backed up) and restarts the broker: apps and drivers using MQTT reconnect within seconds." };
+      return { director: d?.name ?? "", host: d?.host ?? "", checks: [check] } satisfies TakeoverHealth;
+    }
+    case "trust_broker": {
+      const o = await propose([{ op: "broker_trust", trust: true }], null, "You (openComposer)");
+      if (o.status === "applied") brokerTrusted = true;
+      return { ...o, notes: o.status === "applied" ? ["added openComposer's certificate authority to /etc/mosquitto/certs/ca-chain.pem", "restarted the MQTT broker: apps and drivers using it reconnect"] : [] };
+    }
     case "zigbee":
       await sleep(500);
       return ZIGBEE[String(a.query)] ?? "";
@@ -2892,7 +2912,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       await sleep(200);
       step("trust", "running");
       await sleep(800);
-      step("trust", "ok", modern ? "3 patched, 0 already trusted, 0 not present" : "1 patched, 0 already trusted, 0 not present");
+      step("trust", "ok", modern ? "3 patched, 0 already trusted, 0 not present" : "2 patched, 0 already trusted, 0 not present");
       if (modern && p.mqtt) {
         step("mqtt", "running");
         await sleep(400);
@@ -2900,6 +2920,13 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       } else {
         step("mqtt", "skip");
       }
+      if (p.reboot) step("broker", "skip", "the reboot restarts the MQTT broker");
+      else {
+        step("broker", "running");
+        await sleep(300);
+        step("broker", "ok", "restarted the MQTT broker so it reads its new chain");
+      }
+      brokerTrusted = true;
       if (p.reboot) {
         step("reboot", "running");
         await sleep(400);
@@ -2914,12 +2941,11 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       identity = { loaded: true, unlocked: true, label: `issued by ${takeoverCa.cn}`, fingerprint: "b7:3c:91:de:04:2a:11:22", error: null };
       return {
         era: modern ? "Modern" : "Derived",
-        patched: modern
-          ? ["/opt/control4/etc/ssl/certs/clientca-prod.pem", "/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"]
-          : ["/etc/openvpn/clientca-prod.pem"],
+        patched: ["/opt/control4/etc/ssl/certs/clientca-prod.pem", "/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"].slice(modern ? 0 : 1),
         already_patched: [],
         missing: [],
         rebooted: !!p.reboot,
+        broker_restarted: !p.reboot,
         issued_cn: "Composer_openComposer",
         ca_label: takeoverCa.label,
         mqtt_patched: modern && !!p.mqtt,
@@ -2933,11 +2959,10 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       if (modern && (!p.account_email || !p.account_password))
         throw "this controller (OS 4.2+) needs your Control4 account email and password to re-enable SSH for the revert";
       await sleep(1200);
+      brokerTrusted = false;
       return {
         era: modern ? "Modern" : "Derived",
-        patched: modern
-          ? ["/opt/control4/etc/ssl/certs/clientca-prod.pem", "/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"]
-          : ["/etc/openvpn/clientca-prod.pem"],
+        patched: ["/opt/control4/etc/ssl/certs/clientca-prod.pem", "/etc/openvpn/clientca-prod.pem", "/etc/mosquitto/certs/ca-chain.pem"].slice(modern ? 0 : 1),
         already_patched: [],
         missing: [],
         rebooted: !!p.reboot,

@@ -7,6 +7,9 @@
 //! broker accept tokens we sign with the matching key. The token's fields were observed on
 //! the wire / from the open-source jailbreak tool, not from Control4's code.
 //!
+//! On every OS the broker also checks client certificates against its own CA chain, which the
+//! takeover patches like the others; [`restart_broker_cmd`] makes the broker read it again.
+//!
 //! What this module is **not**: it does not reach the controller itself. It is the pure
 //! pieces — generate a signing keypair, build the patched `api.pem`, sign a token — that an
 //! owner-confirmed takeover drives over SSH. It only matters where openComposer needs the
@@ -34,6 +37,28 @@ pub const PLUGIN_PROCESS: &str = "mosquitto-jwt-auth";
 /// runs when the process is already gone.
 pub fn restart_plugin_cmd() -> String {
     format!("pidof {PLUGIN_PROCESS} | xargs -r kill -9")
+}
+
+/// What [`restart_broker_cmd`] prints when the broker came back with a new process.
+pub const BROKER_RESTARTED: &str = "oc-broker-restarted";
+
+/// The shell command that restarts the MQTT broker so it re-reads its CA chain: mosquitto
+/// loads `cafile` only at start (a SIGHUP reloads its own certificate, not the chain). Through
+/// the controller's system manager where it runs mosquitto (OS 3.x: `suspend`, `resume`), else
+/// the init script. Waits up to 30 s for a new broker process and prints [`BROKER_RESTARTED`],
+/// `oc-broker-down` if none came up, or `oc-broker-no-restart` when it knows no way.
+pub fn restart_broker_cmd() -> String {
+    concat!(
+        "old=$(pidof mosquitto); ",
+        "if [ -f /etc/sysman.d/mosquitto ] && [ -x /control4/bin/sysman ]; then ",
+        "/control4/bin/sysman suspend mosquitto >/dev/null 2>&1; /control4/bin/sysman resume mosquitto >/dev/null 2>&1; ",
+        "elif [ -x /etc/init.d/mosquitto ]; then /etc/init.d/mosquitto restart >/dev/null 2>&1; ",
+        "else echo oc-broker-no-restart; exit 0; fi; ",
+        "i=0; while [ $i -lt 30 ]; do new=$(pidof mosquitto); ",
+        "if [ -n \"$new\" ] && [ \"$new\" != \"$old\" ]; then echo oc-broker-restarted; exit 0; fi; ",
+        "sleep 1; i=$((i+1)); done; echo oc-broker-down"
+    )
+    .to_string()
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -151,6 +176,14 @@ fn json_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn broker_restart_reports_the_marker() {
+        let cmd = restart_broker_cmd();
+        assert!(cmd.contains(BROKER_RESTARTED));
+        assert!(cmd.contains("sysman suspend mosquitto") && cmd.contains("sysman resume mosquitto"));
+        assert!(!cmd.contains("reboot"));
+    }
 
     fn b64url_decode(s: &str) -> Vec<u8> {
         let mut t = s.replace('-', "+").replace('_', "/");

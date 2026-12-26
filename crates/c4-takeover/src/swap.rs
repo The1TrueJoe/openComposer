@@ -75,9 +75,13 @@ pub fn plan(chains: &[(String, Option<String>)], ca_pem: &str, stamp: &str) -> V
 }
 
 /// Plan the reverse: take our CA back out of each chain. Same shape as [`plan`] — a
-/// `Patch` whose `new_content` is the chain with our CA removed — so [`apply`] runs it
-/// unchanged, and a chain that never had our CA is left alone.
-pub fn plan_revert(chains: &[(String, Option<String>)], ca_pem: &str, stamp: &str) -> Vec<ChainPlan> {
+/// `Patch` whose `new_content` is the chain without our CA — so [`apply`] runs it unchanged,
+/// and a chain that never had our CA is left alone.
+///
+/// `originals` are earlier copies of each chain, `(path, contents)`, best first: the backups
+/// the takeover kept on the controller and here. When one holds exactly the chain minus our
+/// CA, its bytes go back as they were (see [`original_among`]); otherwise our CA is stripped.
+pub fn plan_revert(chains: &[(String, Option<String>)], originals: &[(String, String)], ca_pem: &str, stamp: &str) -> Vec<ChainPlan> {
     chains
         .iter()
         .map(|(path, contents)| {
@@ -86,11 +90,9 @@ pub fn plan_revert(chains: &[(String, Option<String>)], ca_pem: &str, stamp: &st
                 Some(current) => {
                     let stripped = certchain::strip(current, ca_pem);
                     if stripped.changed {
-                        Action::Patch {
-                            backup: backup_path(path, stamp),
-                            old_content: current.clone(),
-                            new_content: stripped.chain,
-                        }
+                        let candidates: Vec<&str> = originals.iter().filter(|(p, _)| p == path).map(|(_, c)| c.as_str()).collect();
+                        let new_content = original_among(current, &candidates, ca_pem).map(str::to_string).unwrap_or(stripped.chain);
+                        Action::Patch { backup: backup_path(path, stamp), old_content: current.clone(), new_content }
                     } else {
                         Action::AlreadyPatched
                     }
@@ -99,6 +101,24 @@ pub fn plan_revert(chains: &[(String, Option<String>)], ca_pem: &str, stamp: &st
             ChainPlan { path: path.clone(), action }
         })
         .collect()
+}
+
+/// The first of `candidates` that is `current` with our CA taken out: same certificates, same
+/// order, none of ours. Its exact bytes put the file back as it was before the takeover. A
+/// backup from before some other change to the chain doesn't match, so that change is kept.
+pub fn original_among<'a>(current: &str, candidates: &[&'a str], ca_pem: &str) -> Option<&'a str> {
+    let target = certchain::strip(current, ca_pem).chain;
+    candidates
+        .iter()
+        .copied()
+        .find(|c| !certchain::strip(c, ca_pem).changed && certchain::same_certs(c, &target))
+}
+
+/// Read the `<path>.<stamp>.backup` copies beside a chain on the controller, newest first
+/// (at most 20). Blocking.
+pub fn read_backups(ssh: &Ssh, path: &str) -> Vec<String> {
+    let listed = ssh.run(&format!("ls -t {path}.*.backup 2>/dev/null | head -n 20"), false).unwrap_or_default();
+    listed.lines().map(str::trim).filter(|l| !l.is_empty()).filter_map(|f| ssh.read_file(f)).collect()
 }
 
 /// What a completed swap did, for the caller to report and to decide on a reboot.
@@ -113,9 +133,15 @@ pub struct Applied {
 }
 
 impl Applied {
-    /// A reboot is needed exactly when at least one chain changed.
+    /// A reboot is needed when a chain other than the MQTT broker's changed.
     pub fn reboot_needed(&self) -> bool {
-        !self.patched.is_empty()
+        self.patched.iter().any(|(p, _)| !crate::is_broker_chain(p))
+    }
+
+    /// The MQTT broker's chain changed: restart the broker ([`crate::mqtt::restart_broker_cmd`])
+    /// unless the controller reboots anyway.
+    pub fn broker_changed(&self) -> bool {
+        self.patched.iter().any(|(p, _)| crate::is_broker_chain(p))
     }
 }
 
@@ -216,7 +242,93 @@ mod tests {
     fn applied_reboot_logic() {
         let a = Applied { patched: vec![("/x".into(), "old".into())], ..Default::default() };
         assert!(a.reboot_needed());
+        assert!(!a.broker_changed());
         let b = Applied { already: vec!["/y".into()], ..Default::default() };
         assert!(!b.reboot_needed());
+        // The broker's chain alone takes a broker restart, not a reboot.
+        let c = Applied { patched: vec![(crate::paths::MOSQUITTO_CA_CHAIN.into(), "old".into())], ..Default::default() };
+        assert!(!c.reboot_needed());
+        assert!(c.broker_changed());
+    }
+
+    #[test]
+    fn legacy_takeover_patches_the_broker_chain() {
+        let ca = self_signed("openComposer CA");
+        let mqtt = self_signed("MQTT CA");
+        let paths = crate::client_ca_chains(c4_dialect::TakeoverEra::Derived);
+        let chains: Vec<(String, Option<String>)> = paths.iter().map(|p| (p.to_string(), Some(mqtt.clone()))).collect();
+        let p = plan(&chains, &ca, "S");
+        let broker = p.iter().find(|c| c.path == crate::paths::MOSQUITTO_CA_CHAIN).expect("broker chain planned");
+        match &broker.action {
+            Action::Patch { backup, new_content, .. } => {
+                assert_eq!(backup, "/etc/mosquitto/certs/ca-chain.pem.S.backup");
+                assert!(certchain::contains(new_content, &ca) && certchain::contains(new_content, &mqtt));
+            }
+            other => panic!("expected a patch, got {other:?}"),
+        }
+        // A second run finds it done.
+        let again: Vec<(String, Option<String>)> = p
+            .iter()
+            .map(|c| match &c.action {
+                Action::Patch { new_content, .. } => (c.path.clone(), Some(new_content.clone())),
+                _ => (c.path.clone(), None),
+            })
+            .collect();
+        assert!(plan(&again, &ca, "S2").iter().all(|c| c.action == Action::AlreadyPatched));
+    }
+
+    #[test]
+    fn revert_puts_the_original_bytes_back() {
+        let ca = self_signed("openComposer CA");
+        let (mqtt, other) = (self_signed("MQTT CA"), self_signed("Someone Else CA"));
+        let path = crate::paths::MOSQUITTO_CA_CHAIN.to_string();
+        // An original with its own formatting, which a strip alone wouldn't reproduce.
+        let original = format!("{mqtt}\n\n{other}\n\n");
+        let patched = certchain::merge(&original, &ca).chain;
+        // An older backup from before `other` was added doesn't match and is passed over.
+        let older = format!("{mqtt}\n");
+        let originals = vec![(path.clone(), older), (path.clone(), original.clone())];
+        let p = plan_revert(&[(path.clone(), Some(patched.clone()))], &originals, &ca, "R");
+        match &p[0].action {
+            Action::Patch { new_content, old_content, backup } => {
+                assert_eq!(new_content, &original, "exact original bytes");
+                assert_eq!(old_content, &patched);
+                assert_eq!(backup, &format!("{path}.R.backup"));
+            }
+            other => panic!("expected a patch, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn revert_strips_when_no_backup_matches() {
+        let ca = self_signed("openComposer CA");
+        let (mqtt, later) = (self_signed("MQTT CA"), self_signed("Added Later CA"));
+        let path = crate::paths::MOSQUITTO_CA_CHAIN.to_string();
+        // Someone added a CA after the takeover: the backup predates it, so it isn't restored.
+        let backup = format!("{mqtt}\n");
+        let current = format!("{mqtt}\n{ca}\n{later}\n");
+        let p = plan_revert(&[(path.clone(), Some(current))], &[(path.clone(), backup)], &ca, "R");
+        match &p[0].action {
+            Action::Patch { new_content, .. } => {
+                assert!(!certchain::contains(new_content, &ca));
+                assert!(certchain::contains(new_content, &later), "the later change is kept");
+            }
+            other => panic!("expected a patch, got {other:?}"),
+        }
+        // A chain without our CA is left alone, backups or not.
+        let p = plan_revert(&[(path.clone(), Some(format!("{mqtt}\n")))], &[], &ca, "R");
+        assert_eq!(p[0].action, Action::AlreadyPatched);
+    }
+
+    #[test]
+    fn original_among_skips_backups_holding_our_ca() {
+        let ca = self_signed("openComposer CA");
+        let mqtt = self_signed("MQTT CA");
+        let current = format!("{mqtt}\n{ca}\n");
+        // A backup taken after a takeover still holds our CA: never a revert target.
+        let after = current.clone();
+        let before = format!("{mqtt}\n");
+        assert_eq!(original_among(&current, &[after.as_str(), before.as_str()], &ca), Some(before.as_str()));
+        assert_eq!(original_among(&current, &[after.as_str()], &ca), None);
     }
 }

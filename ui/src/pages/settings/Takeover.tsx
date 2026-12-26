@@ -8,11 +8,12 @@ import { pickDir } from "../../lib/files";
 import { useBackendEvent, useLoad } from "../../lib/ui";
 
 /** The live stages a run reports, in order, with the labels shown in the checklist. */
-const STAGE_ORDER: TakeoverStage[] = ["connect", "trust", "mqtt", "reboot", "identity"];
+const STAGE_ORDER: TakeoverStage[] = ["connect", "trust", "mqtt", "broker", "reboot", "identity"];
 const STAGE_LABELS: Record<TakeoverStage, string> = {
   connect: "Get access",
   trust: "Install trust",
   mqtt: "Message bus",
+  broker: "MQTT broker",
   reboot: "Reboot",
   identity: "Finish",
 };

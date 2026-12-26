@@ -608,6 +608,10 @@ pub enum Op {
         #[serde(default)]
         retain: bool,
     },
+    /// Add openComposer's CA to the controller's MQTT broker chain (`trust`), or take it back
+    /// out, over the takeover SSH login, then restart the broker so it reads the chain. The file
+    /// it replaces is kept beside it. Changes no project data.
+    BrokerTrust { trust: bool },
     /// Manage the Zigbee mesh (permit-join, remove a node, flash an access point). Changes
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`c4_zigbee::control`].
@@ -817,6 +821,7 @@ impl Op {
                 | Op::ControllerFile { .. }
                 | Op::ControllerShell { .. }
                 | Op::MqttPublish { .. }
+                | Op::BrokerTrust { .. }
                 | Op::RemoveDriverFile { .. }
                 | Op::AddWallpaper { .. }
                 | Op::RemoveWallpaper { .. }
@@ -1075,6 +1080,8 @@ impl Op {
                 let kept = if *retain { ", retained: it stays on the broker for every later subscriber until replaced" } else { ", not retained" };
                 format!("Publish to MQTT topic “{topic}”{kept}. Message: {shown}{more}. A sent message can't be taken back, so this has no undo")
             }
+            Op::BrokerTrust { trust: true } => "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up) and restart the broker: apps and drivers using MQTT reconnect".into(),
+            Op::BrokerTrust { trust: false } => "Take openComposer's certificate authority back out of the controller's MQTT broker chain and restart the broker: apps and drivers using MQTT reconnect".into(),
         }
     }
 
@@ -1581,6 +1588,7 @@ impl Op {
                     .and_then(|_| c4_mqtt::topic::check_payload(payload.as_bytes()))
                     .map_err(OpError::BadAgentChange)?;
             }
+            Op::BrokerTrust { .. } => {}
             Op::AddWallpaper { name, .. } | Op::RemoveWallpaper { name } => {
                 if !is_wallpaper_name(name) {
                     return Err(OpError::BadWallpaper(name.clone()));
@@ -1960,6 +1968,8 @@ impl Op {
             Op::ControllerFile { .. } | Op::ControllerShell { .. } => vec![],
             // Not Director's: the app publishes on the controller's MQTT broker.
             Op::MqttPublish { .. } => vec![],
+            // Not Director's: the app changes the broker's chain over SSH.
+            Op::BrokerTrust { .. } => vec![],
             // What Composer's Clear Project sends; Director answers once the project is empty.
             Op::ClearProject => vec![Call::new("New").timeout(std::time::Duration::from_secs(120))],
             Op::LoadProject { xml, .. } => {
