@@ -23,8 +23,10 @@
 - Errors are written for the person reading them: what happened and what to do.
 - One registry per concept: tools are the typed functions in `app/src/actions.rs`, wrapped
   for MCP in `mcp.rs` and for the UI in `commands.rs`. Add a capability there, once.
-- Crates: `crates/c4` (Director session, project model, ops, agents, programming, diffs),
-  `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
+- Crates: `crates/c4` (Director session, ops, agents, programming, diffs; being split up),
+  `crates/c4-dialect` (Director versions and per-version behaviour), `crates/c4-project` (project
+  model, `.c4p`, navigator lists, remotes, the catalog of driver definitions), `crates/c4-relay`
+  (the own relay's config and scripts), `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
   API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-director`
   (sidecar relay finder for now; the Director client moves here), `crates/c4-mgmt-package`
   (driver packages). The c4soap wire protocol is the separate `control4-soap` library, pinned
@@ -33,7 +35,7 @@
 - Every change to a Director is an `Op` (`crates/c4/src/ops.rs`) with `predict` (applies to a
   model, validates) and `calls` (what Composer would send). Writes go through
   `approvals::propose`; nothing else calls `Director::apply`.
-- Version differences go in `crates/c4/src/dialect.rs`, not inline.
+- Version differences go in `crates/c4-dialect`, not inline.
 - `ponytail:` marks a deliberate shortcut, with its limit and the upgrade path.
 
 ## Checks
@@ -55,7 +57,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 ```
 
 ## Known gaps
-- Virtual remotes (`crates/c4/src/remote.rs`, `app/src/remotes.rs`, `ui/src/lib/remotes.ts`,
+- Virtual remotes (`crates/c4-project/src/remote.rs`, `app/src/remotes.rs`, `ui/src/lib/remotes.ts`,
   `RemoteControl.tsx`): every key is a room command, verified on the Virtual Director (the room
   passes PLAY, UP, ENTER… to its selected source with `ROOM_ID`; `SELECT_LAST_WATCH` picks the
   last source; `PROGRAM_A`, `CUSTOM_1` only fire room events). An SR remote's settings are commands
@@ -123,7 +125,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   live (no such driver on the Virtual Director). Nothing has been *run* to check Director's
   evaluation. Proxy event names (e.g. a light's PUSH) come from Control4's built-in proxy
   definitions, which `GetItems` leaves unnamed. Some proxies' events aren't in `GetItems` at all (a lock.c4i proxy's
-  1-10); `program::builtin_proxy_events` lists them by driver file, measured on a controller, and
+  1-10); `c4_project::catalog::builtin_proxy_events` lists them by driver file, measured on a controller, and
   `Director::catalog` adds them. Their names are the ones Composer shows (Director stores none). Measured on OS
   3.4 only, so a line under an id outside the table is still allowed (`events_partial`). Z-Wave edits not captured.
 - Project variables (`add_variable`/`remove_variable`): Director's `AddVariable` {name, type,
@@ -167,7 +169,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Director (`/api/v1/status` says `"director":"connected"`, secondaries `"disabled"`).
 - A device with one proxy is named by the proxy (`Project::name_of` / `sole_proxy`): the device
   keeps the driver's generic name, the proxy holds the dealer's.
-- New sites/buildings/floors/rooms copy an existing one's `<itemdata>` (`Catalog::template_for`)
+- New sites/buildings/floors/rooms copy an existing one's `<itemdata>` (`ops::template_for`)
   with a fresh `<tag>`.
 - Built-in agents without a driver web tab are driven with `SendToDevice` and the
   agent's own commands (`crates/c4/src/agents.rs`). Scheduler, Advanced Lighting (scenes,
@@ -239,7 +241,7 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `host:port` and `web_api_addr` already work over any of these. `check_reach` reports which of
   Director (5021), the web API (443) and sysmand (5810) answer over the path, with plain TCP
   connects and no TLS. Verified by unit test (localhost listener) only; no real site path yet.
-- Own relay (`crates/c4/src/relay.rs`, `app/src/relay.rs`, `server/compose.relay.yaml`, tools
+- Own relay (`crates/c4-relay`, `app/src/relay.rs`, `server/compose.relay.yaml`, tools
   `relay_status`/`relay_enrol`/`relay_unenrol`, `opencomposer-server relay-init`, harness
   `app/examples/relay_live.rs`): an OpenVPN server the dealer runs, with its own CA
   (`Ca::issue_leaf`, server-only/client-only EKUs, never the takeover CA). Enrol (`Op::RelayEnrol`,
