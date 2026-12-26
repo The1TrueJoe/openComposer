@@ -19,7 +19,7 @@ use serde::Serialize;
 use control4_soap::devicecommand::DeviceCommand;
 use control4_soap::soap::Call;
 
-use crate::dialect::Version;
+use c4_dialect::Version;
 use crate::model::Project;
 
 pub const ENDPOINT: &str = "https://services.control4.com/Updates2x/v2_0/Updates.asmx";

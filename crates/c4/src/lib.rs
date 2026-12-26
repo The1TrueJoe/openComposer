@@ -14,7 +14,6 @@ pub mod c4p;
 pub mod camera;
 pub mod controller_files;
 pub mod devicecommand;
-pub mod dialect;
 pub mod diff;
 pub mod director;
 pub mod driver_update;

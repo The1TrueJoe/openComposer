@@ -347,11 +347,11 @@ pub const FACTORY_PASSWORD: &str = "t0talc0ntr0l4!";
 /// This is just the ordering; [`first_working`] is what actually tries them. On OS 4.2+
 /// the caller runs the REST bootstrap first and then this ladder finds the factory login.
 pub fn candidates(
-    era: crate::dialect::TakeoverEra,
+    era: c4_dialect::TakeoverEra,
     dealer_password: Option<&str>,
     mac: Option<&str>,
 ) -> Vec<(String, Auth)> {
-    use crate::dialect::TakeoverEra;
+    use c4_dialect::TakeoverEra;
     let mut out: Vec<(String, Auth)> = Vec::new();
     if let Some(pw) = dealer_password.filter(|p| !p.trim().is_empty()) {
         out.push(("root".into(), Auth::Password(pw.to_string())));
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn candidate_ladder_order() {
-        use crate::dialect::TakeoverEra;
+        use c4_dialect::TakeoverEra;
         let mac = "00:0F:FF:00:00:01";
 
         // Derived era, dealer pw + a Control4 MAC: dealer, then derived, then factory.

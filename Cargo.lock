@@ -619,6 +619,7 @@ dependencies = [
 name = "c4"
 version = "0.3.13"
 dependencies = [
+ "c4-dialect",
  "c4-media",
  "c4-sysman",
  "c4-zigbee",
@@ -654,6 +655,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "c4-dialect"
+version = "0.3.13"
+dependencies = [
+ "roxmltree",
+ "serde",
+]
+
+[[package]]
 name = "c4-director"
 version = "0.3.13"
 dependencies = [
@@ -678,6 +687,7 @@ name = "c4-mgmt-package"
 version = "0.3.13"
 dependencies = [
  "c4",
+ "c4-dialect",
  "control4-soap",
  "hex",
  "md-5",
@@ -3686,6 +3696,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "c4",
+ "c4-dialect",
  "c4-director",
  "c4-media",
  "c4-sysman",

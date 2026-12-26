@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dialect::Version;
+use c4_dialect::Version;
 use crate::director::{Catalog, ConnectionDef, DeviceInfo};
 use crate::model::{Item, ItemKind, Project};
 use crate::ops::Op;

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::dialect::Dialect;
+use c4_dialect::Dialect;
 use crate::model::{ModelError, Names, Project, event_key};
 use crate::soap::{Call, Connection, Identity, SoapError, TLS_PORT};
 use crate::xml::{child, child_text, child_u32, inner_xml, to_json};

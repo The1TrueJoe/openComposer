@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
             let session = takeover::root_login(
                 &takeover::Prog::new(&app, &host),
                 &host,
-                c4::dialect::TakeoverEra::Derived,
+                c4_dialect::TakeoverEra::Derived,
                 None,
                 Some(mac),
                 &None,

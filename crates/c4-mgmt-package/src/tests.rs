@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use c4::dialect::{Dialect, Version};
+use c4_dialect::{Dialect, Version};
 use c4::director::{Catalog, DeviceInfo};
 
 /// The staged real sample's version dir, from `C4_MGMT_PACKAGE`. `None` → the test self-skips.

@@ -10,6 +10,7 @@ license-file.workspace = true
 
 [dependencies]
 c4 = { path = "../c4" }
+c4-dialect = { path = "../c4-dialect" }
 control4-soap.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query"] }
 roxmltree = "0.21.1"
