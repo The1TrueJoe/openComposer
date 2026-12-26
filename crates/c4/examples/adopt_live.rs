@@ -8,7 +8,8 @@
 //! succeeds if the controller already trusts that CA.
 
 use c4_takeover::ca::Ca;
-use c4::{Director, Identity};
+use c4_director::Director;
+use control4_soap::soap::Identity;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

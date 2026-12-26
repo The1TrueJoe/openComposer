@@ -11,7 +11,7 @@
 use c4::agents::{self, AgentKind, AgentState};
 use c4_project::catalog::Catalog;
 use c4_project::{CodeItem, event_key};
-use c4::Director;
+use c4_director::Director;
 use c4_project::Project;
 use serde_json::{Value, json};
 

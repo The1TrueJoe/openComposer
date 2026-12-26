@@ -14,6 +14,7 @@ sddp = { git = "https://github.com/The1TrueJoe/sddp", rev = "f1cbff62e434eec6558
 hex = "0.4.3"
 # Split-out leaf crates that c4's own modules still call (ops.rs, director.rs).
 c4-dialect = { path = "../c4-dialect" }
+c4-director = { path = "../c4-director" }
 c4-drivers = { path = "../c4-drivers" }
 c4-media = { path = "../c4-media" }
 c4-project = { path = "../c4-project" }

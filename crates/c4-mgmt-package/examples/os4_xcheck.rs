@@ -9,7 +9,8 @@
 //! built-in-proxy device whose events `GetItems` returns *unnamed*, the package supplies the
 //! names, and we report matches/mismatches by id.
 
-use c4::{Director, Identity};
+use c4_director::Director;
+use control4_soap::soap::Identity;
 use c4_mgmt_package::MgmtPackage;
 use std::path::Path;
 

@@ -6,8 +6,9 @@
 //! and with a second host prints the semantic diff between the two projects.
 
 use c4::diff::{DiffOptions, diff};
-use c4::director::ZigbeeQuery;
-use c4::{Director, Identity};
+use c4_director::ZigbeeQuery;
+use c4_director::Director;
+use control4_soap::soap::Identity;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

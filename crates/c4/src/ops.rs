@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentState;
-use crate::director::{Applied, Director, DirectorError};
+use c4_director::{Applied, Director, DirectorError};
 use c4_project::catalog::Catalog;
 use c4_project::{Binding, Item, ItemKind, NetworkBinding, Project};
 use crate::soap::Call;
@@ -1597,7 +1597,7 @@ impl Op {
     }
 
     /// The calls Composer sends for this op. `AddRoom` needs a room definition copied
-    /// from an existing room, which [`crate::Director::apply`] supplies.
+    /// from an existing room, which [`c4_director::Director::apply`] supplies.
     pub fn calls(&self, room_template: Option<&str>) -> Vec<Call> {
         match self {
             // As Composer adds a built-in agent, checked on the 3.3.3 Virtual Director: a

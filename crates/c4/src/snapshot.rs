@@ -4,7 +4,7 @@
 use c4_project::Project;
 
 use crate::agents::AgentState;
-use crate::director::{Director, DirectorError};
+use c4_director::{Director, DirectorError};
 
 /// A project as of one moment, with the XML it came from (kept for backups).
 #[derive(Clone, Debug)]

@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use c4::snapshot::Snapshot;
 use c4_project::catalog::Catalog;
-use c4::Director;
+use c4_director::Director;
 use c4_project::Names;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -89,7 +89,7 @@ pub enum AppError {
     #[error("{0} is read-only in openComposer; switch it to “approve each write” in Directors to allow changes")]
     ReadOnly(String),
     #[error(transparent)]
-    Director(#[from] c4::DirectorError),
+    Director(#[from] c4_director::DirectorError),
     #[error("{0}")]
     Other(String),
 }

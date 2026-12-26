@@ -620,6 +620,7 @@ name = "c4"
 version = "0.3.13"
 dependencies = [
  "c4-dialect",
+ "c4-director",
  "c4-drivers",
  "c4-media",
  "c4-project",
@@ -671,8 +672,19 @@ dependencies = [
 name = "c4-director"
 version = "0.3.13"
 dependencies = [
+ "c4-dialect",
+ "c4-media",
+ "c4-project",
+ "c4-updates",
+ "c4-zigbee",
+ "c4-zwave",
  "control4-soap",
+ "roxmltree",
+ "schemars 1.2.3",
+ "sddp",
  "serde",
+ "serde_json",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
@@ -708,8 +720,8 @@ dependencies = [
 name = "c4-mgmt-package"
 version = "0.3.13"
 dependencies = [
- "c4",
  "c4-dialect",
+ "c4-director",
  "c4-drivers",
  "c4-project",
  "c4-updates",

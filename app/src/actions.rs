@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use c4::diff::{DiffOptions, diff};
-use c4::director::ZigbeeQuery;
+use c4_director::ZigbeeQuery;
 use c4::Op;
 use c4_project::Project;
 use schemars::JsonSchema;
@@ -443,7 +443,7 @@ pub async fn network(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
 
 pub async fn discover_sddp(a: SddpArgs) -> AppResult<Value> {
     let secs = a.seconds.unwrap_or(4).clamp(1, 15);
-    let found = c4::sddp::discover(a.pattern.as_deref().unwrap_or("*"), Duration::from_secs(secs))
+    let found = c4_director::discovery::discover(a.pattern.as_deref().unwrap_or("*"), Duration::from_secs(secs))
         .await
         .map_err(|e| AppError::Other(format!("SDDP discovery failed: {e}")))?;
     Ok(json!({ "devices": found }))
@@ -543,14 +543,14 @@ pub async fn check_reach(app: &Arc<App>, a: ReachArgs) -> AppResult<Value> {
             (d.host.clone(), d.web_api_addr.clone(), Some(d.name.clone()))
         }
     };
-    let probes = c4::reach::probe(c4::reach::targets(&host, web_api_addr.as_deref()), Duration::from_secs(3)).await;
+    let probes = c4_director::reach::probe(c4_director::reach::targets(&host, web_api_addr.as_deref()), Duration::from_secs(3)).await;
     let director_up = probes.iter().any(|p| p.target.service == "director" && p.reachable);
     Ok(json!({
         "host": host,
         "director": name,
         "director_reachable": director_up,
         "services": probes,
-        "note": c4::reach::verdict(&probes),
+        "note": c4_director::reach::verdict(&probes),
     }))
 }
 
@@ -764,7 +764,7 @@ async fn save_zwave_memory(app: &Arc<App>, s: &Arc<crate::state::Session>, sourc
     if r.status != Status::Applied {
         return Err(AppError::Other(format!("the Z-Wave memory save wasn't applied, so no backup was taken: {}", outcome(&r)["message"].as_str().unwrap_or_default())));
     }
-    let done = |m: &c4::ui_events::UiMessage| {
+    let done = |m: &c4_director::ui_events::UiMessage| {
         m.command == "ManageNvmMsg" && m.params.get("operation").is_some_and(|o| o == "save") && m.params.get("result").is_some_and(|r| r != "inProgress")
             || m.command == "MANAGE_NVM" && m.params.get("result").is_some_and(|r| r != "success" && r != "inProgress")
     };
@@ -1565,8 +1565,8 @@ async fn wait_for_ui(
     device: u32,
     mark: u64,
     wait: Duration,
-    done: impl Fn(&c4::ui_events::UiMessage) -> bool,
-) -> Vec<c4::ui_events::UiMessage> {
+    done: impl Fn(&c4_director::ui_events::UiMessage) -> bool,
+) -> Vec<c4_director::ui_events::UiMessage> {
     let deadline = tokio::time::Instant::now() + wait;
     loop {
         let got = s.director.ui.since(device, mark);
@@ -1592,7 +1592,7 @@ async fn zwave_controllers(s: &crate::state::Session, agent: u32) -> AppResult<V
 }
 
 /// What the agent pushed lately, newest last, each with what it means.
-fn zwave_log(messages: &[c4::ui_events::UiMessage]) -> Vec<Value> {
+fn zwave_log(messages: &[c4_director::ui_events::UiMessage]) -> Vec<Value> {
     messages
         .iter()
         .filter_map(|m| c4_zwave::parse_push(m.params.get("xml")?))
@@ -1602,7 +1602,7 @@ fn zwave_log(messages: &[c4::ui_events::UiMessage]) -> Vec<Value> {
 }
 
 /// What the agent is waiting for an answer to: the S2 PIN, or whether to restore a saved network.
-fn zwave_prompt(messages: &[c4::ui_events::UiMessage]) -> Option<Value> {
+fn zwave_prompt(messages: &[c4_director::ui_events::UiMessage]) -> Option<Value> {
     let last = messages.iter().rev().filter_map(|m| c4_zwave::parse_push(m.params.get("xml")?)).find(|p| {
         p.command == "AddRemoveNodeMsg" || p.command == "ADD_DSK" || p.command == "ManageNvmMsg" || p.command == "MANAGE_NVM" || p.command == "ConfigurationMsg"
     })?;
@@ -2132,7 +2132,7 @@ pub struct LogSource {
 /// identified as Control4 hardware that runs a system manager (other controllers, touch
 /// screens). Composer lists the devices with a connection on the system manager's port 5810;
 /// the project's network identities name the same devices, with the address and id it sends.
-pub fn log_sources(p: &Project, info: &c4::DirectorInfo) -> Vec<LogSource> {
+pub fn log_sources(p: &Project, info: &c4_director::DirectorInfo) -> Vec<LogSource> {
     let mut out = vec![LogSource {
         device: info.device_id,
         name: p.name_of(info.device_id),
@@ -2228,7 +2228,7 @@ type Offered = (&'static str, &'static str, c4_updates::Release);
 /// The controller's OS as Composer asks the catalog about it: the agent's full string
 /// (`4.2.1.757028-res`) when it reported the controller. Without the suffix the catalog also
 /// lists `+Composer` builds.
-fn os_version(d: &c4::Director, devices: &[c4_updates::DeviceStatus]) -> String {
+fn os_version(d: &c4_director::Director, devices: &[c4_updates::DeviceStatus]) -> String {
     devices.iter().find(|s| s.id == d.info.device_id).map(|s| s.version.clone()).unwrap_or_else(|| d.info.version.clone())
 }
 
@@ -2254,7 +2254,7 @@ async fn offered(app: &Arc<App>, version: &str) -> AppResult<(Vec<Offered>, Vec<
 }
 
 /// Every device the Update Manager agent updates (controllers, touch screens), as it reports them.
-async fn os_devices(d: &c4::Director, agent: u32) -> AppResult<Vec<c4_updates::DeviceStatus>> {
+async fn os_devices(d: &c4_director::Director, agent: u32) -> AppResult<Vec<c4_updates::DeviceStatus>> {
     let mark = d.ui.mark();
     d.os_update_status(agent).await?;
     // One `device_status` per device, all within a moment of the first.
@@ -2792,7 +2792,7 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
         if r.status != Status::Applied {
             return Ok(outcome(&r));
         }
-        let notes: Vec<Value> = r.applied.iter().flat_map(|x| x.notes.iter()).map(|n| c4::director::reply_json(n)).collect();
+        let notes: Vec<Value> = r.applied.iter().flat_map(|x| x.notes.iter()).map(|n| c4_director::reply_json(n)).collect();
         // The project isn't re-read after Lua (it would make every run take seconds); a run
         // that called C4 setters can ask for that with refresh_project.
         let out = json!({ "status": "sent", "reply": notes, "approval_id": r.id,
@@ -2803,7 +2803,7 @@ pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppRe
         let sent = std::time::Instant::now();
         let r = op.apply(&s.director, None).await?;
         let reply_ms = sent.elapsed().as_millis();
-        (json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4::director::reply_json(n)).collect::<Vec<_>>() }), sent, Some(reply_ms))
+        (json!({ "status": "sent", "reply": r.notes.iter().map(|n| c4_director::reply_json(n)).collect::<Vec<_>>() }), sent, Some(reply_ms))
     };
     if watch.is_zero() {
         return Ok(out);
@@ -3292,8 +3292,8 @@ mod log_source_tests {
     use super::*;
     use c4_project::{Item, ItemKind, NetworkBinding};
 
-    fn info() -> c4::DirectorInfo {
-        c4::DirectorInfo {
+    fn info() -> c4_director::DirectorInfo {
+        c4_director::DirectorInfo {
             host: "controller".into(), name: "Main".into(), uuid: "c4:control4_ea1-000fff000001".into(), device_id: 30,
             version: "3.3.3".into(), verified_version: true, server_fingerprint: String::new(),
         }

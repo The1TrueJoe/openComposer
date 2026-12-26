@@ -171,7 +171,7 @@ async fn read_target(app: &Arc<App>, a: &MigrationArgs) -> AppResult<Target> {
             Ok(it) => it.map(|sa| sa.ip().to_string()).collect(),
             Err(_) => vec![],
         };
-        if let Ok(found) = c4::sddp::discover("*", Duration::from_secs(3)).await {
+        if let Ok(found) = c4_director::discovery::discover("*", Duration::from_secs(3)).await {
             if let Some(d) = found.iter().find(|d| d.is_controller() && addrs.contains(&d.address)) {
                 if usn.is_empty() {
                     usn = migrate::controller_usn(&d.device_type, &d.host);

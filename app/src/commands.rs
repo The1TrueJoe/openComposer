@@ -204,7 +204,7 @@ pub async fn disconnect_director(app: S<'_>, id: String) -> R<()> {
 /// prefix wildcard, so search for everything and keep the controllers.
 #[tauri::command]
 pub async fn discover_controllers() -> R<Value> {
-    let found: Vec<_> = c4::sddp::discover("*", std::time::Duration::from_secs(3))
+    let found: Vec<_> = c4_director::discovery::discover("*", std::time::Duration::from_secs(3))
         .await
         .map_err(err)?
         .into_iter()

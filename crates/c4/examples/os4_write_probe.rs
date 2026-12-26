@@ -14,7 +14,8 @@
 
 use c4::ops::Op;
 use c4_project::ItemKind;
-use c4::{Director, Identity};
+use c4_director::Director;
+use control4_soap::soap::Identity;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

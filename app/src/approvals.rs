@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use c4::diff::{Change, Diff, DiffOptions, diff};
-use c4::director::Applied;
+use c4_director::Applied;
 use c4::snapshot::Snapshot;
 use c4_project::{REDACTED, is_sensitive_property};
 use c4::Op;
