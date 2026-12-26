@@ -24,6 +24,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api, errText, type CommandDef, type CommandParam, type ConnectionDef, type ItemDetail, type ParamDef } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { Select, Spinner, Switch, Tabs } from "../../components/controls";
+import { SourceArt } from "../../components/art";
 import { DriverIcon } from "../../components/icons";
 import { ReadOnlyLock } from "../../components/shell";
 import {
@@ -33,6 +34,7 @@ import {
   type Amp, type AmpLevelKind, type AmpState, type AmpToggle, type Available, type Family, type LiveVar, type Port, type ProgrammedCommand, type Rgb,
 } from "../../lib/control";
 import type { Shell } from "../../lib/shell";
+import { pickable, sourceIn, useSourceContent, wiredTo } from "../../lib/sources";
 import { cx, time, useLoad } from "../../lib/ui";
 import { NavigatorScreen, screenMenus, useLiveMenus, useWallpaper, type ScreenItem, type ScreenMenu } from "./RoomNavigator";
 
@@ -443,9 +445,16 @@ export function Fit({ canWiden = false, children }: { canWiden?: boolean; childr
  *  lists when it can be asked, else the sources the AV wiring brings to the room (less what the
  *  room hides), each a button that picks the source; then the room's other menus. Shared by Room
  *  controls and the virtual remotes. */
-export function useRoomMenus(room: ItemDetail, o: { watching: number; listening: number; why?: string; pick: (kind: "watch" | "listen", s: ScreenItem) => void }) {
+export function useRoomMenus(room: ItemDetail, o: {
+  watching: number; listening: number; why?: string; pick: (kind: "watch" | "listen", s: ScreenItem) => void;
+  /** An app, channel or station was played in a source (it is selected too). */
+  onPlay?: (kind: "watch" | "listen", s: ScreenItem) => void;
+}) {
   const [sources, setSources] = useState<ReturnType<typeof roomSources> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [playError, setPlayError] = useState<string | null>(null);
+  // What each source offers (apps, channels, stations) and its artwork.
+  const offered = useSourceContent(room.id);
   useEffect(() => {
     let gone = false;
     Promise.all([api.connections(), api.tree().catch(() => null)])
@@ -466,11 +475,20 @@ export function useRoomMenus(room: ItemDetail, o: { watching: number; listening:
       ?? (sources?.[kind] ?? []).filter((x) => !hidden(list, x.id));
     return {
       list, label,
-      items: base.map((x) => ({
-        id: x.id, name: x.name, driver: x.driver, on: current === x.id, note: x.via.length ? `via ${x.via[0]}` : undefined,
-        title: o.why ?? `${kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE"} ${x.id}${x.via.length ? ` — through ${x.via.join(" › ")}` : ""}`,
-      })),
+      items: base.map((x) => {
+        const src = sourceIn(offered, x.id);
+        return {
+          id: x.id, name: x.name, driver: x.driver, on: current === x.id, note: x.via.length ? `via ${x.via[0]}` : undefined,
+          title: o.why ?? `${kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE"} ${x.id}${x.via.length ? ` — through ${x.via.join(" › ")}` : ""}`,
+          art: src ? src.artwork ?? null : undefined, content: pickable(src),
+        };
+      }),
       pick: (it) => o.pick(kind, it),
+      play: (it, c) => {
+        setPlayError(null);
+        o.onPlay?.(kind, it);
+        api.playSourceContent({ room: room.id, source: it.id, content: c.key }).catch((e) => setPlayError(`Couldn't play ${c.name}: ${errText(e)}`));
+      },
     };
   };
   const menus: ScreenMenu[] = [
@@ -489,7 +507,7 @@ export function useRoomMenus(room: ItemDetail, o: { watching: number; listening:
   const hints = [hint("watch"), hint("listen")].filter((h): h is string => !!h);
   // Everything the menus come from has answered (or failed).
   const loaded = (!!sources || !!error) && !nav.loading && !live.loading;
-  return { menus, error, hints, nameOf, loaded };
+  return { menus, error, hints, nameOf, loaded, playError };
 }
 
 /** A room as a remote, drawn as its navigators draw it: the room's wallpaper, a tile per menu
@@ -519,7 +537,7 @@ function RoomRemote({ ctl }: { ctl: Ctl }) {
     hold({ kind, id: s.id });
     void ctl.send(a, fillParams(a.def, [[/device/i, () => String(s.id)]], [{ name: "deviceid", type: "INTEGER", value: String(s.id) }]));
   };
-  const { menus, error, hints, nameOf } = useRoomMenus(room, { watching, listening, why: ctl.why, pick });
+  const { menus, error, hints, nameOf, playError } = useRoomMenus(room, { watching, listening, why: ctl.why, pick, onPlay: (kind, s) => hold({ kind, id: s.id }) });
   const playing = !on ? null : watching ? nameOf(watching) : listening ? nameOf(listening) : null;
 
   return (
@@ -544,6 +562,7 @@ function RoomRemote({ ctl }: { ctl: Ctl }) {
           </div>
         } />
       {error && <p className="err small flush-p">Couldn't read the room's connections: {error}</p>}
+      {playError && <p className="err small flush-p">{playError}</p>}
       {hints.map((h) => <p key={h} className="dim small flush-p">{h}</p>)}
     </div>
   );
@@ -1289,7 +1308,15 @@ function Matrix({ ctl, route }: { ctl: Ctl; route: NonNullable<ReturnType<typeof
               <thead>
                 <tr>
                   <th className="corner"><span className="dim small">Output ↓ · Input →</span></th>
-                  {inputs.map((i) => <th key={i.key} scope="col" title={i.detail || i.label}><span>{i.label}</span>{i.detail && <small>{i.detail}</small>}</th>)}
+                  {inputs.map((i) => {
+                    const from = wiredTo(ctl.connections, "input", i);
+                    return (
+                      <th key={i.key} scope="col" title={i.detail || i.label}>
+                        {from && <span className="rc-port-art"><SourceArt item={from.id} driver={from.driver} kind={from.kind ?? "device"} size={40} /></span>}
+                        <span>{i.label}</span>{i.detail && <small>{i.detail}</small>}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
@@ -1398,7 +1425,15 @@ function AmpRouting({ ctl, amp, route, st }: { ctl: Ctl; amp: Amp; route: NonNul
               <thead>
                 <tr>
                   <th className="corner"><span className="dim small">Output ↓ · input →</span></th>
-                  {inputs.map((i) => <th key={i.key} scope="col" title={i.detail ? `${i.label}, from ${i.detail}` : i.label}><span>{i.label}</span>{i.detail && <small>{i.detail}</small>}</th>)}
+                  {inputs.map((i) => {
+                    const from = wiredTo(ctl.connections, "input", i);
+                    return (
+                      <th key={i.key} scope="col" title={i.detail ? `${i.label}, from ${i.detail}` : i.label}>
+                        {from && <span className="rc-port-art"><SourceArt item={from.id} driver={from.driver} kind={from.kind ?? "device"} size={40} /></span>}
+                        <span>{i.label}</span>{i.detail && <small>{i.detail}</small>}
+                      </th>
+                    );
+                  })}
                   {none && <th scope="col" className="amp-none-col" title="Play nothing on the output"><span>None</span></th>}
                 </tr>
               </thead>

@@ -126,32 +126,7 @@ async fn page(
     Path((k, director, stem, path)): Path<(String, String, String, String)>,
 ) -> Result<Response, StatusCode> {
     check(&k)?;
-    let (_, bases) = endpoints(&app, &director).map_err(|_| StatusCode::NOT_FOUND)?;
-    // Sources that couldn't be reached are skipped for the rest of the launch (a Virtual
-    // Director's PC has no web server; waiting on it for every file adds up).
-    static DEAD: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
-    let dead = DEAD.get_or_init(Default::default);
-    let mut found = None;
-    for base in bases {
-        if dead.lock().unwrap().contains(&base) {
-            continue;
-        }
-        let url = format!("{base}/c4z/{stem}/www/{path}");
-        let Ok(r) = web_client().get(&url).timeout(std::time::Duration::from_secs(4)).send().await else {
-            dead.lock().unwrap().insert(base);
-            continue;
-        };
-        if !r.status().is_success() {
-            continue;
-        }
-        let ct = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
-        found = Some((ct, r.bytes().await.map_err(|_| StatusCode::BAD_GATEWAY)?));
-        break;
-    }
-    // No web server for packages (a Virtual Director): read the file out of the package.
-    if found.is_none() {
-        found = from_package(&app, &director, &stem, &path).await;
-    }
+    let found = www_file(&app, &director, &stem, &path).await;
     if let Some((ct, body)) = found {
         if ct.contains("text/html") {
             let html = String::from_utf8_lossy(&body);
@@ -169,6 +144,34 @@ async fn page(
         return Ok(([(header::CONTENT_TYPE, ct)], body).into_response());
     }
     Err(StatusCode::NOT_FOUND)
+}
+
+/// A file from a driver package's www folder, with its type: as the controller serves it, else
+/// read out of the package (a Virtual Director has no web server for packages).
+pub async fn www_file(app: &Arc<App>, director: &str, stem: &str, path: &str) -> Option<(String, Bytes)> {
+    let (_, bases) = endpoints(app, director).ok()?;
+    // Sources that couldn't be reached are skipped for the rest of the launch (a Virtual
+    // Director's PC has no web server; waiting on it for every file adds up).
+    static DEAD: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let dead = DEAD.get_or_init(Default::default);
+    for base in bases {
+        if dead.lock().unwrap().contains(&base) {
+            continue;
+        }
+        let url = format!("{base}/c4z/{stem}/www/{path}");
+        let Ok(r) = web_client().get(&url).timeout(std::time::Duration::from_secs(4)).send().await else {
+            dead.lock().unwrap().insert(base);
+            continue;
+        };
+        if !r.status().is_success() {
+            continue;
+        }
+        let ct = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
+        if let Ok(body) = r.bytes().await {
+            return Some((ct, body));
+        }
+    }
+    from_package(app, director, stem, path).await
 }
 
 /// A file from a driver package's www folder.

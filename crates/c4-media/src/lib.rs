@@ -198,6 +198,9 @@ pub struct Channel {
     pub genre: String,
     pub description: String,
     pub audio_only: bool,
+    /// The record's `img`: where its logo is, when it has one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub image: String,
 }
 
 /// What a channel is set to: the fields Composer's channel editor has.
@@ -285,6 +288,7 @@ pub fn parse_channels(xml: &str, kind: ChannelKind) -> Vec<Channel> {
                 genre: t("genre"),
                 description: t("description"),
                 audio_only: t("audio_only").eq_ignore_ascii_case("true"),
+                image: t("img"),
             })
         })
         .collect()
@@ -731,6 +735,7 @@ mod tests {
             genre: String::new(),
             description: String::new(),
             audio_only: true,
+            image: String::new(),
         }];
         let spec = |n: &str, c: &str| ChannelSpec {
             name: n.into(),

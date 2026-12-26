@@ -198,7 +198,7 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
     hold({ kind, id: s.id });
     void send({ target: room.id, targetName: room.name, role: "room", def, evidence: null }, [{ name: "deviceid", type: "INTEGER", value: String(s.id) }]);
   };
-  const { menus, error: menuError, hints, nameOf: listedName, loaded } = useRoomMenus(room, { watching, listening, why, pick: pickSource });
+  const { menus, error: menuError, hints, nameOf: listedName, loaded } = useRoomMenus(room, { watching, listening, why, pick: pickSource, onPlay: (kind, s) => hold({ kind, id: s.id }) });
   const shown = menus.filter((m) => m.items.length > 0);
   // The source's own name once it's read, even before the room's lists are.
   const nameOf = (id: number) => (source?.id === id ? source.name : listedName(id));

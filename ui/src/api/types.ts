@@ -802,6 +802,8 @@ export interface Channel {
   genre: string;
   description: string;
   audio_only: boolean;
+  /** Where its logo is (the media record's img), when it has one. */
+  image?: string;
 }
 
 export interface ChannelSpec {

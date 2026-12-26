@@ -9,6 +9,7 @@ import type {
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 import type { Appearance } from "./types";
+import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -243,6 +244,13 @@ export const api = {
   roomNavigator: (id: number) => action<RoomNavigator>("room_navigator", { id }),
   /** The room's navigator wallpaper as a data URL, or null when the controller has none for it. */
   roomLiveMenus: (id: number) => action<LiveMenus>("room_live_menus", { id }),
+  /** A room's (or one source's) apps, channels, stations and favorites, with artwork keys. */
+  sourceContent: (a: { room?: number; device?: number; channels?: boolean }) => action<SourceContent>("list_source_content", a),
+  /** A source's or item's artwork as a data URL (`art` null when it has none). */
+  sourceArtwork: (a: { art?: string; item?: number }) => action<SourceArtwork>("source_artwork", { ...a, inline: true }),
+  /** Play a source, or an app, channel or station in it, as a navigator does (sent at once). */
+  playSourceContent: (a: { room: number; source: number; content?: string }) =>
+    action<{ status: "sent"; sent: { device: number; command: string }[] }>("play_source_content", a),
   roomWallpaper: (id: number) => action<RoomWallpaper>("room_wallpaper", { id }),
   wallpapers: () => action<Wallpapers>("wallpapers", {}),
   wallpaperImage: (path: string) => action<{ path: string; image: string }>("wallpaper_image", { path }),
