@@ -30,8 +30,8 @@ pub mod fetch;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use c4::dialect::Version;
-use c4::director::{device_info_from_devicedata, DeviceInfo};
+use c4_dialect::Version;
+use c4_project::catalog::{device_info_from_devicedata, DeviceInfo};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackageError {
@@ -64,7 +64,7 @@ pub struct MgmtPackage {
     /// The folder name the package was loaded from, e.g. `3.3.3` (kept verbatim for messages).
     pub label: String,
     /// The parsed version, when the label looked like one. `None` leaves the package usable as a
-    /// library but not auto-applied to a Director (see [`c4::dialect::Dialect::package_applies`]).
+    /// library but not auto-applied to a Director (see [`c4_dialect::Dialect::package_applies`]).
     pub version: Option<Version>,
     /// The package root that was loaded (a `Shared/<ver>/` or extracted-package directory).
     pub root: PathBuf,
@@ -235,7 +235,7 @@ fn collect_driver_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
 // These extend `c4`'s `Catalog`/`Dialect` from outside, so this crate depends on `c4` and `c4`
 // never depends on this one. They are free functions rather than methods for the same reason.
 
-/// Fill in built-in proxy event names on a Director's [`c4::director::Catalog`] from a loaded
+/// Fill in built-in proxy event names on a Director's [`c4_project::catalog::Catalog`] from a loaded
 /// package.
 ///
 /// `GetItems` returns a built-in-proxy device (a light, a TV) with its event *ids* but no names —
@@ -246,7 +246,7 @@ fn collect_driver_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
 /// one Director already gave, and does nothing when no package is loaded. Returns the number added.
 ///
 /// Whether a package *applies* to a given Director is version policy — see [`package_applies`].
-pub fn name_proxy_events(catalog: &mut c4::director::Catalog, package: &MgmtPackage) -> usize {
+pub fn name_proxy_events(catalog: &mut c4_project::catalog::Catalog, package: &MgmtPackage) -> usize {
     let mut added = 0;
     for device in catalog.devices.values_mut() {
         for proxy in &device.proxies {
@@ -275,7 +275,7 @@ pub fn name_proxy_events(catalog: &mut c4::director::Catalog, package: &MgmtPack
 /// Built-in proxy interfaces are stable within a minor line, so patch/build need not match;
 /// requiring the minor avoids naming events from a mismatched OS. A package whose version couldn't
 /// be parsed from its folder name doesn't apply.
-pub fn package_applies(dialect: &c4::dialect::Dialect, package: &MgmtPackage) -> bool {
+pub fn package_applies(dialect: &c4_dialect::Dialect, package: &MgmtPackage) -> bool {
     matches!(package.version, Some(v) if v.major == dialect.version.major && v.minor == dialect.version.minor)
 }
 

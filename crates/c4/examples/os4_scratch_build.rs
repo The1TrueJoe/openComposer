@@ -13,7 +13,7 @@
 //!
 //! THIS WRITES — disposable Virtual Director only; it refuses to run without OS4_WRITE_PROBE=1.
 
-use c4::model::ItemKind;
+use c4_project::ItemKind;
 use c4::ops::{template_for, LocationKind, Op};
 use c4::{Director, Identity};
 

@@ -1,7 +1,7 @@
 //! Taking ownership of a controller you own, so openComposer's client certificate is
 //! trusted and it can speak to the Director without a dealer account.
 //!
-//! Two eras, picked by the controller's OS version (see [`crate::dialect`]):
+//! Two eras, picked by the controller's OS version (see [`c4_dialect`]):
 //!
 //!   * **Older firmware** (the "Gary tool" path) — root over SSH with a password
 //!     (`t0talc0ntr0l4!` up to OS 3.0, then the MAC-derived default from OS 3.1,
@@ -29,7 +29,7 @@ pub mod swap;
 
 /// Well-known controller file paths touched by the CA swap. Which of these actually exist
 /// depends on the OS, so the swap probes each and skips the missing ones rather than
-/// trusting the version — but [`crate::dialect::Dialect`] says which to *expect*.
+/// trusting the version — but [`c4_dialect::Dialect`] says which to *expect*.
 pub mod paths {
     /// The OpenVPN client-CA chain. Present on every era; the only one on older firmware.
     pub const OPENVPN_CLIENT_CA: &str = "/etc/openvpn/clientca-prod.pem";
@@ -43,11 +43,11 @@ pub mod paths {
 
 /// The client-CA chain files a controller of this era is expected to have, newest-layout first.
 /// The swap still probes each for existence — this only sets expectation and labels. Keyed off
-/// the version era [`crate::dialect`] reports; the path strings live in [`paths`]. This lives here,
+/// the version era [`c4_dialect`] reports; the path strings live in [`paths`]. This lives here,
 /// not on `Dialect`, so the dialect (version/protocol policy) carries no controller-filesystem
 /// knowledge and stays free of `takeover`.
-pub fn client_ca_chains(era: crate::dialect::TakeoverEra) -> &'static [&'static str] {
-    use crate::dialect::TakeoverEra;
+pub fn client_ca_chains(era: c4_dialect::TakeoverEra) -> &'static [&'static str] {
+    use c4_dialect::TakeoverEra;
     use paths::*;
     match era {
         TakeoverEra::Modern => &[SSL_CLIENT_CA, OPENVPN_CLIENT_CA, MOSQUITTO_CA_CHAIN],
@@ -57,7 +57,7 @@ pub fn client_ca_chains(era: crate::dialect::TakeoverEra) -> &'static [&'static 
 
 #[cfg(test)]
 mod tests {
-    use crate::dialect::TakeoverEra;
+    use c4_dialect::TakeoverEra;
 
     #[test]
     fn chain_lists_by_era() {

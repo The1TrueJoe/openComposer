@@ -9,9 +9,10 @@
 //! module only reads: changes are ops (`c4::agent_ops`), proposed like any other change.
 
 use c4::agents::{self, AgentKind, AgentState};
-use c4::director::Catalog;
-use c4::model::{CodeItem, event_key};
-use c4::{Director, Project};
+use c4_project::catalog::Catalog;
+use c4_project::{CodeItem, event_key};
+use c4::Director;
+use c4_project::Project;
 use serde_json::{Value, json};
 
 use crate::state::AppResult;
@@ -100,7 +101,7 @@ async fn scheduler(d: &Director, p: &Project, id: u32) -> AppResult<Value> {
 /// Items whose driver is one of `drivers` (a trailing `*` matches a prefix), as named refs,
 /// room by room.
 fn items_with(p: &Project, drivers: &[&str]) -> Vec<Value> {
-    let mut v: Vec<&c4::model::Item> = p
+    let mut v: Vec<&c4_project::Item> = p
         .items
         .values()
         .filter(|i| {
@@ -116,7 +117,7 @@ fn items_with(p: &Project, drivers: &[&str]) -> Vec<Value> {
 }
 
 fn rooms(p: &Project) -> Vec<Value> {
-    let mut v: Vec<&c4::model::Item> = p.items.values().filter(|i| i.kind == c4::model::ItemKind::Room).collect();
+    let mut v: Vec<&c4_project::Item> = p.items.values().filter(|i| i.kind == c4_project::ItemKind::Room).collect();
     v.sort_by_key(|i| i.name.clone());
     v.into_iter().map(|i| json!({ "id": i.id, "name": i.name, "room": null })).collect()
 }

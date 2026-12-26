@@ -583,7 +583,7 @@ export interface ItemDetail {
   children: { id: number; name: string; kind: KindLabel; driver: string | null; connections: ConnectionDef[] }[];
 }
 
-/** A command's parameter, declared like a property (crates/c4/src/director.rs `PropertyDef`). */
+/** A command's parameter, declared like a property (crates/c4-project/src/catalog.rs `PropertyDef`). */
 export interface ParamDef {
   name: string;
   prop_type: string;
@@ -1852,7 +1852,7 @@ export interface RoomNavigator {
 }
 
 /** One of a room's favorites as the controller keeps it and an op carries it
- *  (crates/c4/src/navigator.rs `Favorite`). `id` is empty for one not stored yet. */
+ *  (crates/c4-project/src/navigator.rs `Favorite`). `id` is empty for one not stored yet. */
 export interface FavoriteRef { id: string; room: number; path: string; menu?: string | null }
 /** A favorite as `favorites` reads it: a name (the device's, or what it opens), its room's name and the device a pin opens. */
 export interface Favorite extends FavoriteRef { name: string; room_name: string; item: number | null }
@@ -1873,7 +1873,7 @@ export interface CustomButtons {
   limits: { menus: number; buttons: number; name?: number };
 }
 
-/** A Control4 handheld remote openComposer draws (crates/c4/src/remote.rs `Model`). */
+/** A Control4 handheld remote openComposer draws (crates/c4-project/src/remote.rs `Model`). */
 export type RemoteModel = "sr250" | "sr260" | "neeo" | "halo";
 /** One of a room's own remotes and what an SR remote keeps in its state. */
 export interface BoundRemote {

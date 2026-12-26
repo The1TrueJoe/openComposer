@@ -16,9 +16,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use c4::Op;
-use c4::director::Catalog;
+use c4_project::catalog::Catalog;
 use c4::migrate::{self, ChannelList, DriverState, DriverUpload, ModelDef, Outcome, Plan, StepKind, StepResult, TargetFacts};
-use c4::model::{ItemKind, Project};
+use c4_project::{ItemKind, Project};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -239,7 +239,7 @@ fn custom_drivers(p: &Project, skip: &[&str]) -> BTreeMap<String, usize> {
         let Some(d) = i.driver.as_deref() else { continue };
         // Control4's own device drivers (controllers, remotes, its amplifiers) ship with the OS.
         let lower = d.to_ascii_lowercase();
-        if c4::c4p::is_builtin_driver(d) || lower.starts_with("control4_") || skip.iter().any(|s| s.eq_ignore_ascii_case(d)) {
+        if c4_project::c4p::is_builtin_driver(d) || lower.starts_with("control4_") || skip.iter().any(|s| s.eq_ignore_ascii_case(d)) {
             continue;
         }
         *out.entry(d.to_string()).or_insert(0) += 1;
@@ -263,7 +263,7 @@ async fn driver_plan(app: &Arc<App>, src: &Source, target: &Target) -> (Vec<Driv
         Some(s) => app.broker(s).await.ok(),
         None => None,
     };
-    let mut backup = src.backup.as_ref().and_then(|p| std::fs::File::open(p).ok()).and_then(|f| c4::c4p::Backup::open(f).ok());
+    let mut backup = src.backup.as_ref().and_then(|p| std::fs::File::open(p).ok()).and_then(|f| c4_project::c4p::Backup::open(f).ok());
     let (mut list, mut uploads) = (Vec::new(), Vec::new());
     for (filename, devices) in wanted {
         match broker.driver_info(&filename).await {
@@ -777,11 +777,11 @@ mod tests {
 
     #[test]
     fn custom_drivers_leave_out_what_the_os_has() {
-        let xml = include_str!("../../crates/c4/tests/fixtures/sample-project.xml");
+        let xml = include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml");
         let p = Project::parse(xml).unwrap();
         let all = custom_drivers(&p, &[]);
         assert!(all.keys().all(|d| !d.to_ascii_lowercase().starts_with("control4_")));
-        assert!(all.keys().all(|d| !c4::c4p::is_builtin_driver(d)));
+        assert!(all.keys().all(|d| !c4_project::c4p::is_builtin_driver(d)));
         if let Some(first) = all.keys().next().cloned() {
             assert!(!custom_drivers(&p, &[first.as_str()]).contains_key(&first));
         }

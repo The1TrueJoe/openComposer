@@ -10,11 +10,9 @@
 
 pub mod agent_ops;
 pub mod agents;
-pub mod c4p;
 pub mod camera;
 pub mod controller_files;
 pub mod devicecommand;
-pub mod dialect;
 pub mod diff;
 pub mod director;
 pub mod driver_update;
@@ -25,14 +23,10 @@ pub mod intercom;
 pub mod keypad;
 pub mod lua_output;
 pub mod migrate;
-pub mod model;
-pub mod navigator;
 pub mod ops;
 pub mod program;
 pub mod reach;
 pub mod registry;
-pub mod relay;
-pub mod remote;
 pub mod scenes;
 pub mod sddp;
 pub mod state_tree;
@@ -52,7 +46,6 @@ pub mod updates;
 pub mod variable_events;
 pub mod zigbee_status;
 
-pub use director::{Catalog, Director, DirectorError, DirectorInfo, Snapshot};
-pub use model::{Names, Project};
+pub use director::{Director, DirectorError, DirectorInfo, Snapshot};
 pub use ops::Op;
 pub use soap::Identity;

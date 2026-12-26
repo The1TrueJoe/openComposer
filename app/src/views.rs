@@ -4,9 +4,9 @@
 //! what a question needs: the room tree, one item in depth, the connection list.
 //! Credential-like property values are masked here, at the boundary.
 
-use c4::director::{Catalog, ConnectionDef, DeviceInfo};
-use c4::model::{CodeItem, ItemKind, REDACTED, is_sensitive_property, event_key};
-use c4::Project;
+use c4_project::catalog::{Catalog, ConnectionDef, DeviceInfo};
+use c4_project::{CodeItem, ItemKind, REDACTED, is_sensitive_property, event_key};
+use c4_project::Project;
 use serde_json::{Value, json};
 
 fn masked(name: &str, value: &str) -> String {
@@ -26,8 +26,8 @@ pub fn navigator(p: &Project, room: u32) -> Option<Value> {
     let r = p.item(room).filter(|i| i.kind == ItemKind::Room)?;
     let empty = Default::default();
     let lists = p.rooms.get(&room).unwrap_or(&empty);
-    let known = c4::model::ROOM_MENUS.iter().map(|(k, _)| *k);
-    let extra = lists.lists.keys().map(String::as_str).filter(|k| !c4::model::ROOM_MENUS.iter().any(|(m, _)| m == k));
+    let known = c4_project::ROOM_MENUS.iter().map(|(k, _)| *k);
+    let extra = lists.lists.keys().map(String::as_str).filter(|k| !c4_project::ROOM_MENUS.iter().any(|(m, _)| m == k));
     let menus: Vec<Value> = known
         .chain(extra)
         .map(|list| {
@@ -46,7 +46,7 @@ pub fn navigator(p: &Project, room: u32) -> Option<Value> {
                 .collect();
             // Hand-ordered entries first, in their order; the rest by name, as navigators list them.
             entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
-            json!({ "list": list, "label": c4::model::room_menu_label(list), "entries": entries.into_iter().map(|e| e.2).collect::<Vec<_>>() })
+            json!({ "list": list, "label": c4_project::room_menu_label(list), "entries": entries.into_iter().map(|e| e.2).collect::<Vec<_>>() })
         })
         .collect();
     Some(json!({ "room": room, "name": r.name, "hidden": lists.hidden, "stored": p.rooms.contains_key(&room), "menus": menus }))
@@ -194,7 +194,7 @@ fn subdriver_connection_owner(
 
 #[test]
 fn matching_proxy_ports_are_shared_only_under_one_device() {
-    use c4::model::Item;
+    use c4_project::Item;
 
     let mut project = Project::default();
     let mut catalog = Catalog::default();
@@ -484,8 +484,8 @@ mod tests {
     /// Variables agent isn't an item, so it is named here, with the variable.
     #[test]
     fn a_variable_change_event_is_named() {
-        let mut p = Project::parse(include_str!("../../crates/c4/tests/fixtures/sample-project.xml")).unwrap();
-        p.variables.push(c4::model::Variable {
+        let mut p = Project::parse(include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml")).unwrap();
+        p.variables.push(c4_project::Variable {
             device: 100001, id: 945, name: "LockTest.".into(), var_type: 2, readonly: false, hidden: false,
             description: String::new(), value: "0".into(),
         });
@@ -512,10 +512,10 @@ mod lock_event_tests {
     /// the built-in table, as in Composer.
     #[test]
     fn a_lock_proxys_events_are_named() {
-        let mut p = Project::parse(include_str!("../../crates/c4/tests/fixtures/sample-project.xml")).unwrap();
-        p.programming.insert(c4::model::event_key(21, 5), vec![]);
-        let mut info = c4::director::DeviceInfo { id: 21, ..Default::default() };
-        c4::director::add_builtin_proxy_events(&mut info, "lock.c4i");
+        let mut p = Project::parse(include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml")).unwrap();
+        p.programming.insert(c4_project::event_key(21, 5), vec![]);
+        let mut info = c4_project::catalog::DeviceInfo { id: 21, ..Default::default() };
+        c4_project::catalog::add_builtin_proxy_events(&mut info, "lock.c4i");
         let cat = Catalog { devices: [(21, info)].into(), ..Default::default() };
         let v = programming(&p, &cat, Some(21));
         assert_eq!(v["events"][0]["event_name"], "Locked Proxy");
@@ -524,7 +524,7 @@ mod lock_event_tests {
 
 #[test]
 fn a_tuner_is_found_on_the_item_or_its_sole_proxy() {
-    use c4::model::Item;
+    use c4_project::Item;
 
     let mut project = Project::default();
     let mut catalog = Catalog::default();

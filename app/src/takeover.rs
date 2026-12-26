@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use c4::dialect::{Dialect, TakeoverEra, Version};
+use c4_dialect::{Dialect, TakeoverEra, Version};
 use c4::takeover::{bootstrap::Bootstrap, ca::Ca, ssh, swap};
 use serde::{Deserialize, Serialize};
 

@@ -2,12 +2,13 @@
 //! for it). Pure functions: no Director here, so they can be tested on a fixture project.
 
 use c4::agents::{AgentData, AgentState};
-use c4::director::{Catalog, DirectorInfo};
+use c4::director::DirectorInfo;
+use c4_project::catalog::Catalog;
 use c4::keypad::{ButtonLed, KeypadButton, LedBehavior};
-use c4::model::{ItemKind, is_sensitive_property};
+use c4_project::{ItemKind, is_sensitive_property};
 use c4::zigbee_status::Overview;
 use c4_zigbee::Health;
-use c4::Project;
+use c4_project::Project;
 use serde_json::Value;
 
 use super::doc::{Block, Fact, Line, Report, Script, Section, Table, fact};
@@ -584,7 +585,7 @@ mod tests {
     use super::*;
 
     fn project() -> Project {
-        Project::parse(include_str!("../../../crates/c4/tests/fixtures/sample-project.xml")).unwrap()
+        Project::parse(include_str!("../../../crates/c4-project/tests/fixtures/sample-project.xml")).unwrap()
     }
 
     #[test]

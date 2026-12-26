@@ -1,6 +1,6 @@
 /** Control4's handheld remotes as the Remote dialog draws them: the four models, which one a
  *  driver is, what each button sends for the room and which keys the room's current source
- *  can't take. Plain data and functions (no React), the UI side of crates/c4/src/remote.rs.
+ *  can't take. Plain data and functions (no React), the UI side of crates/c4-project/src/remote.rs.
  *
  *  Every button goes to the room, as an SR remote's do: Director sends the button's name to the
  *  remote's room. Volume, mute and room off are the room's own commands; Watch and Listen pick
@@ -55,7 +55,7 @@ const fwd = (label: string, ...names: string[]): KeyDef => ({ route: "forward", 
 const rep = (k: KeyDef): KeyDef => ({ ...k, repeat: true });
 const ev = (label: string, name: string): KeyDef => ({ route: "event", names: [name], label });
 
-/** Every key, by the name `room_remote` takes (crates/c4/src/remote.rs `KEYS`). */
+/** Every key, by the name `room_remote` takes (crates/c4-project/src/remote.rs `KEYS`). */
 export const KEYS = {
   room_off: { route: "room", names: ["ROOM_OFF"], label: "Room off" },
   watch: { route: "select", names: ["SELECT_LAST_WATCH"], label: "Watch" },

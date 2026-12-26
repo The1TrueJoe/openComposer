@@ -22,9 +22,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dialect::Version;
-use crate::director::{Catalog, ConnectionDef, DeviceInfo};
-use crate::model::{Item, ItemKind, Project};
+use c4_dialect::Version;
+use c4_project::catalog::{Catalog, ConnectionDef, DeviceInfo};
+use c4_project::{Item, ItemKind, Project};
 use crate::ops::Op;
 use crate::swap;
 
@@ -70,7 +70,7 @@ impl ModelDef {
         let xml = crate::drivers::driver_xml(driver, bytes)?;
         let doc = roxmltree::Document::parse_with_options(&xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).ok()?;
         let dd = doc.descendants().find(|n| n.has_tag_name("devicedata"))?;
-        Some(Self::from_info(driver, &crate::director::device_info_from_devicedata(0, dd)))
+        Some(Self::from_info(driver, &c4_project::catalog::device_info_from_devicedata(0, dd)))
     }
 
     /// The network connection (type 4) a controller's identity binds to, e.g. 6001.
@@ -597,7 +597,7 @@ pub fn plan(input: &Input) -> Plan {
     if let (Some(old_ip), true) = (input.source_address.as_deref().filter(|a| a.parse::<std::net::Ipv4Addr>().is_ok()), new_ip) {
         for it in p.items.values().filter(|i| i.kind == ItemKind::Device) {
             for (k, v) in &it.properties {
-                if v.trim() == old_ip && !crate::model::is_sensitive_property(k) {
+                if v.trim() == old_ip && !c4_project::is_sensitive_property(k) {
                     rebinds.push(Rebind { device: it.id, name: p.name_of(it.id), what: format!("setting “{k}”"), from: old_ip.into(), to: target.address.clone(), automatic: true });
                 }
             }
@@ -962,7 +962,7 @@ fn class_type(class: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Binding, NetworkBinding};
+    use c4_project::{Binding, NetworkBinding};
 
     fn def(id: u32, name: &str, consumer: bool, t: u32, classes: &[&str]) -> ConnectionDef {
         ConnectionDef { id, name: name.into(), consumer, conn_type: t, classes: classes.iter().map(|s| s.to_string()).collect() }

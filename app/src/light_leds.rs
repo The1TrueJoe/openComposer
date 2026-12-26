@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use c4::{Op, Project, model::{ItemKind, Variable}, ops::CodeParam};
+use c4::{Op, ops::CodeParam};
+use c4_project::{ItemKind, Project, Variable};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};

@@ -125,7 +125,7 @@ pub async fn build(app: &Arc<App>, director: Option<&str>, kind: ReportKind) -> 
 
 /// Every keypad's buttons: a keypad proxy's from its GET_PROPERTIES, an older keypad's LEDs from
 /// its saved state. Read at once; one that doesn't answer is noted in the report.
-async fn keypads(s: &Session, p: &c4::Project) -> Vec<KeypadRead> {
+async fn keypads(s: &Session, p: &c4_project::Project) -> Vec<KeypadRead> {
     let proxies: Vec<u32> = p
         .items
         .values()

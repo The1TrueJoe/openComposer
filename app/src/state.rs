@@ -7,8 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
-use c4::director::{Catalog, Snapshot};
-use c4::{Director, Names};
+use c4::director::Snapshot;
+use c4_project::catalog::Catalog;
+use c4::Director;
+use c4_project::Names;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
@@ -453,9 +455,9 @@ impl Session {
         };
         let snap = self.snapshot.read().await.as_ref().map(|(_, s)| s.clone());
         let c = match snap {
-            Some(s) if !c.has_schedule_events(&s.agents) => {
+            Some(s) if !c4::agents::has_schedule_events(&c, &s.agents) => {
                 let mut fresh = (*c).clone();
-                fresh.set_schedule_events(&s.agents);
+                c4::agents::set_schedule_events(&mut fresh, &s.agents);
                 Arc::new(fresh)
             }
             _ => c,
@@ -466,8 +468,8 @@ impl Session {
 
     /// A proxy can echo its parent's GET_EVENTS. Read only devices and agents.
     /// Overlay them for this request so a deleted event never sticks in the cached catalog.
-    pub async fn with_live_events(&self, mut cat: Arc<Catalog>, p: &c4::Project, devices: impl IntoIterator<Item = u32>) -> Arc<Catalog> {
-        use c4::model::ItemKind;
+    pub async fn with_live_events(&self, mut cat: Arc<Catalog>, p: &c4_project::Project, devices: impl IntoIterator<Item = u32>) -> Arc<Catalog> {
+        use c4_project::ItemKind;
         for id in devices.into_iter().collect::<std::collections::BTreeSet<_>>() {
             let Some(item) = p.items.get(&id) else { continue };
             // One that doesn't answer mustn't hold up the read.

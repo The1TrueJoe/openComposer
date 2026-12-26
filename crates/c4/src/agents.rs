@@ -18,6 +18,8 @@ use roxmltree::Node;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use c4_project::catalog::{Catalog, CommandDef, DeviceInfo};
+
 use crate::xml::{child, child_text, escape};
 
 /// The agents openComposer has a native view for, by driver file.
@@ -716,12 +718,12 @@ impl AgentData {
     /// What programming can send the agent, worded as Composer writes the line. The Timer
     /// agent's Start, Stop and Restart are as found in projects, the others follow them; the
     /// Macros agent's EXECUTE_MACRO was run as a programming line on the Virtual Director.
-    pub fn commands(&self) -> Vec<crate::director::CommandDef> {
+    pub fn commands(&self) -> Vec<c4_project::catalog::CommandDef> {
         if let Self::Macros { macros, .. } = self {
-            return vec![crate::director::CommandDef {
+            return vec![c4_project::catalog::CommandDef {
                 name: "EXECUTE_MACRO".into(),
                 description: "Execute macro 'id'".into(),
-                params: vec![crate::director::PropertyDef {
+                params: vec![c4_project::catalog::PropertyDef {
                     name: "id".into(),
                     prop_type: "INTEGER".into(),
                     items: macros.iter().map(|m| m.id.to_string()).collect(),
@@ -733,10 +735,10 @@ impl AgentData {
         let Self::Timers { timers } = self else { return vec![] };
         ["Start", "Stop", "Restart", "Reset", "Pause", "Resume"]
             .iter()
-            .map(|verb| crate::director::CommandDef {
+            .map(|verb| c4_project::catalog::CommandDef {
                 name: format!("{verb}Timer"),
                 description: format!("{verb} Timer 'id'"),
-                params: vec![crate::director::PropertyDef {
+                params: vec![c4_project::catalog::PropertyDef {
                     name: "id".into(),
                     prop_type: "INTEGER".into(),
                     items: timers.iter().map(|t| t.id.to_string()).collect(),
@@ -748,7 +750,7 @@ impl AgentData {
     }
 
     /// The agent's records worded for a diff: what each is, and its settings as people read them.
-    pub fn records(&self, p: &crate::Project) -> Vec<Record> {
+    pub fn records(&self, p: &c4_project::Project) -> Vec<Record> {
         match self {
             Self::Lighting { scenes } => scenes.iter().map(|s| s.record(p)).collect(),
             Self::Announcements { announcements } => announcements.iter().map(|a| a.record(p)).collect(),
@@ -789,7 +791,7 @@ pub fn data_from_item(item: Node<'_, '_>) -> Option<AgentData> {
 }
 
 /// openComposer's agent-state overlay: the Scheduler's entries and the other built-in agents'
-/// stored data, keyed by agent item id. Kept *beside* [`Project`](crate::Project), not on it, so
+/// stored data, keyed by agent item id. Kept *beside* [`Project`](c4_project::Project), not on it, so
 /// the project model carries no agent types and can live in the protocol crate. It is parsed from
 /// the same `<currentstate>` document the project comes from, and travels with it through predict,
 /// diff and the approval flow.
@@ -836,6 +838,51 @@ impl AgentState {
     }
 }
 
+/// Add built-in agents' events (and the Timer and Macros agents' commands) to a catalog.
+/// Agents declare no events; the Scheduler's are its entries, Advanced Lighting's and
+/// Announcements' come from their scenes and announcements, so programming
+/// can name and check them. They come from a
+/// snapshot, which has them current.
+pub fn set_schedule_events(cat: &mut Catalog, agents: &AgentState) {
+    for (agent, events) in agent_events(agents) {
+        let info = cat.devices.entry(agent).or_insert_with(|| DeviceInfo { id: agent, ..Default::default() });
+        info.events = events.into_iter().collect();
+        if let Some(d @ (AgentData::Timers { .. } | AgentData::Macros { .. })) = agents.agent_data.get(&agent) {
+            info.commands = d.commands();
+        }
+    }
+}
+
+/// Whether [`set_schedule_events`] would change nothing.
+pub fn has_schedule_events(cat: &Catalog, agents: &AgentState) -> bool {
+    // A timer's names change its events too, so its commands only need to be there. A
+    // macro's command lists the macros, so it must match.
+    let timers = agents.agent_data.iter().filter(|(_, d)| matches!(d, AgentData::Timers { .. }));
+    if timers.into_iter().any(|(agent, _)| cat.devices.get(agent).is_none_or(|d| d.commands.is_empty())) {
+        return false;
+    }
+    let macros = agents.agent_data.iter().filter(|(_, d)| matches!(d, AgentData::Macros { .. }));
+    let shape = |c: &[CommandDef]| c.iter().map(|c| (c.name.clone(), c.params.iter().map(|p| (p.items.clone(), p.labels.clone())).collect::<Vec<_>>())).collect::<Vec<_>>();
+    if macros.into_iter().any(|(agent, d)| cat.devices.get(agent).is_none_or(|i| shape(&i.commands) != shape(&d.commands()))) {
+        return false;
+    }
+    agent_events(agents).into_iter().all(|(agent, events)| {
+        cat.devices.get(&agent).is_some_and(|d| d.events.len() == events.len() && events.iter().all(|(id, n)| d.events.get(id) == Some(n)))
+    })
+}
+
+/// Built-in agents' events as the project has them now: (agent, [(event id, name)]).
+fn agent_events(agents: &AgentState) -> Vec<(u32, Vec<(u32, String)>)> {
+    let mut out: Vec<(u32, Vec<(u32, String)>)> =
+        agents.schedules.iter().map(|(agent, entries)| (*agent, entries.iter().map(|e| (e.id, e.spec.name.clone())).collect())).collect();
+    out.extend(agents.agent_data.iter().filter_map(|(agent, d)| {
+        let e = d.events();
+        // The timer agent declares nothing itself, so its last timer takes its events along.
+        (!e.is_empty() || matches!(d, AgentData::Timers { .. })).then_some((*agent, e))
+    }));
+    out
+}
+
 fn ms_text(ms: i64) -> String {
     if ms >= 60_000 && ms % 60_000 == 0 {
         format!("{} min", ms / 60_000)
@@ -848,7 +895,7 @@ fn ms_text(ms: i64) -> String {
 }
 
 /// A device as a diff names it: "Left Lamp (Office)".
-fn device_text(p: &crate::Project, id: u32) -> String {
+fn device_text(p: &c4_project::Project, id: u32) -> String {
     match p.room_of(id).filter(|r| r.id != id) {
         Some(r) => format!("{} ({})", p.name_of(id), r.name),
         None => p.name_of(id),
@@ -1389,7 +1436,7 @@ pub struct LightingScene {
 }
 
 impl LightingScene {
-    fn record(&self, p: &crate::Project) -> Record {
+    fn record(&self, p: &c4_project::Project) -> Record {
         let mut fields: Vec<(String, String)> = self
             .members
             .iter()
@@ -1611,7 +1658,7 @@ pub fn parse_announcements(xml: &str) -> Vec<Announcement> {
 }
 
 impl Announcement {
-    fn record(&self, p: &crate::Project) -> Record {
+    fn record(&self, p: &c4_project::Project) -> Record {
         let vol = |v: Option<i64>| match v {
             Some(v) if v >= 0 => format!(" at {v}%"),
             _ => String::new(),
@@ -1897,7 +1944,7 @@ pub struct WakeSleepScene {
 }
 
 impl WakeSleepScene {
-    fn record(&self, p: &crate::Project) -> Record {
+    fn record(&self, p: &c4_project::Project) -> Record {
         let s = &self.settings;
         let part = |visible: bool, enabled: bool, what: String| {
             if !visible { "not offered".to_string() } else { format!("{what}{}", if enabled { ", on by default" } else { ", off by default" }) }
@@ -2073,7 +2120,7 @@ impl PushTemplateSpec {
 }
 
 impl NotificationTemplate {
-    fn record(&self, p: &crate::Project, categories: &[(u32, String)], severities: &[(u32, String)]) -> Record {
+    fn record(&self, p: &c4_project::Project, categories: &[(u32, String)], severities: &[(u32, String)]) -> Record {
         let s = &self.spec;
         let named = |l: &[(u32, String)], v: u32| {
             if v == 0 { "none".to_string() } else { l.iter().find(|(i, _)| *i == v).map(|(_, n)| n.clone()).unwrap_or_else(|| format!("#{v}")) }
@@ -2732,7 +2779,7 @@ pub struct ScreenSaver {
 }
 
 impl ScreenSaver {
-    fn record(&self, p: &crate::Project) -> Record {
+    fn record(&self, p: &c4_project::Project) -> Record {
         let fields = vec![
             ("photos from".to_string(), if self.device == 0 { "none".into() } else { device_text(p, self.device) }),
             ("folder".to_string(), if self.picture_path.is_empty() { "none".into() } else { self.picture_path.clone() }),
@@ -2918,5 +2965,24 @@ mod tests {
         assert_eq!(AgentKind::from_driver("control4_agent_macros.c4i"), Some(AgentKind::Macros));
         assert_eq!(AgentKind::Macros.driver_file(), "control4_agent_macros.c4i");
         assert!(AgentKind::ALL.iter().all(|k| AgentKind::from_driver(k.driver_file()) == Some(*k)));
+    }
+
+    #[test]
+    fn the_timer_agents_events_and_commands_follow_its_timers() {
+        let with = |xml: &str| {
+            let mut a = AgentState::default();
+            a.agent_data.insert(8, AgentData::Timers { timers: parse_timers(xml) });
+            a
+        };
+        let (none, one) = (with("<timers/>"), with(r#"<timers><timer name="Fan" id="1" timeval="5000" repeating="0" status="0"/></timers>"#));
+        let mut c = Catalog::default();
+        c.devices.insert(8, DeviceInfo { id: 8, ..Default::default() });
+        for (agents, events) in [(&none, 0), (&one, 6), (&none, 0)] {
+            assert!(!has_schedule_events(&c, agents));
+            set_schedule_events(&mut c, agents);
+            assert!(has_schedule_events(&c, agents));
+            let d = &c.devices[&8];
+            assert_eq!((d.events.len(), d.commands.len(), d.commands[0].params[0].items.len()), (events, 6, events / 6));
+        }
     }
 }

@@ -151,7 +151,7 @@ fn relay_init() -> anyhow::Result<()> {
     let Some(host) = std::env::args().nth(2) else {
         bail!("usage: opencomposer-server relay-init <public host or address>[:port]  (where controllers will dial the relay)");
     };
-    let endpoint = c4::relay::Endpoint::parse(&host)?;
+    let endpoint = c4_relay::Endpoint::parse(&host)?;
     let paths = config::Paths::resolve()?;
     let dir = opencomposer::relay::dir_for(&paths);
     let out = opencomposer::relay::init(&dir, &endpoint).map_err(|e| anyhow::anyhow!(e.to_string()))?;

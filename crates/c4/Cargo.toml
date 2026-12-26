@@ -13,7 +13,10 @@ control4-soap.workspace = true
 sddp = { git = "https://github.com/The1TrueJoe/sddp", rev = "f1cbff62e434eec6558a2f83b07dd4b62cd60576" }
 hex = "0.4.3"
 # Split-out leaf crates that c4's own modules still call (ops.rs, director.rs).
+c4-dialect = { path = "../c4-dialect" }
 c4-media = { path = "../c4-media" }
+c4-project = { path = "../c4-project" }
+c4-relay = { path = "../c4-relay" }
 c4-sysman = { path = "../c4-sysman" }
 c4-zigbee = { path = "../c4-zigbee" }
 c4-zwave = { path = "../c4-zwave" }

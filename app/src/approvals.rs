@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use c4::diff::{Change, Diff, DiffOptions, diff};
 use c4::director::{Applied, Snapshot};
-use c4::model::{REDACTED, is_sensitive_property};
+use c4_project::{REDACTED, is_sensitive_property};
 use c4::Op;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -573,7 +573,7 @@ async fn propose_with(
 /// `AddDevice` with a driver the controller doesn't have fails with a bare "Unable to
 /// add device", so look first (when the web API is reachable) and say what to do.
 /// Read each installed or updated driver file, and ask the controller which version it has.
-async fn driver_files(app: &Arc<App>, session: &Session, ops: &[Op], p: &c4::Project) -> Vec<DriverFile> {
+async fn driver_files(app: &Arc<App>, session: &Session, ops: &[Op], p: &c4_project::Project) -> Vec<DriverFile> {
     let files: Vec<(&str, &str, &[u8])> = ops
         .iter()
         .filter_map(|o| match o {
@@ -665,7 +665,7 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
 /// A keypad's buttons live on its proxy, not in the project, so each button change is checked,
 /// in order, against what the keypad reports now: a button that isn't there or one that would
 /// overlap another is refused before the keypad gets a command it would mishandle.
-async fn check_keypads(session: &Session, ops: &[Op], p: &c4::Project) -> AppResult<()> {
+async fn check_keypads(session: &Session, ops: &[Op], p: &c4_project::Project) -> AppResult<()> {
     let n = ops.len();
     let mut keypads: HashMap<u32, Vec<c4::keypad::KeypadButton>> = HashMap::new();
     for (i, op) in ops.iter().enumerate() {
@@ -701,7 +701,7 @@ async fn gone_from_store(b: &c4_webapi::Broker, filename: &str) -> Result<bool, 
 
 /// Property values are checked against the driver's declared schema, as Composer's
 /// property grid would restrict them.
-fn check_properties(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
+fn check_properties(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Project) -> AppResult<()> {
     for op in ops {
         let Op::SetProperty { device, name, value } = op else { continue };
         let who = p.name_of(*device);
@@ -762,7 +762,7 @@ fn code_event(op: &Op) -> Option<(&u32, &u32)> {
 
 /// Programming lines must hang off an event the device declares and send a command the
 /// target declares (when it declares any — proxies' built-in commands aren't listed).
-fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
+fn check_code(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Project) -> AppResult<()> {
     for op in ops {
         let Some((device, event)) = code_event(op) else { continue };
         if let Some(d) = cat.devices.get(device) {
@@ -797,7 +797,7 @@ fn check_code(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
     Ok(())
 }
 
-fn check_actions(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
+fn check_actions(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Project) -> AppResult<()> {
     for op in ops {
         let Op::RunAction { device, command } = op else { continue };
         let actions = cat.devices.get(device).map(|d| &d.actions);
@@ -816,7 +816,7 @@ fn check_actions(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()
 /// The project with the live variables of every device the changes test or set a variable
 /// on. A device Director can't list keeps what the project file has, and `complete` then says
 /// which variable it lacks.
-async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) -> c4::Project {
+async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4_project::Project) -> c4_project::Project {
     let mut devices: Vec<u32> = ops.iter().flat_map(c4::program::variable_devices).collect();
     // A line being removed, moved or switched on or off is described by its text, which can
     // name such variables too.
@@ -830,7 +830,7 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
         else {
             continue;
         };
-        let code = p.programming.get(&c4::model::event_key(*device, *event));
+        let code = p.programming.get(&c4_project::event_key(*device, *event));
         // An AND/OR part is described with the If it belongs to.
         let line = code.and_then(|c| c4::program::find(c, *id).or_else(|| c4::program::find_part(c, *id).map(|(owner, _)| owner)));
         if let Some(line) = line {
@@ -840,7 +840,7 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
     // Copied lines name the same variables as the ones they copy.
     for op in ops {
         let Op::CopyCode { from_device, from_event, ids, .. } = op else { continue };
-        if let Some(code) = p.programming.get(&c4::model::event_key(*from_device, *from_event)) {
+        if let Some(code) = p.programming.get(&c4_project::event_key(*from_device, *from_event)) {
             devices.extend(c4::program::variable_devices_in(&c4::program::copy_lines(code, ids).unwrap_or_default()));
         }
     }
@@ -858,7 +858,7 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4::Project) 
 /// A connection a driver adds at runtime isn't in its driver file, so the catalog lacks it.
 /// For each device a new connection names a connection the catalog doesn't have, read what
 /// Director has for it now, so [`check_connections`] sees the same connections Composer does.
-async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4::Catalog>) -> Arc<c4::Catalog> {
+async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4_project::catalog::Catalog>) -> Arc<c4_project::catalog::Catalog> {
     let declared = |dev: u32, binding: u32| catalog.devices.get(&dev).is_some_and(|d| d.connections.iter().any(|c| c.id == binding));
     let mut missing: Vec<u32> = ops
         .iter()
@@ -891,7 +891,7 @@ async fn with_runtime_connections(session: &Session, ops: &[Op], catalog: Arc<c4
 
 /// Director accepts `AddBinding` for connections that don't exist (and silently does
 /// nothing), so check both ends against the drivers' declared connections first.
-fn check_connections(ops: &[Op], cat: &c4::Catalog, p: &c4::Project) -> AppResult<()> {
+fn check_connections(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Project) -> AppResult<()> {
     let declared = |dev: u32, binding: u32| cat.devices.get(&dev).and_then(|d| d.connections.iter().find(|c| c.id == binding));
     for op in ops {
         let Op::AddConnection { consumer_device, consumer_binding, provider_device, provider_binding, class, .. } = op else {
@@ -1286,8 +1286,8 @@ fn verify(predicted: &Diff, actual: Diff) -> Verification {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use c4::director::{Catalog, ConnectionDef, DeviceInfo};
-    use c4::model::{Item, ItemKind, Project};
+    use c4_project::catalog::{Catalog, ConnectionDef, DeviceInfo};
+    use c4_project::{Item, ItemKind, Project};
     use serde_json::json;
 
     #[test]
@@ -1355,7 +1355,7 @@ mod tests {
             control: c4::program::Control::Comment { text: "x".into() },
         };
         let mut lock = DeviceInfo { id: 937, ..Default::default() };
-        c4::director::add_builtin_proxy_events(&mut lock, "lock.c4i");
+        c4_project::catalog::add_builtin_proxy_events(&mut lock, "lock.c4i");
         let own = DeviceInfo { id: 936, events: [(10, "Online".to_string())].into(), ..Default::default() };
         let catalog = Catalog { devices: [(937, lock), (936, own)].into(), ..Default::default() };
         let project = Project::default();
@@ -1453,7 +1453,7 @@ mod tests {
             ..Default::default()
         });
         // Only proxy 12 is actually wired to the TV.
-        project.bindings.push(c4::model::Binding {
+        project.bindings.push(c4_project::Binding {
             consumer_device: 20, consumer_binding: 1, provider_device: 12, provider_binding: 2000,
             consumer_name: String::new(), classes: vec!["HDMI".into()],
         });

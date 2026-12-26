@@ -3,14 +3,15 @@
 //!
 //! Reads come from the project, the agent and the controller's web API; every change is an
 //! `Op` proposed through approvals. The rules themselves (what a copy changes, what a favorite or
-//! a Custom Buttons menu may hold) are in `c4::navigator`.
+//! a Custom Buttons menu may hold) are in `c4_project::navigator`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use c4::model::ItemKind;
-use c4::navigator::{self, MAX_BUTTONS, MAX_MENUS};
-use c4::{Op, Project};
+use c4_project::ItemKind;
+use c4_project::navigator::{self, MAX_BUTTONS, MAX_MENUS};
+use c4::Op;
+use c4_project::Project;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -249,7 +250,7 @@ pub async fn resolve_button_menus(d: &c4::Director, ops: &mut [Op]) -> Result<()
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = include_str!("../../crates/c4/tests/fixtures/sample-project.xml");
+    const SAMPLE: &str = include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml");
 
     #[test]
     fn apply_to_turns_into_visibility_changes_and_skips_rooms_without_menus() {
