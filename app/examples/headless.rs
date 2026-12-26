@@ -13,8 +13,9 @@
 
 use std::time::Duration;
 
-use opencomposer::config::{AccessMode, SavedDirector};
-use opencomposer::{certs, config, mcp, state};
+use opencomposer_core::config::{AccessMode, SavedDirector};
+use opencomposer::mcp;
+use opencomposer_core::{certs, config, state};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -62,11 +63,11 @@ async fn main() -> anyhow::Result<()> {
     let cfg = app.config();
     // The listening port, which is a free loopback one when the configured port is taken
     // (e.g. by the installed app): `url` names the configured one.
-    let st = mcp::status();
+    let st = opencomposer_core::mcp_status::status();
     anyhow::ensure!(st.listening && !st.lan, "the MCP server is not listening on loopback only: {:?}", st.error);
     let data = config::Paths::resolve()?.data;
     let token = write_private(&data.join("mcp-token"), &cfg.mcp.token)?;
-    let key = write_private(&data.join("webui-key"), opencomposer::webui::key())?;
+    let key = write_private(&data.join("webui-key"), opencomposer_core::webui::key())?;
     println!("MCP http://127.0.0.1:{}/mcp; token in {}, web UI key in {}", st.port, token.display(), key.display());
 
     // Auto-approver for the writable (virtual) Director only.
@@ -74,7 +75,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(async move {
         loop {
             for ap in a2.approvals.list() {
-                if ap.status == opencomposer::approvals::Status::Pending && ap.director_id == "d0" {
+                if ap.status == opencomposer_core::approvals::Status::Pending && ap.director_id == "d0" {
                     println!("auto-approving: {:?}", ap.descriptions);
                     a2.approvals.decide(&ap.id, true, None);
                 }

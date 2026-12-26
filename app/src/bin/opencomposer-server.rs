@@ -28,8 +28,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use opencomposer::config::{self, AccessMode, SavedDirector};
-use opencomposer::{certs, mcp, state};
+use opencomposer_core::config::{self, AccessMode, SavedDirector};
+use opencomposer::mcp;
+use opencomposer_core::{certs, state};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -153,8 +154,8 @@ fn relay_init() -> anyhow::Result<()> {
     };
     let endpoint = c4_relay::Endpoint::parse(&host)?;
     let paths = config::Paths::resolve()?;
-    let dir = opencomposer::relay::dir_for(&paths);
-    let out = opencomposer::relay::init(&dir, &endpoint).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    let dir = opencomposer_core::relay::dir_for(&paths);
+    let out = opencomposer_core::relay::init(&dir, &endpoint).map_err(|e| anyhow::anyhow!(e.to_string()))?;
     println!("{}", out["note"].as_str().unwrap_or_default());
     println!("relay folder: {}", dir.display());
     Ok(())
@@ -175,7 +176,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let paths = config::Paths::resolve()?;
-    let _log = opencomposer::init_logging(&paths);
+    let _log = opencomposer_core::init_logging(&paths);
     let id = identity()?;
     let (sites_path, sites) = sites(&paths.data)?;
     if cmd == "check" {
@@ -258,9 +259,9 @@ async fn main() -> anyhow::Result<()> {
             cfg.driver_updates.every_hours
         );
     }
-    tokio::spawn(opencomposer::driver_updates::run(app.clone(), true));
+    tokio::spawn(opencomposer_core::driver_updates::run(app.clone(), true));
     mcp::restart(app.clone()).await;
-    let st = mcp::status();
+    let st = opencomposer_core::mcp_status::status();
     if !st.listening || st.port != port || st.lan != lan {
         bail!(
             "the MCP server is not listening on port {port}: {}",

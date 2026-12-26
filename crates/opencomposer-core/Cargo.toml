@@ -1,0 +1,66 @@
+# openComposer's backend without a window or an MCP transport: sessions and state, the actions
+# every front end calls, approvals, views, backups, certificates, the in-app agent, takeover,
+# reports. The desktop app, opencomposer-mcp and opencomposer-server sit on top.
+[package]
+name = "opencomposer-core"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+axum = { version = "0.8.9", features = ["ws"] }
+base64 = "0.23.1"
+c4-dialect = { version = "0.3.13", path = "../c4-dialect" }
+c4-director = { version = "0.3.13", path = "../c4-director" }
+c4-drivers = { version = "0.3.13", path = "../c4-drivers" }
+c4-media = { version = "0.3.13", path = "../c4-media" }
+c4-migrate = { version = "0.3.13", path = "../c4-migrate" }
+c4-ops = { version = "0.3.13", path = "../c4-ops" }
+c4-project = { version = "0.3.13", path = "../c4-project" }
+c4-relay = { version = "0.3.13", path = "../c4-relay" }
+c4-sysman = { version = "0.3.13", path = "../c4-sysman" }
+c4-takeover = { version = "0.3.13", path = "../c4-takeover" }
+c4-updates = { version = "0.3.13", path = "../c4-updates" }
+c4-webapi = { version = "0.3.13", path = "../c4-webapi" }
+c4-zigbee = { version = "0.3.13", path = "../c4-zigbee" }
+c4-zwave = { version = "0.3.13", path = "../c4-zwave" }
+chacha20poly1305 = "0.11.0"
+chrono = { version = "0.4.45", features = ["serde"] }
+control4-soap.workspace = true
+# Report tables as CSV (reports/doc.rs).
+csv = "1.4"
+directories = "6.0.0"
+futures-util = "0.3.34"
+# Sidecar detection enumerates this machine's network interfaces to spot Composer's
+# remote-support relay (a 10.123.x.y adapter). if-addrs wraps getifaddrs / GetAdaptersAddresses
+# so the same code works on macOS and the Windows PC that runs Composer.
+if-addrs = "0.14.0"
+hex = "0.4.3"
+keyring = "4.2.0"
+# Digest login for camera snapshots (RFC 7616 MD5, what IP cameras use).
+md5 = "0.8.1"
+p12-keystore = "0.4.1"
+rand = "0.10.3"
+# Taking names, addresses and keys out of bug reports (bugreport.rs).
+regex = "1.13.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+# The ring provider for the driver web tab socket (webui.rs).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.0", features = ["full"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+tracing = "0.1.44"
+tracing-appender = "0.2.3"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+uuid = { version = "1.28.0", features = ["v4", "serde"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Threading"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"

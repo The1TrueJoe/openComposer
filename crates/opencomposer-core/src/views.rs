@@ -484,7 +484,7 @@ mod tests {
     /// Variables agent isn't an item, so it is named here, with the variable.
     #[test]
     fn a_variable_change_event_is_named() {
-        let mut p = Project::parse(include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml")).unwrap();
+        let mut p = Project::parse(include_str!("../../c4-project/tests/fixtures/sample-project.xml")).unwrap();
         p.variables.push(c4_project::Variable {
             device: 100001, id: 945, name: "LockTest.".into(), var_type: 2, readonly: false, hidden: false,
             description: String::new(), value: "0".into(),
@@ -512,7 +512,7 @@ mod lock_event_tests {
     /// the built-in table, as in Composer.
     #[test]
     fn a_lock_proxys_events_are_named() {
-        let mut p = Project::parse(include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml")).unwrap();
+        let mut p = Project::parse(include_str!("../../c4-project/tests/fixtures/sample-project.xml")).unwrap();
         p.programming.insert(c4_project::event_key(21, 5), vec![]);
         let mut info = c4_project::catalog::DeviceInfo { id: 21, ..Default::default() };
         c4_project::catalog::add_builtin_proxy_events(&mut info, "lock.c4i");

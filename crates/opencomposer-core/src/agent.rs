@@ -26,6 +26,24 @@ use crate::config::Provider;
 use crate::proc;
 use crate::state::{App, AppError, AppResult};
 
+/// How to find, fix and write drivers: in the MCP instructions and the in-app agent's prompt.
+/// The DriverWorks SDK is linked, never copied or summarised here.
+#[macro_export]
+macro_rules! driver_guidance {
+    () => {
+        "Drivers: to support a device, look in Open C4 Drivers first (search_drivers results with \
+source openc4drivers; registry_driver for its docs and versions). Each has repo_url, issues_url and \
+releases_url on GitHub: send the user there to report a problem, and offer a fix as a pull request to \
+that repository. If it isn't there, use Control4's database (source control4). If neither has one, \
+help the user write a driver. An installed driver's own documentation is driver_docs. To debug a \
+driver: turn its Debug Mode property on (propose_changes op set_property), then read lua_output, follow variables with \
+watch_variables, and send_command with watch_seconds to see what a command sets off. send_command \
+LUA_COMMANDS with a COMMANDS param runs Lua inside the driver; on an Approve controller the user \
+approves each run, and the project isn't re-read afterwards (refresh_project if the Lua changed it). For the DriverWorks API, read and link Control4's SDK documentation at \
+https://snap-one.github.io/docs-driverworks/ rather than guessing."
+    };
+}
+
 const SYSTEM: &str = concat!("You are openComposer's assistant for a Control4 home automation system, working \
 through openComposer's MCP tools (they mirror what Composer Pro can see and do). Look before you act: \
 read the project, the item and its connections first. Changes go through propose_changes, which \
@@ -34,7 +52,7 @@ reason, and report what actually happened from the tool result. If something is 
 room, which input), ask. Be concise and use the project's own names for rooms and devices. \
 Messages may start with [Looking at: …] — what the user has open in the app; \"this\" and \"here\" refer \
 to it (ui_context has the details). Use ui_show to bring up what you're talking about, and add_driver to \
-add devices (it installs driver files as needed). ", crate::mcp::driver_guidance!());
+add devices (it installs driver files as needed). ", crate::driver_guidance!());
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "role", rename_all = "snake_case")]
@@ -285,7 +303,7 @@ impl Agents {
 
 fn mcp_url(app: &App) -> (String, String) {
     let m = app.config().mcp;
-    let port = Some(crate::mcp::status().port).filter(|p| *p != 0).unwrap_or(m.port);
+    let port = Some(crate::mcp_status::status().port).filter(|p| *p != 0).unwrap_or(m.port);
     (format!("http://127.0.0.1:{port}/agent/mcp"), m.token)
 }
 
@@ -367,7 +385,7 @@ fn on_claude_event(app: &App, c: &Conversation, v: &Value) {
                 .unwrap_or(0);
             *c.tools.lock().unwrap() = Some(tools);
             if tools == 0 {
-                let st = crate::mcp::status();
+                let st = crate::mcp_status::status();
                 let why = st.error.unwrap_or_else(|| if st.listening { "the agent couldn't reach it".into() } else { "it isn't running".into() });
                 c.push(app, Entry::Error {
                     text: format!("openComposer's tools didn't load, so this chat can't see the project ({why}). Check Settings → MCP, then start a new chat."),
