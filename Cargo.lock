@@ -737,6 +737,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "c4-migrate"
+version = "0.3.13"
+dependencies = [
+ "c4-dialect",
+ "c4-drivers",
+ "c4-ops",
+ "c4-project",
+ "roxmltree",
+ "serde",
+]
+
+[[package]]
 name = "c4-ops"
 version = "0.3.13"
 dependencies = [
@@ -3816,6 +3828,7 @@ dependencies = [
  "c4-director",
  "c4-drivers",
  "c4-media",
+ "c4-migrate",
  "c4-ops",
  "c4-project",
  "c4-relay",

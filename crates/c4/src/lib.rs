@@ -8,7 +8,6 @@
 //!
 //! Nothing here knows about the desktop app or MCP; `app/` builds on it.
 
-pub mod migrate;
 // ponytail: for modules not yet switched to `control4_soap` itself; goes in crate split stage B.
 pub use control4_soap::{soap, xml};
 

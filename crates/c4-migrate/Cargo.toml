@@ -1,0 +1,15 @@
+# Planning a project move from one controller to another (an upgrade or a like-for-like
+# replacement). Pure: takes both sides as read, returns a plan; nothing here talks to a Director.
+[package]
+name = "c4-migrate"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+c4-dialect = { path = "../c4-dialect" }
+c4-drivers = { path = "../c4-drivers" }
+c4-ops = { path = "../c4-ops" }
+c4-project = { path = "../c4-project" }
+roxmltree = "0.21.1"
+serde = { version = "1.0.229", features = ["derive"] }
