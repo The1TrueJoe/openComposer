@@ -888,6 +888,36 @@ impl OpenComposerMcp {
         self.run("room_live_menus", s, actions::room_live_menus(&self.app, a)).await
     }
 
+    #[tool(description = "What a room's sources offer, as its navigators' Watch and Listen menus list them: each source \
+        with its artwork, the apps wired to it (universal minidrivers on a player's App inputs, such as a Roku's), a tuner's \
+        channels and stations from the media database, and the room's pinned favorites. Each item has a `key`, an \
+        `artwork` key for source_artwork and the `steps` picking it sends. Pass a room, or a device (with a room for its \
+        steps). A media service's own screens (`browse`, such as a Roku's app grid) are filled by the device and only listed. \
+        To pick one, use play_source_content.", annotations(read_only_hint = true))]
+    async fn list_source_content(&self, Parameters(a): Parameters<opencomposer_core::sources::SourceContentArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("room {:?} device {:?}", a.room, a.device);
+        self.run("list_source_content", s, opencomposer_core::sources::list_source_content(&self.app, a)).await
+    }
+
+    #[tool(description = "Get a source's or app's artwork into openComposer's artwork cache and say where it is: pass an \
+        `artwork` key from list_source_content, or an item id for the picture navigators show for it. Returns the file \
+        `path`, `mime` and size in `bytes` (`art` null when the item has none). Pictures only, size-limited; the bytes \
+        come back as a data URL only with inline.", annotations(read_only_hint = true))]
+    async fn source_artwork(&self, Parameters(a): Parameters<opencomposer_core::sources::SourceArtworkArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.art.clone().or(a.item.map(|i| format!("#{i}"))).unwrap_or_default();
+        self.run("source_artwork", s, opencomposer_core::sources::source_artwork(&self.app, a)).await
+    }
+
+    #[tool(description = "Play a source in a room, or an app, channel or station in it, as a navigator does: the room \
+        selects the source (an app's minidriver hands the room to its player and opens the app), then a tuner is tuned \
+        with SET_CHANNEL. `content` is a key from list_source_content; omit it to just select the source. Like \
+        send_command it acts on real equipment at once, without an approval card: play only what the user asked for. \
+        Refused when the Director is read-only.", annotations(read_only_hint = false, destructive_hint = false))]
+    async fn play_source_content(&self, Parameters(a): Parameters<opencomposer_core::sources::PlaySourceArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} in room #{}", a.content.as_deref().unwrap_or("source"), a.room);
+        self.run("play_source_content", s, opencomposer_core::sources::play_source_content(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Wallpapers rooms can use: Control4's own (stock) and those added to this controller (custom). \
         Each `path` is what set_room_wallpaper takes.",
         annotations(read_only_hint = true))]

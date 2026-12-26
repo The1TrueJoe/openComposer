@@ -22,6 +22,7 @@ import "./styles/settings.css";
 import "./styles/connect.css";
 import "./styles/control.css";
 import "./styles/navigator.css";
+import "./styles/sources.css";
 import "./styles/remote.css";
 import "./styles/reports.css";
 import "./styles/tools.css";

@@ -16,6 +16,7 @@ import { splitContext } from "./agent.ts";
 import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
+import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
@@ -285,6 +286,18 @@ const menuOverrides = new Map<string, boolean>();
 /** `room:list` → device ids in the order set by hand (none in the fixture: the backend refuses
  *  a new order until it is captured, so this stays as Director would have it). */
 const menuOrders = new Map<string, number[]>();
+
+/** What the source-content fixture reads from the project (lib/mockSources.ts). */
+function sourceCtx(): SourceCtx {
+  return {
+    items: project.items,
+    bindings: project.bindings,
+    entries: (room) => navigatorOf(room).menus
+      .filter((m) => m.list === "OrderedWatchList" || m.list === "OrderedListenList")
+      .flatMap((m) => m.entries.filter((e) => !e.hidden).map((e) => [m.list === "OrderedWatchList" ? "watch" : "listen", e.id] as ["watch" | "listen", number])),
+    channels: (id) => (id === SRC.cableProxy ? mockCableChannels() : MOCK_TUNERS.has(owner(id)) ? sortedChannels(owner(id)) : null),
+  };
+}
 
 function navigatorOf(room: number): RoomNavigator {
   const r = item(room);
@@ -1285,10 +1298,14 @@ const CAPS = new Map<number, Record<string, string>>();
     add(62, "Theater Matrix", "device", 12, "atlona_omni_matrix.c4z", { manufacturer: "Atlona", model: "AT-UHD-PRO3-44M", driver_name: "Atlona 4x4 Matrix",
       control_method: "IP", proxies: ["avswitch"], commands: [cmd("ON"), cmd("OFF"), cmd("RECALL_PRESET", prm("PRESET", "LIST", { items: ["Movie night", "Game day", "All to 1"] }))] });
     add(63, "Theater Matrix", "proxy", 62, "avswitch.c4i", { model: "AV Switch", driver_name: "AV Switch", connections: [
-      ...["Cable", "Apple TV", "PlayStation", "Kaleidescape"].map((n, i) => ({ id: 3000 + i, name: `HDMI IN ${i + 1} (${n})`, consumer: true, classes: ["HDMI"] })),
+      ...["Cable", "Streamer", "PlayStation", "Kaleidescape"].map((n, i) => ({ id: 3000 + i, name: `HDMI IN ${i + 1} (${n})`, consumer: true, classes: ["HDMI"] })),
       ...["Projector", "Bar TV", "Patio TV", "Gym TV"].map((n, i) => ({ id: 2000 + i, name: `HDMI OUT ${i + 1} (${n})`, consumer: false, classes: ["HDMI"] })),
     ] });
     project.bindings.push({ provider_device: 64, provider_binding: 2000, consumer_device: 63, consumer_binding: 3000, consumer_name: "HDMI IN 1 (Cable)", classes: ["HDMI"] });
+    // A video-only switch: no commands of its own, so its capabilities say it routes.
+    const matrix = { can_switch: "True", has_discrete_input_select: "True", video_consumer_count: "4", video_provider_count: "4", audio_consumer_count: "0", audio_provider_count: "0" };
+    CAPS.set(62, matrix);
+    CAPS.set(63, matrix);
     vars(62, { POWER_STATE: "On", OUTPUT_1_SOURCE: "4", OUTPUT_2_SOURCE: "1", OUTPUT_3_SOURCE: "1", OUTPUT_4_SOURCE: "3" });
 
     // A six-input, four-zone amplifier on Control4's amplifier proxy, shaped after Control4's own
@@ -1366,6 +1383,16 @@ const CAPS = new Map<number, Record<string, string>>();
       vars(26, { BATTERY_LEVEL: "84", DISPLAY_BACKLIGHT_LEVEL: "60", KEY_BACKLIGHT_LEVEL: "40", WAKE_ON_MOTION: "2", AWAKE_TIME: "10",
         RECHARGE_STATION_ENABLE: "1", CHECKING_INTERVAL_TIME: "30", LIGHT_SENSOR_ENABLED: "1" });
     }
+  }
+
+  // A streaming player with apps on its App inputs, a cable box with channels, and a second
+  // player on the Theater matrix (lib/mockSources.ts), for source content and artwork.
+  if (project.items.has(10) && !project.items.has(SRC.player)) {
+    const f = sourceFixture();
+    const defs = new Map(f.catalog);
+    for (const i of f.items) add(i.id, i.name, i.kind as "device" | "proxy", i.parent!, i.driver!, defs.get(i.id));
+    project.bindings.push(...f.bindings);
+    vars(SRC.playerProxy, { POWER_STATE: "1", CURRENT_APP: "" });
   }
 
   // A DVR camera, shaped after a Luma DVR Stream's: snapshot and MJPEG, no H.264.
@@ -2320,6 +2347,26 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "room_navigator":
       await sleep(120);
       return navigatorOf(Number(a.id));
+    case "list_source_content": {
+      await sleep(220);
+      if (a.room == null && a.device == null) throw "pass a room, a device, or both";
+      if (a.room != null && item(Number(a.room)).kind !== "room") throw `#${a.room} isn't a room`;
+      return mockSourceContent(sourceCtx(), a.room == null ? null : Number(a.room), a.device == null ? null : Number(a.device));
+    }
+    case "source_artwork":
+      await sleep(80);
+      return mockArtwork(a.art as string | undefined, a.item == null ? undefined : Number(a.item));
+    case "play_source_content": {
+      const d = config.directors.find((x) => x.id === config.active_director)!;
+      if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to control devices`;
+      const steps = mockPlaySteps(sourceCtx(), Number(a.room), Number(a.source), a.content as string | undefined);
+      await sleep(160);
+      for (const st of steps) {
+        command(st.device, st.command, st.params);
+        log("You (openComposer)", "play_source_content", `${st.command} → #${st.device}`);
+      }
+      return { status: "sent", room: a.room, source: a.source, content: a.content ?? null, sent: steps.map((st) => ({ ...st, reply: [] })) };
+    }
     case "room_live_menus": {
       await sleep(200);
       // What the controller would hand a navigator: each menu's shown devices, plus Weather.
