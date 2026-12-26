@@ -40,10 +40,16 @@ jobs:
           gh release download -R "$GITHUB_REPOSITORY" --pattern '*-light.png' --pattern '*-dark.png' --pattern 'social.png' -D site/public/shots --clobber \
             || echo "::warning::The latest release has no screenshots yet"
           ls site/public/shots
+      # The address Pages really serves (a custom domain changes it), for canonical and preview links.
+      - id: pages
+        if: github.event_name != 'pull_request' && vars.SITE_DEPLOY == 'true'
+        uses: actions/configure-pages@v5
       - name: Build
         working-directory: site
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SITE_URL: ${{ steps.pages.outputs.origin }}
+          SITE_BASE: ${{ steps.pages.outputs.base_path }}
         run: |
           npm install --no-audit --no-fund
           npm run build

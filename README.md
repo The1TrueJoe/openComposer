@@ -14,7 +14,7 @@ Browse and program the project, watch the controller's health, back it up,<br>an
 [![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-555)](https://github.com/The1TrueJoe/openComposer/releases/latest)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-8b5cf6)](LICENSE)
 
-[**Website**](https://the1truejoe.github.io/openComposer/) ·
+[**Website**](https://telaak.dev/openComposer/) ·
 [**Download**](https://github.com/The1TrueJoe/openComposer/releases/latest) ·
 [**Changelog**](CHANGELOG.md) ·
 [**Report a bug**](https://github.com/The1TrueJoe/openComposer/issues/new/choose)
@@ -97,7 +97,7 @@ openComposer runs an MCP server while it's open. Settings → MCP server shows i
 
 ## Run it as a server
 
-`ghcr.io/the1truejoe/opencomposer-server` is openComposer with no window: the MCP server and a list of controllers from a sites file, for agents, ticketing systems and other automation. See the [setup guide](https://the1truejoe.github.io/openComposer/docs/server/) and [`server/`](server/).
+`ghcr.io/the1truejoe/opencomposer-server` is openComposer with no window: the MCP server and a list of controllers from a sites file, for agents, ticketing systems and other automation. See the [setup guide](https://telaak.dev/openComposer/docs/server/) and [`server/`](server/).
 
 ## Building from source
 
