@@ -65,7 +65,7 @@ async fn main() -> anyhow::Result<()> {
                 d.info.verified_version,
                 &d.info.server_fingerprint[..16.min(d.info.server_fingerprint.len())]
             );
-            let s = c4::snapshot::Snapshot::read(&d).await?;
+            let s = c4_ops::snapshot::Snapshot::read(&d).await?;
             println!(
                 "read-only snapshot: {} items, {} connections",
                 s.project.items.len(),

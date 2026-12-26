@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use c4_project::ItemKind;
 use c4_project::navigator::{self, MAX_BUTTONS, MAX_MENUS};
-use c4::Op;
+use c4_ops::Op;
 use c4_project::Project;
 use schemars::JsonSchema;
 use serde::Deserialize;

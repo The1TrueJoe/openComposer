@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use c4_project::catalog::{Catalog, CommandDef, DeviceInfo};
 
-use crate::xml::{child, child_text, escape};
+use control4_soap::xml::{child, child_text, escape};
 
 /// The agents openComposer has a native view for, by driver file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -818,7 +818,7 @@ impl AgentState {
     }
 
     fn walk(&mut self, node: Node<'_, '_>) {
-        if let Some(id) = crate::xml::child_u32(node, "id") {
+        if let Some(id) = control4_soap::xml::child_u32(node, "id") {
             if let Some(entries) = schedule_from_item(node) {
                 self.schedules.insert(id, entries);
             }

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
-use c4::snapshot::Snapshot;
+use c4_ops::snapshot::Snapshot;
 use c4_project::catalog::Catalog;
 use c4_director::Director;
 use c4_project::Names;
@@ -455,9 +455,9 @@ impl Session {
         };
         let snap = self.snapshot.read().await.as_ref().map(|(_, s)| s.clone());
         let c = match snap {
-            Some(s) if !c4::agents::has_schedule_events(&c, &s.agents) => {
+            Some(s) if !c4_ops::agents::has_schedule_events(&c, &s.agents) => {
                 let mut fresh = (*c).clone();
-                c4::agents::set_schedule_events(&mut fresh, &s.agents);
+                c4_ops::agents::set_schedule_events(&mut fresh, &s.agents);
                 Arc::new(fresh)
             }
             _ => c,
@@ -477,7 +477,7 @@ impl Session {
                 // Its buttons, and so its events, are added at runtime.
                 let read = self.director.agent_read(id, "GET_PROPERTIES", &[]);
                 let Ok(Ok(reply)) = tokio::time::timeout(LIVE_EVENTS_WAIT, read).await else { continue };
-                let events = c4::keypad::button_events(&c4::keypad::parse_buttons(&reply).unwrap_or_default());
+                let events = c4_ops::keypad::button_events(&c4_ops::keypad::parse_buttons(&reply).unwrap_or_default());
                 if !events.is_empty() {
                     Arc::make_mut(&mut cat).add_runtime_events(id, events);
                 }

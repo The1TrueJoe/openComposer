@@ -14,8 +14,8 @@
 use c4_project::Project;
 use crate::agents::{self, AgentData, AgentKind, AgentState, LightStep};
 use c4_project::ItemKind;
-use crate::ops::{Op, OpError};
-use crate::soap::Call;
+use crate::{Op, OpError};
+use control4_soap::soap::Call;
 use control4_soap::devicecommand::DeviceCommand;
 
 /// What a light has in a scene now, filled in by [`prepare`] for `SetSceneLight`.
@@ -914,7 +914,7 @@ fn touch_screen(p: &Project, device: u32, setting: &crate::user_access::TouchScr
 
 /// A line sent to the Timer agent names a timer it has: a new timer can take a removed one's id,
 /// and a line left naming that id would then run the wrong one.
-pub(crate) fn check_timer_line(agents: &AgentState, target: u32, params: &[crate::ops::CodeParam]) -> Result<(), OpError> {
+pub(crate) fn check_timer_line(agents: &AgentState, target: u32, params: &[crate::CodeParam]) -> Result<(), OpError> {
     let Some(AgentData::Timers { timers }) = data_ref(agents, target) else { return Ok(()) };
     match params.iter().find(|p| p.name.eq_ignore_ascii_case("id")) {
         Some(p) if !timers.iter().any(|t| t.id.to_string() == p.value.trim()) => Err(bad(format!("there is no timer #{}", p.value.trim()))),
@@ -937,7 +937,7 @@ fn timer_uses(p: &Project, agent: u32, timer: u32) -> Vec<String> {
             let (d, e) = k.split_once(':')?;
             let (d, e): (u32, u32) = (d.parse().ok()?, e.parse().ok()?);
             let under = d == agent && own.contains(&e) && !code.is_empty();
-            (under || names_it(code, agent, timer)).then(|| crate::ops::event_label(p, d, e))
+            (under || names_it(code, agent, timer)).then(|| crate::event_label(p, d, e))
         })
         .collect()
 }
@@ -945,7 +945,7 @@ fn timer_uses(p: &Project, agent: u32, timer: u32) -> Vec<String> {
 /// The `id` param of a line's command or condition.
 fn line_id(cmdcond: &str) -> Option<u32> {
     let doc = roxmltree::Document::parse(cmdcond).ok()?;
-    let param = doc.descendants().find(|n| n.has_tag_name("param") && crate::xml::child_text(*n, "name").is_some_and(|t| t.trim().eq_ignore_ascii_case("id")))?;
+    let param = doc.descendants().find(|n| n.has_tag_name("param") && control4_soap::xml::child_text(*n, "name").is_some_and(|t| t.trim().eq_ignore_ascii_case("id")))?;
     let value = param.children().find(|n| n.has_tag_name("value"))?;
     value.descendants().filter(|n| n.is_text()).filter_map(|n| n.text()).find_map(|t| t.trim().parse().ok())
 }
@@ -1078,7 +1078,7 @@ pub fn calls(op: &Op) -> Option<Vec<Call>> {
         Op::SetIntercomTimeout { agent, seconds, .. } => vec![send(*agent, "SET_TIMEOUT", &[("timeout", "INT", &int(*seconds))])],
         Op::IntercomSetting { agent, change } => send_all(*agent, change.commands()),
         Op::AddMediaScene { agent, name } => {
-            let x = format!("<scene><name>{}</name></scene>", crate::xml::escape(name.trim()));
+            let x = format!("<scene><name>{}</name></scene>", control4_soap::xml::escape(name.trim()));
             vec![send(*agent, "ADD_SCENE", &[("SCENE_XML", "XML", &x)])]
         }
         Op::ModifyMediaScene { agent, id, scene } => {
@@ -1497,7 +1497,7 @@ mod tests {
         // The same within one change, in either order; and a line can't name a timer that isn't there.
         let line = |id: &str| Op::AddCode {
             device: 8, event: 100_001, parent: 0, before: 0, target: 8, command: "StartTimer".into(), display: "Start Timer 'Porch'".into(),
-            params: vec![crate::ops::CodeParam { name: "id".into(), r#type: "INTEGER".into(), value: id.into() }],
+            params: vec![crate::CodeParam { name: "id".into(), r#type: "INTEGER".into(), value: id.into() }],
         };
         let gone = Op::RemoveTimer { agent: 8, id: 2 };
         let both = |a: Op, b: Op| {

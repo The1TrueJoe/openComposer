@@ -623,6 +623,7 @@ dependencies = [
  "c4-director",
  "c4-drivers",
  "c4-media",
+ "c4-ops",
  "c4-project",
  "c4-relay",
  "c4-sysman",
@@ -733,6 +734,26 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "c4-ops"
+version = "0.3.13"
+dependencies = [
+ "c4-director",
+ "c4-media",
+ "c4-project",
+ "c4-relay",
+ "c4-sysman",
+ "c4-updates",
+ "c4-zigbee",
+ "c4-zwave",
+ "control4-soap",
+ "roxmltree",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3795,6 +3816,7 @@ dependencies = [
  "c4-director",
  "c4-drivers",
  "c4-media",
+ "c4-ops",
  "c4-project",
  "c4-relay",
  "c4-sysman",

@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use c4::Op;
+use c4_ops::Op;
 use c4_project::catalog::Catalog;
 use c4::migrate::{self, ChannelList, DriverState, DriverUpload, ModelDef, Outcome, Plan, StepKind, StepResult, TargetFacts};
 use c4_project::{ItemKind, Project};
@@ -574,7 +574,7 @@ async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan,
         match migrate::swap_ops(&snap.project, &cat, c.device, new, &a.ports, &plan.target) {
             Ok((ops, sp)) => {
                 let ops = onto_owners(ops, &snap.project, &cat);
-                let left = c4::swap::left_behind(&sp).count();
+                let left = c4_ops::swap::left_behind(&sp).count();
                 let r = approvals::propose_preapproved(app, Some(target), &parent, ops, Some(format!("Project move: move the wiring and identity onto the {}", c.to_model)), source).await?;
                 if let Some(why) = not_applied(&r) {
                     run.stop(StepKind::Rewire, why);

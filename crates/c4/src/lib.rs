@@ -8,19 +8,7 @@
 //!
 //! Nothing here knows about the desktop app or MCP; `app/` builds on it.
 
-pub mod agent_ops;
-pub mod agents;
-pub mod camera;
-pub mod diff;
-pub mod intercom;
-pub mod keypad;
 pub mod migrate;
-pub mod ops;
-pub mod program;
-pub mod scenes;
-pub mod snapshot;
-pub mod state_tree;
-pub mod swap;
 // ponytail: for modules not yet switched to `control4_soap` itself; goes in crate split stage B.
 pub use control4_soap::{soap, xml};
 
@@ -28,9 +16,6 @@ pub use control4_soap::{soap, xml};
 /// driver web tabs): the honest product name and version. It deliberately does not impersonate
 /// Composer.
 pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"));
-pub mod undo;
-pub mod user_access;
 pub mod zigbee_status;
 
-pub use ops::Op;
 pub use soap::Identity;

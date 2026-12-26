@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use c4_project::Project;
 use crate::agents::{AgentData, AgentKind, AgentState, LightStep, SCENE_LIGHT_DRIVERS};
-use crate::ops::Op;
+use crate::Op;
 
 pub const FORMAT: &str = "opencomposer.lighting-scenes";
 const VERSION: u32 = 1;

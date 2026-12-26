@@ -12,7 +12,7 @@
 //! THIS WRITES. It refuses to run without `OS4_WRITE_PROBE=1`, and it is for a **disposable
 //! Virtual Director** only — never a controller you don't own (see CLAUDE.md).
 
-use c4::ops::Op;
+use c4_ops::Op;
 use c4_project::ItemKind;
 use c4_director::Director;
 use control4_soap::soap::Identity;
@@ -35,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let d = Director::connect(&host, &id, None).await?;
     println!("== {host}: {} {} (verified dialect: {})", d.info.name, d.info.version, d.info.verified_version);
 
-    let before = c4::snapshot::Snapshot::read(&d).await?;
+    let before = c4_ops::snapshot::Snapshot::read(&d).await?;
     let p = &before.project;
     let (room_id, room_name) = p
         .items
@@ -63,7 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("   Director created ids: {:?}", applied.created);
 
     // Re-read the project and prove the device is really there.
-    let after = c4::snapshot::Snapshot::read(&d).await?;
+    let after = c4_ops::snapshot::Snapshot::read(&d).await?;
     let pa = &after.project;
     let found = pa.items.values().find(|i| i.name == name && i.kind == ItemKind::Device);
     match found {
@@ -83,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(it) = found {
         let rm = Op::RemoveItem { id: it.id };
         d.send_calls(rm.calls(None)).await?;
-        let back = c4::snapshot::Snapshot::read(&d).await?;
+        let back = c4_ops::snapshot::Snapshot::read(&d).await?;
         let still = back.project.items.values().any(|i| i.id == it.id);
         println!("   cleanup RemoveItem id {}: still present? {}", it.id, still);
     }
@@ -96,7 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let add_room = Op::AddRoom { floor, name: "openComposer probe room".into() };
         let applied = d.send_calls(add_room.calls(cat.room_template.as_deref())).await?;
         println!("   AddRoom on floor {floor}: created ids {:?}", applied.created);
-        let snap = c4::snapshot::Snapshot::read(&d).await?;
+        let snap = c4_ops::snapshot::Snapshot::read(&d).await?;
         let new_room = snap.project.items.values().find(|i| i.name == "openComposer probe room" && i.kind == ItemKind::Room).map(|i| i.id);
         match new_room {
             Some(rid) => {
@@ -104,12 +104,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // RenameItem — a modify write.
                 let rn = Op::RenameItem { id: rid, name: "openComposer probe room (renamed)".into() };
                 d.send_calls(rn.calls(None)).await?;
-                let s2 = c4::snapshot::Snapshot::read(&d).await?;
+                let s2 = c4_ops::snapshot::Snapshot::read(&d).await?;
                 let newname = s2.project.items.get(&rid).map(|i| i.name.clone());
                 println!("   ✓ RenameItem id {rid}: now {newname:?}");
                 // Remove the probe room.
                 d.send_calls(Op::RemoveItem { id: rid }.calls(None)).await?;
-                let s3 = c4::snapshot::Snapshot::read(&d).await?;
+                let s3 = c4_ops::snapshot::Snapshot::read(&d).await?;
                 println!("   cleanup RemoveItem room {rid}: still present? {}", s3.project.items.contains_key(&rid));
             }
             None => println!("   ✗ AddRoom did not land"),

@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use c4_project::catalog::{Catalog, ConditionalDef, PropertyDef};
 use c4_project::{CodeItem, Project};
-use crate::ops::{CodeParam, Op};
-use crate::xml::escape;
+use crate::{CodeParam, Op};
+use control4_soap::xml::escape;
 
 /// Director's code item types.
 pub mod kind {
@@ -269,7 +269,7 @@ impl LineSpec {
     /// The line as Director stores it: (kind, the device it's filed under, text, `cmdcond`).
     pub fn parts(&self) -> (u32, u32, String, String) {
         match self {
-            LineSpec::AddCode { target, command, params, display } => (kind::COMMAND, *target, display.clone(), crate::ops::line_command(command, params)),
+            LineSpec::AddCode { target, command, params, display } => (kind::COMMAND, *target, display.clone(), crate::line_command(command, params)),
             LineSpec::AddConditional { r#loop, condition, display } => {
                 let shown = if display.is_empty() { condition.display(if *r#loop { "While" } else { "If" }, None) } else { display.clone() };
                 (if *r#loop { kind::LOOP } else { kind::CONDITIONAL }, condition.device(), shown, condition.xml())
@@ -734,20 +734,20 @@ fn read_quoted(s: &str) -> Option<(String, &str)> {
 
 /// The device command a line sends and its static parameters (what `AddCode` takes), or `None`
 /// for a line that isn't a plain device command. Lives here, not on `CodeItem`, so the model
-/// stays free of `ops` (it returns an [`ops`](crate::ops)-owned [`CodeParam`]).
+/// stays free of `ops` (it returns an [`ops`](crate)-owned [`CodeParam`]).
 pub fn code_command(ci: &CodeItem) -> Option<(String, Vec<CodeParam>)> {
     let doc = roxmltree::Document::parse(&ci.cmdcond).ok()?;
     let cmd = doc.descendants().find(|n| n.has_tag_name("devicecommand"))?;
-    let name = crate::xml::child_text(cmd, "command")?.to_string();
+    let name = control4_soap::xml::child_text(cmd, "command")?.to_string();
     let params = cmd
         .descendants()
         .filter(|n| n.has_tag_name("param"))
         .map(|n| {
-            let value = crate::xml::child(n, "value");
+            let value = control4_soap::xml::child(n, "value");
             CodeParam {
-                name: crate::xml::child_text(n, "name").unwrap_or_default().to_string(),
+                name: control4_soap::xml::child_text(n, "name").unwrap_or_default().to_string(),
                 r#type: value.and_then(|v| v.attribute("type")).unwrap_or("STRING").to_string(),
-                value: value.and_then(|v| crate::xml::child_text(v, "static")).unwrap_or_default().to_string(),
+                value: value.and_then(|v| control4_soap::xml::child_text(v, "static")).unwrap_or_default().to_string(),
             }
         })
         .collect();
@@ -1203,8 +1203,8 @@ pub fn parse_condition(ci: &CodeItem) -> Option<Condition> {
         };
         return Some(Condition::Variable { variable, logic, value, other, var_type: 0 });
     }
-    let name = crate::xml::child_text(c, "name")?.to_string();
-    let logic = match crate::xml::child_text(c, "conditional") {
+    let name = control4_soap::xml::child_text(c, "name")?.to_string();
+    let logic = match control4_soap::xml::child_text(c, "conditional") {
         Some(l) => Some(Logic::from_driver(l.trim())?),
         None => None,
     };
@@ -1212,11 +1212,11 @@ pub fn parse_condition(ci: &CodeItem) -> Option<Condition> {
         .descendants()
         .filter(|n| n.has_tag_name("param"))
         .map(|n| {
-            let value = crate::xml::child(n, "value");
+            let value = control4_soap::xml::child(n, "value");
             CodeParam {
-                name: crate::xml::child_text(n, "name").unwrap_or_default().to_string(),
+                name: control4_soap::xml::child_text(n, "name").unwrap_or_default().to_string(),
                 r#type: value.and_then(|v| v.attribute("type")).unwrap_or("STRING").to_string(),
-                value: value.and_then(|v| crate::xml::child_text(v, "static")).unwrap_or_default().to_string(),
+                value: value.and_then(|v| control4_soap::xml::child_text(v, "static")).unwrap_or_default().to_string(),
             }
         })
         .collect();

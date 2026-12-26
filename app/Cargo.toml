@@ -29,6 +29,7 @@ c4-dialect = { version = "0.3.13", path = "../crates/c4-dialect" }
 c4-director = { version = "0.3.13", path = "../crates/c4-director" }
 c4-drivers = { version = "0.3.13", path = "../crates/c4-drivers" }
 c4-media = { version = "0.3.13", path = "../crates/c4-media" }
+c4-ops = { version = "0.3.13", path = "../crates/c4-ops" }
 c4-project = { version = "0.3.13", path = "../crates/c4-project" }
 c4-relay = { version = "0.3.13", path = "../crates/c4-relay" }
 c4-sysman = { version = "0.3.13", path = "../crates/c4-sysman" }

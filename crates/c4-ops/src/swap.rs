@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use c4_project::catalog::{Catalog, ConnectionDef};
 use c4_project::{ItemKind, Project};
-use crate::ops::Op;
+use crate::Op;
 
 /// How sure the planner is that two connections are the same thing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

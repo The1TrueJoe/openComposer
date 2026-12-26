@@ -12,11 +12,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use c4::diff::{Change, Diff, DiffOptions, diff};
+use c4_ops::diff::{Change, Diff, DiffOptions, diff};
 use c4_director::Applied;
-use c4::snapshot::Snapshot;
+use c4_ops::snapshot::Snapshot;
 use c4_project::{REDACTED, is_sensitive_property};
-use c4::Op;
+use c4_ops::Op;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
@@ -142,10 +142,10 @@ impl Approvals {
 
     /// Keep what undoing an applied change needs, and say what an undo would do.
     fn keep_for_undo(&self, id: &str, ops: &[Op], before: Arc<Snapshot>, after: Arc<Snapshot>) -> UndoInfo {
-        let plan = c4::undo::plan(
+        let plan = c4_ops::undo::plan(
             ops,
-            c4::undo::State { project: &before.project, agents: &before.agents },
-            c4::undo::State { project: &after.project, agents: &after.agents },
+            c4_ops::undo::State { project: &before.project, agents: &before.agents },
+            c4_ops::undo::State { project: &after.project, agents: &after.agents },
         );
         let mut bases = self.bases.lock().unwrap();
         bases.push(Basis { id: id.into(), before, after });
@@ -267,10 +267,10 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
         return Err(AppError::Other(format!("only the last {UNDO_DEPTH} changes made in this session can be undone.{restore}")));
     };
     let live = app.session(Some(&a.director_id)).await?.snapshot(true).await?;
-    let plan = c4::undo::plan_on(
+    let plan = c4_ops::undo::plan_on(
         &a.ops,
-        c4::undo::State { project: &before.project, agents: &before.agents },
-        c4::undo::State { project: &after.project, agents: &after.agents },
+        c4_ops::undo::State { project: &before.project, agents: &before.agents },
+        c4_ops::undo::State { project: &after.project, agents: &after.agents },
         &live.agents,
     );
     if plan.ops.is_empty() {
@@ -434,15 +434,15 @@ async fn propose_with(
     // Programming lines get their text and variable types from the project and drivers.
     let n = ops.len();
     for (i, op) in ops.iter_mut().enumerate() {
-        c4::program::complete(op, &base, &catalog)
+        c4_ops::program::complete(op, &base, &catalog)
             .map_err(|e| AppError::Other(if n > 1 { format!("change {} of {n}: {e}", i + 1) } else { e }))?;
     }
     check_connections(&ops, &catalog, &base)?;
     check_properties(&ops, &catalog, &base)?;
     check_actions(&ops, &catalog, &base)?;
     check_code(&ops, &catalog, &base)?;
-    c4::ops::check_new_variable_refs(&ops, &base).map_err(AppError::Other)?;
-    c4::ops::check_new_line_refs(&ops, &base).map_err(AppError::Other)?;
+    c4_ops::check_new_variable_refs(&ops, &base).map_err(AppError::Other)?;
+    c4_ops::check_new_line_refs(&ops, &base).map_err(AppError::Other)?;
     check_drivers(app, &session, &ops).await?;
     check_keypads(&session, &ops, &base).await?;
     crate::agent_views::check_live(&session.director, &base, &ops).await.map_err(AppError::Other)?;
@@ -459,7 +459,7 @@ async fn propose_with(
         op.prepare(&predicted, &predicted_agents);
         descriptions.push(op.describe(&predicted, &predicted_agents));
         let free = match op {
-            Op::AddLightingScene { agent, .. } => Some(c4::undo::free_scene_id(&predicted_agents, *agent)),
+            Op::AddLightingScene { agent, .. } => Some(c4_ops::undo::free_scene_id(&predicted_agents, *agent)),
             _ => None,
         };
         new_scenes.push(free);
@@ -643,8 +643,8 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
     if wanted.is_empty() && removing.is_empty() {
         return Ok(());
     }
-    if let Some(d) = removing.iter().find(|d| !c4::ops::is_driver_file_name(d)) {
-        return Err(AppError::Other(c4::ops::OpError::BadDriverFile(d.to_string()).to_string()));
+    if let Some(d) = removing.iter().find(|d| !c4_ops::is_driver_file_name(d)) {
+        return Err(AppError::Other(c4_ops::OpError::BadDriverFile(d.to_string()).to_string()));
     }
     let Ok(broker) = app.broker(session).await else { return Ok(()) };
     for d in removing {
@@ -668,12 +668,12 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
 /// overlap another is refused before the keypad gets a command it would mishandle.
 async fn check_keypads(session: &Session, ops: &[Op], p: &c4_project::Project) -> AppResult<()> {
     let n = ops.len();
-    let mut keypads: HashMap<u32, Vec<c4::keypad::KeypadButton>> = HashMap::new();
+    let mut keypads: HashMap<u32, Vec<c4_ops::keypad::KeypadButton>> = HashMap::new();
     for (i, op) in ops.iter().enumerate() {
         let Op::KeypadButton { keypad, change } = op else { continue };
         if !keypads.contains_key(keypad) {
             let reply = session.director.agent_read(*keypad, "GET_PROPERTIES", &[]).await?;
-            let buttons = c4::keypad::parse_buttons(&reply).ok_or_else(|| {
+            let buttons = c4_ops::keypad::parse_buttons(&reply).ok_or_else(|| {
                 AppError::Other(format!(
                     "“{}” reports no keypad buttons; give the keypad's proxy (get_item on the keypad → children)",
                     p.name_of(*keypad)
@@ -783,7 +783,7 @@ fn check_code(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project::Pr
                 )));
             }
         }
-        let (Op::AddCode { target, command, .. } | Op::EditCode { line: c4::program::LineSpec::AddCode { target, command, .. }, .. }) = op else { continue };
+        let (Op::AddCode { target, command, .. } | Op::EditCode { line: c4_ops::program::LineSpec::AddCode { target, command, .. }, .. }) = op else { continue };
         if let Some(t) = cat.devices.get(target) {
             if !t.commands.is_empty() && !t.commands.iter().any(|c| c.name == *command) {
                 let have: Vec<&str> = t.commands.iter().map(|c| c.name.as_str()).collect();
@@ -818,7 +818,7 @@ fn check_actions(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project:
 /// on. A device Director can't list keeps what the project file has, and `complete` then says
 /// which variable it lacks.
 async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4_project::Project) -> c4_project::Project {
-    let mut devices: Vec<u32> = ops.iter().flat_map(c4::program::variable_devices).collect();
+    let mut devices: Vec<u32> = ops.iter().flat_map(c4_ops::program::variable_devices).collect();
     // A line being removed, moved or switched on or off is described by its text, which can
     // name such variables too.
     for op in ops {
@@ -833,16 +833,16 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4_project::P
         };
         let code = p.programming.get(&c4_project::event_key(*device, *event));
         // An AND/OR part is described with the If it belongs to.
-        let line = code.and_then(|c| c4::program::find(c, *id).or_else(|| c4::program::find_part(c, *id).map(|(owner, _)| owner)));
+        let line = code.and_then(|c| c4_ops::program::find(c, *id).or_else(|| c4_ops::program::find_part(c, *id).map(|(owner, _)| owner)));
         if let Some(line) = line {
-            devices.extend(c4::program::variable_devices_in(std::slice::from_ref(line)));
+            devices.extend(c4_ops::program::variable_devices_in(std::slice::from_ref(line)));
         }
     }
     // Copied lines name the same variables as the ones they copy.
     for op in ops {
         let Op::CopyCode { from_device, from_event, ids, .. } = op else { continue };
         if let Some(code) = p.programming.get(&c4_project::event_key(*from_device, *from_event)) {
-            devices.extend(c4::program::variable_devices_in(&c4::program::copy_lines(code, ids).unwrap_or_default()));
+            devices.extend(c4_ops::program::variable_devices_in(&c4_ops::program::copy_lines(code, ids).unwrap_or_default()));
         }
     }
     devices.sort_unstable();
@@ -1095,7 +1095,7 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                     .map_err(|e| e.to_string()),
                 Err(e) => Err(e.to_string()),
             },
-            _ => op.apply(&session.director, catalog.as_ref().and_then(|c| c4::ops::template_for(c, op))).await.map_err(|e| e.to_string()),
+            _ => op.apply(&session.director, catalog.as_ref().and_then(|c| c4_ops::template_for(c, op))).await.map_err(|e| e.to_string()),
         };
         match result {
             Ok(mut a) => {
@@ -1142,7 +1142,7 @@ async fn room_group_landed(session: &Session, op: &Op) -> Option<String> {
         _ => return None,
     };
     let reply = session.director.agent_read(agent, "GET_GROUPS", &[]).await.ok()?;
-    let groups = c4::agents::parse_media_groups(&reply);
+    let groups = c4_ops::agents::parse_media_groups(&reply);
     let got = match op {
         Op::ModifyRoomGroup { id, .. } => groups.iter().find(|g| g.id == *id),
         _ => groups.iter().rev().find(|g| g.name.eq_ignore_ascii_case(name)).or_else(|| groups.iter().max_by_key(|g| g.id)),
@@ -1163,7 +1163,7 @@ async fn room_group_landed(session: &Session, op: &Op) -> Option<String> {
 
 async fn scene_list(session: &Session, agent: u32) -> Option<Vec<(u32, String)>> {
     let list = session.director.agent_read(agent, "GET_SCENE_LIST", &[]).await.ok()?;
-    Some(c4::agents::parse_scene_list(&list).into_iter().map(|s| (s.id, s.name)).collect())
+    Some(c4_ops::agents::parse_scene_list(&list).into_iter().map(|s| (s.id, s.name)).collect())
 }
 
 /// The id the agent gave a scene just added as `name`: the one in `now` that wasn't in
@@ -1193,7 +1193,7 @@ fn conflicts(since: &Diff, undo: &Diff) -> Vec<String> {
 /// still matches; a record an agent keeps (a scene, a schedule entry) is its own subject, so
 /// two different scenes on one agent don't clash.
 fn subjects_of(c: &Change) -> Vec<(String, String)> {
-    let item = |i: &c4::diff::ItemRef| (format!("item:{}", i.id), format!("“{}”", i.name));
+    let item = |i: &c4_ops::diff::ItemRef| (format!("item:{}", i.id), format!("“{}”", i.name));
     match c {
         Change::ItemAdded { item: i, .. }
         | Change::ItemRemoved { item: i, .. }
@@ -1269,8 +1269,8 @@ fn verify(predicted: &Diff, actual: Diff) -> Verification {
     let mut missing: Vec<String> = want.difference(&got).cloned().collect();
     // An event's programming is checked line by line: Director can answer a call and store
     // something else, or nothing (an Else it won't take still says result="1").
-    let result = |lines: &[c4::diff::CodeLine]| -> Vec<(usize, String, bool)> {
-        lines.iter().filter(|l| l.op != c4::diff::LineOp::Removed).map(|l| (l.depth, l.text.clone(), l.enabled)).collect()
+    let result = |lines: &[c4_ops::diff::CodeLine]| -> Vec<(usize, String, bool)> {
+        lines.iter().filter(|l| l.op != c4_ops::diff::LineOp::Removed).map(|l| (l.depth, l.text.clone(), l.enabled)).collect()
     };
     for p in &predicted.changes {
         let Change::ProgrammingChanged { lines, .. } = p else { continue };
@@ -1353,7 +1353,7 @@ mod tests {
             event,
             parent: 0,
             before: 0,
-            control: c4::program::Control::Comment { text: "x".into() },
+            control: c4_ops::program::Control::Comment { text: "x".into() },
         };
         let mut lock = DeviceInfo { id: 937, ..Default::default() };
         c4_project::catalog::add_builtin_proxy_events(&mut lock, "lock.c4i");

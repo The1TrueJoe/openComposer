@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use c4_project::Project;
 use c4_project::ItemKind;
-use c4::ops::CodeParam;
+use c4_ops::CodeParam;
 use c4_project::remote::{self, Model, RemoteSettings, Route};
 use schemars::JsonSchema;
 use serde::Deserialize;

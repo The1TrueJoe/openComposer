@@ -1,0 +1,24 @@
+# openComposer's changes to a project: every write as an Op (predict, calls, apply), the
+# built-in agents' data and ops, programming, keypads and cameras, the semantic diff, undo,
+# the driver-swap planner and the project snapshot they work on.
+[package]
+name = "c4-ops"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+c4-director = { path = "../c4-director" }
+c4-media = { path = "../c4-media" }
+c4-project = { path = "../c4-project" }
+c4-relay = { path = "../c4-relay" }
+c4-sysman = { path = "../c4-sysman" }
+c4-updates = { path = "../c4-updates" }
+c4-zigbee = { path = "../c4-zigbee" }
+c4-zwave = { path = "../c4-zwave" }
+control4-soap.workspace = true
+roxmltree = "0.21.1"
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"

@@ -12,7 +12,7 @@
 //! - A device whose driver file the target lacks loads as an empty stub and loses its
 //!   connections, so driver files go on the target before the project does.
 //! - The project's controller device keeps its old model. A device for the new model is added,
-//!   the wiring moves onto it with the driver-swap planner ([`crate::swap`]), and the
+//!   the wiring moves onto it with the driver-swap planner ([`c4_ops::swap`]), and the
 //!   controller's network identity moves to it.
 //!
 //! Not here: the Zigbee mesh, Z-Wave, licences and account registration, which no project
@@ -25,8 +25,8 @@ use serde::{Deserialize, Serialize};
 use c4_dialect::Version;
 use c4_project::catalog::{Catalog, ConnectionDef, DeviceInfo};
 use c4_project::{Item, ItemKind, Project};
-use crate::ops::Op;
-use crate::swap;
+use c4_ops::Op;
+use c4_ops::swap;
 
 /// The proxy every controller driver has; how a controller device is told apart.
 pub const CONTROLLER_PROXY: &str = "controller.c4i";

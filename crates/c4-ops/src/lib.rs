@@ -4,6 +4,25 @@
 //! what the approval card diffs), and turned into the c4soap calls Composer would send.
 //! Prediction also validates: an op that can't apply cleanly to the current snapshot
 //! is refused before anyone is asked to approve it.
+//!
+//! Around it: the built-in agents' data and their ops ([`agents`], [`agent_ops`], [`intercom`],
+//! [`user_access`], [`scenes`], [`state_tree`]), programming ([`program`]), keypads and cameras
+//! ([`keypad`], [`camera`]), the semantic [`diff`], [`undo`], the driver-swap planner ([`swap`])
+//! and the project [`snapshot`] (model plus agents) these all work on.
+
+pub mod agent_ops;
+pub mod agents;
+pub mod camera;
+pub mod diff;
+pub mod intercom;
+pub mod keypad;
+pub mod program;
+pub mod scenes;
+pub mod snapshot;
+pub mod state_tree;
+pub mod swap;
+pub mod undo;
+pub mod user_access;
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +30,7 @@ use crate::agents::AgentState;
 use c4_director::{Applied, Director, DirectorError};
 use c4_project::catalog::Catalog;
 use c4_project::{Binding, Item, ItemKind, NetworkBinding, Project};
-use crate::soap::Call;
+use control4_soap::soap::Call;
 use control4_soap::devicecommand::DeviceCommand;
 
 /// `SetRoomVisibility`'s list for "every menu the device is in".
@@ -1668,7 +1687,7 @@ impl Op {
                 Call::new("RemoveNetworkBinding").num("iddevice", *device).num("networkbindingid", *binding),
             ],
             Op::SetProperty { device, name, value } => {
-                let e = crate::xml::escape;
+                let e = control4_soap::xml::escape;
                 let cmd = format!(
                     r#"<devicecommand owneridtype="" owneriditem="-1"><command>UPDATE_PROPERTY</command><params><param><name>Name</name><value type="STRING"><static>{}</static></value></param><param><name>Value</name><value type="STRING"><static>{}</static></value></param></params></devicecommand>"#,
                     e(name),
@@ -1719,7 +1738,7 @@ impl Op {
             // Unread menus are refused by predict; favorites by `not_captured`.
             Op::AddButtonMenu { .. } | Op::ModifyButtonMenu { .. } | Op::RemoveButtonMenu { .. } | Op::SetFavorites { .. } => vec![],
             Op::SendCommand { device, command, params } => {
-                let e = crate::xml::escape;
+                let e = control4_soap::xml::escape;
                 let ps: String = params
                     .iter()
                     .map(|p| format!(r#"<param><name>{}</name><value type="{}"><static>{}</static></value></param>"#, e(&p.name), e(&p.r#type), e(&p.value)))
@@ -1797,7 +1816,7 @@ impl Op {
             Op::RunAction { device, command } => {
                 let cmd = format!(
                     r#"<devicecommand owneridtype="" owneriditem="-1"><command>LUA_ACTION</command><params><param><name>ACTION</name><value type="STRING"><static>{}</static></value></param></params></devicecommand>"#,
-                    crate::xml::escape(command)
+                    control4_soap::xml::escape(command)
                 );
                 vec![Call::new("SendToDevice").num("iddevice", *device).xml("data", cmd)]
             }
@@ -2232,7 +2251,7 @@ fn owner_name(p: &Project, id: u32) -> String {
 
 /// A device command line's `cmdcond`.
 pub(crate) fn line_command(command: &str, params: &[CodeParam]) -> String {
-    let e = crate::xml::escape;
+    let e = control4_soap::xml::escape;
     let ps: String = params
         .iter()
         .map(|p| format!(r#"<param><name>{}</name><value type="{}"><static>{}</static></value></param>"#, e(&p.name), e(&p.r#type), e(&p.value)))

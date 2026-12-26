@@ -3,12 +3,12 @@
 //! offers (lights, rooms, screens, sources) listed.
 //!
 //! Composer shows these agents through .NET plugins rather than driver web pages; the
-//! protocol they use is in `c4::agents`. Most of what is shown is the agent's stored data in
+//! protocol they use is in `c4_ops::agents`. Most of what is shown is the agent's stored data in
 //! the project snapshot, the same data changes are predicted and verified against; live
 //! reads add what only the agent knows (next runs, active scenes, media sources). This
-//! module only reads: changes are ops (`c4::agent_ops`), proposed like any other change.
+//! module only reads: changes are ops (`c4_ops::agent_ops`), proposed like any other change.
 
-use c4::agents::{self, AgentKind, AgentState};
+use c4_ops::agents::{self, AgentKind, AgentState};
 use c4_project::catalog::Catalog;
 use c4_project::{CodeItem, event_key};
 use c4_director::Director;
@@ -27,7 +27,7 @@ fn named(p: &Project, id: u32) -> Value {
 
 fn lines(p: &Project, code: &[CodeItem], depth: usize, out: &mut Vec<Value>) {
     for c in code {
-        out.push(json!({ "depth": depth, "text": c4::program::code_text(c, p), "enabled": c.enabled, "id": c.id, "target": c.device }));
+        out.push(json!({ "depth": depth, "text": c4_ops::program::code_text(c, p), "enabled": c.enabled, "id": c.id, "target": c.device }));
         lines(p, &c.children, depth + 1, out);
     }
 }
@@ -188,8 +188,8 @@ fn announcements(p: &Project, ag: &AgentState, id: u32) -> Value {
         v.sort_by_key(|i| (p.room_of(*i).map(|r| r.name.clone()).unwrap_or_default(), p.name_of(*i)));
         v.into_iter().map(|i| named(p, i)).collect::<Vec<_>>()
     };
-    json!({ "announcements": rows, "rooms": rooms(p), "screens": pick(c4::agent_ops::is_navigator),
-        "touchscreens": pick(c4::agent_ops::is_touchscreen), "sounds": sounds, "display_seconds": agents::DISPLAY_SECONDS })
+    json!({ "announcements": rows, "rooms": rooms(p), "screens": pick(c4_ops::agent_ops::is_navigator),
+        "touchscreens": pick(c4_ops::agent_ops::is_touchscreen), "sounds": sounds, "display_seconds": agents::DISPLAY_SECONDS })
 }
 
 async fn wake_sleep(d: &Director, p: &Project, ag: &AgentState, id: u32) -> AppResult<Value> {
@@ -360,7 +360,7 @@ async fn media_sessions(d: &Director, p: &Project, ag: &AgentState, id: u32) -> 
 /// Monitor Mode, read-only), groups and their members, the answer timeout, and the
 /// Communication Server and Advanced settings. SIP passwords are never read into these.
 async fn communication(d: &Director, p: &Project, ag: &AgentState, id: u32) -> Value {
-    use c4::intercom::{self as ic, IntercomOption};
+    use c4_ops::intercom::{self as ic, IntercomOption};
     let read = |cmd: &'static str| async move { d.agent_read(id, cmd, &[]).await.ok() };
     let stored = match agent_data(ag, id) {
         Some(agents::AgentData::Intercom(i)) => i.clone(),
@@ -438,14 +438,14 @@ fn access(ag: &AgentState, id: u32) -> Value {
         Some(agents::AgentData::Access(a)) => a.clone(),
         _ => agents::AccessSettings::default(),
     };
-    let hideable = |f: &str| c4::user_access::FEATURES.iter().any(|(n, h)| *n == f && *h);
+    let hideable = |f: &str| c4_ops::user_access::FEATURES.iter().any(|(n, h)| *n == f && *h);
     let mut features: Vec<Value> = a
         .features
         .iter()
         .map(|(f, mode)| json!({ "feature": f, "label": feature_label(f), "mode": mode, "locked": mode != "Unlocked", "hideable": hideable(f) }))
         .collect();
     // Features the agent's stored state doesn't list yet, so each can still be set.
-    for (f, h) in c4::user_access::FEATURES {
+    for (f, h) in c4_ops::user_access::FEATURES {
         if !a.features.iter().any(|(n, _)| n == f) {
             features.push(json!({ "feature": f, "label": feature_label(f), "mode": null, "locked": false, "hideable": h }));
         }
@@ -467,25 +467,25 @@ async fn identity(d: &Director, p: &Project, ag: &AgentState, id: u32) -> Value 
         Some(agents::AgentData::Stored { tree }) => tree.clone(),
         _ => None,
     };
-    let users = c4::user_access::parse_users(&d.agent_read(id, "GET_USERS", &[]).await.unwrap_or_default());
+    let users = c4_ops::user_access::parse_users(&d.agent_read(id, "GET_USERS", &[]).await.unwrap_or_default());
     let mut screens = Vec::new();
     for s in items_with(p, &["uidevice.c4i"]) {
         let sid = s["id"].as_u64().unwrap_or(0) as u32;
-        let user = d.agent_read(sid, "GET_DEFAULT_UI_USER", &[]).await.ok().and_then(|x| c4::intercom::tag_text(&x, "default_ui_user"));
+        let user = d.agent_read(sid, "GET_DEFAULT_UI_USER", &[]).await.ok().and_then(|x| c4_ops::intercom::tag_text(&x, "default_ui_user"));
         let mut s = s;
         s["default_user"] = json!(user);
-        s["touchscreen"] = json!(c4::agent_ops::is_touchscreen(p, sid));
+        s["touchscreen"] = json!(c4_ops::agent_ops::is_touchscreen(p, sid));
         screens.push(s);
     }
-    json!({ "users": users, "stored": stored, "screens": screens, "primary_user": c4::user_access::PRIMARY_USER,
-        "return_home": c4::user_access::RETURN_HOME, "screensaver_start": c4::user_access::SCREENSAVER_START, "screensaver_modes": c4::user_access::SCREENSAVER_MODES })
+    json!({ "users": users, "stored": stored, "screens": screens, "primary_user": c4_ops::user_access::PRIMARY_USER,
+        "return_home": c4_ops::user_access::RETURN_HOME, "screensaver_start": c4_ops::user_access::SCREENSAVER_START, "screensaver_modes": c4_ops::user_access::SCREENSAVER_MODES })
 }
 
 /// Checks a change needs the agents' live answers for, before anyone is asked to approve it:
 /// rooms a room group can't have (the agent would drop them without a word) and intercom
 /// members the agent doesn't list or won't take.
-pub async fn check_live(d: &Director, p: &Project, ops: &[c4::Op]) -> Result<(), String> {
-    use c4::Op;
+pub async fn check_live(d: &Director, p: &Project, ops: &[c4_ops::Op]) -> Result<(), String> {
+    use c4_ops::Op;
     for op in ops {
         match op {
             Op::AddRoomGroup { agent, rooms, .. } | Op::ModifyRoomGroup { agent, rooms, .. } => {
@@ -502,9 +502,9 @@ pub async fn check_live(d: &Director, p: &Project, ops: &[c4::Op]) -> Result<(),
                 }
             }
             Op::SetIntercomGroupMembers { agent, devices, .. } => {
-                let mut known = c4::intercom::parse_devices(&d.agent_read(*agent, "GET_DEVICES", &[]).await.unwrap_or_default());
-                for x in c4::intercom::parse_exdevices(&d.agent_read(*agent, "GET_EXDEVICES", &[]).await.unwrap_or_default()) {
-                    known.push(c4::intercom::Member { id: x.id, name: x.caller_id, room: String::new(), door_station: x.door_station, mobile_user: x.mobile_user, user: String::new() });
+                let mut known = c4_ops::intercom::parse_devices(&d.agent_read(*agent, "GET_DEVICES", &[]).await.unwrap_or_default());
+                for x in c4_ops::intercom::parse_exdevices(&d.agent_read(*agent, "GET_EXDEVICES", &[]).await.unwrap_or_default()) {
+                    known.push(c4_ops::intercom::Member { id: x.id, name: x.caller_id, room: String::new(), door_station: x.door_station, mobile_user: x.mobile_user, user: String::new() });
                 }
                 for dev in devices {
                     match known.iter().find(|m| m.id == *dev) {
