@@ -1862,6 +1862,9 @@ pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<
     if a.ops.iter().any(|o| matches!(o, Op::StartOsUpdate { .. })) {
         return Err(AppError::Other("use start_os_update to update controllers and touch screens".into()));
     }
+    if a.ops.iter().any(|o| matches!(o, Op::ControllerFile { .. } | Op::ControllerShell { .. })) {
+        return Err(AppError::Other("use change_controller_file or controller_shell for the controller's files and shell".into()));
+    }
     let r = approvals::propose(app, a.director.as_deref(), a.ops, a.reason, source).await?;
     Ok(outcome(&r))
 }

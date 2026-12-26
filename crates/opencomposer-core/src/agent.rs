@@ -44,6 +44,22 @@ https://snap-one.github.io/docs-driverworks/ rather than guessing."
     };
 }
 
+/// The controller's own shell and files: in the MCP instructions and the in-app agent's prompt.
+#[macro_export]
+macro_rules! controller_guidance {
+    () => {
+        " Controller shell and files: on a controller taken over from this computer you can run commands as \
+root with controller_shell (stdout, stderr, exit code; a session from controller_shell_session keeps cd and \
+variables) and work with its files with list_controller_files, read_controller_file, download_controller_file \
+and change_controller_file. Read-only commands (ls, cat, ps, df…) run at once; others are approved on an \
+Approve controller, and nothing you run in the shell can be undone, so prefer the dedicated tools when one \
+fits: controller_system for processes, services, disks and the kernel log, controller_action to restart a \
+service or the controller, log_level for logging, and change_controller_file rather than shell redirection \
+for file edits (it keeps a copy, so undo_change puts the old file back). Never write to the flash, eMMC or \
+bootloader; those commands are refused. The user's interactive terminal is in System › Terminal."
+    };
+}
+
 const SYSTEM: &str = concat!("You are openComposer's assistant for a Control4 home automation system, working \
 through openComposer's MCP tools (they mirror what Composer Pro can see and do). Look before you act: \
 read the project, the item and its connections first. Changes go through propose_changes, which \
@@ -52,7 +68,7 @@ reason, and report what actually happened from the tool result. If something is 
 room, which input), ask. Be concise and use the project's own names for rooms and devices. \
 Messages may start with [Looking at: …] — what the user has open in the app; \"this\" and \"here\" refer \
 to it (ui_context has the details). Use ui_show to bring up what you're talking about, and add_driver to \
-add devices (it installs driver files as needed). ", crate::driver_guidance!());
+add devices (it installs driver files as needed). ", crate::driver_guidance!(), crate::controller_guidance!());
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "role", rename_all = "snake_case")]

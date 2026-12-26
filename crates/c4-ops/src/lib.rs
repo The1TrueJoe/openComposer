@@ -588,6 +588,17 @@ pub enum Op {
     /// Take the controller out of openComposer's relay: remove its OpenVPN client and shut its
     /// certificate out at the relay. Changes no project data.
     RelayUnenrol,
+    /// Change a file or folder on the controller over the takeover SSH login (see [`c4_files`]):
+    /// write, delete, rename, new folder or put back. What it replaces is kept in openComposer's
+    /// backups folder for undo. Changes no project data.
+    ControllerFile { change: c4_files::FileChange },
+    /// Run a shell command on the controller as root over the takeover SSH login, in `cwd` if
+    /// given. Approved like Lua (see `propose_command`); can't be undone. Changes no project data.
+    ControllerShell {
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
     /// Manage the Zigbee mesh (permit-join, remove a node, flash an access point). Changes
     /// no project data; acts on the live mesh, so it is approved like a write. `iddevice` is
     /// the controller's Zigbee server (the Director's device id). See [`c4_zigbee::control`].
@@ -794,6 +805,8 @@ impl Op {
                 | Op::ControllerAction { .. }
                 | Op::RelayEnrol { .. }
                 | Op::RelayUnenrol
+                | Op::ControllerFile { .. }
+                | Op::ControllerShell { .. }
                 | Op::RemoveDriverFile { .. }
                 | Op::AddWallpaper { .. }
                 | Op::RemoveWallpaper { .. }
@@ -1043,6 +1056,9 @@ impl Op {
                 format!("Enrol the controller in openComposer's relay at {relay}: it keeps its own tunnel open to it")
             }
             Op::RelayUnenrol => "Take the controller out of openComposer's relay".to_string(),
+            Op::ControllerFile { change } => change.describe(),
+            Op::ControllerShell { command, cwd: Some(d) } => format!("Run on the controller as root, in {d}: {command}"),
+            Op::ControllerShell { command, cwd: None } => format!("Run on the controller as root: {command}"),
         }
     }
 
@@ -1535,6 +1551,15 @@ impl Op {
                 c4_relay::Endpoint::parse(relay).map_err(|e| OpError::BadAgentChange(e.to_string()))?;
             }
             Op::RelayUnenrol => {}
+            Op::ControllerFile { change } => change.clone().check().map_err(OpError::BadAgentChange)?,
+            Op::ControllerShell { command, .. } => {
+                if command.trim().is_empty() {
+                    return Err(OpError::BadAgentChange("no command was given".into()));
+                }
+                if let Some(why) = c4_files::command::refusal(command) {
+                    return Err(OpError::BadAgentChange(why));
+                }
+            }
             Op::AddWallpaper { name, .. } | Op::RemoveWallpaper { name } => {
                 if !is_wallpaper_name(name) {
                     return Err(OpError::BadWallpaper(name.clone()));
@@ -1910,6 +1935,8 @@ impl Op {
             ],
             // Not Director's: the app installs or removes the controller side over SSH.
             Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
+            // Not Director's: the app runs these over SSH.
+            Op::ControllerFile { .. } | Op::ControllerShell { .. } => vec![],
             // What Composer's Clear Project sends; Director answers once the project is empty.
             Op::ClearProject => vec![Call::new("New").timeout(std::time::Duration::from_secs(120))],
             Op::LoadProject { xml, .. } => {

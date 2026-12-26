@@ -74,6 +74,8 @@ pub struct Approval {
     pub undo_of: Option<String>,
     /// What each driver file being installed or updated is, read from the file itself.
     pub drivers: Vec<DriverFile>,
+    /// What each controller file change touches now, with the diff of a text edit.
+    pub files: Vec<c4_files::Preview>,
 }
 
 /// A driver file an approval puts on the controller, as the card shows it: what's inside,
@@ -346,6 +348,19 @@ async fn decide(app: &Arc<App>, saved: &SavedDirector, approval: &Approval, sour
 /// data. Its result is the driver's reply (and what it prints). The card is shown on Approve
 /// whoever asks; Auto and Bypass send it at once.
 pub async fn propose_command(app: &Arc<App>, director: Option<&str>, op: Op, reason: Option<String>, source: &str) -> AppResult<Approval> {
+    let saved = app.resolve_director(director)?;
+    let session = app.session(Some(&saved.id)).await?;
+    let sent = op.clone();
+    propose_run(app, Some(&saved.id), op, reason, source, || async move { sent.apply(&session.director, None).await.map_err(|e| e.to_string()) }).await
+}
+
+/// [`propose_command`] for something the app runs itself rather than sends to Director (a
+/// shell command on the controller): same card rules, and `run` does the work once approved.
+pub async fn propose_run<F, Fut>(app: &Arc<App>, director: Option<&str>, op: Op, reason: Option<String>, source: &str, run: F) -> AppResult<Approval>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Applied, String>>,
+{
     if op.changes_project() {
         return Err(AppError::Other("only commands to equipment can skip the project check".into()));
     }
@@ -375,13 +390,14 @@ pub async fn propose_command(app: &Arc<App>, director: Option<&str>, op: Op, rea
         undo: None,
         undo_of: None,
         drivers: vec![],
+        files: vec![],
     };
     drop(held);
     app.approvals.all.lock().unwrap().push(approval.clone());
     if let Err(done) = decide(app, &saved, &approval, source, Ask::EvenFromUi).await {
         return Ok(done);
     }
-    let result = op.apply(&session.director, None).await;
+    let result = run().await;
     let a = app.approvals.update(app, &approval.id, |a| match result {
         Ok(r) => {
             a.status = Status::Applied;
@@ -389,7 +405,7 @@ pub async fn propose_command(app: &Arc<App>, director: Option<&str>, op: Op, rea
         }
         Err(e) => {
             a.status = Status::Failed;
-            a.error = Some(e.to_string());
+            a.error = Some(e);
         }
     });
     Ok(a.unwrap_or(approval))
@@ -509,6 +525,7 @@ async fn propose_with(
         undo: None,
         undo_of,
         drivers: driver_files(app, &session, &ops, &before.project).await,
+        files: crate::files::previews(app, &saved, &ops).await,
     };
     app.approvals.all.lock().unwrap().push(approval.clone());
 
@@ -1087,6 +1104,14 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 Ok(saved) => crate::relay::unenrol(app, &saved).await.map(|notes| Applied { created: vec![], notes }).map_err(|e| e.to_string()),
                 Err(e) => Err(e.to_string()),
             },
+            Op::ControllerFile { change } => match crate::files::apply(app, &session.id, change).await {
+                Ok((done, notes)) => {
+                    filled = Some(Op::ControllerFile { change: done });
+                    Ok(Applied { created: vec![], notes })
+                }
+                Err(e) => Err(e),
+            },
+            Op::ControllerShell { .. } => Err("a shell command runs through controller_shell, not a batch of changes".into()),
             Op::ControllerAction { action } => match app.sysman_target(session).await {
                 Ok((host, identity, pin)) => action
                     .run(&host, &identity, pin.as_deref())

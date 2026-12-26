@@ -629,6 +629,11 @@ fn inverse(
         Op::ControllerAction { action } => skip(action.describe().to_lowercase()),
         Op::RelayEnrol { .. } => skip("the relay enrolment (unenrol the controller instead)".to_string()),
         Op::RelayUnenrol => skip("taking the controller out of the relay (enrol it again instead)".to_string()),
+        Op::ControllerFile { change } => match change.undo() {
+            Ok(back) => u.ops.push(Op::ControllerFile { change: back }),
+            Err(why) => skip(why),
+        },
+        Op::ControllerShell { command, .. } => skip(format!("the shell command “{command}”")),
         Op::LoadProject { label, .. } => skip(format!("loading {label} (load the restore point instead)")),
         Op::ClearProject => skip("clearing the project (load the restore point instead)".to_string()),
         Op::ZwaveControl { action, .. } => skip(action.describe().to_lowercase()),

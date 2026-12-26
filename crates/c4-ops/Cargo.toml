@@ -9,6 +9,7 @@ license-file.workspace = true
 
 [dependencies]
 c4-director = { path = "../c4-director" }
+c4-files = { path = "../c4-files" }
 c4-media = { path = "../c4-media" }
 c4-project = { path = "../c4-project" }
 c4-relay = { path = "../c4-relay" }

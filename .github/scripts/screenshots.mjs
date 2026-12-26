@@ -19,6 +19,8 @@ const SHOTS = [
   { name: "programming", go: (p) => tab(p, "Programming") },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
+  { name: "system-files", go: (p) => systemFiles(p), optional: true },
+  { name: "system-terminal", go: (p) => systemTerminal(p), optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
@@ -46,6 +48,36 @@ async function remote(p, model, watch = false) {
     await p.locator(".rm-display-list li:not(.none)").first().waitFor({ timeout: 10_000 });
   } else {
     await p.locator(".rm-touch .nav-tile").first().waitFor({ timeout: 10_000 });
+  }
+}
+
+/** A System sub-tab (Overview, Files, Terminal…), once the page has read the controller. */
+async function systemTab(p, label) {
+  await tab(p, "System");
+  const b = p.getByRole("tab", { name: new RegExp(`^${label}$`) });
+  await b.first().waitFor({ timeout: 20_000 }).catch(() => { throw new Skip(`no System ${label} tab`); });
+  await b.first().click();
+}
+
+/** System › Files in /etc with a text file open. */
+async function systemFiles(p) {
+  await systemTab(p, "Files");
+  await p.locator(".sys-file-row", { hasText: /^etc/ }).first().click();
+  await p.locator(".sys-file-row", { hasText: /^hosts/ }).first().click();
+  await p.locator(".sys-file-text").first().waitFor({ timeout: 10_000 });
+}
+
+/** System › Terminal after a few commands (the mock shell answers them). */
+async function systemTerminal(p) {
+  await systemTab(p, "Terminal");
+  const open = p.getByRole("button", { name: /^Open the shell$/ });
+  await open.waitFor({ timeout: 5_000 }).then(() => open.click(), () => {});
+  await p.locator(".sys-term-banner.live").first().waitFor({ timeout: 10_000 });
+  await p.waitForTimeout(400);
+  for (const c of ["uname -a", "uptime", "ls /", "cat /etc/hosts"]) {
+    await p.keyboard.type(c);
+    await p.keyboard.press("Enter");
+    await p.waitForTimeout(150);
   }
 }
 

@@ -34,7 +34,8 @@ export async function pickDir(title: string): Promise<string | null> {
 export async function pickSavePath(title: string, defaultName: string, extensions: string[]): Promise<string | null> {
   if (isMock) return `/Users/you/Downloads/${defaultName}`;
   const { save } = await import("@tauri-apps/plugin-dialog");
-  const r = await save({ title, defaultPath: defaultName, filters: [{ name: extensions.join(", "), extensions }] });
+  // No extensions: any file name (a controller file).
+  const r = await save({ title, defaultPath: defaultName, filters: extensions.length ? [{ name: extensions.join(", "), extensions }] : undefined });
   return typeof r === "string" ? r : null;
 }
 

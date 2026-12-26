@@ -155,6 +155,32 @@ pub(crate) async fn key_login(app: &App, host: &str) -> AppResult<ssh::Ssh> {
     })
 }
 
+/// Hosts whose key login worked lately, so the file browser's many small reads don't each
+/// pay for a test login first.
+fn key_checked() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+/// [`key_login`], skipping the test login when the key worked on this host in the last five
+/// minutes. A failure later still says what went wrong; the next call tests again.
+pub(crate) async fn key_login_recent(app: &App, host: &str) -> AppResult<ssh::Ssh> {
+    let fresh = key_checked().lock().unwrap().get(host).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(300));
+    if fresh {
+        if let Some((pem, _)) = stored_ssh_key(app)? {
+            return Ok(ssh::Ssh::new(host, "root", ssh::Auth::KeyPem(pem)));
+        }
+    }
+    let s = key_login(app, host).await?;
+    key_checked().lock().unwrap().insert(host.to_string(), std::time::Instant::now());
+    Ok(s)
+}
+
+/// Forget that the key worked on `host` (an SSH error since).
+pub(crate) fn key_login_failed(host: &str) {
+    key_checked().lock().unwrap().remove(host);
+}
+
 /// Root SSH for reads such as a full backup: the key a takeover from this computer installed,
 /// else (OS 4.1 and older, where password SSH is on) the stock logins the takeover tries, from
 /// the controller's MAC. Never the Control4 account. Says why when nothing logs in.

@@ -13,7 +13,8 @@
 //! the legacy `-o` juggling the system `ssh` needed.
 //!
 //! Each call opens its own connection, runs one command, and disconnects — stateless, like
-//! the shell-out it replaces. The transport is not the policy: it does not decide which
+//! the shell-out it replaces. [`Ssh::open_shell`] is the one long-lived exception: an
+//! interactive shell on a pseudo-terminal, for the window's terminal. The transport is not the policy: it does not decide which
 //! password to try or when to swap a cert. The caller (an `Op`, driven through approvals)
 //! does that, against a controller the owner has OK'd.
 
@@ -23,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
-use russh::{ChannelMsg, Disconnect, Preferred, client, cipher, kex, mac};
+use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred, client, cipher, kex, mac};
 
 /// How long to wait for the TCP connect + SSH handshake + auth before giving up.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -32,6 +33,10 @@ const INACTIVITY_TIMEOUT: Duration = Duration::from_secs(20);
 /// Retries through the ~1-in-10 spurious login refusal these controllers exhibit.
 const AUTH_TRIES: usize = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(600);
+/// An interactive shell can sit idle for hours: no inactivity cut-off, a keepalive instead,
+/// and the connection is dropped after this many unanswered ones.
+const SHELL_KEEPALIVE: Duration = Duration::from_secs(30);
+const SHELL_KEEPALIVE_MAX: usize = 4;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SshError {
@@ -171,11 +176,16 @@ impl Ssh {
 
     /// Connect and authenticate, returning a live session handle.
     async fn open(&self) -> Result<client::Handle<AcceptAnyHost>, SshError> {
-        let config = Arc::new(client::Config {
+        self.open_with(client::Config {
             inactivity_timeout: Some(INACTIVITY_TIMEOUT),
             preferred: preferred(),
             ..Default::default()
-        });
+        })
+        .await
+    }
+
+    async fn open_with(&self, config: client::Config) -> Result<client::Handle<AcceptAnyHost>, SshError> {
+        let config = Arc::new(config);
         let connect = client::connect(config, (self.host.as_str(), 22u16), AcceptAnyHost);
         let mut handle = tokio::time::timeout(CONNECT_TIMEOUT, connect)
             .await
@@ -333,6 +343,185 @@ impl Ssh {
     /// Pipe bytes into a remote command's stdin — how a chain file lands, without scp.
     pub fn put_stream(&self, data: &[u8], remote_cmd: &str) -> Result<String, SshError> {
         self.exec(remote_cmd, Some(data), true)
+    }
+
+    /// Blocking: run a command, optionally feeding it `stdin`, and keep its stdout as bytes. A
+    /// non-zero exit is an error carrying its stderr; more than `max` bytes stops it.
+    pub fn run_with(&self, cmd: &str, stdin: Option<&[u8]>, max: usize) -> Result<Vec<u8>, SshError> {
+        self.exec_bytes(cmd, stdin, true, Some(max))
+    }
+
+    /// An interactive login shell on a pseudo-terminal of `cols` x `rows`, as `ssh -t` gives.
+    /// Async, on the caller's runtime, which must outlive the shell. Read with
+    /// [`ShellReader::next`]; type, resize and close with the [`ShellWriter`].
+    pub async fn open_shell(&self, term: &str, cols: u32, rows: u32) -> Result<(ShellReader, ShellWriter), SshError> {
+        let handle = self.open_long_lived().await?;
+        let transport = |e: russh::Error| SshError::Transport { host: self.host.clone(), msg: e.to_string() };
+        let channel = handle.channel_open_session().await.map_err(transport)?;
+        channel.request_pty(true, term, cols, rows, 0, 0, &[]).await.map_err(transport)?;
+        channel.request_shell(true).await.map_err(transport)?;
+        let (read, write) = channel.split();
+        Ok((ShellReader { read }, ShellWriter { write, handle, host: self.host.clone() }))
+    }
+
+    /// A long-lived command with no terminal (`sh`, for a session that keeps its folder and
+    /// variables between commands): its stdin is what the [`ShellWriter`] sends.
+    pub async fn open_stream(&self, cmd: &str) -> Result<(ShellReader, ShellWriter), SshError> {
+        let handle = self.open_long_lived().await?;
+        let transport = |e: russh::Error| SshError::Transport { host: self.host.clone(), msg: e.to_string() };
+        let channel = handle.channel_open_session().await.map_err(transport)?;
+        channel.exec(true, cmd).await.map_err(transport)?;
+        let (read, write) = channel.split();
+        Ok((ShellReader { read }, ShellWriter { write, handle, host: self.host.clone() }))
+    }
+
+    /// Connect for something that may sit idle: no inactivity cut-off, keepalives instead.
+    /// Retries the login through the controllers' spurious refusals.
+    async fn open_long_lived(&self) -> Result<client::Handle<AcceptAnyHost>, SshError> {
+        let mut last = None;
+        for attempt in 0..AUTH_TRIES {
+            let config = client::Config {
+                inactivity_timeout: None,
+                keepalive_interval: Some(SHELL_KEEPALIVE),
+                keepalive_max: SHELL_KEEPALIVE_MAX,
+                preferred: preferred(),
+                ..Default::default()
+            };
+            match self.open_with(config).await {
+                Ok(handle) => return Ok(handle),
+                Err(e) if !e.retryable() => return Err(e),
+                Err(e) => last = Some(e),
+            }
+            if attempt + 1 < AUTH_TRIES {
+                tokio::time::sleep(RETRY_DELAY).await;
+            }
+        }
+        Err(last.expect("loop sets it on every error path"))
+    }
+
+    /// Blocking: run one command and keep stdout, stderr and the exit status apart, each cut at
+    /// `max` bytes, giving up after `timeout`. A failed login is retried; the command itself is
+    /// never sent twice.
+    pub fn run_captured(&self, cmd: &str, timeout: Duration, max: usize) -> Result<Captured, SshError> {
+        block_on(self.capture_once(cmd, timeout, max))
+    }
+
+    async fn capture_once(&self, cmd: &str, timeout: Duration, max: usize) -> Result<Captured, SshError> {
+        let mut handle = None;
+        let mut last = None;
+        for attempt in 0..AUTH_TRIES {
+            match self.open().await {
+                Ok(h) => {
+                    handle = Some(h);
+                    break;
+                }
+                Err(e) if !e.retryable() => return Err(e),
+                Err(e) => last = Some(e),
+            }
+            if attempt + 1 < AUTH_TRIES {
+                tokio::time::sleep(RETRY_DELAY).await;
+            }
+        }
+        let Some(handle) = handle else { return Err(last.expect("loop sets it on every error path")) };
+        let transport = |e: russh::Error| SshError::Transport { host: self.host.clone(), msg: e.to_string() };
+        let mut channel = handle.channel_open_session().await.map_err(transport)?;
+        channel.exec(true, cmd).await.map_err(transport)?;
+        channel.eof().await.map_err(transport)?;
+        let mut out = Captured::default();
+        let read = async {
+            while let Some(msg) = channel.wait().await {
+                match msg {
+                    ChannelMsg::Data { ref data } => keep(&mut out.stdout, data, max, &mut out.truncated),
+                    ChannelMsg::ExtendedData { ref data, .. } => keep(&mut out.stderr, data, max, &mut out.truncated),
+                    ChannelMsg::ExitStatus { exit_status } => out.exit = Some(exit_status),
+                    _ => {}
+                }
+                if out.truncated && out.stdout.len() >= max && out.stderr.len() >= max {
+                    break;
+                }
+            }
+        };
+        if tokio::time::timeout(timeout, read).await.is_err() {
+            out.timed_out = true;
+        }
+        let _ = handle.disconnect(Disconnect::ByApplication, "", "").await;
+        Ok(out)
+    }
+}
+
+fn keep(to: &mut Vec<u8>, data: &[u8], max: usize, truncated: &mut bool) {
+    let room = max.saturating_sub(to.len());
+    if data.len() > room {
+        *truncated = true;
+    }
+    to.extend_from_slice(&data[..data.len().min(room)]);
+}
+
+/// What one command printed and how it ended.
+#[derive(Clone, Debug, Default)]
+pub struct Captured {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// None when it was cut off (a timeout) or the server didn't say.
+    pub exit: Option<u32>,
+    /// Some output was past the cap and left out.
+    pub truncated: bool,
+    /// It was still running at the timeout; the connection was closed on it.
+    pub timed_out: bool,
+}
+
+/// What an interactive shell sends back.
+#[derive(Debug)]
+pub enum ShellEvent {
+    /// Terminal output, raw bytes (stdout and stderr share the pseudo-terminal).
+    Output(Vec<u8>),
+    /// The shell exited, with its status when the server said.
+    Exit(Option<u32>),
+}
+
+/// The reading side of [`Ssh::open_shell`].
+pub struct ShellReader {
+    read: ChannelReadHalf,
+}
+
+impl ShellReader {
+    /// The next output, or the exit. `None` once the channel is closed.
+    pub async fn next(&mut self) -> Option<ShellEvent> {
+        loop {
+            match self.read.wait().await? {
+                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => return Some(ShellEvent::Output(data.to_vec())),
+                ChannelMsg::ExitStatus { exit_status } => return Some(ShellEvent::Exit(Some(exit_status))),
+                ChannelMsg::ExitSignal { .. } => return Some(ShellEvent::Exit(None)),
+                ChannelMsg::Close => return None,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The writing side of [`Ssh::open_shell`]; it owns the connection, so dropping it hangs up.
+pub struct ShellWriter {
+    write: ChannelWriteHalf<client::Msg>,
+    handle: client::Handle<AcceptAnyHost>,
+    host: String,
+}
+
+impl ShellWriter {
+    /// Keystrokes or pasted text, as the terminal encodes them.
+    pub async fn send(&self, bytes: &[u8]) -> Result<(), SshError> {
+        self.write.data(bytes).await.map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })
+    }
+
+    /// The terminal was resized to `cols` x `rows`.
+    pub async fn resize(&self, cols: u32, rows: u32) -> Result<(), SshError> {
+        self.write.window_change(cols, rows, 0, 0).await.map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })
+    }
+
+    /// Hang up: close the channel and the connection.
+    pub async fn close(self) {
+        let _ = self.write.eof().await;
+        let _ = self.write.close().await;
+        let _ = self.handle.disconnect(Disconnect::ByApplication, "", "").await;
     }
 }
 

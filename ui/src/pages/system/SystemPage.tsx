@@ -14,8 +14,10 @@ import { Overview } from "./Overview";
 import { Processes } from "./Processes";
 import { Services } from "./Services";
 import { Kernel, Software } from "./Software";
+import { FilesTab } from "./Files";
+import { TerminalTab } from "./Terminal";
 
-type Tab = "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel";
+type Tab = "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "files" | "terminal";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -25,6 +27,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "network", label: "Network" },
   { id: "software", label: "Software" },
   { id: "kernel", label: "Kernel" },
+  { id: "files", label: "Files" },
+  { id: "terminal", label: "Terminal" },
 ];
 
 /** The controller itself: how it's doing (memory, load, disks, processes), its services, its
@@ -48,6 +52,10 @@ export function SystemPage({ shell }: { shell: Shell }) {
     if (needInfo && !info.data && !info.loading && !info.error) loadInfo();
   }, [needInfo, info, loadInfo]);
   const act = useSysAction(shell);
+  // Terminals stay open while other tabs are looked at; they close with the page.
+  const [termSeen, setTermSeen] = useState(false);
+  useEffect(() => { if (tab === "terminal") setTermSeen(true); }, [tab]);
+  useEffect(() => { setTermSeen(false); }, [key]);
 
   if (!overview.data) {
     return overview.error
@@ -103,7 +111,7 @@ export function SystemPage({ shell }: { shell: Shell }) {
         </div>
       </header>
       <Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS} />
-      <div className={cx("sys-body", (tab === "logs" || tab === "kernel" || tab === "processes" || tab === "software") && "fill")}>
+      <div className={cx("sys-body", (tab === "logs" || tab === "kernel" || tab === "processes" || tab === "software" || tab === "files" || tab === "terminal") && "fill")}>
         {tab === "overview" && <Overview o={o} live={live} shell={shell} onChanged={overview.reload} go={setTab} />}
         {tab === "processes" && <Processes live={live} info={info.data} />}
         {tab === "services" && <Services shell={shell} live={live} initial={o.services} />}
@@ -112,6 +120,8 @@ export function SystemPage({ shell }: { shell: Shell }) {
         {tab === "network" && info.data && <NetInfo info={info.data} about={a} />}
         {tab === "software" && info.data && <Software info={info.data} />}
         {tab === "kernel" && info.data && <Kernel text={info.data.kernel} />}
+        {tab === "files" && <FilesTab shell={shell} />}
+        {termSeen && <div className="sys-tab-fill" hidden={tab !== "terminal"}><TerminalTab key={key} shell={shell} /></div>}
       </div>
     </div>
   );

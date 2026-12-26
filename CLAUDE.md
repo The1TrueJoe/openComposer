@@ -414,3 +414,14 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   derived per mode with colord (`theme.ts`, held at WCAG AA, checked by `theme.check.ts` in CI)
   and set inline on `:root`, as are connection colour overrides. Text size is the webview zoom
   (`commands::apply_appearance`); only the browser build uses CSS `zoom`.
+- Controller terminal and files (`crates/c4-files`, core `terminal.rs`, `files.rs`, `shell.rs`,
+  `ui/src/pages/system/Terminal.tsx`, `Files.tsx`): all over the takeover key (`takeover::key_login`).
+  The terminal is a russh PTY (`Ssh::open_shell`), bytes as base64 in `terminal-output` events;
+  Approve controllers need `confirmed` once per app run (`CONFIRM_ROOT_SHELL:` error). Files use
+  POSIX/BusyBox shell commands, not SFTP: OS 3.x controllers (the EA-1) have no `sftp-server`.
+  Writes are `Op::ControllerFile` through `approvals::propose`; `c4_files::apply` keeps what it
+  replaces in `backups/controller-files/<director>/` and fills `kept`, which undo restores
+  (`FileChange::undo`, own copies only). `write_refusal` blocks /dev, /proc, /sys, /boot, SSH key
+  folders and network mounts; links are resolved first. `controller_shell` is `Op::ControllerShell`
+  via `approvals::propose_run` (`Ask::EvenFromUi`, like Lua); `c4_files::command::read_only` is the
+  no-card allowlist and `refusal` blocks flash tools and block devices.
