@@ -91,7 +91,7 @@ export function Mqtt({ shell }: { shell: Shell }) {
     <div className="mq">
       <div className="filters flush">
         <form className="mq-sub" onSubmit={(e) => { e.preventDefault(); setApplied(filter.trim() || "#"); }}>
-          <label className="dim small" htmlFor="mq-filter">Subscribe to</label>
+          <label className="tool-label" htmlFor="mq-filter">Subscribe to</label>
           <input id="mq-filter" className="mono" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="#" />
           <button className="act small" type="submit" disabled={(filter.trim() || "#") === applied}>Apply</button>
         </form>

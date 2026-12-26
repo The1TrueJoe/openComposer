@@ -7,7 +7,7 @@ import { Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { pickSavePath } from "../../lib/files";
 import type { Shell, View } from "../../lib/shell";
-import { cx } from "../../lib/ui";
+import { cx, plural } from "../../lib/ui";
 import { PrintCopy, ReportView } from "../reports/ReportView";
 
 const WORD: Record<DoctorStatus, string> = { pass: "Pass", warn: "Warning", fail: "Problem", skip: "Not checked" };
@@ -71,7 +71,7 @@ export function Doctor({ shell }: { shell: Shell }) {
         {res && (
           <span className="small">
             <b className={cx("doc-word", res.overall)}>{WORD[res.overall]}</b>
-            {" "}{counts("pass")} passed, {counts("warn")} warnings, {counts("fail")} problems{counts("skip") ? `, ${counts("skip")} not checked` : ""} · {new Date(res.ran_at).toLocaleTimeString()}
+            {" "}{counts("pass")} passed, {plural(counts("warn"), "warning")}, {plural(counts("fail"), "problem")}{counts("skip") ? `, ${counts("skip")} not checked` : ""} · {new Date(res.ran_at).toLocaleTimeString()}
           </span>
         )}
         <span className="grow" />
@@ -86,7 +86,7 @@ export function Doctor({ shell }: { shell: Shell }) {
       {res && (
         <ul className="doc-list">
           {res.checks.map((c) => (
-            <li key={c.id} className={cx("doc-check", c.status)}>
+            <li key={c.id} className="doc-check">
               <span className={cx("doc-mark", c.status)} aria-hidden />
               <div className="doc-text">
                 <div className="doc-title"><b>{c.title}</b><span className={cx("doc-word", c.status)}>{WORD[c.status]}</span></div>

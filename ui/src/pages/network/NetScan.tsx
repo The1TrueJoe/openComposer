@@ -50,9 +50,9 @@ export function NetScan({ shell }: { shell: Shell }) {
         {scanning
           ? <button className="act" onClick={() => void api.networkScanStop()}><Square size={13} strokeWidth={1.8} />Stop</button>
           : <button className="act primary" onClick={scan}><Radar size={14} strokeWidth={1.8} />Scan</button>}
-        <label className="dim small" htmlFor="ns-subnets">Subnets</label>
+        <label className="tool-label" htmlFor="ns-subnets">Subnets</label>
         <input id="ns-subnets" className="mono ns-subnets" value={subnets} onChange={(e) => setSubnets(e.target.value)} placeholder="This computer's networks" />
-        <label className="dim small" htmlFor="ns-ports">Ports</label>
+        <label className="tool-label" htmlFor="ns-ports">Ports</label>
         <input id="ns-ports" className="mono ns-ports" value={ports} onChange={(e) => setPorts(e.target.value)} />
         <label className="inline-switch"><Switch checked={mdns} onCheckedChange={setMdns} label="Browse mDNS" />mDNS</label>
       </div>

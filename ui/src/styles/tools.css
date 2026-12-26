@@ -1,5 +1,8 @@
 /* Network › MQTT, Network › Network scan and System › Doctor. */
 
+/* Field captions in a toolbar, in sentence case. */
+label.tool-label { display: inline; margin: 0; text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; }
+
 /* ---- MQTT ---------------------------------------------------------------------------------- */
 .mq-sub { display: flex; align-items: center; gap: 6px; }
 .mq-sub input { width: 220px; }
