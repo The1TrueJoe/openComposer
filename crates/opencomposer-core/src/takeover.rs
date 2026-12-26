@@ -431,16 +431,46 @@ fn local_originals(app: &App, paths: &[&str]) -> Vec<(String, String)> {
     found.into_iter().map(|(_, p, t)| (p, t)).collect()
 }
 
-/// Restart the MQTT broker so it reads its changed chain. `Ok(false)` when the controller has no
-/// way openComposer knows (a reboot applies it then). Blocking.
-fn restart_broker(session: &ssh::Ssh) -> Result<bool, String> {
-    let out = session.run(&c4_takeover::mqtt::restart_broker_cmd(), false).map_err(|e| format!("couldn't restart the MQTT broker: {e}"))?;
-    if out.contains(c4_takeover::mqtt::BROKER_RESTARTED) {
-        Ok(true)
-    } else if out.contains("oc-broker-no-restart") {
-        Ok(false)
+/// How a broker restart went.
+enum Restart {
+    /// A new broker process is up; `before`/`after` count its clients either side.
+    Done { before: u32, after: u32 },
+    /// No broker was running: it reads the chain when it starts.
+    NotRunning,
+    /// openComposer knows no way to restart it here (a reboot applies it).
+    NoWay,
+}
+
+impl Restart {
+    fn note(&self) -> String {
+        match self {
+            Restart::Done { before, after } if after < before => format!(
+                "restarted the MQTT broker, but {} of the {before} services connected to it haven't reconnected yet: restart the controller if Zigbee or other services misbehave",
+                before - after
+            ),
+            Restart::Done { .. } => "restarted the MQTT broker so it reads its new chain; the services using it reconnected".into(),
+            Restart::NotRunning => "the MQTT broker wasn't running; it reads the new chain when it starts".into(),
+            Restart::NoWay => "restart the controller to apply the MQTT broker's new chain".into(),
+        }
+    }
+}
+
+/// Restart the MQTT broker so it reads its changed chain. Blocking.
+fn restart_broker(session: &ssh::Ssh) -> Result<Restart, String> {
+    use c4_takeover::mqtt::{BROKER_NO_RESTART, BROKER_NOT_RUNNING, parse_restart};
+    // Captured: sent once even if the login is retried, so a restart never runs twice.
+    let out = session
+        .run_captured(&c4_takeover::mqtt::restart_broker_cmd(), std::time::Duration::from_secs(120), 4096)
+        .map_err(|e| format!("couldn't restart the MQTT broker: {e}"))?;
+    let out = String::from_utf8_lossy(&out.stdout);
+    if let Some((before, after)) = parse_restart(&out) {
+        Ok(Restart::Done { before, after })
+    } else if out.contains(BROKER_NOT_RUNNING) {
+        Ok(Restart::NotRunning)
+    } else if out.contains(BROKER_NO_RESTART) {
+        Ok(Restart::NoWay)
     } else {
-        Err("the MQTT broker didn't come back within 30 seconds of its restart; restart the controller to bring it back".into())
+        Err("the MQTT broker didn't come back within a minute of its restart; restart the controller to bring it back".into())
     }
 }
 
@@ -464,13 +494,13 @@ async fn broker_stage(prog: &Prog<'_>, session: &ssh::Ssh, applied: &swap::Appli
     prog.run("broker");
     let session = session.clone();
     match tokio::task::spawn_blocking(move || restart_broker(&session)).await.map_err(|e| e.to_string()).and_then(|r| r) {
-        Ok(true) => {
-            prog.ok("broker", Some("restarted the MQTT broker so it reads its new chain"));
-            true
-        }
-        Ok(false) => {
-            prog.skip("broker", Some("restart the controller to apply the MQTT broker's new chain"));
+        Ok(r @ Restart::NoWay) => {
+            prog.skip("broker", Some(&r.note()));
             false
+        }
+        Ok(r) => {
+            prog.ok("broker", Some(&r.note()));
+            true
         }
         Err(e) => {
             prog.err("broker", &e);
@@ -1032,7 +1062,7 @@ pub async fn broker_trust(app: &Arc<App>, session: &Session, trust: bool) -> App
             swap::plan_revert(&read, &originals, &ca_cert, &stamp2)
         };
         let applied = swap::apply(&ssh, &plan).map_err(|e| e.to_string())?;
-        let restarted = if applied.broker_changed() { Some(restart_broker(&ssh)?) } else { None };
+        let restarted = applied.broker_changed().then(|| restart_broker(&ssh));
         let now_trusted = ssh.read_file(path).is_some_and(|c| certchain::contains(&c, &ca_cert));
         Ok((applied, restarted, now_trusted))
     })
@@ -1040,6 +1070,9 @@ pub async fn broker_trust(app: &Arc<App>, session: &Session, trust: bool) -> App
     .map_err(|e| AppError::Other(e.to_string()))?
     .map_err(AppError::Other)?;
     keep_local(app, &stamp, &applied.patched);
+    let restarted = restarted
+        .transpose()
+        .map_err(|e| AppError::Other(format!("{e}. The chain was changed; the file it replaced is kept as {}", swap::backup_path(path, &stamp))))?;
 
     if now_trusted != trust {
         return Err(AppError::Other(format!(
@@ -1058,10 +1091,8 @@ pub async fn broker_trust(app: &Arc<App>, session: &Session, trust: bool) -> App
     } else {
         notes.push(format!("{path} already {} openComposer's certificate authority; nothing changed", if trust { "holds" } else { "leaves out" }));
     }
-    match restarted {
-        Some(true) => notes.push("restarted the MQTT broker: apps and drivers using it reconnect".into()),
-        Some(false) => notes.push("restart the controller to apply it: openComposer knows no way to restart this controller's MQTT broker".into()),
-        None => {}
+    if let Some(r) = restarted {
+        notes.push(r.note());
     }
     Ok(notes)
 }

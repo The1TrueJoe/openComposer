@@ -39,26 +39,44 @@ pub fn restart_plugin_cmd() -> String {
     format!("pidof {PLUGIN_PROCESS} | xargs -r kill -9")
 }
 
-/// What [`restart_broker_cmd`] prints when the broker came back with a new process.
-pub const BROKER_RESTARTED: &str = "oc-broker-restarted";
+/// What [`restart_broker_cmd`] prints when no broker was running: it reads the chain when it starts.
+pub const BROKER_NOT_RUNNING: &str = "oc-broker-not-running";
+/// What [`restart_broker_cmd`] prints when it knows no way to restart the broker.
+pub const BROKER_NO_RESTART: &str = "oc-broker-no-restart";
 
 /// The shell command that restarts the MQTT broker so it re-reads its CA chain: mosquitto
-/// loads `cafile` only at start (a SIGHUP reloads its own certificate, not the chain). Through
-/// the controller's system manager where it runs mosquitto (OS 3.x: `suspend`, `resume`), else
-/// the init script. Waits up to 30 s for a new broker process and prints [`BROKER_RESTARTED`],
-/// `oc-broker-down` if none came up, or `oc-broker-no-restart` when it knows no way.
+/// loads `cafile` only at start (a SIGHUP reloads its own certificate, not the chain). Where the
+/// controller's system manager runs mosquitto (OS 3.x, `/etc/sysman.d/mosquitto`), a SIGTERM
+/// ends it and sysmand starts it again; its `suspend`/`resume` only pause it. Otherwise the init
+/// script restarts it. Waits up to 60 s for a new broker process, then up to 20 s for as many
+/// clients as it had to reconnect, printing a dot a second to keep the session alive. Ends with
+/// `oc-broker-restarted clients <before> <after>` (see [`parse_restart`]), `oc-broker-down`,
+/// [`BROKER_NOT_RUNNING`] or [`BROKER_NO_RESTART`].
 pub fn restart_broker_cmd() -> String {
     concat!(
         "old=$(pidof mosquitto); ",
-        "if [ -f /etc/sysman.d/mosquitto ] && [ -x /control4/bin/sysman ]; then ",
-        "/control4/bin/sysman suspend mosquitto >/dev/null 2>&1; /control4/bin/sysman resume mosquitto >/dev/null 2>&1; ",
+        "if [ -z \"$old\" ]; then echo oc-broker-not-running; exit 0; fi; ",
+        // Established connections to port 8883 (0x22B3).
+        "clients() { awk '$4 == \"01\" && $2 ~ /:22B3$/' /proc/net/tcp | wc -l; }; ",
+        "before=$(clients); ",
+        "if [ -f /etc/sysman.d/mosquitto ]; then kill $old; ",
         "elif [ -x /etc/init.d/mosquitto ]; then /etc/init.d/mosquitto restart >/dev/null 2>&1; ",
         "else echo oc-broker-no-restart; exit 0; fi; ",
-        "i=0; while [ $i -lt 30 ]; do new=$(pidof mosquitto); ",
-        "if [ -n \"$new\" ] && [ \"$new\" != \"$old\" ]; then echo oc-broker-restarted; exit 0; fi; ",
-        "sleep 1; i=$((i+1)); done; echo oc-broker-down"
+        "i=0; while [ $i -lt 60 ]; do printf .; new=$(pidof mosquitto); ",
+        "if [ -n \"$new\" ] && [ \"$new\" != \"$old\" ]; then break; fi; sleep 1; i=$((i+1)); done; ",
+        "if [ $i -ge 60 ]; then echo oc-broker-down; exit 0; fi; ",
+        "j=0; while [ $j -lt 20 ]; do after=$(clients); [ $after -ge $before ] && break; printf .; sleep 1; j=$((j+1)); done; ",
+        "echo; echo oc-broker-restarted clients $before $after"
     )
     .to_string()
+}
+
+/// What [`restart_broker_cmd`] reported: `Some((clients before, clients after))` when the broker
+/// restarted, `None` otherwise.
+pub fn parse_restart(out: &str) -> Option<(u32, u32)> {
+    let line = out.lines().find_map(|l| l.trim().strip_prefix("oc-broker-restarted clients "))?;
+    let mut n = line.split_whitespace().map(|x| x.parse::<u32>().ok());
+    Some((n.next()??, n.next()??))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -178,11 +196,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn broker_restart_parses_clients() {
+        assert_eq!(parse_restart("....\noc-broker-restarted clients 2 2\n"), Some((2, 2)));
+        assert_eq!(parse_restart("...oc-broker-restarted clients 2 0"), None, "a dot line isn't the marker line");
+        assert_eq!(parse_restart(".....\noc-broker-restarted clients 2 0\n"), Some((2, 0)));
+        assert_eq!(parse_restart("oc-broker-down"), None);
+    }
+
+    #[test]
     fn broker_restart_reports_the_marker() {
         let cmd = restart_broker_cmd();
-        assert!(cmd.contains(BROKER_RESTARTED));
-        assert!(cmd.contains("sysman suspend mosquitto") && cmd.contains("sysman resume mosquitto"));
-        assert!(!cmd.contains("reboot"));
+        for marker in ["oc-broker-restarted clients", BROKER_NOT_RUNNING, BROKER_NO_RESTART] {
+            assert!(cmd.contains(marker), "{marker}");
+        }
+        // sysman's suspend only pauses a daemon (SIGSTOP), so it's never the restart.
+        assert!(!cmd.contains("suspend") && !cmd.contains("reboot"));
     }
 
     fn b64url_decode(s: &str) -> Vec<u8> {
