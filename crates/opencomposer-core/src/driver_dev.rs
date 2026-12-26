@@ -591,7 +591,11 @@ async fn build_inner(
     let xml = c4_updates::driver_update::driver_xml(&bytes);
     let version = xml.as_deref().and_then(c4_driver_pack::version_of);
     let files = zip::ZipArchive::new(std::io::Cursor::new(&bytes))
-        .map(|z| z.file_names().map(String::from).collect())
+        .map(|z| {
+            z.file_names()
+                .filter_map(|n| n.ok().map(|n| n.into_owned()))
+                .collect()
+        })
         .unwrap_or_default();
     let filename = p
         .filename
