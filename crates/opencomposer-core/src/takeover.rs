@@ -483,7 +483,7 @@ pub async fn root_login(
         (Some(email), Some(pw)) if !email.is_empty() && !pw.is_empty() => {
             // Sign in to the controller's REST API and turn password SSH on. `pw` is used
             // for this one request and dropped here — never stored or logged.
-            prog.step("connect", "running", Some("SSH is off — signing in to your Control4 account to turn it on"));
+            prog.step("connect", "running", Some("SSH is off. Signing in to your Control4 account to turn it on"));
             let boot = Bootstrap::sign_in(host, email, pw, None)
                 .await
                 .map_err(|e| AppError::Other(e.to_string()))?;
@@ -493,7 +493,7 @@ pub async fn root_login(
             ssh_ladder(host, era, dealer, mac, key_pem).await.ok_or_else(|| {
                 AppError::Other(format!(
                     "turned SSH on with your Control4 account on {host}, but still could not log \
-                     in as root — the controller may need a moment; try again"
+                     in as root. The controller may need a moment; try again"
                 ))
             })
         }
@@ -660,7 +660,7 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         match reboot_result {
             Ok(_) => {
                 rebooted = true;
-                prog.ok("reboot", Some("rebooting — back in a few minutes"));
+                prog.ok("reboot", Some("rebooting, back in a few minutes"));
             }
             Err(e) => {
                 prog.err("reboot", &e.to_string());
@@ -837,7 +837,7 @@ pub async fn revert(app: &Arc<App>, p: RevertParams) -> AppResult<Report> {
         match reboot_result {
             Ok(_) => {
                 rebooted = true;
-                prog.ok("reboot", Some("rebooting — back in a few minutes"));
+                prog.ok("reboot", Some("rebooting, back in a few minutes"));
             }
             Err(e) => {
                 prog.err("reboot", &e.to_string());

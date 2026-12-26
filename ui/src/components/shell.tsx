@@ -102,7 +102,7 @@ export function StatusBar({ status, info }: { status: AppStatus; info: DirectorI
           {active.mode === "read_only" && <ReadOnlyLock name={active.name} size={11} />}
         </span>
       )}
-      {isMock && <span className="status-item warn" data-mock-notice>Mock backend — fixture data, nothing leaves this browser</span>}
+      {isMock && <span className="status-item warn" data-mock-notice>Mock backend: fixture data, nothing leaves this browser</span>}
       <span className="status-item spread">{identity.loaded ? identity.label : <span className="warn">No certificate</span>}</span>
       <span className="status-item dim">v{status.version}</span>
     </footer>

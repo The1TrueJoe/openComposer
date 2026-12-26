@@ -130,7 +130,7 @@ export function ItemsPane({ shell, idx, sel, room, rooms, focus, onAdded }: {
     <div ref={drop.ref} className={cx("add-pane", drop.over && "drop-over")} {...drop.handlers}>
       <Tabs className="detail-tabs items-tabs" value={tab} onChange={setTab} tabs={TABS}>
         <span className="spread" />
-        <Tip text="Import driver files (.c4z, .c4i) into the library — or drop them here">
+        <Tip text="Import driver files (.c4z, .c4i) into the library, or drop them here">
           <button className="icon-btn" aria-label="Import driver file" onClick={() => void pickAndImport()}><FileUp size={14} strokeWidth={1.8} /></button>
         </Tip>
       </Tabs>

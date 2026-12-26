@@ -346,7 +346,7 @@ const poll = async () => {{
   try {{
     const r = await (await fetch("/authorize/status?id={id}")).json();
     if (r.state === "approved" || r.state === "denied") {{
-      document.querySelector("p").textContent = r.state === "approved" ? "Approved — returning to the client…" : "Denied.";
+      document.querySelector("p").textContent = r.state === "approved" ? "Approved. Returning to the client…" : "Denied.";
       location.href = r.redirect; return;
     }}
     if (r.state === "gone") {{ document.querySelector("p").textContent = "This request expired. Start the sign-in again."; return; }}

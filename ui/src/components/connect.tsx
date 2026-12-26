@@ -188,7 +188,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
         {step.kind === "method" && <>
           <h1>Connect to a Director</h1>
           {!status.identity.unlocked && (
-            <p className="hint"><KeyRound size={13} strokeWidth={1.8} /> Unlocking your certificate — if macOS asks to use the keychain, choose Allow (or Always Allow).</p>
+            <p className="hint"><KeyRound size={13} strokeWidth={1.8} /> Unlocking your certificate. If macOS asks to use the keychain, choose Allow (or Always Allow).</p>
           )}
           <p className="lede">How do you want to reach the controller?</p>
 
@@ -207,7 +207,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
               <b>Composer remote session</b>
               <span className="dim small">
                 {sidecarReady
-                  ? `A Composer remote session is open here — ${sidecar!.sessions.length} controller${sidecar!.sessions.length > 1 ? "s" : ""} reachable through it.`
+                  ? `A Composer remote session is open here, with ${sidecar!.sessions.length} controller${sidecar!.sessions.length > 1 ? "s" : ""} reachable through it.`
                   : "Attach through an open Composer Pro remote-support session (none detected on this computer)."}
               </span>
             </button>
@@ -215,7 +215,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
             <button className="method-tile" onClick={() => choose("address")}>
               <Plus size={18} strokeWidth={1.8} />
               <b>Enter an address</b>
-              <span className="dim small">Type a host or IP — or a forwarded <span className="mono">127.0.0.1:port</span>.</span>
+              <span className="dim small">Type a host or IP, or a forwarded <span className="mono">127.0.0.1:port</span>.</span>
             </button>
           </div>
 
@@ -239,7 +239,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
             {found === null || (scanning && !found.length)
               ? <p className="hint"><Radar size={13} strokeWidth={1.8} /> Looking for controllers…</p>
               : !found.length
-                ? <p className="empty">No controllers answered. If you're on the right network, macOS may be asking to allow local network access — or go back and enter an address.</p>
+                ? <p className="empty">No controllers answered. If you're on the right network, macOS may be asking to allow local network access. Otherwise, go back and enter an address.</p>
                 : <ControllerTable rows={foundRows} busy={busy} label="Controllers on your network" />}
           </section>
 
@@ -256,8 +256,8 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
         {step.kind === "controller" && step.method === "sidecar" && <>
           <h1><span className="row nowrap"><Cable size={18} strokeWidth={1.8} />Composer remote session</span></h1>
           <p className="lede">
-            openComposer attaches to Composer Pro's remote-support session as an additional standard client —
-            it doesn't replace Composer and doesn't change how the controller authenticates.
+            openComposer attaches to Composer Pro's remote-support session as an additional standard client.
+            It doesn't replace Composer and doesn't change how the controller authenticates.
           </p>
 
           {sidecarReady
@@ -270,7 +270,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
                         <b>Composer remote session detected</b>
                         <span className="dim small">
                           connect to <span className="mono">{s.director_addr}</span> (adapter {s.interface})
-                          {!s.reachable && " — no Director has answered yet"}
+                          {!s.reachable && ", no Director has answered yet"}
                         </span>
                         {errors[key] && <span className="err small">{errors[key]}</span>}
                       </span>
@@ -306,9 +306,9 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
             <Plug size={15} strokeWidth={1.8} />Set up access
           </button>
           <details className="advanced" style={{ marginTop: 20 }}>
-            <summary className="dim small">Advanced — I already have certificate files</summary>
+            <summary className="dim small">Advanced: I already have certificate files</summary>
             <p className="dim small" style={{ marginTop: 10 }}>
-              If you have a controller “Certs” folder (from a Control4 jailbreak — a
+              If you have a controller “Certs” folder (from a Control4 jailbreak: a
               <code>composer.pem</code>/<code>composer.key</code> pair, or a certificate authority
               it was set up with), point openComposer at it and it will connect with no further setup.
             </p>
@@ -330,7 +330,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
           <p className="dim small" style={{ marginTop: 12 }}>
             No certificate the controller trusts? If you own this controller, you can{" "}
             <button className="link" onClick={() => setStep({ kind: "takeover", target: step.target })}>take it over</button>{" "}
-            to install openComposer's own — it needs SSH access to the controller, not a certificate.
+            to install openComposer's own. That needs SSH access to the controller, not a certificate.
           </p>
           <BackFoot onBack={() => setStep({ kind: "controller", method: lastMethod })} />
         </>}
@@ -338,7 +338,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
         {step.kind === "takeover" && <>
           <h1>Set up access to {step.target.name}</h1>
           <p className="lede">
-            openComposer sets up its own access on this controller so it's trusted — no dealer
+            openComposer sets up its own access on this controller so it's trusted, with no dealer
             certificate needed. Only do this on a controller you own.
           </p>
           <Takeover
@@ -403,7 +403,7 @@ function ControllerTable({ rows, busy, label }: { rows: ControllerRow[]; busy: s
             {c.row.original.readOnly && <ReadOnlyLock name={c.getValue()} />}
             {c.row.original.last && <span className="dim small">last used</span>}
           </span>
-          {c.row.original.secondary && <span className="dim small">Secondary controller — the project lives on the Director.</span>}
+          {c.row.original.secondary && <span className="dim small">Secondary controller: the project lives on the Director.</span>}
         </span>
       ),
     }),

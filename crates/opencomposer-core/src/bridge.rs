@@ -57,7 +57,7 @@ async fn run(agent: bool) {
                     }
                 }
                 Ok(r) => error_reply(&msg, &format!("openComposer refused the request ({})", r.status())),
-                Err(_) => error_reply(&msg, "openComposer isn't running — open the app, then retry"),
+                Err(_) => error_reply(&msg, "openComposer isn't running: open the app, then retry"),
             };
             for r in replies {
                 if let Ok(v) = serde_json::from_str::<Value>(&r) {

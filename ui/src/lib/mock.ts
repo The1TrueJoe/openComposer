@@ -117,7 +117,7 @@ function tabPage(title: string, device: string): string {
   const html = `<!doctype html><meta charset="utf-8"><style>body{font:13px -apple-system,sans-serif;margin:0;padding:18px;color:#1d2129;background:#fff}`
     + `@media (prefers-color-scheme:dark){body{background:#1e1f24;color:#e7e9ee}}h1{font-size:15px;margin:0 0 10px}`
     + `.g{display:grid;grid-template-columns:repeat(3,72px);gap:8px}button{height:40px;border-radius:8px;border:1px solid #8884;background:transparent;color:inherit;font:inherit}</style>`
-    + `<h1>${title} — ${device}</h1><p>The driver's own page (mock). In the app this is served by openComposer from the driver package.</p>`
+    + `<h1>${title}: ${device}</h1><p>The driver's own page (mock). In the app this is served by openComposer from the driver package.</p>`
     + `<div class="g">${["Power", "Up", "Menu", "Left", "OK", "Right", "Back", "Down", "Home"].map((b) => `<button>${b}</button>`).join("")}</div>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
@@ -1657,7 +1657,7 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
   const uncaptured = ops.map((o) => NOT_CAPTURED[o.op]).find(Boolean);
   if (uncaptured) throw `openComposer can't send this yet: ${uncaptured} hasn't been captured from Composer, so nothing was sent. Make this change in Composer for now.`;
   const d = config.directors.find((x) => x.id === config.active_director);
-  if (!d) throw "no Director is set up — add one in Directors";
+  if (!d) throw "no Director is set up: add one in Directors";
   if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to allow changes`;
   const changes = predict(ops);
   const summary = { added: 0, removed: 0, changed: 0 };
@@ -1829,7 +1829,7 @@ function agentFollowUp(a: Approval) {
     void (async () => {
       await sleep(400);
       await stream(c, a.status === "applied"
-        ? `Done — the change is applied and Director confirmed ${a.verification?.matched ?? 0} predicted change(s). A restore point was saved first, in case you want to roll back.`
+        ? `Done. The change is applied and Director confirmed ${a.verification?.matched ?? 0} predicted change(s). A restore point was saved first, in case you want to roll back.`
         : `Understood, I won't make that change.${a.note ? ` You said: “${a.note}”. ` : " "}What would you like instead?`);
       c.busy = false;
       c.cost_usd += 0.0061;
@@ -1893,7 +1893,7 @@ async function designTurn(c: ConversationInfo, text: string) {
 
   if (rename && here && here.kind !== "project") {
     const to = rename[1].trim();
-    await stream(c, `Renaming **${here.name}** to **${to}** — approve it below.`);
+    await stream(c, `Renaming **${here.name}** to **${to}**. Approve it below.`);
     const ops: Op[] = [{ op: "rename_item", id: here.id, name: to }];
     push(c, { role: "tool", id: `t-${Date.now()}`, name: "propose_changes", input: { ops, reason: "Rename as asked." }, output: null, is_error: false });
     void propose(ops, "Rename as asked.", "In-app agent").catch((e) => push(c, { role: "error", text: String(e) }));
@@ -1915,7 +1915,7 @@ async function designTurn(c: ConversationInfo, text: string) {
     const d = (await tool(c, "get_item", { id: here.id }, () => itemDetail(here.id))) as ItemDetail;
     const lines = wiring(here.id);
     await stream(c, [
-      `**${d.name}** is a ${d.kind}${d.device ? ` — ${d.device.manufacturer} ${d.device.model}, driver \`${d.driver}\`` : ""}${d.room && d.kind !== "room" ? `, in ${d.room}` : ""}.`,
+      `**${d.name}** is a ${d.kind}${d.device ? ` (${d.device.manufacturer} ${d.device.model}, driver \`${d.driver}\`)` : ""}${d.room && d.kind !== "room" ? `, in ${d.room}` : ""}.`,
       "",
       ...(d.kind === "room" ? [`It holds ${plural(d.children.length, "item")}: ${d.children.map((x) => x.name).join(", ") || "nothing yet"}.`]
         : lines.length ? ["Connections:", ...lines] : ["Nothing is connected to it yet."]),
@@ -1924,7 +1924,7 @@ async function designTurn(c: ConversationInfo, text: string) {
       "Try *“show me the Theater Receiver's connections”* or *“rename this to …”*.",
     ].join("\n"));
   } else {
-    await stream(c, "Nothing is selected, so I looked at the whole project: **Main House** has 4 rooms and 10 devices. Name something — *“show me the Bedroom TV”* — and I'll bring it up.");
+    await stream(c, "Nothing is selected, so I looked at the whole project: **Main House** has 4 rooms and 10 devices. Name something, like *“show me the Bedroom TV”*, and I'll bring it up.");
   }
   c.busy = false;
   c.cost_usd += 0.0039;
@@ -1949,7 +1949,7 @@ async function agentTurn(c: ConversationInfo, raw: string) {
   emit("agent", c);
   if (!c.busy) return;
   if (wantsChange) {
-    await stream(c, "I found **Kitchen Lights** (#30). Proposing the rename now — you'll see the card below.");
+    await stream(c, "I found **Kitchen Lights** (#30). Proposing the rename now. You'll see the card below.");
     const ops: Op[] = [{ op: "rename_item", id: 30, name: "Kitchen Pendants" }];
     push(c, { role: "tool", id: `t-${Date.now()}`, name: "propose_changes", input: { ops, reason: "Rename as asked." }, output: null, is_error: false });
     void propose(ops, "Rename as asked.", "In-app agent").catch((e) => push(c, { role: "error", text: String(e) }));
@@ -1957,7 +1957,7 @@ async function agentTurn(c: ConversationInfo, raw: string) {
   }
   await stream(c, [
     `Here's what I found for “${text.slice(0, 40)}”:`, "",
-    `- **${item(30).name}** in *Kitchen* — \`${item(30).driver}\`, level **65%**`,
+    `- **${item(30).name}** in *Kitchen*: \`${item(30).driver}\`, level **65%**`,
     "- Programmed from the **Kitchen Keypad** (button 1 toggles it) and the **Scheduler** at sunset.", "",
     "Ask me to *rename* it to see an approval card here in the chat.",
   ].join("\n"));
@@ -1971,9 +1971,9 @@ async function agentTurn(c: ConversationInfo, raw: string) {
 type Args = Record<string, unknown>;
 
 function ensureSession(): string {
-  if (!identity.loaded) throw "no client certificate yet — import a certificate and its key (or a .p12) in Settings";
+  if (!identity.loaded) throw "no client certificate yet: import a certificate and its key (or a .p12) in Settings";
   const id = config.active_director;
-  if (!id) throw "no Director is set up — add one in Directors";
+  if (!id) throw "no Director is set up: add one in Directors";
   if (!connected.has(id)) {
     connected.add(id);
     emit("director", { id, connected: true, info: info(id) });
@@ -2724,7 +2724,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     case "connect_director": {
       await sleep(600);
       const id = String(a.id);
-      if (!identity.loaded) throw "no client certificate yet — import a certificate and its key (or a .p12) in Settings";
+      if (!identity.loaded) throw "no client certificate yet: import a certificate and its key (or a .p12) in Settings";
       const d = config.directors.find((x) => x.id === id);
       if (!d) throw `no Director called “${id}”`;
       if (d.host.endsWith(".local") && d.mode === "read_only") throw `could not reach ${d.host}:5021 (connection timed out)`;
@@ -3007,7 +3007,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       identity = { loaded: true, unlocked: true, label: `issued by ${takeoverCa.cn}`, fingerprint: "b7:3c:91:de:04:2a:11:22", error: null };
       return { ca_cn: takeoverCa.cn, issued_cn: "Composer_openComposer" };
     case "take_over_controller": {
-      if (!a.confirm) throw "the takeover changes the controller and reboots it — confirm it first";
+      if (!a.confirm) throw "the takeover changes the controller and reboots it: confirm it first";
       const p = (a.params ?? {}) as Args;
       const ver = String(p.os_version ?? "");
       const modern = /^(4\.[2-9]|[5-9])/.test(ver);
@@ -3018,7 +3018,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       step("connect", "running", "connecting over SSH");
       await sleep(600);
       if (modern) {
-        step("connect", "running", "SSH is off — signing in to your Control4 account to turn it on");
+        step("connect", "running", "SSH is off. Signing in to your Control4 account to turn it on");
         await sleep(700);
         step("connect", "running", "turning SSH on");
         await sleep(500);
@@ -3040,7 +3040,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       if (p.reboot) {
         step("reboot", "running");
         await sleep(400);
-        step("reboot", "ok", "rebooting — back in a few minutes");
+        step("reboot", "ok", "rebooting, back in a few minutes");
       } else {
         step("reboot", "skip", "restart needed: the change takes effect when the controller next restarts");
       }
@@ -3062,7 +3062,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       };
     }
     case "revert_takeover": {
-      if (!a.confirm) throw "reverting changes the controller and reboots it — confirm it first";
+      if (!a.confirm) throw "reverting changes the controller and reboots it: confirm it first";
       const p = (a.params ?? {}) as Args;
       const ver = String(p.os_version ?? "");
       const modern = /^(4\.[2-9]|[5-9])/.test(ver);

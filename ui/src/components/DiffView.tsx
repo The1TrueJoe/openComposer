@@ -542,7 +542,7 @@ function ConnectionContext({ endpoints, fetchItem }: { endpoints: ItemRef[]; fet
         ? <div className="dv-row context"><span className="dv-prop dim"><Spinner /> reading connections…</span></div>
         : (data ?? []).map((dev) => (
           dev.conns.length === 0
-            ? <div key={dev.id} className="dv-row context"><span className="dv-ctx-conn dim">{dev.name} — no other connections</span></div>
+            ? <div key={dev.id} className="dv-row context"><span className="dv-ctx-conn dim">{dev.name}: no other connections</span></div>
             : <Fragment key={dev.id}>{dev.conns.map((c) => (
                 <div key={c.id} className="dv-row context">
                   <span className="dv-gutter context"> </span>

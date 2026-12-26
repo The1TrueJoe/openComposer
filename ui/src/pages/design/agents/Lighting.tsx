@@ -237,7 +237,7 @@ function SceneDetail({ agent, scene: s, data, w, shell, onSelect, light, onLight
       )}>
         <DataTable data={s.members} columns={columns} rowId={(m) => String(m.device.id)} label={`Lights in ${s.name}`} sort={[{ id: "light", desc: false }]}
           selected={member ? String(member.device.id) : null} onSelect={(m) => onLight(m.device.id)} onActivate={(m) => onSelect(m.device.id)}
-          empty={<p className="empty">No lights in this scene yet{w.why ? "." : " — add some with +."}</p>} />
+          empty={<p className="empty">No lights in this scene yet{w.why ? "." : ". Add some with +."}</p>} />
       </WithDetail>
     </DetailPane>
   );

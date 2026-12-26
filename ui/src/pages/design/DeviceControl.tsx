@@ -305,7 +305,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
         )}
       </div>
       <div className="control-foot">
-        <span className="dim small">Commands go straight to the device — they change no project data, so there's no approval card.</span>
+        <span className="dim small">Commands go straight to the device. They change no project data, so there's no approval card.</span>
         <button className="act" onClick={onClose}>Done</button>
       </div>
     </>
@@ -378,7 +378,7 @@ function Unlisted({ d, onAll }: { d: ItemDetail; onAll: () => void }) {
     <section className="control-card rc-unlisted">
       <div className="control-card-head"><Info size={13} strokeWidth={1.8} />No remote for this driver</div>
       <p className="small flush-p">
-        {d.name}'s driver doesn't list its commands, and its proxy reports no capabilities, transports or power state to go by — so there are
+        {d.name}'s driver doesn't list its commands, and its proxy reports no capabilities, transports or power state to go by, so there are
         no buttons to show rather than buttons it may not answer. Whatever its driver declares itself is under All commands.
       </p>
       <div><button className="act small" onClick={onAll}><ListTree size={13} strokeWidth={1.8} />All commands</button></div>
@@ -479,7 +479,7 @@ export function useRoomMenus(room: ItemDetail, o: {
         const src = sourceIn(offered, x.id);
         return {
           id: x.id, name: x.name, driver: x.driver, on: current === x.id, note: x.via.length ? `via ${x.via[0]}` : undefined,
-          title: o.why ?? `${kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE"} ${x.id}${x.via.length ? ` — through ${x.via.join(" › ")}` : ""}`,
+          title: o.why ?? `${kind === "watch" ? "SELECT_VIDEO_DEVICE" : "SELECT_AUDIO_DEVICE"} ${x.id}${x.via.length ? ` (through ${x.via.join(" › ")})` : ""}`,
           art: src ? src.artwork ?? null : undefined, content: pickable(src),
         };
       }),
@@ -718,7 +718,7 @@ function Key({ ctl, a, label, className, on, repeat, hold, params, caption, chil
   const names = [a?.def.name, canHold ? `${hold!.start!.def.name} (hold)` : null].filter(Boolean).join(" · ");
   return (
     <button type="button" className={cx("rc-key", className, on && "on", down && "pressed")} aria-label={label} aria-pressed={on}
-            title={ctl.why ?? `${label} — ${names}${whyThere(a)}`} disabled={ctl.disabled} data-caption={caption}
+            title={ctl.why ?? `${label}: ${names}${whyThere(a)}`} disabled={ctl.disabled} data-caption={caption}
             onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); press(); }}
             onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
             onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); press(); } }}
@@ -773,7 +773,7 @@ function InputKeys({ ctl }: { ctl: Ctl }) {
         <div className="rc-chips">
           {options.map((o) => (
             <button key={o.key} type="button" className={cx("rc-chip", current === o.key && "on")} disabled={ctl.disabled} aria-pressed={current === o.key}
-                    title={ctl.why ?? `${a.def.name} ${o.value}${o.detail ? ` — ${o.detail}` : ""}`} onClick={() => go(o)}>
+                    title={ctl.why ?? `${a.def.name} ${o.value}${o.detail ? ` (${o.detail})` : ""}`} onClick={() => go(o)}>
               <span>{o.label}</span>{o.detail && <small>{o.detail}</small>}
             </button>
           ))}
@@ -1663,7 +1663,7 @@ function ThermostatRemote({ ctl }: { ctl: Ctl }) {
         <ModeRow ctl={ctl} label="Fan" icon={<Fan size={13} strokeWidth={1.8} />} cmd={fan} current={fanMode} />
       </div>
 
-      {temp == null && <p className="dim small flush-p tstat-wait">Waiting for the thermostat to report — readings and setpoints appear once it is online.</p>}
+      {temp == null && <p className="dim small flush-p tstat-wait">Waiting for the thermostat to report. Readings and setpoints appear once it is online.</p>}
     </section>
   );
 }
@@ -1808,7 +1808,7 @@ function Quick({ family, available, vars, send, disabled, why, d }: {
   }
 
   if (!rows.length) {
-    return <p className="dim small flush-p">No standard controls for this kind of device — its own buttons are below, and every command is under All commands.</p>;
+    return <p className="dim small flush-p">No standard controls for this kind of device. Its own buttons are below, and every command is under All commands.</p>;
   }
   return <div className="quick">{rows}</div>;
 }

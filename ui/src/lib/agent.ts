@@ -80,7 +80,7 @@ export function chatTitle(title: string): string {
 export function inputSummary(input: unknown): string {
   const a = args(input);
   if (!a) return input == null ? "" : String(input);
-  if (Array.isArray(a.ops)) return `${a.ops.length} change${a.ops.length === 1 ? "" : "s"}${typeof a.reason === "string" ? ` — ${a.reason}` : ""}`;
+  if (Array.isArray(a.ops)) return `${a.ops.length} change${a.ops.length === 1 ? "" : "s"}${typeof a.reason === "string" ? `: ${a.reason}` : ""}`;
   return Object.entries(a).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" ");
 }
 

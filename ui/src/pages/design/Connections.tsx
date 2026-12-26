@@ -504,7 +504,7 @@ function Endpoints({ c, room, family, shell, propose, onSelect, why, collapsed, 
             <Tip text={why}><span><button className="act small danger" disabled={!!why} onClick={() => act(e)}><Unlink size={12} strokeWidth={1.8} />Disconnect</button></span></Tip>
           );
         }
-        const block = why ?? (full ? `${c.def.name} already takes ${c.def.connected_to.map((p) => p.device.name).join(", ")} — disconnect it first` : e.takenBy ? `${e.row.connection.name} is already fed by ${e.takenBy}` : undefined);
+        const block = why ?? (full ? `${c.def.name} already takes ${c.def.connected_to.map((p) => p.device.name).join(", ")}, so disconnect it first` : e.takenBy ? `${e.row.connection.name} is already fed by ${e.takenBy}` : undefined);
         return <Tip text={block}><span><button className="act small" disabled={!!block} onClick={() => act(e)}><Link2 size={12} strokeWidth={1.8} />Connect</button></span></Tip>;
       },
     }),
