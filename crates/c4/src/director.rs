@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use c4_dialect::Dialect;
-use crate::model::{ModelError, Names, Project, event_key};
+use c4_project::{ModelError, Names, Project, event_key};
 use crate::soap::{Call, Connection, Identity, SoapError, TLS_PORT};
 use crate::xml::{child, child_text, child_u32, inner_xml, to_json};
 
@@ -520,9 +520,9 @@ impl Director {
 
     /// A device's variables as Director has them now, including the ones its driver created
     /// while running, which the project file (and so the snapshot) leaves out.
-    pub async fn live_variables(&self, device: u32) -> Result<Vec<crate::model::Variable>> {
+    pub async fn live_variables(&self, device: u32) -> Result<Vec<c4_project::Variable>> {
         let r = self.conn.call(Call::new("GetVariablesByDevice").num("iddevice", device as i64)).await?;
-        Ok(r.doc()?.descendants().filter(|n| n.has_tag_name("variable")).map(crate::model::parse_variable).collect())
+        Ok(r.doc()?.descendants().filter(|n| n.has_tag_name("variable")).map(c4_project::parse_variable).collect())
     }
 
     /// An item's saved state as Director has it now: the text of its `<state>`, whose layout is

@@ -748,7 +748,7 @@ impl AgentData {
     }
 
     /// The agent's records worded for a diff: what each is, and its settings as people read them.
-    pub fn records(&self, p: &crate::Project) -> Vec<Record> {
+    pub fn records(&self, p: &c4_project::Project) -> Vec<Record> {
         match self {
             Self::Lighting { scenes } => scenes.iter().map(|s| s.record(p)).collect(),
             Self::Announcements { announcements } => announcements.iter().map(|a| a.record(p)).collect(),
@@ -789,7 +789,7 @@ pub fn data_from_item(item: Node<'_, '_>) -> Option<AgentData> {
 }
 
 /// openComposer's agent-state overlay: the Scheduler's entries and the other built-in agents'
-/// stored data, keyed by agent item id. Kept *beside* [`Project`](crate::Project), not on it, so
+/// stored data, keyed by agent item id. Kept *beside* [`Project`](c4_project::Project), not on it, so
 /// the project model carries no agent types and can live in the protocol crate. It is parsed from
 /// the same `<currentstate>` document the project comes from, and travels with it through predict,
 /// diff and the approval flow.
@@ -848,7 +848,7 @@ fn ms_text(ms: i64) -> String {
 }
 
 /// A device as a diff names it: "Left Lamp (Office)".
-fn device_text(p: &crate::Project, id: u32) -> String {
+fn device_text(p: &c4_project::Project, id: u32) -> String {
     match p.room_of(id).filter(|r| r.id != id) {
         Some(r) => format!("{} ({})", p.name_of(id), r.name),
         None => p.name_of(id),
@@ -1389,7 +1389,7 @@ pub struct LightingScene {
 }
 
 impl LightingScene {
-    fn record(&self, p: &crate::Project) -> Record {
+    fn record(&self, p: &c4_project::Project) -> Record {
         let mut fields: Vec<(String, String)> = self
             .members
             .iter()
@@ -1611,7 +1611,7 @@ pub fn parse_announcements(xml: &str) -> Vec<Announcement> {
 }
 
 impl Announcement {
-    fn record(&self, p: &crate::Project) -> Record {
+    fn record(&self, p: &c4_project::Project) -> Record {
         let vol = |v: Option<i64>| match v {
             Some(v) if v >= 0 => format!(" at {v}%"),
             _ => String::new(),
@@ -1897,7 +1897,7 @@ pub struct WakeSleepScene {
 }
 
 impl WakeSleepScene {
-    fn record(&self, p: &crate::Project) -> Record {
+    fn record(&self, p: &c4_project::Project) -> Record {
         let s = &self.settings;
         let part = |visible: bool, enabled: bool, what: String| {
             if !visible { "not offered".to_string() } else { format!("{what}{}", if enabled { ", on by default" } else { ", off by default" }) }
@@ -2073,7 +2073,7 @@ impl PushTemplateSpec {
 }
 
 impl NotificationTemplate {
-    fn record(&self, p: &crate::Project, categories: &[(u32, String)], severities: &[(u32, String)]) -> Record {
+    fn record(&self, p: &c4_project::Project, categories: &[(u32, String)], severities: &[(u32, String)]) -> Record {
         let s = &self.spec;
         let named = |l: &[(u32, String)], v: u32| {
             if v == 0 { "none".to_string() } else { l.iter().find(|(i, _)| *i == v).map(|(_, n)| n.clone()).unwrap_or_else(|| format!("#{v}")) }
@@ -2732,7 +2732,7 @@ pub struct ScreenSaver {
 }
 
 impl ScreenSaver {
-    fn record(&self, p: &crate::Project) -> Record {
+    fn record(&self, p: &c4_project::Project) -> Record {
         let fields = vec![
             ("photos from".to_string(), if self.device == 0 { "none".into() } else { device_text(p, self.device) }),
             ("folder".to_string(), if self.picture_path.is_empty() { "none".into() } else { self.picture_path.clone() }),

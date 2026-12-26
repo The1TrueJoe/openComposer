@@ -10,7 +10,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::Project;
+use c4_project::Project;
 use crate::agents::{AgentData, AgentKind, AgentState, LightStep, SCENE_LIGHT_DRIVERS};
 use crate::ops::Op;
 
@@ -168,10 +168,10 @@ fn same(a: &str, b: &str) -> bool {
 mod tests {
     use super::*;
     use crate::agents::{LightingMember, LightingScene};
-    use crate::model::{Item, ItemKind};
+    use c4_project::{Item, ItemKind};
 
     fn project(lights: &[(u32, &str, u32)]) -> Project {
-        let mut p = Project::parse(include_str!("../tests/fixtures/sample-project.xml")).unwrap();
+        let mut p = Project::parse(include_str!("../../c4-project/tests/fixtures/sample-project.xml")).unwrap();
         p.items.insert(7, Item { id: 7, name: "Advanced Lighting".into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_adv_lighting.c4i".into()), properties: Default::default() });
         for (id, name, room) in lights {
             p.items.insert(*id, Item { id: *id, name: (*name).into(), kind: ItemKind::Proxy, parent: Some(*room), children: vec![], driver: Some("light_v2.c4i".into()), properties: Default::default() });

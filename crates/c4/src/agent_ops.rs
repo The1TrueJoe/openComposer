@@ -11,9 +11,9 @@
 //! announcement the spec doesn't cover). [`prepare`] fills those in from the snapshot the
 //! change is predicted on; ops that weren't prepared fall back to what the op alone says.
 
-use crate::Project;
+use c4_project::Project;
 use crate::agents::{self, AgentData, AgentKind, AgentState, LightStep};
-use crate::model::ItemKind;
+use c4_project::ItemKind;
 use crate::ops::{Op, OpError};
 use crate::soap::Call;
 
@@ -94,7 +94,7 @@ fn expect_driver(p: &Project, id: u32, drivers: &[&str], what: &str) -> Result<(
 
 fn drop_programming(p: &mut Project, agent: u32, events: &[u32]) {
     for e in events {
-        p.programming.remove(&crate::model::event_key(agent, *e));
+        p.programming.remove(&c4_project::event_key(agent, *e));
     }
 }
 
@@ -924,7 +924,7 @@ pub(crate) fn check_timer_line(agents: &AgentState, target: u32, params: &[crate
 /// Where programming uses a timer: lines under its own events, and lines elsewhere that start,
 /// stop or test it (sent to the agent with the timer's id as `id`).
 fn timer_uses(p: &Project, agent: u32, timer: u32) -> Vec<String> {
-    fn names_it(lines: &[crate::model::CodeItem], agent: u32, timer: u32) -> bool {
+    fn names_it(lines: &[c4_project::CodeItem], agent: u32, timer: u32) -> bool {
         lines.iter().any(|l| {
             (l.device == agent && line_id(&l.cmdcond) == Some(timer)) || names_it(&l.expression, agent, timer) || names_it(&l.children, agent, timer)
         })
@@ -1165,10 +1165,10 @@ mod tests {
     use super::*;
     use crate::agents::{LightColor, LightStep};
     use crate::diff::{Change, DiffOptions, diff};
-    use crate::model::{Item, Names};
+    use c4_project::{Item, Names};
 
     fn project() -> Project {
-        let mut p = Project::parse(include_str!("../tests/fixtures/sample-project.xml")).unwrap();
+        let mut p = Project::parse(include_str!("../../c4-project/tests/fixtures/sample-project.xml")).unwrap();
         let mut add = |id: u32, name: &str, kind: ItemKind, parent: Option<u32>, driver: &str| {
             p.items.insert(id, Item { id, name: name.into(), kind, parent, children: vec![], driver: Some(driver.into()), properties: Default::default() });
             if let Some(pp) = parent.and_then(|x| p.items.get_mut(&x)) {
@@ -1264,15 +1264,15 @@ mod tests {
         let too_far = Op::SetSceneMemberOptions { agent: 3, scene: 0, light: 900, options: agents::MemberOptions { level_tracking: 5, ..o } };
         assert!(apply(&mut p.clone(), &mut ag.clone(), too_far).is_err());
 
-        p.items.insert(9, crate::model::Item { id: 9, name: "Macros".into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_macros.c4i".into()), properties: Default::default() });
+        p.items.insert(9, c4_project::Item { id: 9, name: "Macros".into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_macros.c4i".into()), properties: Default::default() });
         ag.agent_data.insert(9, AgentData::parse(AgentKind::Macros, "<agent_macro><last_event_id>4</last_event_id><macros><macro><id>2</id><name>Away</name></macro></macros></agent_macro>").unwrap());
         apply(&mut p, &mut ag, Op::AddMacro { agent: 9, name: " Goodnight ".into() }).unwrap();
         let Some(AgentData::Macros { macros, .. }) = ag.agent_data.get(&9) else { panic!() };
         assert_eq!(macros.last().map(|m| (m.id, m.name.as_str())), Some((5, "Goodnight")), "ids aren't reused");
         assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddMacro { agent: 9, name: "away".into() }).is_err());
-        p.programming.insert(crate::model::event_key(9, 2), vec![]);
+        p.programming.insert(c4_project::event_key(9, 2), vec![]);
         apply(&mut p, &mut ag, Op::RemoveMacro { agent: 9, id: 2 }).unwrap();
-        assert!(!p.programming.contains_key(&crate::model::event_key(9, 2)), "its steps go with it");
+        assert!(!p.programming.contains_key(&c4_project::event_key(9, 2)), "its steps go with it");
         assert!(Op::AddMacro { agent: 9, name: "x".into() }.calls(None)[0].encode(false).contains("ADD_MACRO"));
     }
 
@@ -1281,7 +1281,7 @@ mod tests {
         let mut p = project();
         let mut ag = AgentState::default();
         let mut add = |id: u32, name: &str, driver: &str| {
-            p.items.insert(id, crate::model::Item { id, name: name.into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some(driver.into()), properties: Default::default() });
+            p.items.insert(id, c4_project::Item { id, name: name.into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some(driver.into()), properties: Default::default() });
         };
         add(9, "Media Sessions", "control4_agent_media_sessions.c4i");
         add(10, "Communication", "control4_agent_videointercom.c4i");
@@ -1312,7 +1312,7 @@ mod tests {
         use crate::intercom::RingType;
         let mut p = project();
         let mut ag = AgentState::default();
-        p.items.insert(10, crate::model::Item { id: 10, name: "Communication".into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_videointercom.c4i".into()), properties: Default::default() });
+        p.items.insert(10, c4_project::Item { id: 10, name: "Communication".into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_videointercom.c4i".into()), properties: Default::default() });
         ag.agent_data.insert(10, AgentData::parse(AgentKind::Communication, "<intercom_agent><groups/><nextGroupId>4</nextGroupId></intercom_agent>").unwrap());
         apply(&mut p, &mut ag, Op::AddIntercomGroup { agent: 10, name: "Upstairs".into() }).unwrap();
         let members = Op::SetIntercomGroupMembers { agent: 10, group: "upstairs".into(), devices: vec![536, 540] };
@@ -1340,7 +1340,7 @@ mod tests {
         let mut p = project();
         let mut ag = AgentState::default();
         let mut add = |id: u32, name: &str, driver: &str| {
-            p.items.insert(id, crate::model::Item { id, name: name.into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some(driver.into()), properties: Default::default() });
+            p.items.insert(id, c4_project::Item { id, name: name.into(), kind: ItemKind::Agent, parent: None, children: vec![], driver: Some(driver.into()), properties: Default::default() });
         };
         add(12, "Media Scenes", "control4_agent_audioscenes.c4i");
         add(13, "Access", "control4_agent_access.c4i");
@@ -1442,8 +1442,8 @@ mod tests {
         assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddEmailTemplate { agent: 7, template: e }).is_err());
     }
 
-    fn code(id: u32, device: u32, cmdcond: &str) -> crate::model::CodeItem {
-        crate::model::CodeItem { id, kind: 1, device, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![], expression: vec![] }
+    fn code(id: u32, device: u32, cmdcond: &str) -> c4_project::CodeItem {
+        c4_project::CodeItem { id, kind: 1, device, display: String::new(), enabled: true, cmdcond: cmdcond.into(), children: vec![], expression: vec![] }
     }
 
     #[test]
@@ -1482,13 +1482,13 @@ mod tests {
         let remove = |p: &Project, id: u32| apply(&mut p.clone(), &mut ag.clone(), Op::RemoveTimer { agent: 8, id });
         assert!(remove(&p, 1).is_ok() && remove(&p, 2).is_ok() && remove(&p, 3).is_err());
         let mut own = p.clone();
-        own.programming.insert(crate::model::event_key(8, 100_002), vec![code(1, 900, "<devicecommand><command>OFF</command></devicecommand>")]);
+        own.programming.insert(c4_project::event_key(8, 100_002), vec![code(1, 900, "<devicecommand><command>OFF</command></devicecommand>")]);
         assert!(remove(&own, 2).is_err() && remove(&own, 1).is_ok());
         let start = r#"<devicecommand owneridtype="" owneriditem="-1"><command>StartTimer</command><params><param><name>id</name><value type="INTEGER"><static>2</static></value></param></params></devicecommand>"#;
         let mut parent = code(1, 900, "");
         parent.children.push(code(2, 8, start));
         let mut started = p.clone();
-        started.programming.insert(crate::model::event_key(900, 1), vec![parent]);
+        started.programming.insert(c4_project::event_key(900, 1), vec![parent]);
         let why = remove(&started, 2).unwrap_err().to_string();
         assert!(why.contains("Porch") && why.contains("remove those lines"), "{why}");
         assert!(remove(&started, 1).is_ok());

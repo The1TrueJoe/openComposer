@@ -13,7 +13,7 @@
 //! Virtual Director** only — never a controller you don't own (see CLAUDE.md).
 
 use c4::ops::Op;
-use c4::model::ItemKind;
+use c4_project::ItemKind;
 use c4::{Director, Identity};
 
 #[tokio::main]

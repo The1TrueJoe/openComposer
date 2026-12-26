@@ -8,7 +8,7 @@
 
 use std::io::Read;
 
-use crate::model::Project;
+use c4_project::Project;
 use crate::soap::Call;
 use crate::xml::escape;
 

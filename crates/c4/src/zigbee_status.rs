@@ -8,7 +8,7 @@ use serde::Serialize;
 use c4_zigbee::{DeviceRef, Health, Mesh, Node};
 
 /// Name the project devices bound to each node and access point (by Zigbee address).
-pub fn attach_devices(m: &mut Mesh, project: &crate::Project) {
+pub fn attach_devices(m: &mut Mesh, project: &c4_project::Project) {
     let find = |eui: &str| {
         project
             .network_bindings
@@ -35,14 +35,14 @@ pub fn attach_devices(m: &mut Mesh, project: &crate::Project) {
 
 /// A controller device keeps its driver's generic name ("Control4 EA-1"); the dealer's name
 /// for it ("Front EA-1") is on its `controller.c4i` proxy, which is what Composer shows.
-fn controller_name(p: &crate::Project, id: u32) -> String {
+fn controller_name(p: &c4_project::Project, id: u32) -> String {
     p.item(id)
         .and_then(|d| d.children.iter().filter_map(|c| p.item(*c)).find(|c| c.driver.as_deref().is_some_and(|f| f.eq_ignore_ascii_case("controller.c4i"))))
         .map(|c| c.name.clone())
         .unwrap_or_else(|| p.name_of(id))
 }
 
-fn device_ref(p: &crate::Project, id: u32) -> DeviceRef {
+fn device_ref(p: &c4_project::Project, id: u32) -> DeviceRef {
     DeviceRef { id, name: p.name_of(id), room: p.room_of(id).map(|r| r.name.clone()), binding: None }
 }
 
@@ -81,7 +81,7 @@ pub struct Unjoined {
 const MESH_NODE_LIMIT: usize = 70;
 
 /// Name the devices on every mesh and add up the whole picture.
-pub fn overview(mut meshes: Vec<Mesh>, project: &crate::Project) -> Overview {
+pub fn overview(mut meshes: Vec<Mesh>, project: &c4_project::Project) -> Overview {
     for m in &mut meshes {
         attach_devices(m, project);
     }
@@ -130,8 +130,8 @@ mod tests {
 
     #[test]
     fn overview_names_devices_and_finds_the_missing() {
-        let mut p = crate::Project::default();
-        let nb = |device: u32, address: &str| crate::model::NetworkBinding {
+        let mut p = c4_project::Project::default();
+        let nb = |device: u32, address: &str| c4_project::NetworkBinding {
             device, binding: 6001, address_type: 3, address: address.into(), uuid: address.into(),
             search_type: "c4:control4_sr250b:C4-SR250B".into(), status: "online".into(),
         };

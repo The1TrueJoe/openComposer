@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use c4::diff::{DiffOptions, diff};
 use c4::director::ZigbeeQuery;
-use c4::{Op, Project};
+use c4::Op;
+use c4_project::Project;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -697,7 +698,7 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
     let mut extras_notes: Vec<String> = Vec::new();
     match app.broker(&s).await {
         Ok(b) => {
-            for name in snap.project.drivers().into_iter().filter(|d| !c4::c4p::is_builtin_driver(d)) {
+            for name in snap.project.drivers().into_iter().filter(|d| !c4_project::c4p::is_builtin_driver(d)) {
                 match b.download_driver(&name).await {
                     Ok(Some(bytes)) => {
                         // Every backup also stocks the driver library for later installs.
@@ -712,7 +713,7 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
                     for name in names {
                         match b.get_file(&format!("/wallpaper/onscreen/custom/{name}"), "the wallpaper").await {
                             Ok((_, bytes)) => {
-                                extras.insert(format!("{}{name}", c4::c4p::CUSTOM_WALLPAPERS), bytes);
+                                extras.insert(format!("{}{name}", c4_project::c4p::CUSTOM_WALLPAPERS), bytes);
                             }
                             Err(e) => extras_notes.push(format!("wallpaper {name} left out: {e}")),
                         }
@@ -792,7 +793,7 @@ async fn driver_bytes(app: &Arc<App>, filename: &str, from: &str) -> AppResult<(
     }
     if let Some(file) = from.strip_prefix("backup:") {
         let path = backups::resolve(app, file)?;
-        let mut b = c4::c4p::Backup::open(std::fs::File::open(&path).map_err(|e| AppError::Other(e.to_string()))?)
+        let mut b = c4_project::c4p::Backup::open(std::fs::File::open(&path).map_err(|e| AppError::Other(e.to_string()))?)
             .map_err(|e| AppError::Other(e.to_string()))?;
         let bytes = b
             .read(&format!("drivers/{filename}"))
@@ -986,7 +987,7 @@ pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<V
     let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
     let mut by_file: std::collections::BTreeMap<String, c4::driver_updates::Installed> = Default::default();
     for it in snap.project.items.values() {
-        let Some(driver) = it.driver.as_deref().filter(|d| !c4::c4p::is_builtin_driver(d)) else { continue };
+        let Some(driver) = it.driver.as_deref().filter(|d| !c4_project::c4p::is_builtin_driver(d)) else { continue };
         let info = cat.devices.get(&it.id);
         let e = by_file.entry(driver.to_ascii_lowercase()).or_insert_with(|| c4::driver_updates::Installed {
             filename: driver.to_string(),
@@ -1318,7 +1319,7 @@ pub async fn set_property_from_file(app: &Arc<App>, a: PropertyFromFileArgs, sou
     let op = Op::SetProperty { device: a.device, name: a.name.clone(), value: value.clone() };
     let why = format!("Set “{}” from {}", a.name, a.path);
     let r = approvals::propose(app, a.director.as_deref(), vec![op], Some(why), source).await?;
-    let shown = outcome(&r).to_string().replace(&value, c4::model::REDACTED);
+    let shown = outcome(&r).to_string().replace(&value, c4_project::REDACTED);
     Ok(serde_json::from_str(&shown).unwrap_or(Value::Null))
 }
 
@@ -1509,11 +1510,11 @@ pub async fn watch_variables(app: &Arc<App>, a: WatchVariablesArgs) -> AppResult
     Ok(r)
 }
 
-async fn load_source(app: &Arc<App>, src: &str) -> AppResult<(String, Project, c4::agents::AgentState, c4::Names)> {
+async fn load_source(app: &Arc<App>, src: &str) -> AppResult<(String, Project, c4::agents::AgentState, c4_project::Names)> {
     if let Some(file) = src.strip_prefix("backup:") {
         let path = backups::resolve(app, file)?;
         let (xml, p) = backups::read_project(&path)?;
-        return Ok((format!("backup {file}"), p, c4::agents::AgentState::parse(&xml), c4::Names::default()));
+        return Ok((format!("backup {file}"), p, c4::agents::AgentState::parse(&xml), c4_project::Names::default()));
     }
     let which = src.strip_prefix("live").map(|r| r.trim_start_matches(':')).filter(|r| !r.is_empty());
     let s = app.session(which).await?;
@@ -1873,7 +1874,7 @@ pub async fn load_backup(app: &Arc<App>, a: LoadBackupArgs, source: &str) -> App
     let (xml, _) = backups::read_project(&path)?;
     let label = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mut ops = vec![Op::LoadProject { label, xml }];
-    let mut b = c4::c4p::Backup::open(std::fs::File::open(&path).map_err(|e| AppError::Other(e.to_string()))?)
+    let mut b = c4_project::c4p::Backup::open(std::fs::File::open(&path).map_err(|e| AppError::Other(e.to_string()))?)
         .map_err(|e| AppError::Other(e.to_string()))?;
     let extras = b.extras();
     let mut not_restored = Vec::new();
@@ -1881,7 +1882,7 @@ pub async fn load_backup(app: &Arc<App>, a: LoadBackupArgs, source: &str) -> App
         let names: Vec<String> = b
             .entries()
             .into_iter()
-            .filter_map(|e| e.strip_prefix(c4::c4p::CUSTOM_WALLPAPERS).map(String::from))
+            .filter_map(|e| e.strip_prefix(c4_project::c4p::CUSTOM_WALLPAPERS).map(String::from))
             .filter(|n| c4::ops::is_wallpaper_name(n))
             .collect();
         let s = app.session(a.director.as_deref()).await?;
@@ -1892,7 +1893,7 @@ pub async fn load_backup(app: &Arc<App>, a: LoadBackupArgs, source: &str) -> App
         match have {
             Ok(have) => {
                 for n in names.into_iter().filter(|n| !have.contains(n)) {
-                    if let Ok(bytes) = b.read(&format!("{}{n}", c4::c4p::CUSTOM_WALLPAPERS)) {
+                    if let Ok(bytes) = b.read(&format!("{}{n}", c4_project::c4p::CUSTOM_WALLPAPERS)) {
                         ops.push(Op::AddWallpaper { name: n, bytes });
                     }
                 }
@@ -2177,7 +2178,7 @@ pub async fn download_logs(app: &Arc<App>, a: DownloadLogsArgs) -> AppResult<Val
             let snap = s.snapshot(false).await?;
             let p = &snap.project;
             // A proxy stands for its device here, as in the tree.
-            let parent = p.item(id).and_then(|i| i.parent).filter(|_| p.item(id).is_some_and(|i| i.kind == c4::model::ItemKind::Proxy));
+            let parent = p.item(id).and_then(|i| i.parent).filter(|_| p.item(id).is_some_and(|i| i.kind == c4_project::ItemKind::Proxy));
             let found = log_sources(p, &s.director.info).into_iter().find(|r| r.device == id || Some(r.device) == parent);
             Some(found.ok_or_else(|| {
                 AppError::Other(format!("#{id} isn't a device the controller can fetch logs from (a controller or touch screen identified in the project); log_sources lists them"))
@@ -2971,7 +2972,7 @@ pub async fn room_navigator(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
 }
 
 /// The project's Identity agent: it keeps each user's settings per room, the wallpaper among them.
-fn identity_agent(p: &c4::Project) -> Option<u32> {
+fn identity_agent(p: &c4_project::Project) -> Option<u32> {
     p.items.values().find(|i| i.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("control4_agent_identity.c4i"))).map(|i| i.id)
 }
 
@@ -3144,7 +3145,7 @@ pub async fn remove_wallpaper(app: &Arc<App>, a: RemoveWallpaperArgs, source: &s
     let path = format!("/media/wallpaper/onscreen/custom/{}", a.name);
     let mut ops = vec![];
     if let Some(agent) = identity_agent(&snap.project) {
-        let rooms: Vec<u32> = snap.project.items.values().filter(|i| i.kind == c4::model::ItemKind::Room).map(|i| i.id).collect();
+        let rooms: Vec<u32> = snap.project.items.values().filter(|i| i.kind == c4_project::ItemKind::Room).map(|i| i.id).collect();
         for room in rooms {
             if room_wallpaper_setting(&s, agent, room).await?.as_deref() == Some(path.as_str()) {
                 ops.push(Op::SetRoomWallpaper { room, agent, wallpaper: None, before: Some(path.clone()) });
@@ -3213,7 +3214,7 @@ pub async fn agent_catalog(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
             let have = p
                 .items
                 .values()
-                .find(|i| i.kind == c4::model::ItemKind::Agent && i.driver.as_deref().and_then(c4::agents::AgentKind::from_driver) == Some(*k));
+                .find(|i| i.kind == c4_project::ItemKind::Agent && i.driver.as_deref().and_then(c4::agents::AgentKind::from_driver) == Some(*k));
             serde_json::json!({ "kind": k, "title": k.title(), "driver": k.driver_file(), "id": have.map(|i| i.id) })
         })
         .collect();
@@ -3244,7 +3245,7 @@ pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> 
     let s = app.session(a.director.as_deref()).await?;
     let snap = s.snapshot(false).await?;
     let mut item = snap.project.item(a.device).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.device)))?;
-    if item.kind == c4::model::ItemKind::Proxy {
+    if item.kind == c4_project::ItemKind::Proxy {
         if let Some(dev) = item.parent.and_then(|p| snap.project.item(p)) {
             item = dev;
         }
@@ -3289,7 +3290,7 @@ pub async fn driver_docs(app: &Arc<App>, a: DriverDocsArgs) -> AppResult<Value> 
 #[cfg(test)]
 mod log_source_tests {
     use super::*;
-    use c4::model::{Item, ItemKind, NetworkBinding};
+    use c4_project::{Item, ItemKind, NetworkBinding};
 
     fn info() -> c4::DirectorInfo {
         c4::DirectorInfo {

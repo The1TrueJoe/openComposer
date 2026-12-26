@@ -621,6 +621,7 @@ version = "0.3.13"
 dependencies = [
  "c4-dialect",
  "c4-media",
+ "c4-project",
  "c4-relay",
  "c4-sysman",
  "c4-zigbee",
@@ -697,6 +698,19 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "c4-project"
+version = "0.3.13"
+dependencies = [
+ "control4-soap",
+ "roxmltree",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]
@@ -3708,6 +3722,7 @@ dependencies = [
  "c4-dialect",
  "c4-director",
  "c4-media",
+ "c4-project",
  "c4-relay",
  "c4-sysman",
  "c4-webapi",

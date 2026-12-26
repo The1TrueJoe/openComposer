@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentState;
 use crate::director::{Applied, Catalog, Director, DirectorError};
-use crate::model::{Binding, Item, ItemKind, NetworkBinding, Project};
+use c4_project::{Binding, Item, ItemKind, NetworkBinding, Project};
 use crate::soap::Call;
 
 /// `SetRoomVisibility`'s list for "every menu the device is in".
@@ -135,12 +135,12 @@ pub enum Op {
     /// and a Release event for programming.
     AddButtonMenu {
         agent: u32,
-        menu: crate::navigator::ButtonMenu,
+        menu: c4_project::navigator::ButtonMenu,
         /// The menu as it will be stored (its place and button ids), worked out from the agent's
         /// menus when proposed.
         #[serde(skip)]
         #[schemars(skip)]
-        screen: Option<crate::navigator::Screen>,
+        screen: Option<c4_project::navigator::Screen>,
     },
     /// Change the Custom Buttons menu named `name` in `room` (none: the all-rooms one). Buttons
     /// keep their events; a cleared one goes, with its programming.
@@ -149,11 +149,11 @@ pub enum Op {
         #[serde(default)]
         room: Option<u32>,
         name: String,
-        menu: crate::navigator::ButtonMenu,
+        menu: c4_project::navigator::ButtonMenu,
         /// (as it is, as it will be), read from the agent when proposed.
         #[serde(skip)]
         #[schemars(skip)]
-        screens: Option<(crate::navigator::Screen, crate::navigator::Screen)>,
+        screens: Option<(c4_project::navigator::Screen, c4_project::navigator::Screen)>,
     },
     /// Remove the Custom Buttons menu named `name` in `room` (none: the all-rooms one), with the
     /// programming on its buttons.
@@ -165,15 +165,15 @@ pub enum Op {
         /// The menu as it is, read from the agent when proposed.
         #[serde(skip)]
         #[schemars(skip)]
-        was: Option<crate::navigator::Screen>,
+        was: Option<c4_project::navigator::Screen>,
     },
     /// Replace a room's navigator favorites with `favorites`, in order (`before` is what the
     /// favorites list read for the room, for undo). Not sent yet.
     SetFavorites {
         room: u32,
-        favorites: Vec<crate::navigator::Favorite>,
+        favorites: Vec<c4_project::navigator::Favorite>,
         #[serde(default)]
-        before: Vec<crate::navigator::Favorite>,
+        before: Vec<c4_project::navigator::Favorite>,
     },
     /// Add a programming line that sends `command` to `target` when `device`'s `event`
     /// fires. `parent` 0 = top level; `before` 0 = at the end.
@@ -316,7 +316,7 @@ pub enum Op {
         /// by an undo), never taken from outside.
         #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
         #[schemars(skip)]
-        lines: Vec<crate::model::CodeItem>,
+        lines: Vec<c4_project::CodeItem>,
     },
     /// Send a command to a device now (Composer's device control). Changes no project data.
     SendCommand {
@@ -716,7 +716,7 @@ pub enum OpError {
     NoSuchVariable(u32),
     #[error("{0}")]
     BadVariable(String),
-    /// A navigator setting it can't take (crate::navigator's rules).
+    /// A navigator setting it can't take (c4_project::navigator's rules).
     #[error("{0}")]
     Navigator(String),
     #[error("#{id} “{name}” isn't the Custom Buttons agent ({file})")]
@@ -833,7 +833,7 @@ impl Op {
             }
             Op::RemoveNetworkBinding { device, .. } => format!("Remove network identity of {}", n(*device)),
             Op::SetProperty { device, name, value } => {
-                let shown = if crate::model::is_sensitive_property(name) { crate::model::REDACTED } else { value.as_str() };
+                let shown = if c4_project::is_sensitive_property(name) { c4_project::REDACTED } else { value.as_str() };
                 format!("Set {} property “{name}” to “{shown}”", n(*device))
             }
             Op::SetRoomVisibility { room, list, device, hidden } => {
@@ -841,13 +841,13 @@ impl Op {
                 if list == ROOM_LISTS_ALL {
                     format!("{verb} {} {prep} every menu in {}", n(*device), n(*room))
                 } else {
-                    format!("{verb} {} {prep} the {} menu of {}", n(*device), crate::model::room_menu_label(list), n(*room))
+                    format!("{verb} {} {prep} the {} menu of {}", n(*device), c4_project::room_menu_label(list), n(*room))
                 }
             }
             Op::SetRoomMenuOrder { room, list, devices, .. } => {
                 let first: Vec<String> = devices.iter().take(3).map(|d| n(*d)).collect();
                 let more = if devices.len() > 3 { ", …" } else { "" };
-                format!("Reorder the {} menu of {}: {}{more}", crate::model::room_menu_label(list), n(*room), first.join(", "))
+                format!("Reorder the {} menu of {}: {}{more}", c4_project::room_menu_label(list), n(*room), first.join(", "))
             }
             Op::RefreshNavigators => "Refresh every navigator (touch screens, remotes, on-screen menus and apps)".to_string(),
             Op::AddButtonMenu { menu, .. } => {
@@ -907,7 +907,7 @@ impl Op {
                 )
             }
             Op::RemoveConditionPart { device, event, id, ids } => {
-                let code = p.programming.get(&crate::model::event_key(*device, *event));
+                let code = p.programming.get(&c4_project::event_key(*device, *event));
                 let found = code.and_then(|c| crate::program::find_part(c, *id));
                 match found {
                     Some((owner, _)) => {
@@ -1218,9 +1218,9 @@ impl Op {
                 event_owner(p, *device, *event)?;
                 p.item(*target).ok_or(OpError::NoSuchItem(*target))?;
                 crate::agent_ops::check_timer_line(agents, *target, params)?;
-                let code = p.programming.entry(crate::model::event_key(*device, *event)).or_default();
+                let code = p.programming.entry(c4_project::event_key(*device, *event)).or_default();
                 let id = max_code_id(code) + 1;
-                let line = crate::model::CodeItem {
+                let line = c4_project::CodeItem {
                     id,
                     kind: 1,
                     device: *target,
@@ -1249,13 +1249,13 @@ impl Op {
                     let entries = lists.lists.entry(list.clone()).or_default();
                     match entries.iter_mut().find(|e| e.device == *device) {
                         Some(e) => e.hidden = *hidden,
-                        None => entries.push(crate::model::RoomListEntry { device: *device, order: u32::MAX, hidden: *hidden }),
+                        None => entries.push(c4_project::RoomListEntry { device: *device, order: u32::MAX, hidden: *hidden }),
                     }
                 }
             }
             Op::SetRoomMenuOrder { room, list, devices, .. } => {
-                if crate::navigator::order_command(list).is_none() {
-                    return Err(OpError::Navigator(format!("the {} menu's order can't be set (no command for it)", crate::model::room_menu_label(list))));
+                if c4_project::navigator::order_command(list).is_none() {
+                    return Err(OpError::Navigator(format!("the {} menu's order can't be set (no command for it)", c4_project::room_menu_label(list))));
                 }
                 let r = p.item(*room).ok_or(OpError::NoSuchItem(*room))?;
                 if r.kind != ItemKind::Room {
@@ -1263,13 +1263,13 @@ impl Op {
                 }
                 let name = r.name.clone();
                 let entries = p.rooms.get_mut(room).and_then(|l| l.lists.get_mut(list)).filter(|es| !es.is_empty()).ok_or_else(|| {
-                    OpError::Navigator(format!("“{name}” has no {} menu with devices in it to order", crate::model::room_menu_label(list)))
+                    OpError::Navigator(format!("“{name}” has no {} menu with devices in it to order", c4_project::room_menu_label(list)))
                 })?;
                 // Stored as sent (seen on the Virtual Director): the shown ones in this order,
                 // then the hidden ones, numbered from 1.
-                crate::navigator::set_order(entries, devices).map_err(OpError::Navigator)?;
+                c4_project::navigator::set_order(entries, devices).map_err(OpError::Navigator)?;
                 let hidden: Vec<u32> = entries.iter().filter(|e| e.hidden).map(|e| e.device).collect();
-                for (d, order, _) in crate::navigator::sent_order(devices, &hidden) {
+                for (d, order, _) in c4_project::navigator::sent_order(devices, &hidden) {
                     if let Some(e) = entries.iter_mut().find(|e| e.device == d) {
                         e.order = order;
                     }
@@ -1304,10 +1304,10 @@ impl Op {
             }
             Op::SetFavorites { room, favorites, .. } => {
                 expect_kind(p, *room, &[ItemKind::Room], "Favorites", "room")?;
-                crate::navigator::check_favorites(*room, favorites).map_err(OpError::Navigator)?;
+                c4_project::navigator::check_favorites(*room, favorites).map_err(OpError::Navigator)?;
             }
             Op::RemoveCode { device, event, id, .. } => {
-                let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                let code = p.programming.get_mut(&c4_project::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 part_guard(code, *id, "remove it with remove_condition_part")?;
                 // Director removes an If's Else with it; the parts go first (see `calls`).
                 crate::program::detach(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
@@ -1334,7 +1334,7 @@ impl Op {
                 add_line(p, *device, *event, *parent, *before, crate::program::kind::COMMAND, variable.device, display, xml)?;
             }
             Op::MoveCode { device, event, id, parent, before } => {
-                let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                let code = p.programming.get_mut(&c4_project::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 part_guard(code, *id, "it moves with its If")?;
                 let it = crate::program::find(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
                 if it.kind == crate::program::kind::ELSE {
@@ -1353,25 +1353,25 @@ impl Op {
                 }
             }
             Op::EditCode { device, event, id, line } => {
-                let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                let code = p.programming.get_mut(&c4_project::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 crate::program::edit(code, *id, line).map_err(OpError::Code)?;
             }
             Op::AddConditionPart { device, event, id, before, operator, condition, display } => {
                 if let crate::program::Condition::Device { target, .. } = condition {
                     p.item(*target).ok_or(OpError::NoSuchItem(*target))?;
                 }
-                let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                let code = p.programming.get_mut(&c4_project::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 let test = condition_part(condition, display);
                 crate::program::add_part(code, *id, *before, *operator, test).map_err(OpError::Code)?;
             }
             Op::RemoveConditionPart { device, event, id, .. } => {
-                let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                let code = p.programming.get_mut(&c4_project::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 crate::program::remove_part(code, *id).map_err(OpError::Code)?;
             }
             Op::CopyCode { device, event, parent, before, from_device, from_event, ids, lines } => {
                 event_owner(p, *device, *event)?;
                 let mut copies = if lines.is_empty() {
-                    let from = p.programming.get(&crate::model::event_key(*from_device, *from_event)).map(Vec::as_slice).unwrap_or_default();
+                    let from = p.programming.get(&c4_project::event_key(*from_device, *from_event)).map(Vec::as_slice).unwrap_or_default();
                     crate::program::copy_lines(from, ids).map_err(OpError::Code)?
                 } else {
                     lines.clone()
@@ -1381,7 +1381,7 @@ impl Op {
                 if let Some(d) = used.into_iter().find(|d| *d != crate::program::SYSTEM_DEVICE && *d != crate::program::VARIABLES_AGENT && p.item(*d).is_none()) {
                     return Err(OpError::NoSuchItem(d));
                 }
-                let code = p.programming.entry(crate::model::event_key(*device, *event)).or_default();
+                let code = p.programming.entry(c4_project::event_key(*device, *event)).or_default();
                 let mut next = max_code_id(code) + 1;
                 crate::program::renumber(&mut copies, &mut next);
                 for line in copies {
@@ -1389,7 +1389,7 @@ impl Op {
                 }
             }
             Op::SetCodeEnabled { device, event, id, enabled } => {
-                let code = p.programming.get_mut(&crate::model::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
+                let code = p.programming.get_mut(&c4_project::event_key(*device, *event)).ok_or(OpError::NoSuchCode { id: *id })?;
                 // Director answers success and changes nothing (seen on the Virtual Director).
                 part_guard(code, *id, "switch its If off instead")?;
                 let it = crate::program::find_mut(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
@@ -1438,7 +1438,7 @@ impl Op {
                     return Err(OpError::ScheduleEntryLocked(entries[pos].spec.name.clone()));
                 }
                 entries.remove(pos);
-                p.programming.remove(&crate::model::event_key(*agent, *id));
+                p.programming.remove(&c4_project::event_key(*agent, *id));
             }
             Op::AddVariable { name, r#type, value } => {
                 let agent = crate::program::VARIABLES_AGENT;
@@ -1453,7 +1453,7 @@ impl Op {
                 // Director numbers them from a counter; any unused id does for a preview (the
                 // diff matches added variables by name).
                 let id = p.variables.iter().filter(|v| v.device == agent).map(|v| v.id).max().unwrap_or(0) + 1;
-                p.variables.push(crate::model::Variable {
+                p.variables.push(c4_project::Variable {
                     device: agent,
                     id,
                     name: name.to_string(),
@@ -1477,7 +1477,7 @@ impl Op {
                     )));
                 }
                 p.variables.remove(pos);
-                p.programming.remove(&crate::model::event_key(agent, *id));
+                p.programming.remove(&c4_project::event_key(agent, *id));
             }
             agent_op!() => crate::agent_ops::predict(self, p, agents).unwrap_or(Ok(()))?,
             // Mesh management changes no project data (like SendCommand); just validate it.
@@ -1576,7 +1576,7 @@ impl Op {
                     (None, Some(_)) => return Err(OpError::BadVariable(format!("the project already has {DIAGNOSTICS_IGNORED}; change it by its id"))),
                     (None, None) => {
                         let id = p.variables.iter().filter(|v| v.device == agent).map(|v| v.id).max().unwrap_or(0) + 1;
-                        p.variables.push(crate::model::Variable {
+                        p.variables.push(c4_project::Variable {
                             device: agent,
                             id,
                             name: DIAGNOSTICS_IGNORED.into(),
@@ -1703,8 +1703,8 @@ impl Op {
             // To the room itself, every device with its place and hidden flag, as checked on the
             // Virtual Director.
             Op::SetRoomMenuOrder { room, list, devices, hidden } => {
-                let Some(command) = crate::navigator::order_command(list) else { return vec![] };
-                let data = crate::navigator::order_xml(devices, hidden);
+                let Some(command) = c4_project::navigator::order_command(list) else { return vec![] };
+                let data = c4_project::navigator::order_xml(devices, hidden);
                 vec![Call::new("SendToDevice").num("iddevice", *room).xml("data", crate::agents::device_command(command, &[("DEVICE_DATA_XML", "XML", &data)]))]
             }
             // To the agent, as checked on the Virtual Director: it raises an event added (or
@@ -1937,8 +1937,8 @@ fn unread_buttons() -> OpError {
 /// Programming on a Custom Buttons button's Press (`id`) and Release (`id + 1`) events, which go
 /// with the button.
 fn drop_button_code(p: &mut Project, agent: u32, id: u32) {
-    p.programming.remove(&crate::model::event_key(agent, id));
-    p.programming.remove(&crate::model::event_key(agent, id + 1));
+    p.programming.remove(&c4_project::event_key(agent, id));
+    p.programming.remove(&c4_project::event_key(agent, id + 1));
 }
 
 fn button_call(agent: u32, command: &str, params: &[(&str, &str, &str)]) -> Call {
@@ -1947,10 +1947,10 @@ fn button_call(agent: u32, command: &str, params: &[(&str, &str, &str)]) -> Call
 
 fn expect_button_agent(p: &Project, agent: u32) -> Result<(), OpError> {
     let it = p.item(agent).ok_or(OpError::NoSuchItem(agent))?;
-    if it.driver.as_deref().is_some_and(crate::navigator::is_button_agent) {
+    if it.driver.as_deref().is_some_and(c4_project::navigator::is_button_agent) {
         Ok(())
     } else {
-        Err(OpError::NotButtonAgent { id: agent, name: it.name.clone(), file: crate::navigator::BUTTON_AGENT })
+        Err(OpError::NotButtonAgent { id: agent, name: it.name.clone(), file: c4_project::navigator::BUTTON_AGENT })
     }
 }
 
@@ -1974,13 +1974,13 @@ fn check_entry(entries: &[crate::agents::ScheduleEntry], e: &crate::agents::Sche
     Ok(())
 }
 
-fn max_code_id(code: &[crate::model::CodeItem]) -> u32 {
+fn max_code_id(code: &[c4_project::CodeItem]) -> u32 {
     crate::program::max_id(code)
 }
 
 /// Put a new line into a script where `parent`/`before` say, by Director's rules (inside an
 /// If, While or Else only; nothing between an If and its Else).
-fn place(code: &mut Vec<crate::model::CodeItem>, parent: u32, before: u32, line: crate::model::CodeItem) -> Result<(), OpError> {
+fn place(code: &mut Vec<c4_project::CodeItem>, parent: u32, before: u32, line: c4_project::CodeItem) -> Result<(), OpError> {
     let siblings = crate::program::siblings_mut(code, parent).map_err(OpError::Code)?;
     let pos = crate::program::position(siblings, before, line.kind).map_err(OpError::Code)?;
     siblings.insert(pos, line);
@@ -2002,8 +2002,8 @@ fn event_owner(p: &Project, device: u32, event: u32) -> Result<(), OpError> {
 #[allow(clippy::too_many_arguments)]
 fn add_line(p: &mut Project, device: u32, event: u32, parent: u32, before: u32, kind: u32, target: u32, display: String, cmdcond: String) -> Result<(), OpError> {
     event_owner(p, device, event)?;
-    let code = p.programming.entry(crate::model::event_key(device, event)).or_default();
-    let line = crate::model::CodeItem { id: max_code_id(code) + 1, kind, device: target, display, enabled: true, cmdcond, children: vec![], expression: vec![] };
+    let code = p.programming.entry(c4_project::event_key(device, event)).or_default();
+    let line = c4_project::CodeItem { id: max_code_id(code) + 1, kind, device: target, display, enabled: true, cmdcond, children: vec![], expression: vec![] };
     place(code, parent, before, line)
 }
 
@@ -2038,8 +2038,8 @@ fn add_to_expression(device: u32, event: u32, owner: u32, before: u32, kind: u32
 }
 
 /// The test part an `AddConditionPart` adds (its id is filled in where it's placed).
-fn condition_part(condition: &crate::program::Condition, display: &str) -> crate::model::CodeItem {
-    crate::model::CodeItem {
+fn condition_part(condition: &crate::program::Condition, display: &str) -> c4_project::CodeItem {
+    c4_project::CodeItem {
         id: 0,
         kind: crate::program::kind::CONDITIONAL,
         device: condition.device(),
@@ -2052,7 +2052,7 @@ fn condition_part(condition: &crate::program::Condition, display: &str) -> crate
 }
 
 /// AND/OR parts aren't lines: they go with their If, and change through their own ops.
-fn part_guard(code: &[crate::model::CodeItem], id: u32, instead: &str) -> Result<(), OpError> {
+fn part_guard(code: &[c4_project::CodeItem], id: u32, instead: &str) -> Result<(), OpError> {
     match crate::program::find_part(code, id) {
         Some(_) => Err(OpError::Code(format!("#{id} is an AND/OR part of a test, not a line; {instead}"))),
         None => Ok(()),
@@ -2062,7 +2062,7 @@ fn part_guard(code: &[crate::model::CodeItem], id: u32, instead: &str) -> Result
 /// A line's text for an approval card, or its number when it can't be found.
 fn code_text(p: &Project, device: u32, event: u32, id: u32) -> String {
     p.programming
-        .get(&crate::model::event_key(device, event))
+        .get(&c4_project::event_key(device, event))
         .and_then(|code| crate::program::find(code, id))
         .map(|c| crate::program::code_text(c, p))
         .unwrap_or_else(|| format!("line #{id}"))
@@ -2185,7 +2185,7 @@ fn line_refs(op: &Op) -> Vec<(u32, u32, u32)> {
 /// caller uses the id it gets back (`created_item_ids`, or a fresh read) in a later change.
 pub fn check_new_line_refs(ops: &[Op], base: &Project) -> Result<(), String> {
     let has = |p: &Project, (d, e, id): (u32, u32, u32)| {
-        p.programming.get(&crate::model::event_key(d, e)).is_some_and(|c| {
+        p.programming.get(&c4_project::event_key(d, e)).is_some_and(|c| {
             let mut all = Vec::new();
             crate::program::ids(c, &mut all);
             all.contains(&id)
@@ -2249,7 +2249,7 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-fn prune_code(code: &mut Vec<crate::model::CodeItem>, gone: &[u32]) {
+fn prune_code(code: &mut Vec<c4_project::CodeItem>, gone: &[u32]) {
     code.retain(|c| !gone.contains(&c.device));
     for c in code.iter_mut() {
         prune_code(&mut c.expression, gone);
@@ -2260,7 +2260,7 @@ fn prune_code(code: &mut Vec<crate::model::CodeItem>, gone: &[u32]) {
 /// Built-in location/room definitions for a factory-blank project. Director refuses to add the
 /// first site, building, floor or room when the project has none to copy, so these stand in. They
 /// follow the structure Director stores — a location carries its built-in image, a room is made
-/// from `roomdevice.c4i` (see `tests/fixtures/sample-project.xml`) — and `with_fresh_tag` gives
+/// from `roomdevice.c4i` (see `c4-project/tests/fixtures/sample-project.xml`) — and `with_fresh_tag` gives
 /// each its own tag, with Director filling in the rest on `AddItem`. A template captured from an
 /// existing item is always preferred; these only apply when there is none.
 const FALLBACK_SITE: &str = "<item><itemdata><large_image>locations_lg/site.gif</large_image></itemdata></item>";
@@ -2378,9 +2378,9 @@ impl Op {
 #[derive(Clone, Debug, PartialEq)]
 enum CodeStep {
     /// Add `line` (its own fields, not its children) to `before` under `parent`.
-    Add { parent: u32, before: u32, line: crate::model::CodeItem },
+    Add { parent: u32, before: u32, line: c4_project::CodeItem },
     /// Add `line` (an AND/OR part) at the end of If `owner`'s test.
-    AddPart { owner: u32, line: crate::model::CodeItem },
+    AddPart { owner: u32, line: c4_project::CodeItem },
     Enable { id: u32, enabled: bool },
 }
 
@@ -2402,11 +2402,11 @@ impl CodeStep {
 
 /// Adding copies of `lines` one by one, as Composer pastes: each line, its AND/OR parts (on its
 /// predicted id), what's inside it, then switching it off if the original was off.
-fn copy_steps(parent: u32, before: u32, lines: &[crate::model::CodeItem], out: &mut Vec<CodeStep>) {
+fn copy_steps(parent: u32, before: u32, lines: &[c4_project::CodeItem], out: &mut Vec<CodeStep>) {
     for l in lines {
-        out.push(CodeStep::Add { parent, before, line: crate::model::CodeItem { children: vec![], expression: vec![], ..l.clone() } });
+        out.push(CodeStep::Add { parent, before, line: c4_project::CodeItem { children: vec![], expression: vec![], ..l.clone() } });
         for part in &l.expression {
-            out.push(CodeStep::AddPart { owner: l.id, line: crate::model::CodeItem { children: vec![], expression: vec![], ..part.clone() } });
+            out.push(CodeStep::AddPart { owner: l.id, line: c4_project::CodeItem { children: vec![], expression: vec![], ..part.clone() } });
         }
         copy_steps(l.id, 0, &l.children, out);
         if !l.enabled && l.kind != crate::program::kind::COMMENT {
@@ -2469,7 +2469,7 @@ fn diagnostics_value(devices: &[u32]) -> String {
 mod tests {
     use super::*;
     use crate::diff::{Change, DiffOptions, diff};
-    use crate::model::Names;
+    use c4_project::Names;
 
     #[test]
     fn fallback_templates_for_a_blank_project() {
@@ -2499,7 +2499,7 @@ mod tests {
     }
 
     fn sample() -> Project {
-        Project::parse(include_str!("../tests/fixtures/sample-project.xml")).unwrap()
+        Project::parse(include_str!("../../c4-project/tests/fixtures/sample-project.xml")).unwrap()
     }
 
     #[test]
@@ -2637,7 +2637,7 @@ mod tests {
     }
 
     fn project_variable(p: &mut Project, id: u32, name: &str, var_type: u32, value: &str) {
-        p.variables.push(crate::model::Variable {
+        p.variables.push(c4_project::Variable {
             device: 100001, id, name: name.into(), var_type, readonly: false, hidden: false,
             description: String::new(), value: value.into(),
         });
@@ -2951,7 +2951,7 @@ mod tests {
 
     #[test]
     fn custom_buttons_are_sent_and_favorites_refused() {
-        let menu = crate::navigator::ButtonMenu { room: Some(10), name: "Driveway".into(), buttons: vec!["Heat on".into(), "Heat off".into()] };
+        let menu = c4_project::navigator::ButtonMenu { room: Some(10), name: "Driveway".into(), buttons: vec!["Heat on".into(), "Heat off".into()] };
         let add = Op::AddButtonMenu { agent: 10, menu: menu.clone(), screen: None };
         assert!(matches!(add.predict(&mut sample(), &mut AgentState::default()), Err(OpError::NotButtonAgent { .. })), "not the agent");
         assert!(add.not_captured().is_none());
@@ -2959,17 +2959,17 @@ mod tests {
         p.items.insert(990, Item { id: 990, name: "Custom Buttons".into(), kind: ItemKind::Agent, parent: Some(1), children: vec![], driver: Some("control4_agent_custombuttons.c4w".into()), properties: Default::default() });
         let unread = Op::AddButtonMenu { agent: 990, menu: menu.clone(), screen: None };
         assert!(matches!(unread.predict(&mut p.clone(), &mut AgentState::default()), Err(OpError::Navigator(_))), "the agent's menus weren't read");
-        let screen = crate::navigator::new_screen(&[], &menu).unwrap();
+        let screen = c4_project::navigator::new_screen(&[], &menu).unwrap();
         let add = Op::AddButtonMenu { agent: 990, menu, screen: Some(screen.clone()) };
         add.predict(&mut p.clone(), &mut AgentState::default()).unwrap();
         let x = add.calls(None)[0].encode(false);
         assert!(x.contains("ADD_SCREEN") && x.contains("SCREEN_XML") && x.contains("990"), "{x}");
-        p.programming.insert(crate::model::event_key(990, 10103), vec![]);
+        p.programming.insert(c4_project::event_key(990, 10103), vec![]);
         let rm = Op::RemoveButtonMenu { agent: 990, room: Some(10), name: "Driveway".into(), was: Some(screen) };
         rm.predict(&mut p, &mut AgentState::default()).unwrap();
-        assert!(!p.programming.contains_key(&crate::model::event_key(990, 10103)), "a removed button's Release programming goes too");
+        assert!(!p.programming.contains_key(&c4_project::event_key(990, 10103)), "a removed button's Release programming goes too");
         assert!(rm.calls(None)[0].encode(false).contains("REMOVE_SCREEN"));
-        let fav = |path: &str| crate::navigator::Favorite { id: String::new(), room: 10, path: path.into(), menu: None };
+        let fav = |path: &str| c4_project::navigator::Favorite { id: String::new(), room: 10, path: path.into(), menu: None };
         let set = Op::SetFavorites { room: 10, favorites: vec![fav("/v1/rooms/10/items/22"), fav("/v1/rooms/10/items/22")], before: vec![] };
         assert!(matches!(set.predict(&mut sample(), &mut AgentState::default()), Err(OpError::Navigator(_))), "a favorite twice");
         assert!(set.not_captured().is_some() && !set.changes_project());
@@ -2979,7 +2979,7 @@ mod tests {
     fn variable_lines_are_completed_from_the_project() {
         use crate::program::{VarAction, VarRef};
         let mut p = sample();
-        p.variables.push(crate::model::Variable {
+        p.variables.push(c4_project::Variable {
             device: 100001, id: 1125, name: "Garage Timer".into(), var_type: 4, readonly: false, hidden: false,
             description: String::new(), value: "0".into(),
         });
@@ -3079,7 +3079,7 @@ mod tests {
         let [Change::ScheduleChanged { field, from, to, .. }] = d.changes.as_slice() else { panic!("{:?}", d.changes) };
         assert_eq!((field.as_str(), from.as_str(), to.as_str()), ("time", "Sunset", "6:30 PM"));
 
-        after.programming.insert(crate::model::event_key(100100, 1), sample().programming["20:1"].clone());
+        after.programming.insert(c4_project::event_key(100100, 1), sample().programming["20:1"].clone());
         Op::RemoveScheduleEntry { agent: 100100, id: 1 }.predict(&mut after, &mut ag).unwrap();
         assert!(ag.schedules[&100100].is_empty() && !after.programming.contains_key("100100:1"), "its programming goes too");
         let call = Op::RemoveScheduleEntry { agent: 100100, id: 7 }.calls(None)[0].encode(false);
@@ -3222,7 +3222,7 @@ mod tests {
     /// An If with AND/OR parts as the 3.3.3 Virtual Director stores it: the parts in its
     /// `<expression>` (an AND or OR, then a test), the lines inside it in `<subitems>`.
     fn compound() -> Project {
-        let xml = include_str!("../tests/fixtures/sample-project.xml").replacen(
+        let xml = include_str!("../../c4-project/tests/fixtures/sample-project.xml").replacen(
             "<event_mgr>",
             r#"<event_mgr><event><deviceid>20</deviceid><eventid>2</eventid><codeitem><id>0</id><device>0</device><type>1</type><display></display><cmdcond/><subitems><codeitem><id>1</id><device>21</device><type>2</type><display>If NAME is on</display><cmdcond><deviceconditional owneridtype="" owneriditem="-1"><name>LOAD_ON</name></deviceconditional></cmdcond><expression><codeitem><id>3</id><device>100000</device><type>6</type><display>AND</display><cmdcond/><subitems/><enabled>True</enabled></codeitem><codeitem><id>4</id><device>20</device><type>2</type><display>NAME is off</display><cmdcond><deviceconditional owneridtype="" owneriditem="-1"><name>LOAD_OFF</name></deviceconditional></cmdcond><subitems/><enabled>True</enabled></codeitem></expression><subitems><codeitem><id>2</id><device>100000</device><type>5</type><display>inside</display><cmdcond/><subitems/><enabled>True</enabled></codeitem></subitems><enabled>True</enabled></codeitem></subitems><enabled>True</enabled></codeitem></event>"#,
             1,
@@ -3391,7 +3391,7 @@ mod tests {
         inner.children.clear();
         let code = p.programming.get_mut("20:2").unwrap();
         code[0].expression.clear();
-        code.push(crate::model::CodeItem { id: 5, kind: kind::ELSE, device: 100000, display: "Else".into(), enabled: true, cmdcond: String::new(), children: vec![inner], expression: vec![] });
+        code.push(c4_project::CodeItem { id: 5, kind: kind::ELSE, device: 100000, display: "Else".into(), enabled: true, cmdcond: String::new(), children: vec![inner], expression: vec![] });
         let mut rm = Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![] };
         rm.prepare(&p, none);
         assert_eq!(rm, Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![7, 8] });

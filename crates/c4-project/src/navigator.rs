@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{RoomListEntry, RoomLists};
+use crate::{RoomListEntry, RoomLists};
 
 /// A menu's devices in the order navigators list them: hand-ordered ones by their `order`, the
 /// rest after them by name (as `name` gives it), case ignored.

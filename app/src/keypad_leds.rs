@@ -15,7 +15,8 @@
 
 use std::sync::Arc;
 
-use c4::{Op, Project, keypad::ButtonLed, ops::CodeParam};
+use c4::{Op, keypad::ButtonLed, ops::CodeParam};
+use c4_project::Project;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};

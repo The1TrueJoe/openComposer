@@ -12,9 +12,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::Project;
+use c4_project::Project;
 use crate::agents::{AgentData, AgentState, AnnouncementSpec};
-use crate::model::{CodeItem, event_key, is_sensitive_property};
+use c4_project::{CodeItem, event_key, is_sensitive_property};
 use crate::ops::Op;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -103,10 +103,10 @@ fn inverse(
                 Some(es) => u.ops.push(Op::SetRoomMenuOrder {
                     room: *room,
                     list: list.clone(),
-                    devices: crate::navigator::display_order(es, |d| bp.name_of(d)),
+                    devices: c4_project::navigator::display_order(es, |d| bp.name_of(d)),
                     hidden: vec![],
                 }),
-                None => skip(format!("the order of “{}”'s {} menu (it had none)", name(*room), crate::model::room_menu_label(list))),
+                None => skip(format!("the order of “{}”'s {} menu (it had none)", name(*room), c4_project::room_menu_label(list))),
             }
         }
         Op::RefreshNavigators => skip("refreshing the navigators (nothing to put back)".into()),
@@ -794,11 +794,11 @@ fn set_light(agent: u32, scene: u32, light: u32, steps: Vec<crate::agents::Light
 mod tests {
     use super::*;
     use crate::agents::{LightStep, LightingMember, LightingScene};
-    use crate::model::{Item, ItemKind};
+    use c4_project::{Item, ItemKind};
     use crate::ops::LocationKind;
 
     fn project() -> Project {
-        let mut p = Project::parse(include_str!("../tests/fixtures/sample-project.xml")).unwrap();
+        let mut p = Project::parse(include_str!("../../c4-project/tests/fixtures/sample-project.xml")).unwrap();
         for (id, name, kind, parent, driver) in [
             (7u32, "Advanced Lighting", ItemKind::Agent, None, "control4_agent_adv_lighting.c4i"),
             (900, "Lamp", ItemKind::Proxy, Some(11u32), "light_v2.c4i"),
@@ -1072,7 +1072,7 @@ mod tests {
         use crate::program::VariableKind;
         let undo_remove = |var_type: u32, value: &str| {
             let mut p0 = project();
-            p0.variables.push(crate::model::Variable {
+            p0.variables.push(c4_project::Variable {
                 device: 100001, id: 50, name: "V".into(), var_type, readonly: false, hidden: false, description: String::new(), value: value.into(),
             });
             let a0 = agents();
@@ -1122,7 +1122,7 @@ mod tests {
     fn timers_go_back() {
         use crate::agents::TimerSpec;
         let mut p0 = project();
-        p0.items.insert(8, crate::model::Item { id: 8, name: "Timer".into(), kind: crate::model::ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_timer.c4i".into()), properties: Default::default() });
+        p0.items.insert(8, c4_project::Item { id: 8, name: "Timer".into(), kind: c4_project::ItemKind::Agent, parent: None, children: vec![], driver: Some("control4_agent_timer.c4i".into()), properties: Default::default() });
         let mut a0 = agents();
         a0.agent_data.insert(8, AgentData::Timers { timers: crate::agents::parse_timers(r#"<timers><timer name="Fan" id="1" timeval="5000" repeating="1" status="0"/></timers>"#) });
         let spec = |name: &str| TimerSpec { name: name.into(), interval_ms: 60_000, repeating: false };

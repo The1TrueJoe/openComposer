@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use c4::Project;
+use c4_project::Project;
 use c4::agents::mask_url_credentials;
 use c4::camera::CameraSetting;
 use c4::ops::Op;

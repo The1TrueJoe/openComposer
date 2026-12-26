@@ -1,14 +1,14 @@
 //! Virtual remotes for a room: what the room's own remotes are and keep (`room_remote_info`,
 //! for the Remote dialog), and pressing a remote's button for a room by name (`room_remote`, for
-//! assistants). What each button sends is `c4::remote`; a press goes out through `send_command`,
+//! assistants). What each button sends is `c4_project::remote`; a press goes out through `send_command`,
 //! so it follows the same rules as any device command.
 
 use std::sync::Arc;
 
-use c4::Project;
-use c4::model::ItemKind;
+use c4_project::Project;
+use c4_project::ItemKind;
 use c4::ops::CodeParam;
-use c4::remote::{self, Model, RemoteSettings, Route};
+use c4_project::remote::{self, Model, RemoteSettings, Route};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -40,10 +40,10 @@ pub async fn room_remote_info(app: &Arc<App>, a: RemoteInfoArgs) -> AppResult<Va
         };
         remotes.push(json!({ "id": it.id, "name": it.name, "driver": it.driver, "model": model, "settings": settings }));
     }
-    let agent = p.items.values().find(|i| i.driver.as_deref().is_some_and(c4::navigator::is_button_agent));
+    let agent = p.items.values().find(|i| i.driver.as_deref().is_some_and(c4_project::navigator::is_button_agent));
     let screens = match agent {
         Some(ag) => match s.director.agent_read(ag.id, "GET_ALL_SCREENS", &[]).await {
-            Ok(xml) => remote::room_screens(c4::navigator::parse_screens(&xml), a.room),
+            Ok(xml) => remote::room_screens(c4_project::navigator::parse_screens(&xml), a.room),
             Err(_) => vec![],
         },
         None => vec![],
@@ -155,7 +155,7 @@ fn find_source(p: &Project, want: &str) -> AppResult<u32> {
     if let Ok(id) = want.trim().parse::<u32>() {
         return p.items.contains_key(&id).then_some(id).ok_or_else(|| AppError::Other(format!("there's no item #{id} in this project")));
     }
-    let named = |i: &&c4::model::Item| p.name_of(i.id).trim().eq_ignore_ascii_case(want.trim()) || i.name.trim().eq_ignore_ascii_case(want.trim());
+    let named = |i: &&c4_project::Item| p.name_of(i.id).trim().eq_ignore_ascii_case(want.trim()) || i.name.trim().eq_ignore_ascii_case(want.trim());
     let proxies: Vec<u32> = p.items.values().filter(|i| i.kind == ItemKind::Proxy).filter(&named).map(|i| i.id).collect();
     let devices: Vec<u32> = p
         .items

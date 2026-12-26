@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::director::{Catalog, ConditionalDef, PropertyDef};
-use crate::model::{CodeItem, Project};
+use c4_project::{CodeItem, Project};
 use crate::ops::{CodeParam, Op};
 use crate::xml::escape;
 
@@ -906,7 +906,7 @@ pub fn complete(op: &mut Op, p: &Project, cat: &Catalog) -> Result<(), String> {
             complete_condition(condition, display, if *r#loop { "While" } else { "If" }, p, cat)?;
         }
         Op::EditCode { device, event, id, line } => {
-            let part = p.programming.get(&crate::model::event_key(*device, *event)).is_some_and(|c| find_part(c, *id).is_some());
+            let part = p.programming.get(&c4_project::event_key(*device, *event)).is_some_and(|c| find_part(c, *id).is_some());
             match line {
                 LineSpec::AddConditional { r#loop: true, .. } if part => return Err("an AND/OR part is a test, not a While".into()),
                 // A part's test is stored without If in front.
@@ -1066,7 +1066,7 @@ pub fn variable_devices(op: &Op) -> Vec<u32> {
     }
 }
 
-fn find_var<'a>(p: &'a Project, r: &VarRef) -> Result<&'a crate::model::Variable, String> {
+fn find_var<'a>(p: &'a Project, r: &VarRef) -> Result<&'a c4_project::Variable, String> {
     p.variables
         .iter()
         .find(|v| v.device == r.device && v.id == r.id)
@@ -1329,20 +1329,20 @@ pub fn devices_in(lines: &[CodeItem], out: &mut Vec<u32>) {
 pub fn prepare(op: &mut Op, p: &Project) {
     // The AND/OR parts of a line being removed and of what goes with it, removed first.
     if let Op::RemoveCode { device, event, id, parts } = op {
-        let code = p.programming.get(&crate::model::event_key(*device, *event)).map(Vec::as_slice).unwrap_or_default();
+        let code = p.programming.get(&c4_project::event_key(*device, *event)).map(Vec::as_slice).unwrap_or_default();
         *parts = removed_parts(code, *id);
     }
     // The parts that go with the one removed, as they are now.
     if let Op::RemoveConditionPart { device, event, id, ids } = op {
-        let code = p.programming.get(&crate::model::event_key(*device, *event));
+        let code = p.programming.get(&c4_project::event_key(*device, *event));
         *ids = code.and_then(|c| find_part(c, *id)).map(|(owner, at)| part_pair(&owner.expression, at)).unwrap_or_default();
     }
     if let Op::CopyCode { device, event, from_device, from_event, ids: picked, lines, .. } = op {
         if lines.is_empty() {
-            let from = p.programming.get(&crate::model::event_key(*from_device, *from_event)).map(Vec::as_slice).unwrap_or_default();
+            let from = p.programming.get(&c4_project::event_key(*from_device, *from_event)).map(Vec::as_slice).unwrap_or_default();
             *lines = copy_lines(from, picked).unwrap_or_default();
         }
-        let mut next = p.programming.get(&crate::model::event_key(*device, *event)).map(|c| max_id(c)).unwrap_or(0) + 1;
+        let mut next = p.programming.get(&c4_project::event_key(*device, *event)).map(|c| max_id(c)).unwrap_or(0) + 1;
         renumber(lines, &mut next);
     }
 }
@@ -1669,7 +1669,7 @@ mod tests {
     #[test]
     fn templates_render_with_names() {
         let mut p = Project::default();
-        p.variables.push(crate::model::Variable {
+        p.variables.push(c4_project::Variable {
             device: 100001, id: 1125, name: "Garage Timer".into(), var_type: 4, readonly: false, hidden: false,
             description: String::new(), value: "1".into(),
         });

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::agents::{AgentState, ScheduleEntry, ScheduleSpec};
-use crate::model::{Binding, CodeItem, ItemKind, Names, NetworkBinding, Project, Variable};
+use c4_project::{Binding, CodeItem, ItemKind, Names, NetworkBinding, Project, Variable};
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct DiffOptions {
@@ -550,10 +550,10 @@ fn diff_code(a: &[(usize, String, bool)], b: &[(usize, String, bool)]) -> Vec<Co
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::event_key;
+    use c4_project::event_key;
 
     fn sample() -> Project {
-        Project::parse(include_str!("../tests/fixtures/sample-project.xml")).unwrap()
+        Project::parse(include_str!("../../c4-project/tests/fixtures/sample-project.xml")).unwrap()
     }
 
     #[test]

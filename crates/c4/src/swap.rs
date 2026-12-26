@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::director::{Catalog, ConnectionDef};
-use crate::model::{ItemKind, Project};
+use c4_project::{ItemKind, Project};
 use crate::ops::Op;
 
 /// How sure the planner is that two connections are the same thing.
@@ -321,7 +321,7 @@ pub fn plan(p: &Project, cat: &Catalog, old: u32, new: u32, overrides: &Override
     Ok(SwapPlan { old, new, mappings, properties, renames, code, notes })
 }
 
-fn collect_code(lines: &[crate::model::CodeItem], fam: &[u32], on_old: bool, key: &str, out: &mut Vec<CodeRef>) {
+fn collect_code(lines: &[c4_project::CodeItem], fam: &[u32], on_old: bool, key: &str, out: &mut Vec<CodeRef>) {
     for l in lines {
         // An If counts when one of its AND/OR parts tests the old device.
         if on_old || fam.contains(&l.device) || l.expression.iter().any(|x| fam.contains(&x.device)) {
@@ -401,7 +401,7 @@ pub fn left_behind<'a>(plan: &'a SwapPlan) -> impl Iterator<Item = &'a Mapping> 
 mod tests {
     use super::*;
     use crate::director::DeviceInfo;
-    use crate::model::{Binding, Item};
+    use c4_project::{Binding, Item};
 
     fn item(p: &mut Project, id: u32, name: &str, kind: ItemKind, parent: u32) {
         p.items.insert(id, Item { id, name: name.into(), kind, parent: Some(parent), children: vec![], driver: None, properties: Default::default() });
