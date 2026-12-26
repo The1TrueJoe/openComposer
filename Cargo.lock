@@ -630,6 +630,7 @@ dependencies = [
  "c4-dialect",
  "c4-media",
  "c4-project",
+ "c4-sysman",
  "c4-updates",
  "c4-zigbee",
  "c4-zwave",
@@ -696,6 +697,7 @@ version = "0.3.13"
 dependencies = [
  "c4-dialect",
  "c4-drivers",
+ "c4-media",
  "c4-ops",
  "c4-project",
  "roxmltree",
@@ -715,6 +717,7 @@ dependencies = [
  "c4-zigbee",
  "c4-zwave",
  "control4-soap",
+ "rand_core 0.6.4",
  "roxmltree",
  "schemars 1.2.3",
  "serde",

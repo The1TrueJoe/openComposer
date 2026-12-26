@@ -17,6 +17,8 @@ c4-updates = { path = "../c4-updates" }
 c4-zigbee = { path = "../c4-zigbee" }
 c4-zwave = { path = "../c4-zwave" }
 control4-soap.workspace = true
+# Fresh item tags (v4 UUIDs) for templated items.
+rand_core = { version = "0.6", features = ["getrandom"] }
 roxmltree = "0.21.1"
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
