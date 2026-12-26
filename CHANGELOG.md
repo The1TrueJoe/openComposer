@@ -6,6 +6,10 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-25
+
+The biggest release yet: printable reports with a whole-house wiring chart, virtual room remotes, moving a project to a new controller, AND/OR programming, the rest of the agents, tuner channel lists, Z-Wave, your own relay, and colours and themes you can set.
+
 ### Reports
 - A new Reports page with four reports, each laid out for paper: Connections (every device's inputs and outputs and what each is wired to, by room, with network addresses), Programming (every programmed event with its script), Lighting (loads, keypad buttons with their names and LED colours, scenes) and System (controllers, OS version, devices and drivers with versions, Zigbee and agents).
 - The Connections report opens with a flowchart of the whole house: every device wired by video, audio or control, in its room, coloured by connector. Each diagram prints on a page of its own, landscape when it is wide, and a house too big for one page gets an overview page of the whole house followed by a page per floor or per room, large enough to read.
@@ -68,13 +72,16 @@ What changed in each openComposer release. Every release gets a section here bef
 ### Backups
 - Backups are now full backups: besides the project and driver files they hold the media database, the identity database, the controller's images (cover art) and announcement sounds, and your custom wallpapers. The databases and images are copied over SSH, so they need openComposer's key from taking over the controller (or, on OS 4.1 and older, the controller's own root login). The backup list shows what each one holds, and a backup that left something out says why.
 - Loading a backup puts your custom wallpapers back in the same approval. The media and identity databases, images and announcements stay in the file for now; the result lists them.
+- Clear Project empties the whole project on one approval card, with a restore point.
+- Back up now can have the controller save its Z-Wave memory first, as Composer's full backup does (the Z-Wave switch, one approval). The memory stays on the controller. Untested.
+
+### Moving to a new controller
 - Move a project to another controller, for an upgrade (say an HC-800 to an EA-5 or CORE) or a replacement: Backups, Move to a controller. Start from the connected controller or a saved backup and pick the new controller from your Directors.
 - The move shows its whole plan before anything is written: the OS check (it refuses a controller on an older OS than the project, and says what changes on an upgrade), where every IR, serial, relay, contact, audio and HDMI connection goes on the new controller with a suggestion for any that don't fit, the controller's network identity, custom drivers to upload and channel lists to copy.
 - It also lists what a move can't do by itself: the Zigbee mesh, driver licences tied to the old controller, 4Sight and account registration, remote access, and touch screens and remotes (untested).
 - Moving backs up the new controller first, uploads the custom drivers, loads the project, adds the new controller device and moves the wiring and identity onto it, copies the tuners' channel lists and refreshes navigators. One approval covers the whole move. It stops at the first step that fails, and Undo the move loads the backup taken first.
 - A controller that already has a project asks you to type its name before it's replaced.
 - Print the move's summary or save it as PDF, in the same layout as Reports.
-- Clear Project empties the whole project on one approval card, with a restore point.
 - Assistants can plan a move with `plan_migration` (read only) and run it with `apply_migration`, and clear a project with `clear_project`.
 
 ### Drivers
@@ -106,9 +113,6 @@ What changed in each openComposer release. Every release gets a section here bef
 ### Network and Zigbee
 - Leave a device out of Composer's diagnostics pages, or put it back, from Network › In the project. The list is the same one Composer uses (tested on the Virtual Director). Assistants use diagnostics_ignore, and network_status and zigbee_overview show the list.
 - Reset a Zigbee mesh's node health counters (reboots and route failures) from the Zigbee page, as Composer's Zigbee Health page does. Untested on a controller.
-
-### Backups
-- Back up now can have the controller save its Z-Wave memory first, as Composer's full backup does (the Z-Wave switch, one approval). The memory stays on the controller. Untested.
 
 ### Media
 - Tuners (AM, FM, cable, satellite and UHF/VHF) get a Channels tab: see every station or channel the controller keeps for that tuner, and add, change or delete them. Each change is one approval and can be undone. A name and number the tuner already has is refused, as Composer does.
