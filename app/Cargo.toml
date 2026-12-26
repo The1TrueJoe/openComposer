@@ -32,6 +32,7 @@ c4-media = { version = "0.3.13", path = "../crates/c4-media" }
 c4-project = { version = "0.3.13", path = "../crates/c4-project" }
 c4-relay = { version = "0.3.13", path = "../crates/c4-relay" }
 c4-sysman = { version = "0.3.13", path = "../crates/c4-sysman" }
+c4-takeover = { version = "0.3.13", path = "../crates/c4-takeover" }
 c4-updates = { version = "0.3.13", path = "../crates/c4-updates" }
 c4-webapi = { version = "0.3.13", path = "../crates/c4-webapi" }
 c4-zigbee = { version = "0.3.13", path = "../crates/c4-zigbee" }

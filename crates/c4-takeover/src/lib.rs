@@ -18,11 +18,15 @@
 //! controller the owner has explicitly OK'd — never automatically, and never against the
 //! read-only EA-1 unless the owner says so. Everything here is either a pure transform
 //! (chain merge, password derivation) or a transport the caller drives deliberately.
+//!
+//! [`controller_files`] reads the parts of a full backup Director doesn't carry over the
+//! takeover's root SSH login.
 
 pub mod authderive;
 pub mod bootstrap;
 pub mod ca;
 pub mod certchain;
+pub mod controller_files;
 pub mod mqtt;
 pub mod ssh;
 pub mod swap;

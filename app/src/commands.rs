@@ -525,7 +525,7 @@ pub async fn mcp_revoke(app: S<'_>, id: String) -> R<()> {
 /// offer the MAC-derived root password without the owner reading it off a label.
 #[tauri::command]
 pub async fn mac_for_host(host: String) -> R<Option<String>> {
-    Ok(tokio::task::spawn_blocking(move || c4::takeover::authderive::mac_for_host(&host))
+    Ok(tokio::task::spawn_blocking(move || c4_takeover::authderive::mac_for_host(&host))
         .await
         .unwrap_or(None))
 }
@@ -537,7 +537,7 @@ pub async fn takeover_status(app: S<'_>) -> R<Value> {
     Ok(json!({
         "has_ca": ca.is_some(),
         "ca_label": ca.as_ref().map(|c| c.label.clone()),
-        "ca_cn": ca.and_then(|c| c4::takeover::ca::common_name_of(&c.cert_pem)),
+        "ca_cn": ca.and_then(|c| c4_takeover::ca::common_name_of(&c.cert_pem)),
     }))
 }
 

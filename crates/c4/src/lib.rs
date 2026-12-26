@@ -11,7 +11,6 @@
 pub mod agent_ops;
 pub mod agents;
 pub mod camera;
-pub mod controller_files;
 pub mod devicecommand;
 pub mod diff;
 pub mod director;
@@ -33,7 +32,6 @@ pub use control4_soap::{soap, xml};
 /// driver web tabs): the honest product name and version. It deliberately does not impersonate
 /// Composer.
 pub const USER_AGENT: &str = concat!("openComposer/", env!("CARGO_PKG_VERSION"));
-pub mod takeover;
 pub mod ui_events;
 pub mod undo;
 pub mod user_access;

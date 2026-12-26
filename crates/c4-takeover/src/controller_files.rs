@@ -2,7 +2,7 @@
 //! identity database (`identity.db`) and the controller's image and announcement folders.
 //!
 //! Director doesn't carry these and the web API only serves wallpapers, so they are read over
-//! SSH as root, with the key the takeover installed ([`crate::takeover::ssh`]). Nothing here
+//! SSH as root, with the key the takeover installed ([`crate::ssh`]). Nothing here
 //! writes to the controller: it runs `find`, `stat`, `du`, `cat` and `tar -c`, nothing else.
 //! Where the databases live isn't assumed: they are found by name, and the newest copy wins.
 //!
@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 
-use crate::takeover::ssh::{Ssh, SshError};
+use crate::ssh::{Ssh, SshError};
 
 /// The databases a full backup carries, by file name; each lands at the top of the `.c4p`.
 pub const DATABASES: [&str; 2] = ["mm.db", "identity.db"];

@@ -732,7 +732,7 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
         ));
     } else {
         match crate::takeover::read_login(app, &host, s.director.dialect.takeover_era()).await {
-            Ok(ssh) => match tokio::task::spawn_blocking(move || c4::controller_files::fetch(&ssh)).await {
+            Ok(ssh) => match tokio::task::spawn_blocking(move || c4_takeover::controller_files::fetch(&ssh)).await {
                 Ok(Ok(f)) => {
                     extras.extend(f.files);
                     extras_notes.extend(f.notes);
