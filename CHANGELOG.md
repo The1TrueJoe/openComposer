@@ -6,19 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
-### Navigators
-- The Favorites window has an "Every room" section with what Composer does for favorites: add experience favorites (Watch, Listen, Lights and the rest, picked from a checklist) to every room they apply to, clear one user's favorites, or reset every user's favorites to each room's default icons. Each goes through an approval. Clearing and resetting can't be undone, and the window says so before you confirm.
-- Assistants can do the same with the new `update_favorites`, `reset_favorites` and `clear_user_favorites` tools, and `favorites` now lists which users have favorites.
-- One room's favorites list stays read-only: Composer has no per-room edit, and the list isn't kept where a room's other settings are, so there's no known way to write it. These favorites actions were accepted by the Virtual Director, which keeps no favorites, so their effect on a real controller is unverified.
-
-### System update
-- A new System update tab under Backups lists every device the controller's Update Manager updates (controllers, touch screens and remotes) by name, with its version and state, and follows the progress of each device while an update runs. Touch screen and remote firmware comes with the system update; there's no separate install.
-- From the same tab, pick a release, ask the controller whether it can move to it (with the drivers that would block it), start the update or cancel one waiting to start. Starting and cancelling go through an approval.
-- Assistants can follow an update with the new `os_update_status` tool. The device list was read from a controller while idle; progress during an update is untested, and a Virtual Director answers the Update Manager with nothing.
-
 ## 0.4.0 — 2026-12-25
 
-The biggest release yet: printable reports with a whole-house wiring chart, virtual room remotes, moving a project to a new controller, AND/OR programming, the rest of the agents, tuner channel lists, Z-Wave, your own relay, and colours and themes you can set.
+The biggest release yet: printable reports with a whole-house wiring chart, virtual room remotes, moving a project to a new controller, AND/OR programming, the rest of the agents, tuner channel lists, favorites, a System update tab for every device, Z-Wave, your own relay, and colours and themes you can set.
 
 ### Reports
 - A new Reports page with four reports, each laid out for paper: Connections (every device's inputs and outputs and what each is wired to, by room, with network addresses), Programming (every programmed event with its script), Lighting (loads, keypad buttons with their names and LED colours, scenes) and System (controllers, OS version, devices and drivers with versions, Zigbee and agents).
@@ -78,6 +68,9 @@ The biggest release yet: printable reports with a whole-house wiring chart, virt
 - Custom buttons: add, change and remove menus of up to six buttons for a room or every room, up to four per room. Each button has a Press and a Release event that programming can use; removing a button takes its programming with it.
 - Refresh navigators asks Director first, the way Composer does, and falls back to the controller's web API.
 - Assistants get copy_room_navigator, refresh_navigators and custom_buttons, and favorites now lists each favorite's name, room and device.
+- The Favorites window has an "Every room" section with what Composer does for favorites: add experience favorites (Watch, Listen, Lights and the rest, picked from a checklist) to every room they apply to, clear one user's favorites, or reset every user's favorites to each room's default icons. Each goes through an approval. Clearing and resetting can't be undone, and the window says so before you confirm.
+- Assistants can do the same with the new `update_favorites`, `reset_favorites` and `clear_user_favorites` tools, and `favorites` now lists which users have favorites.
+- One room's favorites list stays read-only: Composer has no per-room edit, and the list isn't kept where a room's other settings are, so there's no known way to write it. These favorites actions were accepted by the Virtual Director, which keeps no favorites, so their effect on a real controller is unverified.
 
 ### Backups
 - Backups are now full backups: besides the project and driver files they hold the media database, the identity database, the controller's images (cover art) and announcement sounds, and your custom wallpapers. The databases and images are copied over SSH, so they need openComposer's key from taking over the controller (or, on OS 4.1 and older, the controller's own root login). The backup list shows what each one holds, and a backup that left something out says why.
@@ -137,6 +130,11 @@ The biggest release yet: printable reports with a whole-house wiring chart, virt
 ### Updates
 - Before an OS update, assistants can ask the controller whether the system can move to a release (os_update_check): the checks it runs and any driver the release won't allow, with its device. Untested on a controller.
 - An OS update waiting to start can be cancelled (cancel_os_update, one approval). Untested on a controller.
+
+### System update
+- A new System update tab under Backups lists every device the controller's Update Manager updates (controllers, touch screens and remotes) by name, with its version and state, and follows the progress of each device while an update runs. Touch screen and remote firmware comes with the system update; there's no separate install.
+- From the same tab, pick a release, ask the controller whether it can move to it (with the drivers that would block it), start the update or cancel one waiting to start. Starting and cancelling go through an approval.
+- Assistants can follow an update with the new `os_update_status` tool. The device list was read from a controller while idle; progress during an update is untested, and a Virtual Director answers the Update Manager with nothing.
 
 ### Appearance
 - Settings > Appearance: choose light or dark mode, or keep following the system.
