@@ -36,13 +36,18 @@ Looking after your own Control4 system usually means waiting on a dealer for sma
 
 - **Approve every change.** Each change is a readable diff with an undo history. Nothing reaches the controller until you say so.
 - **The whole project.** Rooms, devices, drivers, properties, driver actions and connections, with search everywhere.
-- **Programming.** Events, conditionals, variables, timers and keypad buttons. Move code around and switch lines off while you test.
-- **Network and Zigbee.** IP devices and bindings, devices found on the network, and the Zigbee mesh.
+- **Programming.** Events, conditionals with AND/OR, variables, timers, macros and keypad buttons. Move code around and switch lines off while you test.
+- **Agents.** Advanced Lighting, Media Sessions and Scenes, Communication, Custom Buttons, Access and Identity, with the settings Composer has for each.
+- **Reports.** Connections with a wiring chart of the whole house, programming, lighting with keycap engraving, and the system, ready to print or save as PDF with your logo on top.
+- **Virtual remotes.** Control any room from an SR-250, SR-260, Halo or Neeo Remote drawn on screen, and change the room's own remotes.
+- **Network, Zigbee and Z-Wave.** IP devices and bindings, devices found on the network, the Zigbee mesh and Z-Wave nodes.
 - **Controller health.** Memory, CPU and storage live, every process and service, and the controller's logs as they're written.
 - **AI assistants.** Claude Code, Codex and other MCP clients read the project and propose changes. There's an agent chat built in too.
 - **Automation server.** Run it in a container with no window, so agents and a ticketing system can work on client controllers over MCP.
 - **Open C4 Drivers.** Driver search covers the [Open C4 Drivers](https://github.com/openc4drivers) registry next to Control4's own database, and a community driver goes into your project with one approval.
-- **Backups.** Back up the project and its driver files to your computer and load them again.
+- **Backups and controller moves.** Full backups to your computer, and moving a project onto a new controller with the whole plan shown first.
+- **Your own relay.** Enrolled controllers dial out to a relay you run, so the server reaches them with no port forward.
+- **Make it yours.** Light or dark, an accent colour, density, text size and connection colours.
 - **Local only.** No account, no cloud, no telemetry. Updates come from GitHub releases.
 
 ## Screenshots
@@ -51,6 +56,10 @@ Looking after your own Control4 system usually means waiting on a dealer for sma
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/approvals-dark.png"><img alt="Approvals: a diff of pending changes" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/approvals-light.png"></picture><p align="center"><b>Approvals</b></p></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/programming-dark.png"><img alt="Programming: events and the code under them" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/programming-light.png"></picture><p align="center"><b>Programming</b></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/remote-dark.png"><img alt="A room's SR-260 remote, with the Watch list on its screen" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/remote-light.png"></picture><p align="center"><b>Room remotes</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/connections-graph-dark.png"><img alt="The Connections graph: a receiver wired to its sources and displays" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/connections-graph-light.png"></picture><p align="center"><b>Connections graph</b></p></td>
   </tr>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/system-dark.png"><img alt="The System page: memory, load, storage and processes" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/system-light.png"></picture><p align="center"><b>Controller health</b></p></td>

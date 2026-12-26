@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "c4"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "c4-dialect",
  "c4-drivers",
@@ -661,7 +661,7 @@ dependencies = [
 
 [[package]]
 name = "c4-dialect"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "roxmltree",
  "serde",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "c4-director"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "control4-soap",
  "serde",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "c4-drivers"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "control4-soap",
  "hex",
@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "c4-media"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "control4-soap",
  "roxmltree",
@@ -706,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "c4-mgmt-package"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "c4",
  "c4-dialect",
@@ -725,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "c4-project"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "control4-soap",
  "roxmltree",
@@ -738,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "c4-relay"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "c4-sysman"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "control4-soap",
  "quick-xml",
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "c4-takeover"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "c4-dialect",
  "control4-soap",
@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "c4-updates"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "c4-dialect",
  "c4-project",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "c4-webapi"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "control4-soap",
  "percent-encoding",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "c4-zigbee"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "control4-soap",
@@ -825,7 +825,7 @@ dependencies = [
 
 [[package]]
 name = "c4-zwave"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "control4-soap",
  "roxmltree",
@@ -3773,7 +3773,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "opencomposer"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
