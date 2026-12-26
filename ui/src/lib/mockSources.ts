@@ -36,7 +36,7 @@ const SAT_TILE = tile("#4a3a66", `<path d="M34 80a30 30 0 0 1 36-48" fill="none"
 
 /** The cable box's channels: number, name, colour. */
 const CHANNELS: [string, string, string, string][] = [
-  ["2", "Northline 2", "#1f4e79", "N2"], ["4", "Bay News 4", "#8a3b32", "BAY"], ["7", "Harbor Sports", "#2f7d4a", "HS"],
+  ["2", "Northline", "#1f4e79", "N2"], ["4", "Bay News", "#8a3b32", "BAY"], ["7", "Harbor Sports", "#2f7d4a", "HS"],
   ["12", "Pebble Kids", "#e8873a", "PK"], ["31", "Summit Movies", "#0f5c63", "SM"], ["48", "Lumen Music", "#3f3d9e", "LM"],
   ["62", "Atlas Weather", "#4f6d8f", "AW"], ["105", "Cedar Home", "#7a5b3a", "CH"],
 ];
