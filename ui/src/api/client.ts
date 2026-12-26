@@ -3,6 +3,7 @@ import type {
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
+  OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
   Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -230,6 +231,21 @@ export const api = {
   refreshNavigators: () => action<Outcome>("refresh_navigators", {}),
   /** The navigators' favorites in order, all rooms or one. */
   favorites: (room?: number) => action<Favorites>("favorites", { room }),
+  /** Add experience favorites to every room (empty: all of them); approved like a change. */
+  updateFavorites: (experiences: string[]) => action<Outcome>("update_favorites", { experiences }),
+  /** Clear every user's favorites and reset rooms to their default icons. Can't be undone. */
+  resetFavorites: () => action<Outcome>("reset_favorites", {}),
+  /** Clear one user's favorites in every room. Can't be undone. */
+  clearUserFavorites: (username: string) => action<Outcome>("clear_user_favorites", { username }),
+  /** Controller OS releases the catalogs offer and which devices each would update. */
+  osUpdates: (release?: string) => action<OsUpdates>("os_updates", { release }),
+  /** Every device the Update Manager agent updates and where an update stands; `ask` false only reads what it pushed since. */
+  osUpdateStatus: (ask = true) => action<OsUpdateStatus>("os_update_status", { ask }),
+  /** The agent's pre-flight check for a release (untested). */
+  osUpdateCheck: (release: string) => action<OsUpdateCheck>("os_update_check", { release }),
+  /** Install a release on every device not on it, touch screens included; approved like a change. */
+  startOsUpdate: (release: string) => action<StartOsUpdateOutcome>("start_os_update", { release }),
+  cancelOsUpdate: () => action<Outcome>("cancel_os_update", {}),
   /** The Custom Buttons agent and what openComposer can read of it. */
   customButtons: () => action<CustomButtons>("custom_buttons", {}),
   /** The remotes bound to a room and the Custom Buttons screens its navigators list. */

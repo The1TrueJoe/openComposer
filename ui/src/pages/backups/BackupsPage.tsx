@@ -13,6 +13,7 @@ import type { Shell } from "../../lib/shell";
 import { bytes, cx, useBackendEvent, useLoad } from "../../lib/ui";
 import { DriverUpdates } from "./DriverUpdates";
 import { MigrationWizard } from "./MigrationWizard";
+import { OsUpdates } from "./OsUpdates";
 
 /** What a backup holds beyond the project and drivers, in a few words. */
 function extrasLabel(x: BackupInfo["extras"] | undefined): string[] {
@@ -26,10 +27,11 @@ function extrasLabel(x: BackupInfo["extras"] | undefined): string[] {
   ].filter((v): v is string => !!v);
 }
 
-const MAIN_TABS = [{ id: "compare", label: "Compare" }, { id: "drivers", label: "Driver updates" }] as const;
+const MAIN_TABS = [{ id: "compare", label: "Compare" }, { id: "drivers", label: "Driver updates" }, { id: "system", label: "System update" }] as const;
 
 /** The .c4p library — backups you took and the restore points taken before every approved
- *  change — a semantic compare between any two projects, live or saved, and driver updates. */
+ *  change — a semantic compare between any two projects, live or saved, driver updates and the
+ *  system (OS) update. */
 export function BackupsPage({ shell }: { shell: Shell }) {
   const [mainTab, setMainTab] = useState<(typeof MAIN_TABS)[number]["id"]>("compare");
   const lib = useLoad(() => api.listBackups().then((r) => r.backups), []);
@@ -210,7 +212,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
         <div className="page">
         <Tabs className="page-tabs" value={mainTab} onChange={setMainTab} tabs={MAIN_TABS} />
         <div className="page-fill">
-        {mainTab === "drivers" ? <DriverUpdates shell={shell} /> : <div className="panel">
+        {mainTab === "drivers" ? <DriverUpdates shell={shell} /> : mainTab === "system" ? <OsUpdates shell={shell} /> : <div className="panel">
           <div className="filters">
             <Select value={from} onValueChange={setFrom} options={sources} label="From" placeholder="From…" />
             <ArrowRight size={14} strokeWidth={1.8} className="dim" />

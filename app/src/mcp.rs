@@ -466,6 +466,17 @@ impl OpenComposerMcp {
         self.run("os_updates", s, actions::os_updates(&self.app, a)).await
     }
 
+    #[tool(description = "Where an OS update stands: every device the controller's Update Manager agent updates \
+        (controllers, touch screens, remotes) by name, kind, model, version, online, state (Idle, Downloading, Updating, \
+        Failed, Complete, Rebooting…) and percent done, plus the agent's state (idle, updating, pending), packages \
+        fetched and installed, and its messages. Touch screen and remote firmware comes with the system update \
+        (start_os_update); there's no separate install. `ask` false only reads what the agent pushed since (for \
+        following an update). Read-only. Checked on a 3.3.3 controller while idle; progress during an update is untested.",
+        annotations(read_only_hint = true))]
+    async fn os_update_status(&self, Parameters(a): Parameters<crate::os_update::OsUpdateStatusArgs>) -> Result<CallToolResult, McpError> {
+        self.run("os_update_status", String::new(), crate::os_update::os_update_status(&self.app, a)).await
+    }
+
     #[tool(description = "The devices download_logs can fetch logs from: the controller, and every controller and touch \
         screen identified in the project, with its address, system-manager id and whether it's online.",
         annotations(read_only_hint = true))]
@@ -813,12 +824,40 @@ impl OpenComposerMcp {
 
     #[tool(description = "The navigators' favorites, room by room in order: what each room's touch screens and apps pin \
         (a device, a room menu like watch or lights, wake up / good night, or a lighting scene). Each has the controller's \
-        id, its room, path, menu and a name. Pass `room` for one room. The `set_favorites` op models an edit of one room's \
-        list (add, remove, reorder; pass `before` as read here) but stays refused: Composer has no per-room favorites edit (the \
-        navigators save their own), and the format for writing one room's list hasn't been seen.", annotations(read_only_hint = true))]
+        id, its room, path, menu and a name; `users` lists who has favorites. Pass `room` for one room. Change every room's \
+        with update_favorites, reset_favorites or clear_user_favorites. The `set_favorites` op models an edit of one \
+        room's list but stays refused: Composer has no per-room favorites edit (the navigators save their own), and the \
+        Identity agent's room preferences don't hold them.", annotations(read_only_hint = true))]
     async fn favorites(&self, Parameters(a): Parameters<crate::navigators::FavoritesArgs>) -> Result<CallToolResult, McpError> {
         let s = a.room.map(|r| format!("room #{r}")).unwrap_or_default();
         self.run("favorites", s, crate::navigators::favorites(&self.app, a)).await
+    }
+
+    #[tool(description = "Add experience favorites (custom_buttons, services, history, goodnight, wakeup, intercom, \
+        security, comfort, shades, lights, listen, watch; empty: all) to every room they apply to, as Composer's Update \
+        Favorites does (the UI Configuration agent's UPDATE_FAVORITES). Needs approval; no undo. Accepted by the Virtual \
+        Director, which keeps no favorites, so the result is unverified.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn update_favorites(&self, Parameters(a): Parameters<crate::navigators::UpdateFavoritesArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.experiences.join(",");
+        self.run("update_favorites", s, crate::navigators::update_favorites(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Clear every user's favorites in every room and put each room's navigator icons back to its \
+        defaults, as Composer's Reset Favorites does (RESET_FAVORITES). Needs approval and CAN'T BE UNDONE: say so before \
+        proposing it. Accepted by the Virtual Director; the result is unverified.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn reset_favorites(&self, Parameters(a): Parameters<crate::navigators::RefreshArgs>) -> Result<CallToolResult, McpError> {
+        self.run("reset_favorites", String::new(), crate::navigators::reset_favorites(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Clear one user's favorites in every room (the Identity agent's CLEAR_LOCATION_FAVORITES): \
+        `primaryuser` is the default user, others are in favorites' `users`. Needs approval; can't be undone. Accepted \
+        by the Virtual Director; the result is unverified.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn clear_user_favorites(&self, Parameters(a): Parameters<crate::navigators::ClearUserFavoritesArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.username.clone();
+        self.run("clear_user_favorites", s, crate::navigators::clear_user_favorites(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Copy one room's navigator menus to other rooms in one approval, as Composer's Apply To does: each \

@@ -83,3 +83,9 @@ details.advanced[open] summary { margin-bottom: 6px; }
 /* Takeover: vertical lists of patched/backed-up file paths in the result grid. */
 .kv > .col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kv > .col .mono { overflow-wrap: anywhere; }
+
+/* Backups › System update */
+.os-summary { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+.os-progress { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.os-bar { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: none; }
+.os-bar > span { display: block; height: 100%; background: var(--accent); }

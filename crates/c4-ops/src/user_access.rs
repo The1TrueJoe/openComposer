@@ -1,10 +1,12 @@
 //! Who may do what on the navigators: the Access agent (access code, locked menus), the
-//! Identity agent's users, and a touch screen's own UI settings (default user, return home,
-//! screen saver). Each change is one or more agent or device commands, as Composer sends them.
+//! Identity agent's users, the UI Configuration agent's favorites resets, and a touch screen's
+//! own UI settings (default user, return home, screen saver). Each change is one or more agent
+//! or device commands, as Composer sends them.
 //!
-//! None of these were sent to a controller: the Access agent isn't in the Virtual Director's
-//! project, it lists no Identity users, and the touch screen settings need a touch screen.
-//! They're built from what Composer sends and go through the normal approval like any change.
+//! Most weren't seen working on a controller: the Access agent isn't in the Virtual Director's
+//! project, it lists no Identity users, and the touch screen settings need a touch screen. The
+//! favorites commands were accepted by the Virtual Director, which keeps no favorites to change.
+//! All of them go through the normal approval like any change.
 //!
 //! Codes and passwords are taken but never serialized or described.
 //!
@@ -359,6 +361,104 @@ impl IdentityChange {
     }
 }
 
+// ---- Favorites (UI Configuration agent) -------------------------------------------------------------
+
+/// The UI Configuration agent's driver file.
+pub const UI_CONFIGURATION_DRIVER: &str = "control4_agent_uiconfiguration.c4i";
+
+/// The experiences `UPDATE_FAVORITES` can add as favorites, as its `FILTER` names them.
+pub const FAVORITE_EXPERIENCES: [&str; 12] = [
+    "custom_buttons",
+    "services",
+    "history",
+    "goodnight",
+    "wakeup",
+    "intercom",
+    "security",
+    "comfort",
+    "shades",
+    "lights",
+    "listen",
+    "watch",
+];
+
+/// A change to every room's favorites, sent to the UI Configuration agent. Neither touches one
+/// room's list on its own: Composer has no such edit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum FavoritesChange {
+    /// Add experience favorites (Watch, Lights…) to every room they apply to. An empty
+    /// `experiences` adds all of them.
+    AddExperiences {
+        #[serde(default)]
+        experiences: Vec<String>,
+    },
+    /// Clear every user's favorites and put each room's navigator icons back to its defaults.
+    /// Can't be undone.
+    Reset,
+}
+
+impl FavoritesChange {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Self::AddExperiences { experiences } = self {
+            if let Some(bad) = experiences
+                .iter()
+                .find(|e| !FAVORITE_EXPERIENCES.contains(&e.trim()))
+            {
+                return Err(format!(
+                    "“{bad}” isn't an experience favorite (one of {})",
+                    FAVORITE_EXPERIENCES.join(", ")
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `experiences` trimmed, each once, in the agent's order.
+    fn filter(experiences: &[String]) -> Vec<&'static str> {
+        FAVORITE_EXPERIENCES
+            .iter()
+            .copied()
+            .filter(|k| experiences.iter().any(|e| e.trim() == *k))
+            .collect()
+    }
+
+    pub fn describe(&self) -> String {
+        match self {
+            Self::AddExperiences { experiences } if experiences.is_empty() => {
+                "Add every experience favorite to the rooms they apply to".into()
+            }
+            Self::AddExperiences { experiences } => {
+                format!(
+                    "Add experience favorites ({}) to the rooms they apply to",
+                    Self::filter(experiences).join(", ").replace('_', " ")
+                )
+            }
+            Self::Reset => {
+                "Reset every user's favorites to each room's defaults (can't be undone)".into()
+            }
+        }
+    }
+
+    /// Composer's command: `FILTER` is a comma list with no spaces, left out for all of them.
+    pub fn command(&self) -> Command {
+        match self {
+            Self::AddExperiences { experiences } if experiences.is_empty() => Command {
+                name: "UPDATE_FAVORITES",
+                params: vec![],
+            },
+            Self::AddExperiences { experiences } => Command {
+                name: "UPDATE_FAVORITES",
+                params: vec![("FILTER", "STRING", Self::filter(experiences).join(","))],
+            },
+            Self::Reset => Command {
+                name: "RESET_FAVORITES",
+                params: vec![],
+            },
+        }
+    }
+}
+
 // ---- A touch screen's UI settings ---------------------------------------------------------------------
 
 /// Return-home timeouts a touch screen takes, seconds (0 = never).
@@ -557,6 +657,40 @@ mod tests {
             }]
         );
         assert!(parse_users("<users/>").is_empty());
+    }
+
+    #[test]
+    fn favorites_commands_as_composer_sends_them() {
+        let some = FavoritesChange::AddExperiences {
+            experiences: vec!["watch".into(), " lights".into(), "watch".into()],
+        };
+        some.validate().unwrap();
+        let c = some.command();
+        assert_eq!(
+            (c.name, c.params),
+            (
+                "UPDATE_FAVORITES",
+                vec![("FILTER", "STRING", "lights,watch".to_string())]
+            )
+        );
+        let all = FavoritesChange::AddExperiences {
+            experiences: vec![],
+        }
+        .command();
+        assert!(all.params.is_empty(), "every experience: no FILTER");
+        assert_eq!(FavoritesChange::Reset.command().name, "RESET_FAVORITES");
+        assert!(
+            FavoritesChange::Reset
+                .describe()
+                .contains("can't be undone")
+        );
+        assert!(
+            FavoritesChange::AddExperiences {
+                experiences: vec!["garage".into()]
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]

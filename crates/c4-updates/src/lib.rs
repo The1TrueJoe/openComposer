@@ -10,10 +10,12 @@
 //! The agent does the update itself: `START_UPDATE` names a release and its catalog, and the
 //! controller fetches and installs it on every device not already on it, then reboots them.
 //! It answers in `<updateagent>` events, not in the reply. This module builds the calls and
-//! reads the events; `Director` sends them. The Driver Update agent's calls, which make devices
-//! pick up a newer driver file, are in [`driver_update`].
+//! reads the events; `Director` sends them. The agent's other reads and its progress events are
+//! in [`manager`]. The Driver Update agent's calls, which make devices pick up a newer driver
+//! file, are in [`driver_update`].
 
 pub mod driver_update;
+pub mod manager;
 
 use std::collections::BTreeMap;
 

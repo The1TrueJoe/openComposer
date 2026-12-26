@@ -22,6 +22,7 @@ pub mod mcp;
 pub mod migration;
 pub mod navigators;
 pub mod oauth;
+pub mod os_update;
 pub mod proc;
 pub mod relay;
 pub mod remotes;

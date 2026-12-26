@@ -161,6 +161,13 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 - Codex agent path is unverified (no Codex on the dev machine).
 - Identify (`add_network_binding`) after `add_device` is accepted by Director but didn't bind
   the WB-300 in a test; unverified until checked against a real discovered device.
+- Favorites: the UI Configuration agent (`control4_agent_uiconfiguration.c4i`) takes
+  `UPDATE_FAVORITES {FILTER}` and `RESET_FAVORITES`, the Identity agent
+  `CLEAR_LOCATION_FAVORITES {USERNAME}` (`Op::UiFavorites`, `IdentityUser`); the Virtual Director
+  accepted all three (empty success) but keeps no favorites. One room's list isn't an Identity
+  location preference: on the EA-1, `GET_LOCATION_PREFERENCES {USERNAME, LOCATION_ID, IDS
+  favorites}` answers `<location_preferences/>` for rooms whose favorites the web API lists
+  (wallpaper ids in the same read do answer), so `SetFavorites` stays refused.
 - Never leave the headless harness running: it takes the MCP port from the real app.
 
 ## How things fit (added later)
@@ -326,6 +333,15 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   the release itself. Seen from Composer: the agent refused `START_UPDATE` with "component
   operation in progress" until the controller was rebooted. Not yet sent by openComposer. Not
   done: 2026.x, listed only as `+Composer`.
+  The agent's other reads and its events are `c4_updates::manager` (`os_update_status`,
+  Backups › System update): read on the 3.3.3 EA-1 while idle, `GET_IS_WIN32` →
+  `<runningwindows>0</runningwindows>`, `RESTRICTED_VERSION_CHECK` → `<version/>`, `agent_state`,
+  `downloaded_packages`/`updated_packages`, one `device_status` per controller,
+  `component_status` with the repository, `versions_available` (USB, none); `GET_UPDATE_INFO`
+  pushed nothing while idle. The 3.3.3 Virtual Director's project has no Update Manager agent.
+  Progress events during an update are unverified. `REFRESH_COMPONENT_STATUS` and
+  `UPDATE_COMPONENTS` are built but not offered (they install on the controller). Touch screen
+  firmware has no install of its own: it comes with `START_UPDATE`.
 - Log levels (`crates/c4-sysman`, `log_level`): the controller's system manager (sysmand)
   answers one text command per line on TCP 5810, over the same mutual TLS and certificate as
   Director, so Director's pin applies; answers end in `OK` or `ERROR`. `log` lists loggers,
