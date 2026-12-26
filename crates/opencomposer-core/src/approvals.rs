@@ -1116,6 +1116,10 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 .await
                 .map(|note| Applied { created: vec![], notes: vec![note] })
                 .map_err(|e| e.to_string()),
+            Op::BrokerTrust { trust } => crate::takeover::broker_trust(app, session, *trust)
+                .await
+                .map(|notes| Applied { created: vec![], notes })
+                .map_err(|e| e.to_string()),
             Op::ControllerAction { action } => match app.sysman_target(session).await {
                 Ok((host, identity, pin)) => action
                     .run(&host, &identity, pin.as_deref())

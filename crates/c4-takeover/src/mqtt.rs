@@ -7,6 +7,11 @@
 //! broker accept tokens we sign with the matching key. The token's fields were observed on
 //! the wire / from the open-source jailbreak tool, not from Control4's code.
 //!
+//! On every OS the broker also checks client certificates against its own CA chain, which the
+//! takeover patches like the others. mosquitto reads it only at start, so a change applies when
+//! the controller next restarts: restarting the broker alone left Control4's own bus clients
+//! (the Zigbee services on OS 3.3) disconnected until a reboot.
+//!
 //! What this module is **not**: it does not reach the controller itself. It is the pure
 //! pieces — generate a signing keypair, build the patched `api.pem`, sign a token — that an
 //! owner-confirmed takeover drives over SSH. It only matters where openComposer needs the
@@ -35,6 +40,19 @@ pub const PLUGIN_PROCESS: &str = "mosquitto-jwt-auth";
 pub fn restart_plugin_cmd() -> String {
     format!("pidof {PLUGIN_PROCESS} | xargs -r kill -9")
 }
+
+/// The shell command that tells whether the broker's chain changed after the running broker
+/// started (mosquitto writes its pid file at start and reads `cafile` only then): prints
+/// [`CHAIN_PENDING`] when a controller restart is still needed to apply it.
+pub fn chain_pending_cmd() -> String {
+    format!(
+        "p=/var/run/mosquitto/mosquitto.pid; c={}; if [ -f $p ] && [ $c -nt $p ]; then echo {CHAIN_PENDING}; else echo oc-chain-loaded; fi",
+        crate::paths::MOSQUITTO_CA_CHAIN
+    )
+}
+
+/// What [`chain_pending_cmd`] prints when the running broker predates its chain.
+pub const CHAIN_PENDING: &str = "oc-chain-pending";
 
 #[derive(Debug, thiserror::Error)]
 pub enum MqttError {
@@ -151,6 +169,15 @@ fn json_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chain_pending_compares_against_the_pid_file() {
+        let cmd = chain_pending_cmd();
+        assert!(cmd.contains("c=/etc/mosquitto/certs/ca-chain.pem;"));
+        assert!(cmd.contains("$c -nt $p"));
+        assert!(cmd.contains(CHAIN_PENDING));
+        assert!(!cmd.contains("kill") && !cmd.contains("reboot"));
+    }
 
     fn b64url_decode(s: &str) -> Vec<u8> {
         let mut t = s.replace('-', "+").replace('_', "/");

@@ -43,9 +43,9 @@ impl std::fmt::Display for Version {
 /// How a controller is taken over, by OS era. See [`Dialect::takeover_era`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TakeoverEra {
-    /// OS ≤ 3.0: factory root password, single OpenVPN CA chain.
+    /// OS ≤ 3.0: factory root password, the OpenVPN CA chain (and the MQTT broker's, if present).
     Legacy,
-    /// OS 3.1 – 4.1: MAC-derived root password over SSH, single OpenVPN CA chain.
+    /// OS 3.1 – 4.1: MAC-derived root password over SSH, the OpenVPN and MQTT broker CA chains.
     Derived,
     /// OS 4.2+: password SSH off (REST bootstrap for root), three CA chains, MQTT JWT bus.
     Modern,
