@@ -104,7 +104,7 @@ fn certificates(app: &Arc<App>) -> Check {
 }
 
 /// Clock, storage and memory, from the system manager in one go.
-async fn controller(app: &Arc<App>, s: &Session, want: &dyn Fn(&str) -> bool) -> Vec<Check> {
+async fn controller(app: &Arc<App>, s: &Session, want: &(dyn Fn(&str) -> bool + Sync)) -> Vec<Check> {
     let ids: Vec<&str> = ["clock", "storage", "memory"].into_iter().filter(|i| want(i)).collect();
     if ids.is_empty() {
         return vec![];
