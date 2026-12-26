@@ -114,7 +114,7 @@ async fn read_source(app: &Arc<App>, src: &str) -> AppResult<Source> {
     let saved = app.resolve_director(Some(&s.id))?;
     let snap = s.snapshot(true).await?;
     let catalog = s.catalog(false).await?;
-    let (host, port) = c4::soap::split_addr(&saved.host, 0);
+    let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
     let address = (port == 0 && host.parse::<std::net::Ipv4Addr>().is_ok()).then_some(host);
     let info = &s.director.info;
     Ok(Source {
@@ -164,7 +164,7 @@ async fn read_target(app: &Arc<App>, a: &MigrationArgs) -> AppResult<Target> {
     if model.is_none() {
         model = a.target_model.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(String::from);
     }
-    let (host, port) = c4::soap::split_addr(&saved.host, 0);
+    let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
     // Still missing the model or the identity: ask the network, when the target is on this LAN.
     if (model.is_none() || usn.is_empty()) && port == 0 {
         let addrs: Vec<String> = match tokio::net::lookup_host((host.as_str(), 0)).await {

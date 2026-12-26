@@ -4,7 +4,7 @@
 //! actually lands (not just a non-error reply).
 //!
 //!   OS4_WRITE_PROBE=1 C4_CERT=… C4_KEY=… \
-//!     cargo run -p c4 --example os4_scratch_build -- <host> [<driver.c4z>]
+//!     cargo run -p c4-ops --example os4_scratch_build -- <host> [<driver.c4z>]
 //!
 //! This is the live check behind "OS4 write support": a blank project has no site/building/
 //! floor/room to copy a template from, so AddLocation/AddRoom fall back to the built-in

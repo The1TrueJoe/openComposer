@@ -1,6 +1,6 @@
 //! Prove a CA folder yields a client identity a real controller accepts.
 //!
-//!   cargo run -p c4 --example adopt_live -- <ca-folder> <host>
+//!   cargo run -p c4-takeover --example adopt_live -- <ca-folder> <host>
 //!
 //! Finds the CA in the folder (by content), issues a Composer client cert under it, and
 //! makes a read-only connection to the controller — the same thing the app's "Adopt a CA

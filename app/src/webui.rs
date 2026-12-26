@@ -36,8 +36,8 @@ fn web_client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
         reqwest::Client::builder()
-            .use_preconfigured_tls(c4::soap::web_tls_config(None))
-            .user_agent(c4::USER_AGENT)
+            .use_preconfigured_tls(control4_soap::soap::web_tls_config(None))
+            .user_agent(crate::USER_AGENT)
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .expect("http client")
@@ -261,7 +261,7 @@ async fn api(
 }
 
 async fn bridge(client: WebSocket, target: String) {
-    let connector = tokio_tungstenite::Connector::Rustls(Arc::new(c4::soap::web_tls_config(None)));
+    let connector = tokio_tungstenite::Connector::Rustls(Arc::new(control4_soap::soap::web_tls_config(None)));
     let Ok((upstream, _)) = tokio_tungstenite::connect_async_tls_with_config(target.as_str(), None, false, Some(connector)).await else {
         return;
     };

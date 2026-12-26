@@ -6,7 +6,7 @@ use c4_director::DirectorInfo;
 use c4_project::catalog::Catalog;
 use c4_ops::keypad::{ButtonLed, KeypadButton, LedBehavior};
 use c4_project::{ItemKind, is_sensitive_property};
-use c4::zigbee_status::Overview;
+use crate::zigbee_status::Overview;
 use c4_zigbee::Health;
 use c4_project::Project;
 use serde_json::Value;

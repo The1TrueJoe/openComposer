@@ -574,7 +574,7 @@ pub async fn zigbee_overview(app: &Arc<App>, a: ZigbeeOverviewArgs) -> AppResult
 }
 
 /// The meshes of every Zigbee server (or just `server`), with the project's devices named.
-pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: Option<u32>) -> c4::zigbee_status::Overview {
+pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: Option<u32>) -> crate::zigbee_status::Overview {
     let servers = match server {
         Some(id) => vec![id],
         None => s.director.zigbee_servers().await,
@@ -586,7 +586,7 @@ pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: 
     for id in servers {
         meshes.push(s.director.zigbee_mesh(id, now).await);
     }
-    c4::zigbee_status::overview(meshes, p)
+    crate::zigbee_status::overview(meshes, p)
 }
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {
@@ -724,7 +724,7 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
         }
         Err(e) => note = Some(format!("project only, no driver files: {e}")),
     }
-    let (host, port) = c4::soap::split_addr(&saved.host, 0);
+    let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
     if port != 0 {
         extras_notes.push(format!(
             "the media and identity databases and images were left out: {} is reached through a forwarded port, and they are copied over SSH",

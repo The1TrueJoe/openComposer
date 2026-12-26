@@ -616,52 +616,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "c4"
-version = "0.3.13"
-dependencies = [
- "c4-dialect",
- "c4-director",
- "c4-drivers",
- "c4-media",
- "c4-ops",
- "c4-project",
- "c4-relay",
- "c4-sysman",
- "c4-takeover",
- "c4-updates",
- "c4-zigbee",
- "c4-zwave",
- "control4-soap",
- "getrandom 0.3.4",
- "hex",
- "md-5",
- "pbkdf2 0.12.2",
- "rand 0.8.8",
- "rand_core 0.6.4",
- "rcgen",
- "reqwest",
- "roxmltree",
- "rsa 0.9.10",
- "rtf-parser",
- "russh",
- "rustls",
- "schemars 1.2.3",
- "sddp",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sha2 0.11.1",
- "socket2",
- "tar",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tracing",
- "x509-parser 0.16.0",
- "zip",
-]
-
-[[package]]
 name = "c4-dialect"
 version = "0.3.13"
 dependencies = [
@@ -766,6 +720,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -811,6 +766,8 @@ name = "c4-takeover"
 version = "0.3.13"
 dependencies = [
  "c4-dialect",
+ "c4-director",
+ "c4-ops",
  "control4-soap",
  "getrandom 0.3.4",
  "pbkdf2 0.12.2",
@@ -3823,7 +3780,6 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
- "c4",
  "c4-dialect",
  "c4-director",
  "c4-drivers",
