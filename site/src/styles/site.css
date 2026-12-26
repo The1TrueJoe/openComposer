@@ -84,7 +84,7 @@ section.band h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.15; margin
 .faq details p { margin: -4px 0 18px; color: var(--dim); }
 
 /* download, changelog */
-.page { padding: 72px 0 96px; }
+.page { padding-top: 72px; padding-bottom: 96px; }
 .page h1 { font-size: clamp(38px, 5vw, 54px); line-height: 1.05; letter-spacing: -.04em; margin: 0 0 16px; }
 .dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-bottom: 24px; }
 .dl a { display: flex; flex-direction: column; gap: 2px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); text-decoration: none; }
