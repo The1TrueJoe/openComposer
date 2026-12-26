@@ -38,7 +38,9 @@
   swap, root SSH, bootstrap, MQTT, backup files over SSH), `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
   API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-zwave`, `crates/c4-media`,
   `crates/c4-mgmt-package`
-  (driver packages). The c4soap wire protocol is the separate `control4-soap` library, pinned
+  (driver packages), `crates/c4-driver-pack` (plain .c4z packing for folders with no build),
+  `crates/c4-driver-dev` (driver projects: template command, tool detection, build plans,
+  saved tests and their runner, git/gh fork and pull request commands). The c4soap wire protocol is the separate `control4-soap` library, pinned
   once in `[workspace.dependencies]`. A split-out crate is a standalone library: its own docs,
   no openComposer app types, and consumers depend on it directly (no re-exports).
 - Every change to a Director is an `Op` (`crates/c4-ops/src/lib.rs`) with `predict` (applies to a
@@ -414,3 +416,14 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   derived per mode with colord (`theme.ts`, held at WCAG AA, checked by `theme.check.ts` in CI)
   and set inline on `:root`, as are connection colour overrides. Text size is the webview zoom
   (`commands::apply_appearance`); only the browser build uses CSS `zoom`.
+- Driver development (`opencomposer-core/src/driver_dev.rs`, Drivers page): projects are folders in
+  `config.driver_projects`. New ones only via the user's own `copier`/`uvx copier` and Finite Labs'
+  template (AGPL-3.0; never vendored); a Makefile project builds with `make package`, a folder
+  with no build is packed by `c4-driver-pack`. Push = `install_driver`, or `update_driver` with
+  force when devices run it: on the 3.3.3 Virtual Director the Driver Update agent reloads a
+  driver at an equal version (`EVALUATE_DRIVER` says "Versions are equal", `UPDATE_DRIVERS`
+  restarts it). Replacing the file alone doesn't reload. Director tells clients nothing when a
+  driver calls `C4:FireEvent`, so the event tap (`driver_event_tap`) wraps the driver's `C4`
+  over LUA_COMMANDS and prints `[openComposer event] <name>`; it's gone when the driver reloads.
+  The Virtual Director has no web API broker (8443 refused), so the upload step of an install
+  can't run there. Pull requests: prepared here (branch, commit), opened by the user's click.

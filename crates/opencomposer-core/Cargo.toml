@@ -13,6 +13,8 @@ axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 c4-dialect = { version = "0.4.0", path = "../c4-dialect" }
 c4-director = { version = "0.4.0", path = "../c4-director" }
+c4-driver-dev = { version = "0.4.0", path = "../c4-driver-dev" }
+c4-driver-pack = { version = "0.4.0", path = "../c4-driver-pack" }
 c4-drivers = { version = "0.4.0", path = "../c4-drivers" }
 c4-media = { version = "0.4.0", path = "../c4-media" }
 c4-migrate = { version = "0.4.0", path = "../c4-migrate" }
@@ -40,6 +42,8 @@ hex = "0.4.3"
 keyring = "4.2.0"
 # Digest login for camera snapshots (RFC 7616 MD5, what IP cameras use).
 md5 = "0.8.1"
+# Watch mode: rebuild and push a driver project when a file in it is saved (driver_dev.rs).
+notify = "8"
 p12-keystore = "0.4.1"
 rand = "0.10.3"
 # Taking names, addresses and keys out of bug reports (bugreport.rs).

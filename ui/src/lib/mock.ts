@@ -18,6 +18,7 @@ import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
+import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -1254,6 +1255,13 @@ const CAPS = new Map<number, Record<string, string>>();
     vars(67, { TEMPERATURE_F: "71", HEAT_SETPOINT_F: "68", COOL_SETPOINT_F: "74", HVAC_MODE: "Cool", HVAC_STATE: "Cooling",
       FAN_MODE: "Auto", FAN_STATE: "On", HUMIDITY: "44", SCALE: "FAHRENHEIT" });
 
+    // A driver the user is writing (the Drivers page's test bench runs on it).
+    add(480, "Front Door Chime", "device", 10, "front_door_chime.c4z", { manufacturer: "Example", model: "Door chime", driver_name: "Front Door Chime",
+      control_method: "IP", proxies: [], commands: [cmd("CHIME", prm("TUNE", "LIST", { items: ["Westminster", "Ding dong", "Classic"] })), cmd("SET_VOLUME", prm("VOLUME", "NUMBER", { default: "60", minimum: "0", maximum: "100" }))],
+      properties: [{ name: "Driver Version", prop_type: "STRING", default: "20261224", readonly: true }, { name: "Chime Address", prop_type: "STRING", default: "192.168.1.60" },
+        { name: "Default Tune", prop_type: "LIST", default: "Westminster", items: ["Westminster", "Ding dong", "Classic"] }, { name: "Debug Mode", prop_type: "LIST", default: "On", items: ["Off", "On"] }] });
+    vars(480, { LAST_TUNE: "Westminster", VOLUME: "60" });
+
     add(62, "Theater Matrix", "device", 12, "atlona_omni_matrix.c4z", { manufacturer: "Atlona", model: "AT-UHD-PRO3-44M", driver_name: "Atlona 4x4 Matrix",
       control_method: "IP", proxies: ["avswitch"], commands: [cmd("ON"), cmd("OFF"), cmd("RECALL_PRESET", prm("PRESET", "LIST", { items: ["Movie night", "Game day", "All to 1"] }))] });
     add(63, "Theater Matrix", "proxy", 62, "avswitch.c4i", { model: "AV Switch", driver_name: "AV Switch", connections: [
@@ -1866,6 +1874,7 @@ function ensureSession(): string {
 }
 
 async function act(name: string, a: Args): Promise<unknown> {
+  if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
   switch (name) {
     case "controller_system":
     case "controller_action":

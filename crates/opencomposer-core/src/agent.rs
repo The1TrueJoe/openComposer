@@ -33,14 +33,28 @@ macro_rules! driver_guidance {
     () => {
         "Drivers: to support a device, look in Open C4 Drivers first (search_drivers results with \
 source openc4drivers; registry_driver for its docs and versions). Each has repo_url, issues_url and \
-releases_url on GitHub: send the user there to report a problem, and offer a fix as a pull request to \
-that repository. If it isn't there, use Control4's database (source control4). If neither has one, \
-help the user write a driver. An installed driver's own documentation is driver_docs. To debug a \
+releases_url on GitHub: send the user there to report a problem. If it isn't there, use Control4's database (source control4). \
+An installed driver's own documentation is driver_docs. To debug a \
 driver: turn its Debug Mode property on (propose_changes op set_property), then read lua_output, follow variables with \
 watch_variables, and send_command with watch_seconds to see what a command sets off. send_command \
 LUA_COMMANDS with a COMMANDS param runs Lua inside the driver; on an Approve controller the user \
 approves each run, and the project isn't re-read afterwards (refresh_project if the Lua changed it). For the DriverWorks API, read and link Control4's SDK documentation at \
-https://snap-one.github.io/docs-driverworks/ rather than guessing."
+https://snap-one.github.io/docs-driverworks/ rather than guessing; never copy it. \
+Writing a driver: driver_projects lists the user's projects; driver_dev_tools says which tools they have. A new driver \
+comes only from Finite Labs' template (new_driver_project, run with the user's own copier): call it first without run, \
+show the user the command and say plainly that the template and any driver made from it are AGPL-3.0, credit Finite Labs \
+and link https://github.com/finitelabs/control4-driver-template, then run=true once they agree. Template projects build \
+with make init then make package; a folder with no build of its own is packed by openComposer as a plain, unencrypted \
+.c4z (encrypted drivers aren't supported). add_driver_project adds an existing folder. build_driver builds \
+(driver_build_log for the output); push_driver builds and installs it, or reloads the devices already running it, \
+which is an approval on an Approve controller; watch_driver rebuilds and pushes on every save. Test bench: \
+driver_event_tap (Director doesn't report fired events; the tap prints them, until the driver reloads), driver_bench \
+for Lua, events and variables since the last read. Saved tests live in the project's opencomposer-tests.json: \
+driver_tests, add_driver_test_step (send_command, wait_event, wait_variable, lua_contains, delay), run_driver_tests \
+for pass or fail per step. Fixing a registry driver: work_on_registry_driver forks and clones it (gh, else git clone) \
+into a project; after changing and testing it, prepare_driver_pull_request makes a branch and commit and hands back \
+the commands and compare page. Never open the pull request yourself: the user clicks Open a pull request in \
+openComposer, which opens the form in their browser."
     };
 }
 
