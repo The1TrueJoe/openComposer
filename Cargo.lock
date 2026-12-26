@@ -621,6 +621,7 @@ version = "0.3.13"
 dependencies = [
  "c4-dialect",
  "c4-media",
+ "c4-relay",
  "c4-sysman",
  "c4-zigbee",
  "c4-zwave",
@@ -696,6 +697,14 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "c4-relay"
+version = "0.3.13"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3699,6 +3708,7 @@ dependencies = [
  "c4-dialect",
  "c4-director",
  "c4-media",
+ "c4-relay",
  "c4-sysman",
  "c4-webapi",
  "c4-zigbee",

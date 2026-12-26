@@ -498,7 +498,7 @@ pub async fn detect_sidecar() -> AppResult<Value> {
 /// Set up openComposer's own relay in the relay folder: its CA, the server's keys and config.
 /// Local files only; nothing is sent anywhere. See `crate::relay`.
 pub fn relay_init(app: &Arc<App>, a: RelayInitArgs) -> AppResult<Value> {
-    let endpoint = c4::relay::Endpoint::parse(&a.public_host).map_err(|e| AppError::Other(e.to_string()))?;
+    let endpoint = c4_relay::Endpoint::parse(&a.public_host).map_err(|e| AppError::Other(e.to_string()))?;
     crate::relay::init(&crate::relay::dir(app), &endpoint)
 }
 

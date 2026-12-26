@@ -30,7 +30,6 @@ pub mod ops;
 pub mod program;
 pub mod reach;
 pub mod registry;
-pub mod relay;
 pub mod remote;
 pub mod scenes;
 pub mod sddp;

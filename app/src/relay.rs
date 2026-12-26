@@ -1,4 +1,4 @@
-//! The app side of openComposer's own relay ([`c4::relay`]): the relay folder (its CA, the
+//! The app side of openComposer's own relay ([`c4_relay`]): the relay folder (its CA, the
 //! server's keys and config, who is enrolled), and enrolling or unenrolling a controller,
 //! which an approved `Op::RelayEnrol` / `Op::RelayUnenrol` runs.
 //!
@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use c4::relay::{self, Endpoint};
+use c4_relay::Endpoint;
 use c4::takeover::ca::{Ca, LeafRole};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -114,8 +114,8 @@ pub fn init(dir: &Path, endpoint: &Endpoint) -> AppResult<Value> {
     write_private(&dir.join("ca.key"), ca.key_pem())?;
     write_public(&dir.join("server.crt"), &server.cert_pem)?;
     write_private(&dir.join("server.key"), &server.key_pem)?;
-    write_public(&dir.join("dh.pem"), relay::DH_FFDHE2048)?;
-    write_public(&dir.join("server.conf"), &relay::server_conf(endpoint.port))?;
+    write_public(&dir.join("dh.pem"), c4_relay::DH_FFDHE2048)?;
+    write_public(&dir.join("server.conf"), &c4_relay::server_conf(endpoint.port))?;
     write_info(dir, &RelayFile { endpoint: Some(endpoint.clone()), enrolled: BTreeMap::new() })?;
     Ok(json!({
         "dir": dir.display().to_string(),
@@ -133,8 +133,8 @@ pub fn init(dir: &Path, endpoint: &Endpoint) -> AppResult<Value> {
 pub fn status(app: &App) -> AppResult<Value> {
     let dir = dir(app);
     let info = read_info(&dir)?;
-    let connected = std::fs::read_to_string(dir.join("status.log")).map(|t| relay::parse_status(&t)).unwrap_or_default();
-    let assigned = std::fs::read_to_string(dir.join("ipp.txt")).map(|t| relay::parse_ipp(&t)).unwrap_or_default();
+    let connected = std::fs::read_to_string(dir.join("status.log")).map(|t| c4_relay::parse_status(&t)).unwrap_or_default();
+    let assigned = std::fs::read_to_string(dir.join("ipp.txt")).map(|t| c4_relay::parse_ipp(&t)).unwrap_or_default();
     let config = app.config.read().unwrap();
     let enrolled: Vec<Value> = info
         .enrolled
@@ -153,7 +153,7 @@ pub fn status(app: &App) -> AppResult<Value> {
             })
         })
         .collect();
-    let unknown: Vec<&relay::Connected> = connected.iter().filter(|c| !info.enrolled.values().any(|cn| cn == &c.common_name)).collect();
+    let unknown: Vec<&c4_relay::Connected> = connected.iter().filter(|c| !info.enrolled.values().any(|cn| cn == &c.common_name)).collect();
     Ok(json!({
         "dir": dir.display().to_string(),
         "endpoint": info.endpoint.as_ref().map(|e| e.to_string()),
@@ -181,16 +181,16 @@ pub async fn enrol(app: &Arc<App>, saved: &SavedDirector, relay_at: &str) -> App
     let endpoint = Endpoint::parse(relay_at).map_err(|e| AppError::Other(e.to_string()))?;
     let ca = load_ca(&dir)?;
     let tag = uuid::Uuid::new_v4().simple().to_string();
-    let cn = relay::client_cn(&saved.id, &tag[..8]);
+    let cn = c4_relay::client_cn(&saved.id, &tag[..8]);
     let leaf = ca.issue_leaf(&cn, LeafRole::Client).map_err(|e| AppError::Other(e.to_string()))?;
-    let script = relay::install_script(&endpoint, ca.cert_pem(), &leaf.cert_pem, &leaf.key_pem);
+    let script = c4_relay::install_script(&endpoint, ca.cert_pem(), &leaf.cert_pem, &leaf.key_pem);
 
     let ssh = crate::takeover::key_login(app, &ssh_host(saved)).await?;
     let out = tokio::task::spawn_blocking(move || ssh.put_stream(script.as_bytes(), "sh -s"))
         .await
         .map_err(|e| AppError::Other(e.to_string()))?
         .map_err(|e| AppError::Other(format!("the controller side didn't install: {e}")))?;
-    let report = relay::parse_install(&out).map_err(|why| AppError::Other(format!("the controller side didn't install, nothing was left on it: {why}")))?;
+    let report = c4_relay::parse_install(&out).map_err(|why| AppError::Other(format!("the controller side didn't install, nothing was left on it: {why}")))?;
 
     // A controller enrolled before keeps its old client out.
     if let Some(old) = info.enrolled.insert(saved.id.clone(), cn.clone()) {
@@ -215,7 +215,7 @@ pub async fn unenrol(app: &Arc<App>, saved: &SavedDirector) -> AppResult<Vec<Str
     let mut notes = Vec::new();
     match crate::takeover::key_login(app, &ssh_host(saved)).await {
         Ok(ssh) => {
-            let script = relay::uninstall_script();
+            let script = c4_relay::uninstall_script();
             let out = tokio::task::spawn_blocking(move || ssh.put_stream(script.as_bytes(), "sh -s")).await.map_err(|e| AppError::Other(e.to_string()))?;
             match out {
                 Ok(o) if o.contains("OCRELAY_REMOVED") => notes.push(format!("removed the relay client from {}", saved.name)),
@@ -235,7 +235,7 @@ pub async fn unenrol(app: &Arc<App>, saved: &SavedDirector) -> AppResult<Vec<Str
 /// Shut a client out at the relay: a `ccd/<name>` holding `disable`, which the server reads at
 /// each connection.
 fn disable(dir: &Path, cn: &str) -> AppResult<()> {
-    relay::check_cn(cn).map_err(|e| AppError::Other(e.to_string()))?;
+    c4_relay::check_cn(cn).map_err(|e| AppError::Other(e.to_string()))?;
     create_dir_private(&dir.join("ccd"))?;
     write_public(&dir.join("ccd").join(cn), "disable\n")
 }

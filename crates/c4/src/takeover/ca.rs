@@ -194,7 +194,7 @@ impl Ca {
         self.issue(cn, &[ExtendedKeyUsagePurpose::ClientAuth, ExtendedKeyUsagePurpose::ServerAuth], vec![])
     }
 
-    /// Sign a leaf for one side of a TLS tunnel (openComposer's relay, [`crate::relay`]): a
+    /// Sign a leaf for one side of a TLS tunnel (openComposer's relay, the `c4-relay` crate): a
     /// server-auth-only or client-auth-only certificate, so a client's cert can't stand in for
     /// the server. A server leaf also carries the old Netscape "SSL server" type, which an
     /// OpenVPN 2.0 client checks (`ns-cert-type server`) in place of the key usage.

@@ -1,0 +1,11 @@
+# openComposer's own relay: the OpenVPN server's config, the controller-side client's install
+# and uninstall scripts, and reading the server's status. Text in, text out: no network I/O.
+[package]
+name = "c4-relay"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"

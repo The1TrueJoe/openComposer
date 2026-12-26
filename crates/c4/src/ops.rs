@@ -555,7 +555,7 @@ pub enum Op {
     /// [`c4_sysman::SysmanAction`]). Changes no project data, so it takes no restore point.
     ControllerAction { action: c4_sysman::SysmanAction },
     /// Enrol the controller in openComposer's own relay at `relay` (`host:port`, see
-    /// [`crate::relay`]): install a separate OpenVPN client on it, over the takeover SSH login,
+    /// [`c4_relay`]): install a separate OpenVPN client on it, over the takeover SSH login,
     /// that keeps a tunnel open to the dealer's relay. Never touches Control4's remote access.
     /// Changes no project data.
     RelayEnrol { relay: String },
@@ -1504,7 +1504,7 @@ impl Op {
             }
             Op::ControllerAction { action } => action.validate().map_err(OpError::BadAgentChange)?,
             Op::RelayEnrol { relay } => {
-                crate::relay::Endpoint::parse(relay).map_err(|e| OpError::BadAgentChange(e.to_string()))?;
+                c4_relay::Endpoint::parse(relay).map_err(|e| OpError::BadAgentChange(e.to_string()))?;
             }
             Op::RelayUnenrol => {}
             Op::AddWallpaper { name, .. } | Op::RemoveWallpaper { name } => {

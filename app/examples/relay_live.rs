@@ -16,7 +16,7 @@
 
 use std::path::Path;
 
-use c4::relay::{self, Endpoint};
+use c4_relay::Endpoint;
 use c4::takeover::ca::{Ca, LeafRole};
 use c4::takeover::ssh;
 use opencomposer::{config, state, takeover};
@@ -84,13 +84,13 @@ async fn main() -> anyhow::Result<()> {
             let endpoint: Endpoint = serde_json::from_value(info["endpoint"].clone())?;
             let ca = Ca::adopt(&std::fs::read_to_string(dir.join("ca.crt"))?, &std::fs::read_to_string(dir.join("ca.key"))?)?;
             let tag = uuid::Uuid::new_v4().simple().to_string();
-            let cn = relay::client_cn(&director, &tag[..8]);
+            let cn = c4_relay::client_cn(&director, &tag[..8]);
             let leaf = ca.issue_leaf(&cn, LeafRole::Client)?;
             std::fs::create_dir_all(&out)?;
             std::fs::write(out.join("ca.crt"), ca.cert_pem())?;
             std::fs::write(out.join("client.crt"), &leaf.cert_pem)?;
             write_private(&out.join("client.key"), &leaf.key_pem)?;
-            std::fs::write(out.join("relay.conf"), relay::client_conf(&endpoint))?;
+            std::fs::write(out.join("relay.conf"), c4_relay::client_conf(&endpoint))?;
             println!("{cn}");
         }
         "script" => {
@@ -101,11 +101,11 @@ async fn main() -> anyhow::Result<()> {
             let endpoint: Endpoint = serde_json::from_value(info["endpoint"].clone())?;
             let ca = Ca::adopt(&std::fs::read_to_string(dir.join("ca.crt"))?, &std::fs::read_to_string(dir.join("ca.key"))?)?;
             let tag = uuid::Uuid::new_v4().simple().to_string();
-            let cn = relay::client_cn(&director, &tag[..8]);
+            let cn = c4_relay::client_cn(&director, &tag[..8]);
             let leaf = ca.issue_leaf(&cn, LeafRole::Client)?;
             std::fs::create_dir_all(&out)?;
-            write_private(&out.join("install.sh"), &relay::install_script(&endpoint, ca.cert_pem(), &leaf.cert_pem, &leaf.key_pem))?;
-            write_private(&out.join("uninstall.sh"), &relay::uninstall_script())?;
+            write_private(&out.join("install.sh"), &c4_relay::install_script(&endpoint, ca.cert_pem(), &leaf.cert_pem, &leaf.key_pem))?;
+            write_private(&out.join("uninstall.sh"), &c4_relay::uninstall_script())?;
             println!("{cn}");
         }
         "run" | "exec" => {
