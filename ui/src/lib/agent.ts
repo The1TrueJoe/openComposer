@@ -86,7 +86,7 @@ export function inputSummary(input: unknown): string {
 
 // ---- attachments -----------------------------------------------------------------------------
 
-// The backend appends this to a message with attachments (app/src/agent.rs `attach`).
+// The backend appends this to a message with attachments (crates/opencomposer-core/src/agent.rs `attach`).
 const ATTACHED = /\n\nAttached files \(read them with your Read tool\):\n((?:- .*(?:\n|$))+)$/;
 
 /** A user message without its attachment list, and the attached files' names. */
