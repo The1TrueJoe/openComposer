@@ -132,11 +132,10 @@ export async function systemAct(name: string, a: Record<string, unknown>, sleep:
     await sleep(500);
     const text = describe(change);
     if ("service" in change) {
-      if (change.action === "stop_service") stopped.add(change.service);
-      if (change.action === "start_service" || change.action === "restart_service") stopped.delete(change.service);
+      // As on the controller: stop disables it, start enables it, restart keeps it on.
       const s = SERVICES.find((x) => x.name === change.service);
-      if (s && change.action === "enable_service") { s.enabled = true; s.state = "enabled"; }
-      if (s && change.action === "disable_service") { s.enabled = false; s.state = "disabled"; }
+      if (change.action === "stop_service") { stopped.add(change.service); if (s) { s.enabled = false; s.state = "disabled"; } }
+      if (change.action === "start_service") { stopped.delete(change.service); if (s) { s.enabled = true; s.state = "enabled"; } }
     }
     if (change.action === "set_timezone") timezone = change.timezone;
     log("controller_action", text);
@@ -169,11 +168,11 @@ export async function systemAct(name: string, a: Record<string, unknown>, sleep:
 
 function describe(c: SysmanAction): string {
   switch (c.action) {
-    case "start_service": return `Start the controller's ${c.service} service`;
-    case "stop_service": return `Stop the controller's ${c.service} service`;
+    case "start_service": return `Start the controller's ${c.service} service, now and at every boot`;
+    case "stop_service": return `Stop the controller's ${c.service} service until it's started again, after a controller restart too`;
     case "restart_service": return `Restart the controller's ${c.service} service`;
-    case "enable_service": return `Start the controller's ${c.service} service at boot`;
-    case "disable_service": return `Don't start the controller's ${c.service} service at boot`;
+    case "pause_service": return `Pause the controller's ${c.service} service (it freezes until continued)`;
+    case "continue_service": return `Continue the controller's paused ${c.service} service`;
     case "sync_time": return "Set the controller's clock from its time server";
     case "set_timezone": return `Set the controller's time zone to ${c.timezone}`;
     case "reboot": return "Restart the controller (everything on it stops for a few minutes)";

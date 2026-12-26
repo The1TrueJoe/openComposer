@@ -562,10 +562,11 @@ impl OpenComposerMcp {
         self.run("controller_system", s, opencomposer_core::system::controller_system(&self.app, a)).await
     }
 
-    #[tool(description = "Ask the controller's system manager to start, stop or restart a service, start it at boot \
-        or not, set the clock from its time server, change the time zone, or restart the controller. Needs \
-        approval; changes no project data and can't be undone from here. Stopping director stops the project; a \
-        restart takes the controller away for a few minutes.",
+    #[tool(description = "Ask the controller's system manager to start, stop, restart, pause or continue a service, \
+        set the clock from its time server, change the time zone, or restart the controller. Needs approval; \
+        changes no project data and can't be undone from here. A stopped service stays stopped, boot included, \
+        until started. Stopping director stops the project; restarting mosquitto can leave Zigbee off until the \
+        controller restarts; pausing freezes a service in place. A controller restart takes it away for a few minutes.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn controller_action(&self, Parameters(a): Parameters<opencomposer_core::system::ControllerActionArgs>) -> Result<CallToolResult, McpError> {
         let s = a.change.describe();

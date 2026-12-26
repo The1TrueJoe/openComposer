@@ -366,17 +366,23 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 - System page (`crates/opencomposer-core/src/system.rs`, `crates/c4-sysman/src/sysinfo.rs`, `c4_sysman::SysmanAction`; tools
   `controller_system`/`controller_action`/`controller_net_test`; System tab): everything comes from
   sysmand on 5810 with the Director's identity and pin, no SSH. Read on a 3.3.3 EA-1: `help`,
-  `status` (`NAME STATE`, enabled/disabled = boot flag, not running), `procpoll` (`<load>`,
+  `status` (`NAME STATE`: enabled = kept running and started at boot), `procpoll` (`<load>`,
   `<memory>` meminfo, `<procs>` PID/name/RSS, `<cpu>` PID/name/%CPU), `sysinfo` (`<uname>`,
   `<diskfree>` df -k, `<mounts>`, `<memory>`, `<netstat>`, `<ifconfig>`, `<hosts>`, `<procs>` busybox
   ps, `<wireless>`, `<kernel>` dmesg, `<packages>` dpkg -l; entities escaped), `commonname`,
   `uuid`, `servicetag`, `systemversion`, `date`, `time`, `timezone`, `timezones`, `net real`,
   `net director`, `net iface <n> real`, `net test`, `locales`. `tail <file>` streams the file's
-  last lines and then each new one until the connection closes; a missing file answers
-  `Usage: tail <file>` + `OK`. Actions (`resume`/`suspend`/`enable`/`disable` a daemon, `ntpsync`,
-  `timezone <zone>`, `reboot`) are built and unit-tested but **none has been sent to a
-  controller yet**; sysmand itself is refused. Not sent on purpose: `kill`, `nice`, `shutdown`,
+  last lines and then each new one until the connection closes; a missing file, or one outside
+  `/var/log` (`/etc/...` too), answers `Usage: tail <file>` + `OK`. Services, seen on the 3.3.3
+  EA-1 (2026-12-26, on crond): sysmand supervises every enabled daemon. `kill <svc>` = restart
+  (its log: "Killing crond", "crond is not running.", "Started crond", new pid in ~4 s);
+  `disable` stops it now and keeps it off, boot included; `enable` starts it now and at boot;
+  `suspend`/`resume` only SIGSTOP/SIGCONT it (state T, same pid), despite `help` calling them
+  stop/start. So Start/Stop/Restart = `enable`/`disable`/`kill`, Pause/Continue =
+  `suspend`/`resume` (old `enable_service`/`disable_service` JSON still reads as start/stop);
+  `run` then polls `procpoll` for the pid change. Not sent on purpose: `nice`, `shutdown`,
   `restart` (all daemons), `net` writes, `backup`, `snapshot`, `setupvpnhost`, `date`/`time` set.
+  `ntpsync`, `timezone` and `reboot` haven't been sent to a controller yet; sysmand itself is refused.
   Only the primary controller (Director's host); secondaries would need their own pins.
 - Doctor, network scan, MQTT (`crates/c4-doctor`, `c4-netscan`, `c4-mqtt`; core `doctor.rs`, `netscan.rs`,
   `mqtt.rs`; tools `doctor`/`doctor_export`, `network_scan`, `mqtt_snapshot`/`mqtt_subscribe`/`mqtt_publish`;

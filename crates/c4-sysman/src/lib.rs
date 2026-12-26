@@ -3,7 +3,7 @@
 //! applies. Composer's controller Logging tab uses it to show and set log levels; openComposer's
 //! System page also reads the machine's health from it ([`sysinfo`](mod@crate::sysinfo)), follows log files
 //! live, and runs the few actions in [`SysmanAction`]. Its `help` lists more (network setup,
-//! backups, killing every daemon); nothing here sends those.
+//! backups, restarting or killing every daemon); nothing here sends those.
 //!
 //! A command is one line. The answer is lines ending in `OK`, or an `ERROR: <why>` line and
 //! then `ERROR` (`OK` seen on OS 3.4 and 4.3, `ERROR` on 3.4). `log` answers with a table: a
@@ -308,22 +308,32 @@ const TAIL_BATCH: usize = 1000;
 // ---- actions ----------------------------------------------------------------------------------
 
 /// What openComposer may ask the system manager to do. A closed set, so every approval card
-/// says exactly what will happen. Network setup, backups, `kill`, `shutdown` and the rest of
-/// `help` are left out on purpose: they can take a controller off the network or stop it for
-/// good, and nothing here could put it back.
+/// says exactly what will happen. Network setup, backups, `shutdown`, `restart` (every daemon)
+/// and the rest of `help` are left out on purpose: they can take a controller off the network
+/// or stop it for good, and nothing here could put it back.
+///
+/// The system manager keeps every enabled service running: `kill` stops one and it starts it
+/// again a few seconds later, `disable` stops one and keeps it stopped (boot included), and
+/// `enable` starts it. `suspend` and `resume` only freeze and thaw the process (SIGSTOP and
+/// SIGCONT, same pid), so they're Pause and Continue here, not Stop and Start. All seen on a
+/// 3.3.3 controller.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum SysmanAction {
-    /// Start a stopped service (`resume`).
+    /// Start a stopped service, now and at every boot (`enable`).
+    #[serde(alias = "enable_service")]
     StartService { service: String },
-    /// Stop a service until it is started again or the controller restarts (`suspend`).
+    /// Stop a service. It stays stopped, after a controller restart too, until it is started
+    /// again (`disable`).
+    #[serde(alias = "disable_service")]
     StopService { service: String },
-    /// Stop a service and start it again.
+    /// Stop a running service and let the system manager start it again (`kill`).
     RestartService { service: String },
-    /// Start a service at boot (`enable`).
-    EnableService { service: String },
-    /// Don't start a service at boot (`disable`).
-    DisableService { service: String },
+    /// Freeze a service where it is (`suspend`). It holds its connections but answers nothing
+    /// until continued.
+    PauseService { service: String },
+    /// Let a paused service run again (`resume`).
+    ContinueService { service: String },
     /// Set the clock from its time server now (`ntpsync`).
     SyncTime,
     /// Change the controller's time zone (`timezone <zone>`), a name from `timezones`.
@@ -332,30 +342,90 @@ pub enum SysmanAction {
     Reboot,
 }
 
+/// What a service's process should look like once an action has taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expect {
+    /// Running under a new pid.
+    Restarted,
+    /// No process by the service's name.
+    Gone,
+    /// A process by the service's name.
+    Running,
+}
+
+/// Whether the processes named after the service (`now`) show the action took, given the ones
+/// there before it was sent.
+pub fn settled(expect: Expect, before: &[u32], now: &[u32]) -> bool {
+    match expect {
+        Expect::Restarted => !now.is_empty() && now.iter().all(|p| !before.contains(p)),
+        Expect::Gone => now.is_empty(),
+        Expect::Running => !now.is_empty(),
+    }
+}
+
+/// How long to wait for a service to stop or come back. Director takes longest.
+const SETTLE: Duration = Duration::from_secs(45);
+/// How long to look for a started service's process; it appears as soon as it's started.
+const START_SETTLE: Duration = Duration::from_secs(20);
+
+/// What stopping, restarting or pausing a service interrupts, for the approval card and the
+/// page's confirm. Empty when nothing on the controller is known to depend on it.
+pub fn impact(service: &str, pause: bool) -> &'static str {
+    match (service, pause) {
+        ("director", false) => "The project stops: lights, scenes, keypads, remotes and touch screens don't respond, and Composer and openComposer disconnect until it's running again",
+        ("director", true) => "Director freezes: the whole control system hangs, and nothing responds until it's continued",
+        ("mosquitto", false) => "Every MQTT client drops, Zigbee included. On a 3.3 controller the Zigbee services didn't reconnect after the broker restarted, so Zigbee devices may not respond until the controller restarts",
+        ("mosquitto", true) => "The MQTT broker freezes: Zigbee and every other client stop getting messages until it's continued",
+        ("broker" | "nginx", false) => "The web API drops: apps, openComposer's driver files and backups and the MQTT login need it until it's back",
+        ("broker" | "nginx", true) => "The web API freezes: apps and openComposer's driver files and backups hang until it's continued",
+        ("zap" | "zserver2", _) => "Zigbee devices stop responding until it's running again",
+        ("zwaved", _) => "Z-Wave devices stop responding until it's running again",
+        ("dropbear" | "sshd", _) => "Open SSH sessions drop, openComposer's terminal and file browser included",
+        ("navigator", _) => "The on-screen navigator on the controller's video output goes away until it's back",
+        _ => "",
+    }
+}
+
 impl SysmanAction {
     /// The command lines, sent in order on their own connections.
     pub fn lines(&self) -> Vec<String> {
         match self {
-            Self::StartService { service } => vec![format!("resume {service}")],
-            Self::StopService { service } => vec![format!("suspend {service}")],
-            Self::RestartService { service } => vec![format!("suspend {service}"), format!("resume {service}")],
-            Self::EnableService { service } => vec![format!("enable {service}")],
-            Self::DisableService { service } => vec![format!("disable {service}")],
+            Self::StartService { service } => vec![format!("enable {service}")],
+            Self::StopService { service } => vec![format!("disable {service}")],
+            Self::RestartService { service } => vec![format!("kill {service}")],
+            Self::PauseService { service } => vec![format!("suspend {service}")],
+            Self::ContinueService { service } => vec![format!("resume {service}")],
             Self::SyncTime => vec!["ntpsync".into()],
             Self::SetTimezone { timezone } => vec![format!("timezone {timezone}")],
             Self::Reboot => vec!["reboot".into()],
         }
     }
 
+    /// The service it acts on, if any.
+    pub fn service(&self) -> Option<&str> {
+        match self {
+            Self::StartService { service } | Self::StopService { service } | Self::RestartService { service } | Self::PauseService { service } | Self::ContinueService { service } => Some(service),
+            Self::SyncTime | Self::SetTimezone { .. } | Self::Reboot => None,
+        }
+    }
+
+    /// What its process should look like afterwards. Pause and Continue keep the same pid, and
+    /// the process list doesn't show a process's state, so they aren't checked.
+    pub fn expect(&self) -> Option<Expect> {
+        match self {
+            Self::StartService { .. } => Some(Expect::Running),
+            Self::StopService { .. } => Some(Expect::Gone),
+            Self::RestartService { .. } => Some(Expect::Restarted),
+            _ => None,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
-        let service = match self {
-            Self::StartService { service } | Self::StopService { service } | Self::RestartService { service } | Self::EnableService { service } | Self::DisableService { service } => service,
-            Self::SetTimezone { timezone } => {
-                let ok = !timezone.is_empty() && timezone.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'));
-                return if ok { Ok(()) } else { Err(format!("“{timezone}” isn't a time zone name")) };
-            }
-            Self::SyncTime | Self::Reboot => return Ok(()),
-        };
+        if let Self::SetTimezone { timezone } = self {
+            let ok = !timezone.is_empty() && timezone.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'));
+            return if ok { Ok(()) } else { Err(format!("“{timezone}” isn't a time zone name")) };
+        }
+        let Some(service) = self.service() else { return Ok(()) };
         if service.is_empty() || !service.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) {
             return Err(format!("“{service}” isn't a service name"));
         }
@@ -367,28 +437,31 @@ impl SysmanAction {
     }
 
     pub fn describe(&self) -> String {
-        let warn = |s: &str| match s {
-            "director" => " (the project stops running until it's back)",
-            "dropbear" | "sshd" => " (SSH logins)",
-            "nginx" | "broker" => " (the controller's web API)",
-            "mosquitto" => " (the controller's MQTT broker)",
-            _ => "",
+        let warn = |s: &str, pause: bool| match impact(s, pause) {
+            "" => String::new(),
+            w => format!(". {w}"),
         };
         match self {
-            Self::StartService { service } => format!("Start the controller's {service} service"),
-            Self::StopService { service } => format!("Stop the controller's {service} service{}", warn(service)),
-            Self::RestartService { service } => format!("Restart the controller's {service} service{}", warn(service)),
-            Self::EnableService { service } => format!("Start the controller's {service} service at boot"),
-            Self::DisableService { service } => format!("Don't start the controller's {service} service at boot{}", warn(service)),
+            Self::StartService { service } => format!("Start the controller's {service} service, now and at every boot"),
+            Self::StopService { service } => format!("Stop the controller's {service} service until it's started again, after a controller restart too{}", warn(service, false)),
+            Self::RestartService { service } => format!("Restart the controller's {service} service{}", warn(service, false)),
+            Self::PauseService { service } => format!("Pause the controller's {service} service (it freezes until continued){}", warn(service, true)),
+            Self::ContinueService { service } => format!("Continue the controller's paused {service} service"),
             Self::SyncTime => "Set the controller's clock from its time server".into(),
             Self::SetTimezone { timezone } => format!("Set the controller's time zone to {timezone}"),
             Self::Reboot => "Restart the controller (everything on it stops for a few minutes)".into(),
         }
     }
 
-    /// Send it. A restart closes the connection before it answers, which counts as sent.
+    /// Send it. A restart closes the connection before it answers, which counts as sent. A
+    /// service start, stop or restart then waits for the process list to show it took.
     pub async fn run(&self, host: &str, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
         self.validate().map_err(SysmanError::BadArgument)?;
+        let pids = |p: ProcPoll, name: &str| p.processes.iter().filter(|x| x.name == name).map(|x| x.pid).collect::<Vec<_>>();
+        let watch = match (self.service(), self.expect()) {
+            (Some(s), Some(e)) => Some((s, e, pids(procpoll(host, identity, pin).await?, s))),
+            _ => None,
+        };
         let mut out = Vec::new();
         for line in self.lines() {
             match command(host, identity, pin, &line).await {
@@ -397,7 +470,49 @@ impl SysmanAction {
                 Err(e) => return Err(e),
             }
         }
-        Ok(out)
+        let Some((service, expect, before)) = watch else { return Ok(out) };
+        // A service whose process has another name can't be followed.
+        if before.is_empty() && expect != Expect::Running {
+            out.push(format!("No process is named {service}, so whether it took wasn't checked"));
+            return Ok(out);
+        }
+        let start = tokio::time::Instant::now();
+        let limit = if expect == Expect::Running { START_SETTLE } else { SETTLE };
+        let mut now = before.clone();
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            // A missed read is retried until the limit, not taken as a failure.
+            if let Ok(p) = procpoll(host, identity, pin).await {
+                now = pids(p, service);
+                if settled(expect, &before, &now) {
+                    let list = now.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+                    out.push(match expect {
+                        Expect::Restarted => format!("{service} is running again (pid {list})"),
+                        Expect::Gone => format!("{service} has stopped"),
+                        Expect::Running => format!("{service} is running (pid {list})"),
+                    });
+                    return Ok(out);
+                }
+            }
+            if start.elapsed() < limit {
+                continue;
+            }
+            let secs = limit.as_secs();
+            return match expect {
+                // Its process may run under another name.
+                Expect::Running => {
+                    out.push(format!("No process named {service} showed up within {secs} s; if it runs under another name that's expected, otherwise check System › Services"));
+                    Ok(out)
+                }
+                Expect::Restarted if now.iter().any(|p| before.contains(p)) => Err(self.late(service, "was still running under its old pid", secs)),
+                Expect::Restarted => Err(self.late(service, "wasn't running", secs)),
+                Expect::Gone => Err(self.late(service, "was still running", secs)),
+            };
+        }
+    }
+
+    fn late(&self, service: &str, what: &str, secs: u64) -> SysmanError {
+        SysmanError::Refused { command: self.lines().join("; "), reason: format!("it was accepted, but {service} {what} after {secs} s; check System › Services") }
     }
 }
 
@@ -491,15 +606,69 @@ mod tests {
     }
 
     #[test]
-    fn actions_are_one_command_each_and_refuse_extra_words() {
-        assert_eq!(SysmanAction::RestartService { service: "director".into() }.lines(), vec!["suspend director", "resume director"]);
+    fn service_actions_map_to_what_really_stops_and_restarts() {
+        let svc = |f: fn(String) -> SysmanAction| f("crond".into()).lines();
+        // `suspend`/`resume` only freeze and thaw (SIGSTOP/SIGCONT), so they're Pause/Continue.
+        assert_eq!(svc(|service| SysmanAction::StartService { service }), vec!["enable crond"]);
+        assert_eq!(svc(|service| SysmanAction::StopService { service }), vec!["disable crond"]);
+        assert_eq!(svc(|service| SysmanAction::RestartService { service }), vec!["kill crond"]);
+        assert_eq!(svc(|service| SysmanAction::PauseService { service }), vec!["suspend crond"]);
+        assert_eq!(svc(|service| SysmanAction::ContinueService { service }), vec!["resume crond"]);
+        for a in [SysmanAction::StartService { service: "x".into() }, SysmanAction::StopService { service: "x".into() }, SysmanAction::RestartService { service: "x".into() }] {
+            assert!(!a.lines().iter().any(|l| l.starts_with("suspend") || l.starts_with("resume")), "{a:?}");
+            assert!(a.expect().is_some(), "{a:?}");
+        }
+        assert_eq!(SysmanAction::PauseService { service: "x".into() }.expect(), None);
+        assert_eq!(SysmanAction::Reboot.service(), None);
+    }
+
+    #[test]
+    fn old_enable_and_disable_names_still_read() {
+        let a: SysmanAction = serde_json::from_value(serde_json::json!({ "action": "enable_service", "service": "ntpd" })).unwrap();
+        assert_eq!(a, SysmanAction::StartService { service: "ntpd".into() });
+        let a: SysmanAction = serde_json::from_value(serde_json::json!({ "action": "disable_service", "service": "ntpd" })).unwrap();
+        assert_eq!(a, SysmanAction::StopService { service: "ntpd".into() });
+        let json = serde_json::to_value(SysmanAction::PauseService { service: "ntpd".into() }).unwrap();
+        assert_eq!(json, serde_json::json!({ "action": "pause_service", "service": "ntpd" }));
+    }
+
+    #[test]
+    fn a_service_settles_by_its_pids() {
+        assert!(settled(Expect::Restarted, &[2692], &[16871]));
+        assert!(!settled(Expect::Restarted, &[2692], &[2692]));
+        assert!(!settled(Expect::Restarted, &[2692], &[]));
+        assert!(!settled(Expect::Restarted, &[10, 11], &[11, 12]));
+        assert!(settled(Expect::Gone, &[2692], &[]));
+        assert!(!settled(Expect::Gone, &[2692], &[2692]));
+        assert!(settled(Expect::Running, &[], &[17518]));
+        assert!(!settled(Expect::Running, &[], &[]));
+    }
+
+    #[test]
+    fn cards_say_what_a_restart_or_pause_interrupts() {
+        let d = SysmanAction::RestartService { service: "mosquitto".into() }.describe();
+        assert!(d.contains("Zigbee") && d.contains("until the controller restarts"), "{d}");
+        let d = SysmanAction::RestartService { service: "director".into() }.describe();
+        assert!(d.contains("project stops"), "{d}");
+        let d = SysmanAction::PauseService { service: "director".into() }.describe();
+        assert!(d.contains("freezes") && d.contains("hangs"), "{d}");
+        let d = SysmanAction::StopService { service: "crond".into() }.describe();
+        assert!(d.contains("after a controller restart too"), "{d}");
+        assert_eq!(SysmanAction::RestartService { service: "crond".into() }.describe(), "Restart the controller's crond service");
+    }
+
+    #[test]
+    fn actions_refuse_extra_words() {
         assert_eq!(SysmanAction::SetTimezone { timezone: "America/New_York".into() }.lines(), vec!["timezone America/New_York"]);
         assert!(SysmanAction::SetTimezone { timezone: "Etc/GMT+5".into() }.validate().is_ok());
         for bad in ["", "a b", "a\nreboot", "x;y"] {
             assert!(SysmanAction::StopService { service: bad.into() }.validate().is_err(), "{bad:?}");
+            assert!(SysmanAction::RestartService { service: bad.into() }.validate().is_err(), "{bad:?}");
             assert!(SysmanAction::SetTimezone { timezone: bad.into() }.validate().is_err(), "{bad:?}");
         }
         assert!(SysmanAction::StopService { service: "sysmand".into() }.validate().is_err());
+        assert!(SysmanAction::RestartService { service: "sysmand".into() }.validate().is_err());
+        assert!(SysmanAction::PauseService { service: "sysmand".into() }.validate().is_err());
         assert!(SysmanAction::Reboot.validate().is_ok());
         let json = serde_json::to_value(SysmanAction::StartService { service: "ntpd".into() }).unwrap();
         assert_eq!(json, serde_json::json!({ "action": "start_service", "service": "ntpd" }));

@@ -157,16 +157,16 @@ span.sys-live { cursor: default; }
 .sys-proc-name { font-weight: 600; }
 
 /* ---- services ------------------------------------------------------------------------------ */
-.sys-svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.sys-svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
 .sys-svc { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--sys-card); }
 .sys-svc.running { border-color: color-mix(in srgb, var(--on) 28%, var(--line)); }
 .sys-svc.off { background: transparent; }
 .sys-svc-top { display: flex; align-items: center; gap: 8px; }
 .sys-svc-top b { font-family: var(--mono); font-size: 12.5px; }
-.sys-boot { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+.sys-svc-state { font-size: 11px; }
 .sys-svc-about { font-size: 12px; color: var(--text-2); min-height: 17px; }
 .sys-svc-foot { display: flex; align-items: center; gap: 6px; min-height: 22px; }
-.sys-run { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--on); }
+.sys-run { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 11.5px; color: var(--on); }
 .sys-run i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .sys-svc-btns { display: inline-flex; gap: 2px; opacity: .55; transition: opacity .15s; }
 .sys-svc:hover .sys-svc-btns, .sys-svc:focus-within .sys-svc-btns { opacity: 1; }
