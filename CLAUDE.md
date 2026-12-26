@@ -297,8 +297,14 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   release); the channel is read from the version, and dev builds compare by that number. The
   `updater-manifest` job writes `latest.json` after all builds. Local builds make no updater
   artifacts, so they need no key. The window checks at launch, before the connect screen (at
-  most 5 s), and offers a newer version in a dialog: update now, not now, or skip it (Settings
-  can still install it). Then every 6 h by toast; installing always waits for a click.
+  most 5 s), then every 6 h. With `auto_check` on, a found version that isn't skipped downloads
+  in the background (`Update::download`; the verified bytes and their version live in
+  `updates::Pending`, whose transitions are unit-tested; a newer version replaces it). The
+  dialog shows the download, then Restart to update, later or skip (Settings can still install
+  a skipped one, downloading on click). A failed download is shown in Settings only. On a
+  normal quit `RunEvent::Exit` installs downloaded bytes (`updates.install_on_quit`, on by
+  default) with `restart_after_install(false)`, so Windows' NSIS runs without `/R` and doesn't
+  relaunch. The app never restarts on its own.
 - Cameras (`crates/opencomposer-core/src/cameras.rs`, `crates/c4-ops/src/camera.rs`; tools `camera`/`camera_url`/`set_camera`;
   Properties → Camera / Stream URLs): a camera device has a camera proxy (`camera.c4i`). Seen from
   Composer's Camera Properties and Camera Test on the EA-1:

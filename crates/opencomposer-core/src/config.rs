@@ -149,16 +149,25 @@ impl Default for DriverUpdatesConfig {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UpdatesConfig {
-    /// Look for a new build at launch and every few hours; installing always waits for a click.
+    /// Look for a new build at launch and every few hours and download it in the background;
+    /// installing waits for a click or a quit.
     pub auto_check: bool,
-    /// A version the person chose to skip: not offered at launch again.
+    /// A version the person chose to skip: not offered at launch again, never downloaded.
     #[serde(default)]
     pub skipped: Option<String>,
+    /// Install an update downloaded in the background when the app quits normally, so the next
+    /// launch is on it. Absent in configs written before background downloads.
+    #[serde(default = "default_true")]
+    pub install_on_quit: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for UpdatesConfig {
     fn default() -> Self {
-        Self { auto_check: true, skipped: None }
+        Self { auto_check: true, skipped: None, install_on_quit: true }
     }
 }
 
@@ -362,6 +371,16 @@ pub fn restrict(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_on_quit_defaults_on_in_old_configs() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v["updates"] = serde_json::json!({ "auto_check": false, "skipped": "0.3.12" });
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert!(c.updates.install_on_quit);
+        assert!(!c.updates.auto_check);
+        assert_eq!(c.updates.skipped.as_deref(), Some("0.3.12"));
+    }
 
     #[test]
     fn appearance_defaults_when_absent() {

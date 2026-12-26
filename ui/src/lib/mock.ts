@@ -61,7 +61,7 @@ const config: Config = {
 };
 const update: UpdateStatus = {
   current: "0.3.11", channel: "stable", supported: true, checking: false, installing: false,
-  available: null, checked_at: null, error: null,
+  available: null, checked_at: null, error: null, download: null,
 };
 /** `?update`: the launch check finds a new version (later checks always do). `?whatsnew`: this
  *  launch follows an update from 0.3.10, so "What's new" opens. Notes are the real changelog's. */
@@ -2715,11 +2715,32 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
         checking: false, checked_at: new Date().toISOString(),
         available: finds ? { version: "0.3.12", notes: next?.notes ?? null, date: new Date().toISOString() } : null,
       });
+      // Downloads in the background, as the app does with automatic checks on.
+      const version = update.available?.version;
+      const fetching = update.download?.version === version && update.download?.state !== "failed";
+      if (version && config.updates.auto_check && config.updates.skipped !== version && !fetching) {
+        update.download = { state: "downloading", version, downloaded: 0, total: 31_000_000 };
+        void (async () => {
+          for (let downloaded = 0; downloaded < 31_000_000; downloaded += 1_300_000) {
+            if (update.download?.version !== version || update.download.state !== "downloading") return;
+            update.download = { ...update.download, downloaded };
+            emit("update-progress", { version, downloaded, total: 31_000_000 });
+            await sleep(150);
+          }
+          if (update.download?.version !== version) return;
+          update.download = { state: "ready", version };
+          emit("update", update);
+        })();
+      }
       emit("update", update);
       return update;
     }
     case "skip_update":
       config.updates.skipped = (a.version as string | null) ?? null;
+      if (update.download && update.download.version === config.updates.skipped) {
+        update.download = null;
+        emit("update", update);
+      }
       emit("config", config);
       return null;
     case "whats_new":
@@ -2738,9 +2759,11 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       update.installing = true;
       emit("update", update);
       const total = 31_000_000;
-      for (let downloaded = 0; downloaded < total; downloaded += 2_600_000) {
-        emit("update-progress", { downloaded, total });
-        await sleep(120);
+      if (update.download?.state !== "ready") {
+        for (let downloaded = 0; downloaded < total; downloaded += 2_600_000) {
+          emit("update-progress", { downloaded, total });
+          await sleep(120);
+        }
       }
       emit("update-progress", { downloaded: total, total });
       update.installing = false;
@@ -2749,6 +2772,14 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     }
     case "set_auto_update":
       config.updates.auto_check = !!a.enabled;
+      if (!a.enabled && update.download?.state === "downloading") {
+        update.download = null;
+        emit("update", update);
+      }
+      emit("config", config);
+      return null;
+    case "set_install_on_quit":
+      config.updates.install_on_quit = !!a.enabled;
       emit("config", config);
       return null;
     case "set_report_branding":
