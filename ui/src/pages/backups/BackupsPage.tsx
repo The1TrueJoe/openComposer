@@ -1,4 +1,4 @@
-import { ArrowRight, Archive, FileDown, GitCompareArrows, HardDriveUpload, Upload } from "lucide-react";
+import { ArrowRight, Archive, FileDown, GitCompareArrows, HardDriveUpload, MoveRight, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type BackupInfo, type BackupResult, type Diff, type LogSource } from "../../api";
@@ -12,6 +12,7 @@ import { pickSavePath } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
 import { bytes, cx, useBackendEvent, useLoad } from "../../lib/ui";
 import { DriverUpdates } from "./DriverUpdates";
+import { MigrationWizard } from "./MigrationWizard";
 
 /** What a backup holds beyond the project and drivers, in a few words. */
 function extrasLabel(x: BackupInfo["extras"] | undefined): string[] {
@@ -46,6 +47,8 @@ export function BackupsPage({ shell }: { shell: Shell }) {
   const [comparing, setComparing] = useState(false);
   const [compareError, setCompareError] = useState<string | null>(null);
   const { confirm } = useDialog();
+  // The project move wizard, with the project it starts from.
+  const [moving, setMoving] = useState<string | null>(null);
 
   const sources = useMemo(() => [
     { value: "live", label: `Live — ${shell.director?.name ?? "active Director"}` },
@@ -144,6 +147,8 @@ export function BackupsPage({ shell }: { shell: Shell }) {
   }));
 
   return (
+    <>
+    {moving && <MigrationWizard shell={shell} sources={sources} source={moving} onClose={() => setMoving(null)} />}
     <Panes id="backups">
       {logMenu && <ContextMenu x={logMenu.x} y={logMenu.y} items={logItems} onClose={() => setLogMenu(null)} />}
       <SidePane id="library" side="left" title="Library" defaultSize={380} minSize={280} maxSize={620}
@@ -151,6 +156,9 @@ export function BackupsPage({ shell }: { shell: Shell }) {
                   <Tip text="The controller builds a zip of its logs, or a touch screen's, as Composer's Device Logs download does; it takes about 20 seconds">
                     <button className="act small" disabled={fetchingLogs} onClick={chooseLogs}>
                       {fetchingLogs ? <Spinner /> : <FileDown size={13} strokeWidth={1.8} />}Download logs…</button>
+                  </Tip>
+                  <Tip text="Move this project, or a backup, onto another controller: an upgrade or a replacement">
+                    <button className="act small" onClick={() => setMoving("live")}><MoveRight size={13} strokeWidth={1.8} />Move to a controller…</button>
                   </Tip>
                   <Tip text="Have the controller save its Z-Wave memory first, as Composer's full backup does. It stays on the controller; one approval. Untested.">
                     <label className="inline-switch"><Switch checked={zwaveMemory} onCheckedChange={setZwaveMemory} label="Save Z-Wave memory" />Z-Wave</label>
@@ -191,6 +199,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
                 <Tip text={shell.writable ? undefined : "This Director is read-only"}>
                   <span><button className="act small danger" disabled={!shell.writable} onClick={() => load(b)}><Upload size={13} strokeWidth={1.8} />Load into Director…</button></span>
                 </Tip>
+                <button className="act small" onClick={() => setMoving(`backup:${b.file}`)}><MoveRight size={13} strokeWidth={1.8} />Move to a controller…</button>
               </div>
             </div>
           ))}
@@ -229,5 +238,6 @@ export function BackupsPage({ shell }: { shell: Shell }) {
         </div>
       </MainPane>
     </Panes>
+    </>
   );
 }

@@ -5,7 +5,7 @@
  *  one edits the fixture project and fires `project-changed`, the agent streams its replies.
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
-import type { Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind,
+import type { Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
@@ -16,6 +16,7 @@ import { splitContext } from "./agent.ts";
 import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
+import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -541,6 +542,7 @@ function describe(op: Op): string {
       return `Copy ${one ? `“${one}”` : `${op.ids.length} lines`} into ${n(op.device)} programming`;
     }
     case "load_project": return `Replace the whole project with ${op.label}`;
+    case "clear_project": return "Clear the whole project: every room, device, connection and line of programming";
     case "set_room_menu_order": {
       const label = MENU_LABELS.find(([k]) => k === op.list)?.[1] ?? op.list;
       return `Reorder the ${label} menu of ${n(op.room)}: ${op.devices.slice(0, 3).map(n).join(", ")}${op.devices.length > 3 ? ", …" : ""}`;
@@ -704,6 +706,11 @@ function predict(ops: Op[]): Change[] {
         break;
       case "load_project":
         changes.push({ kind: "property_changed", item: itemRef(20), property: "Power On Delay (ms)", from: "2500", to: "3000" });
+        break;
+      case "clear_project":
+        for (const id of item(1).children.filter((c) => item(c).kind !== "agent")) {
+          changes.push({ kind: "item_removed", item: itemRef(id), driver: item(id).driver, descendants: 0 });
+        }
         break;
     }
   }
@@ -2313,6 +2320,40 @@ async function act(name: string, a: Args): Promise<unknown> {
       const ops: Op[] = SCENE_FILE.scenes.map((s) => ({ op: "add_lighting_scene", agent: agent.id, name: s.name }));
       const r = await propose(ops, `Import ${SCENE_FILE.scenes.length} lighting scene from ${SCENE_FILE.project}`, "You (openComposer)", undefined, undefined, true);
       return { ...r, added: SCENE_FILE.scenes.map((s) => s.name), updated: [], unmatched: ["“Kitchen / Pendants” in “Dinner”: no light of that name here"] };
+    }
+    case "clear_project":
+      log("You (openComposer)", "clear_project", "");
+      return propose([{ op: "clear_project" }], null, "You (openComposer)", undefined, undefined, true);
+    case "plan_migration": {
+      await sleep(900);
+      const plan = mockMigrationPlan(a as unknown as MigrationArgs, config.directors, config.active_director, backups().map((b) => b.file));
+      return { plan, models_from: { old: "“Main House EA-5” in the project", new: plan.controller ? "the new controller" : null }, summary: "" };
+    }
+    case "apply_migration": {
+      const args = a as unknown as MigrationArgs;
+      const plan = mockMigrationPlan(args, config.directors, config.active_director, backups().map((b) => b.file));
+      if (plan.refused) throw plan.refused;
+      if (plan.confirm_name && args.confirm?.trim() !== plan.confirm_name) {
+        throw `${plan.confirm_name} already has a project (${plan.target.devices} devices). Type its name, “${plan.confirm_name}”, as confirm to replace it; it's backed up first.`;
+      }
+      log("You (openComposer)", "apply_migration", `${args.source} -> ${args.target}`);
+      const outcome: MigrationOutcome = { steps: migrationSteps(plan), target_backup: null, lost_connections: [], lost_items: [], finished: false };
+      const step = (i: number, status: MigrationStep["status"], detail = "") => {
+        outcome.steps[i] = { ...outcome.steps[i], status, detail };
+        emit("migration", { director: args.target, outcome });
+      };
+      for (let i = 0; i < outcome.steps.length; i++) {
+        step(i, "running");
+        await sleep(i === 2 ? 1800 : 700);
+        const k = outcome.steps[i].kind;
+        if (k === "backup") outcome.target_backup = `Lake Cabin ${new Date().toISOString().slice(0, 10)} backup.c4p`;
+        if (k === "load") outcome.lost_connections = ["Main House EA-5 › 5002 → UIDevice › 5001"];
+        step(i, "done", k === "backup" ? outcome.target_backup ?? "" : k === "load" ? "1 connection didn't survive the load; listed below" : "");
+      }
+      outcome.finished = true;
+      emit("migration", { director: args.target, outcome });
+      const report = mockMigrationReport(plan, outcome, { dealer: config.reports?.dealer || null, contact: config.reports?.contact || null, logo: config.reports?.logo ?? null });
+      return { outcome, plan, report, summary: "", undo: { backup: outcome.target_backup, director: args.target } };
     }
     case "load_backup": {
       log("You (openComposer)", "load_backup", String(a.backup));

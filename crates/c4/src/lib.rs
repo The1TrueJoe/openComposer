@@ -24,6 +24,7 @@ pub mod drivers;
 pub mod intercom;
 pub mod keypad;
 pub mod lua_output;
+pub mod migrate;
 pub mod model;
 pub mod navigator;
 pub mod ops;

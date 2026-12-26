@@ -239,7 +239,7 @@ function VerificationView({ a }: { a: Approval }) {
           <button className="ac-side-head" onClick={() => setShowSide(!showSide)} aria-expanded={showSide}>
             {showSide ? <ChevronDown size={13} strokeWidth={1.8} /> : <ChevronRight size={13} strokeWidth={1.8} />}
             Director also changed {plural(v.side_effects.changes.length, "thing")}
-            <span className="dim"> — its own follow-ups, not part of the proposal</span>
+            <span className="dim"> (its own follow-ups, not part of the proposal)</span>
           </button>
           {showSide && <DiffView diff={v.side_effects} graph={false} />}
         </div>

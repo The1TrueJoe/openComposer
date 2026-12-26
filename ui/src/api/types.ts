@@ -85,7 +85,8 @@ export type ReportBlock =
 export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[] }
 
 export interface Report {
-  kind: ReportKind;
+  /** "migration" is the project move's summary (app/src/migration.rs), not a Reports tab report. */
+  kind: ReportKind | "migration";
   title: string;
   subject: string;
   generated: string;
@@ -1232,7 +1233,59 @@ export type Op =
   /** Only ever produced by `cancel_os_update` (untested). */
   | { op: "cancel_os_update"; agent: number }
   /** Only ever produced by `load_backup`; the XML is not serialized back. */
-  | { op: "load_project"; label: string };
+  | { op: "load_project"; label: string }
+  /** Only ever produced by `clear_project`. */
+  | { op: "clear_project" };
+
+// ---- project move (app/src/migration.rs, crates/c4/src/migrate.rs) -----------------------------
+
+export interface MigrationArgs {
+  /** `live`, `live:<director>` or `backup:<file>`. */
+  source: string;
+  /** A saved Director's id. */
+  target: string;
+  target_model?: string | null;
+  model_file?: string | null;
+  target_usn?: string | null;
+  controller?: number | null;
+  /** Old controller connection id → new id, or null to leave it on the old controller. */
+  ports?: Record<number, number | null>;
+  channels?: boolean;
+  confirm?: string | null;
+  reason?: string | null;
+}
+export interface MigrationTarget { name: string; address: string; version: string; model: string | null; usn: string; search_type: string; project: string; devices: number }
+export type PortStatus = "same" | "moved" | "check" | "reassign";
+export interface PortOption { id: number; name: string }
+export interface PortMove {
+  kind: string; from_id: number; from_name: string; links: string[];
+  to_id: number | null; to_name: string | null; status: PortStatus; reason: string;
+  suggestion: PortOption | null; options: PortOption[];
+}
+export interface MigrationRebind { device: number; name: string; what: string; from: string; to: string; automatic: boolean }
+export interface MigrationDriver { filename: string; devices: number; state: "on_target" | "upload" | "missing"; from: string | null }
+export interface MigrationCheck { key: string; title: string; detail: string; todo: string; untested?: boolean }
+export type MigrationStepKind = "backup" | "upload" | "load" | "add_controller" | "rewire" | "identity" | "addresses" | "channels" | "refresh";
+export interface MigrationPlan {
+  source_label: string;
+  source_project: string;
+  target: MigrationTarget;
+  os: { from: string; to: string; verdict: "same" | "upgrade" | "older" | "unknown"; notes: string[] };
+  refused: string | null;
+  warnings: string[];
+  confirm_name: string | null;
+  controller: { device: number; name: string; room: number; from_driver: string; from_model: string; to_driver: string; to_model: string; to_name: string } | null;
+  ports: PortMove[];
+  rebinds: MigrationRebind[];
+  drivers: MigrationDriver[];
+  channels: { device: number; name: string; channels: Channel[] }[];
+  checklist: MigrationCheck[];
+  steps: { kind: MigrationStepKind; title: string }[];
+}
+export interface MigrationStep { kind: MigrationStepKind; title: string; status: "pending" | "running" | "done" | "failed" | "skipped"; detail: string }
+export interface MigrationOutcome { steps: MigrationStep[]; target_backup: string | null; lost_connections: string[]; lost_items: string[]; finished: boolean }
+export interface MigrationPlanResult { plan: MigrationPlan; models_from: { old: string | null; new: string | null }; summary: string }
+export interface MigrationResult { outcome: MigrationOutcome; plan: MigrationPlan; report: Report; summary: string; undo: { backup: string; director: string } | null }
 
 // ---- approvals (app/src/approvals.rs) -----------------------------------------------------------
 
@@ -1436,6 +1489,7 @@ export interface Events {
   "update-progress": { downloaded: number; total: number | null };
   "takeover-progress": TakeoverProgress;
   "controller-log": ControllerLogEvent;
+  migration: { director: string; outcome: MigrationOutcome };
 }
 
 // ---- built-in agents' own views (app/src/agent_views.rs, crates/c4/src/agents.rs) --------------

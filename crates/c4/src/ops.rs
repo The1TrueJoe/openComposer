@@ -578,6 +578,9 @@ pub enum Op {
     /// Add, change or remove a keypad button (Composer's keypad Properties). `keypad` is the
     /// keypad's proxy (get_item → children). See [`crate::keypad`].
     KeypadButton { keypad: u32, change: crate::keypad::KeypadChange },
+    /// Empty the project (Composer's Clear Project): every room, device, connection and line of
+    /// programming goes. A restore point is taken first.
+    ClearProject,
     /// Replace the whole project (Composer's "Load Project"). `xml` is a `<currentstate>`.
     LoadProject {
         label: String,
@@ -998,6 +1001,7 @@ impl Op {
                 format!("Update {} to OS {release}; they restart", if changes.is_empty() { "devices".to_string() } else { changes.join(", ") })
             }
             Op::LoadProject { label, .. } => format!("Replace the whole project with {label}"),
+            Op::ClearProject => "Clear the whole project: every room, device, connection and line of programming".into(),
             Op::ZwaveControl { action, .. } => action.describe(),
             Op::ResetZigbeeCounters { server } => format!("Reset the Zigbee node health counters on {} (untested)", n(*server)),
             Op::SetDiagnosticsIgnored { devices, .. } if devices.is_empty() => "Leave no device out of Composer's diagnostics".into(),
@@ -1537,6 +1541,21 @@ impl Op {
             Op::LoadProject { xml, .. } => {
                 *p = Project::parse(xml).map_err(|e| OpError::BadProject(e.to_string()))?;
             }
+            // Director keeps the root and its built-in agents.
+            Op::ClearProject => {
+                let root = p.root;
+                p.items.retain(|id, i| Some(*id) == root || i.kind == ItemKind::Agent);
+                let kept: std::collections::BTreeSet<u32> = p.items.keys().copied().collect();
+                for i in p.items.values_mut() {
+                    i.children.retain(|c| kept.contains(c));
+                }
+                p.bindings.clear();
+                p.network_bindings.clear();
+                p.programming.clear();
+                // The diagnostics ignore list is Composer's, not the dealer's: it stays.
+                p.variables.retain(|v| kept.contains(&v.device) && (v.device != crate::program::VARIABLES_AGENT || v.name == DIAGNOSTICS_IGNORED));
+                p.rooms.clear();
+            }
             Op::ZwaveControl { agent, action } => {
                 p.item(*agent).ok_or(OpError::NoSuchItem(*agent))?;
                 action.validate().map_err(OpError::BadAgentChange)?;
@@ -1862,6 +1881,8 @@ impl Op {
             ],
             // Not Director's: the app installs or removes the controller side over SSH.
             Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
+            // What Composer's Clear Project sends; Director answers once the project is empty.
+            Op::ClearProject => vec![Call::new("New").timeout(std::time::Duration::from_secs(120))],
             Op::LoadProject { xml, .. } => {
                 let body = xml.trim_start();
                 let body = match body.strip_prefix("<?xml") {
@@ -3395,5 +3416,16 @@ mod tests {
         assert!(check_new_line_refs(&[Op::RemoveCode { device: 20, event: 2, id: 1, parts: vec![] }, Op::SetCodeEnabled { device: 20, event: 2, id: 2, enabled: false }], &p).is_err());
         // Lines that were there before are fine, however many ops name them.
         assert!(check_new_line_refs(&[new_if, part_on(1), Op::MoveCode { device: 20, event: 2, id: 1, parent: 0, before: 0 }], &p).is_ok());
+    }
+
+    #[test]
+    fn clear_project_keeps_the_root_and_agents() {
+        let p = sample();
+        let mut q = p.clone();
+        Op::ClearProject.predict(&mut q, &mut AgentState::default()).unwrap();
+        assert!(q.items.values().all(|i| Some(i.id) == p.root || i.kind == ItemKind::Agent));
+        assert!(q.bindings.is_empty() && q.network_bindings.is_empty() && q.programming.is_empty());
+        let x = Op::ClearProject.calls(None)[0].encode(false);
+        assert!(x.contains(r#"name="New""#) && !x.contains("<param"), "{x}");
     }
 }
