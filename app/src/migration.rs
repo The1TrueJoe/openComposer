@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::actions::{self, DirectorArg};
+use crate::actions::{self, BackupArgs};
 use crate::approvals::{self, Status};
 use crate::backups;
 use crate::config::SavedDirector;
@@ -505,7 +505,7 @@ fn onto_owners(ops: Vec<Op>, p: &Project, cat: &Catalog) -> Vec<Op> {
 async fn run_steps(app: &Arc<App>, a: &MigrationArgs, g: &Gathered, plan: &Plan, target: &str, run: &mut Run<'_>, source: &str) -> AppResult<()> {
     // 1. A full backup of the target, whatever is on it: "Undo the move" loads it.
     run.set(StepKind::Backup, "running", "");
-    match actions::backup_now(app, DirectorArg { director: Some(target.to_string()) }).await {
+    match actions::backup_now(app, BackupArgs { director: Some(target.to_string()), zwave_memory: false }, source).await {
         Ok(v) => {
             let file = v["file"].as_str().unwrap_or_default().to_string();
             run.outcome.target_backup = Some(file.clone());
