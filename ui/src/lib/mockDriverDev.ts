@@ -118,7 +118,7 @@ export const DRIVER_DEV_ACTIONS = new Set([
   "work_on_registry_driver", "prepare_driver_pull_request", "open_driver_pull_request",
 ]);
 
-export async function driverDevAct(name: string, a: Args, sleep: (ms: number) => Promise<void>, log: (what: string, summary: string) => void): Promise<unknown> {
+export async function driverDevAct(name: string, a: Args, sleep: (ms: number) => Promise<unknown>, log: (what: string, summary: string) => void): Promise<unknown> {
   switch (name) {
     case "driver_projects":
       return { projects: projects.map((p) => ({ ...p, tests: tests.get(p.path)?.length ?? 0 })), connected: true };
