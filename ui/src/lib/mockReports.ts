@@ -1,4 +1,4 @@
-/** Reports for the browser-only fixture backend (`mock.ts`), shaped like app/src/reports: the
+/** Reports for the browser-only fixture backend (`mock.ts`), shaped like crates/opencomposer-core/src/reports: the
  *  same tables and columns, filled from the fixture house. */
 
 import type { ConnectionRow, Report, ReportFact, ReportKind, ReportSection, ReportTable, ZigbeeOverview } from "../api/types";

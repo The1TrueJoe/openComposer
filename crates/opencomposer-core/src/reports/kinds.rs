@@ -585,7 +585,7 @@ mod tests {
     use super::*;
 
     fn project() -> Project {
-        Project::parse(include_str!("../../../crates/c4-project/tests/fixtures/sample-project.xml")).unwrap()
+        Project::parse(include_str!("../../../c4-project/tests/fixtures/sample-project.xml")).unwrap()
     }
 
     #[test]

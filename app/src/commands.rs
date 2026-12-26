@@ -8,18 +8,17 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::State;
 
-use crate::actions;
-use crate::agent::{self, ConversationInfo, ProviderStatus};
-use crate::approvals::Approval;
-use crate::certs;
-use crate::config::{AccessMode, Appearance, Config, Provider, SavedDirector, ThemeMode};
-use crate::mcp;
-use crate::state::{Activity, App, AppError};
+use opencomposer_core::actions;
+use opencomposer_core::agent::{self, ConversationInfo, ProviderStatus};
+use opencomposer_core::approvals::Approval;
+use opencomposer_core::certs;
+use opencomposer_core::config::{AccessMode, Appearance, Config, Provider, SavedDirector, ThemeMode};
+use opencomposer_core::state::{Activity, App, AppError};
 
 type S<'a> = State<'a, Arc<App>>;
 type R<T> = Result<T, String>;
 
-pub use crate::approvals::UI_SOURCE;
+use opencomposer_core::approvals::UI_SOURCE;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -40,7 +39,7 @@ pub struct AppStatus {
     version: String,
     config: Config,
     identity: IdentityStatus,
-    mcp: mcp::McpStatus,
+    mcp: opencomposer_core::mcp_status::McpStatus,
     connected: Vec<String>,
     stdio_command: String,
 }
@@ -60,9 +59,9 @@ pub async fn app_status(app: S<'_>, handle: tauri::AppHandle) -> R<AppStatus> {
         version: handle.package_info().version.to_string(),
         config: app.config(),
         identity,
-        mcp: mcp::status(),
+        mcp: opencomposer_core::mcp_status::status(),
         connected: app.connected().await,
-        stdio_command: crate::proc::self_exe().map(|p| p.display().to_string()).unwrap_or_default(),
+        stdio_command: opencomposer_core::proc::self_exe().map(|p| p.display().to_string()).unwrap_or_default(),
     })
 }
 
@@ -306,8 +305,8 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "plan_driver_swap" => actions::plan_driver_swap(app, req(a)?).await,
         "apply_driver_swap" => actions::apply_driver_swap(app, req(a)?, UI_SOURCE).await,
         "clear_project" => actions::clear_project(app, self::args(a)?, UI_SOURCE).await,
-        "plan_migration" => crate::migration::plan_migration(app, req(a)?).await,
-        "apply_migration" => crate::migration::apply_migration(app, req(a)?, UI_SOURCE).await,
+        "plan_migration" => opencomposer_core::migration::plan_migration(app, req(a)?).await,
+        "apply_migration" => opencomposer_core::migration::apply_migration(app, req(a)?, UI_SOURCE).await,
         "driver_status" => actions::driver_status(app, req(a)?).await,
         "install_driver" => actions::install_driver(app, req(a)?, UI_SOURCE).await,
         "update_driver" => actions::update_driver(app, req(a)?, UI_SOURCE).await,
@@ -326,10 +325,10 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "media_channels" => actions::media_channels(app, req(a)?).await,
         "media_scan_settings" => actions::media_scan_settings(app, self::args(a)?).await,
         "log_level" => actions::log_level(app, self::args(a)?, UI_SOURCE).await,
-        "project_report" => crate::reports::project_report(app, req(a)?).await,
-        "controller_system" => crate::system::controller_system(app, self::args(a)?).await,
-        "controller_action" => crate::system::controller_action(app, req(a)?, UI_SOURCE).await,
-        "controller_net_test" => crate::system::controller_net_test(app, self::args(a)?).await,
+        "project_report" => opencomposer_core::reports::project_report(app, req(a)?).await,
+        "controller_system" => opencomposer_core::system::controller_system(app, self::args(a)?).await,
+        "controller_action" => opencomposer_core::system::controller_action(app, req(a)?, UI_SOURCE).await,
+        "controller_net_test" => opencomposer_core::system::controller_net_test(app, self::args(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
         "import_driver" => actions::import_driver(app, req(a)?),
         "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
@@ -344,23 +343,23 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
         "room_navigator" => actions::room_navigator(app, req(a)?).await,
         "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,
         "room_live_menus" => actions::room_live_menus(app, req(a)?).await,
-        "room_remote_info" => crate::remotes::room_remote_info(app, req(a)?).await,
-        "copy_room_navigator" => crate::navigators::copy_room_navigator(app, req(a)?, UI_SOURCE).await,
-        "refresh_navigators" => crate::navigators::refresh_navigators(app, self::args(a)?, UI_SOURCE).await,
-        "favorites" => crate::navigators::favorites(app, self::args(a)?).await,
-        "custom_buttons" => crate::navigators::custom_buttons(app, self::args(a)?).await,
+        "room_remote_info" => opencomposer_core::remotes::room_remote_info(app, req(a)?).await,
+        "copy_room_navigator" => opencomposer_core::navigators::copy_room_navigator(app, req(a)?, UI_SOURCE).await,
+        "refresh_navigators" => opencomposer_core::navigators::refresh_navigators(app, self::args(a)?, UI_SOURCE).await,
+        "favorites" => opencomposer_core::navigators::favorites(app, self::args(a)?).await,
+        "custom_buttons" => opencomposer_core::navigators::custom_buttons(app, self::args(a)?).await,
         "wallpapers" => actions::wallpapers(app, req(a)?).await,
         "wallpaper_image" => actions::wallpaper_image(app, req(a)?).await,
         "set_room_wallpaper" => actions::set_room_wallpaper(app, req(a)?, UI_SOURCE).await,
         "add_wallpaper" => actions::add_wallpaper(app, req(a)?, UI_SOURCE).await,
         "remove_wallpaper" => actions::remove_wallpaper(app, req(a)?, UI_SOURCE).await,
         "history" => actions::history(app, req(a)?).await,
-        "camera" => crate::cameras::camera(app, req(a)?).await,
-        "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
-        "camera_snapshot" => crate::cameras::camera_snapshot(app, req(a)?).await,
-        "set_keypad_leds" => crate::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
-        "set_light_leds" => crate::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
-        "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
+        "camera" => opencomposer_core::cameras::camera(app, req(a)?).await,
+        "camera_url" => opencomposer_core::cameras::camera_url(app, req(a)?).await,
+        "camera_snapshot" => opencomposer_core::cameras::camera_snapshot(app, req(a)?).await,
+        "set_keypad_leds" => opencomposer_core::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
+        "set_light_leds" => opencomposer_core::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
+        "set_camera" => opencomposer_core::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         other => return Err(format!("unknown action {other}")),
     };
     if matches!(name.as_str(), "propose_changes" | "load_backup" | "undo_change" | "import_scenes" | "export_scenes" | "apply_driver_swap" | "clear_project" | "apply_migration" | "backup_project" | "download_logs" | "install_driver" | "update_driver" | "update_drivers" | "start_os_update" | "cancel_os_update" | "zwave_control" | "zwave_bind" | "diagnostics_ignore" | "reset_zigbee_counters" | "log_level" | "controller_action" | "add_driver" | "import_driver" | "send_command" | "set_keypad_leds" | "set_light_leds" | "copy_room_navigator" | "refresh_navigators") {
@@ -373,12 +372,12 @@ pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
 /// hold driver secrets, so no assistant tool reads them.
 #[tauri::command]
 pub async fn controller_log_start(app: S<'_>, director: Option<String>, file: String) -> R<u64> {
-    crate::system::start_tail(&app, director, file).await.map_err(err)
+    opencomposer_core::system::start_tail(&app, director, file).await.map_err(err)
 }
 
 #[tauri::command]
 pub async fn controller_log_stop(id: u64) -> R<()> {
-    crate::system::stop_tail(id);
+    opencomposer_core::system::stop_tail(id);
     Ok(())
 }
 
@@ -405,7 +404,7 @@ pub async fn activity(app: S<'_>) -> R<Vec<Activity>> {
 }
 
 #[tauri::command]
-pub async fn update_mcp(app: S<'_>, port: Option<u16>, lan: Option<bool>, new_token: Option<bool>) -> R<mcp::McpStatus> {
+pub async fn update_mcp(app: S<'_>, port: Option<u16>, lan: Option<bool>, new_token: Option<bool>) -> R<opencomposer_core::mcp_status::McpStatus> {
     app.update_config(|c| {
         if let Some(p) = port {
             c.mcp.port = p;
@@ -414,12 +413,12 @@ pub async fn update_mcp(app: S<'_>, port: Option<u16>, lan: Option<bool>, new_to
             c.mcp.lan = l;
         }
         if new_token == Some(true) {
-            c.mcp.token = crate::config::new_token();
+            c.mcp.token = opencomposer_core::config::new_token();
         }
     })
     .map_err(err)?;
-    mcp::restart(app.inner().clone()).await;
-    Ok(mcp::status())
+    opencomposer_mcp::restart(app.inner().clone()).await;
+    Ok(opencomposer_core::mcp_status::status())
 }
 
 #[tauri::command]
@@ -481,13 +480,13 @@ pub async fn agent_delete(app: S<'_>, id: String) -> R<()> {
 
 /// MCP clients waiting for sign-in approval.
 #[tauri::command]
-pub async fn mcp_auth_pending() -> R<Vec<crate::oauth::AuthRequest>> {
-    Ok(crate::oauth::pending())
+pub async fn mcp_auth_pending() -> R<Vec<opencomposer_mcp::oauth::AuthRequest>> {
+    Ok(opencomposer_mcp::oauth::pending())
 }
 
 #[tauri::command]
 pub async fn mcp_auth_decide(app: S<'_>, id: String, approve: bool) -> R<bool> {
-    let ok = crate::oauth::decide(&id, approve);
+    let ok = opencomposer_mcp::oauth::decide(&id, approve);
     app.emit("mcp-auth-decided", json!({ "id": id, "approve": approve }));
     Ok(ok)
 }
@@ -533,7 +532,7 @@ pub async fn mac_for_host(host: String) -> R<Option<String>> {
 /// Whether openComposer has a takeover CA yet, and where it came from.
 #[tauri::command]
 pub async fn takeover_status(app: S<'_>) -> R<Value> {
-    let ca = crate::takeover::stored_ca(&app).map_err(err)?;
+    let ca = opencomposer_core::takeover::stored_ca(&app).map_err(err)?;
     Ok(json!({
         "has_ca": ca.is_some(),
         "ca_label": ca.as_ref().map(|c| c.label.clone()),
@@ -544,8 +543,8 @@ pub async fn takeover_status(app: S<'_>) -> R<Value> {
 /// Adopt an existing "Gary tool" `Certs` folder's CA (`public.pem` + `private.key`), so
 /// certs openComposer issues chain to a CA the controller already trusts.
 #[tauri::command]
-pub async fn adopt_gary_ca(app: S<'_>, folder: String) -> R<crate::takeover::AdoptReport> {
-    crate::takeover::adopt_gary_ca(&app, &PathBuf::from(folder)).map_err(err)
+pub async fn adopt_gary_ca(app: S<'_>, folder: String) -> R<opencomposer_core::takeover::AdoptReport> {
+    opencomposer_core::takeover::adopt_gary_ca(&app, &PathBuf::from(folder)).map_err(err)
 }
 
 /// Take over a controller: install the CA into its trust chains and import a client cert.
@@ -553,13 +552,13 @@ pub async fn adopt_gary_ca(app: S<'_>, folder: String) -> R<crate::takeover::Ado
 #[tauri::command]
 pub async fn take_over_controller(
     app: S<'_>,
-    params: crate::takeover::Params,
+    params: opencomposer_core::takeover::Params,
     confirm: bool,
-) -> R<crate::takeover::Report> {
+) -> R<opencomposer_core::takeover::Report> {
     if !confirm {
         return Err("the takeover changes the controller and reboots it — confirm it first".into());
     }
-    crate::takeover::run(app.inner(), params).await.map_err(err)
+    opencomposer_core::takeover::run(app.inner(), params).await.map_err(err)
 }
 
 /// Undo a takeover: remove the CA from the controller's trust chains (and the MQTT signing
@@ -568,13 +567,13 @@ pub async fn take_over_controller(
 #[tauri::command]
 pub async fn revert_takeover(
     app: S<'_>,
-    params: crate::takeover::RevertParams,
+    params: opencomposer_core::takeover::RevertParams,
     confirm: bool,
-) -> R<crate::takeover::Report> {
+) -> R<opencomposer_core::takeover::Report> {
     if !confirm {
         return Err("reverting changes the controller and reboots it — confirm it first".into());
     }
-    crate::takeover::revert(app.inner(), params).await.map_err(err)
+    opencomposer_core::takeover::revert(app.inner(), params).await.map_err(err)
 }
 
 /// Scheduled driver updates (see `driver_updates`): on or off, and how often.
@@ -744,9 +743,9 @@ pub async fn open_url(url: String) -> R<()> {
 
 /// Everything "Report a bug" attaches, anonymized, for the person to read first.
 #[tauri::command]
-pub async fn bug_report(app: S<'_>, handle: tauri::AppHandle, include_log: bool) -> R<crate::bugreport::BugReport> {
+pub async fn bug_report(app: S<'_>, handle: tauri::AppHandle, include_log: bool) -> R<opencomposer_core::bugreport::BugReport> {
     let version = handle.package_info().version.to_string();
-    Ok(crate::bugreport::collect(&app, &version, include_log).await)
+    Ok(opencomposer_core::bugreport::collect(&app, &version, include_log).await)
 }
 
 /// Save the report where the person picks; returns the path, or None if they cancelled.
@@ -782,7 +781,7 @@ pub async fn export_identity(app: S<'_>, handle: tauri::AppHandle) -> R<Option<S
     }
     let tmp = key.with_extension("tmp");
     std::fs::write(&tmp, &id.key_pem).map_err(err)?;
-    crate::config::restrict(&tmp);
+    opencomposer_core::config::restrict(&tmp);
     std::fs::rename(&tmp, &key).map_err(err)?;
     std::fs::write(&cert, &id.cert_pem).map_err(err)?;
     tracing::info!("certificate exported to {}", dir.display());

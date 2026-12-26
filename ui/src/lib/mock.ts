@@ -154,7 +154,7 @@ if (!fresh) {
   }, 20_000);
 }
 
-// ---- Zigbee (mirrors app/src/zigbee_status.rs) ------------------------------------------
+// ---- Zigbee (mirrors crates/opencomposer-core/src/zigbee_status.rs) ------------------------------------------
 
 /** Nodes an approved remove_node took off the mesh, and meshes opened for pairing. */
 const zigbeeRemoved = new Set<string>();
@@ -230,7 +230,7 @@ function zigbeeOverview(server?: number): ZigbeeOverview {
   };
 }
 
-// ---- project views (mirror app/src/views.rs) -------------------------------------------------
+// ---- project views (mirror crates/opencomposer-core/src/views.rs) -------------------------------------------------
 
 function item(id: number): MItem {
   const it = project.items.get(id);

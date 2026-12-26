@@ -1,6 +1,6 @@
 //! Read-only smoke test against real Directors.
 //!
-//!   C4_CERT=client.pem C4_KEY=client.key cargo run -p opencomposer --example live -- <host> [<other-host>]
+//!   C4_CERT=client.pem C4_KEY=client.key cargo run -p opencomposer-core --example live -- <host> [<other-host>]
 //!
 //! Connects, snapshots, reads the driver catalog, discovered devices and Zigbee nodes,
 //! and with a second host prints the semantic diff between the two projects.
@@ -35,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
         for server in d.zigbee_servers().await {
             let mut m = d.zigbee_mesh(server, now).await;
-            opencomposer::zigbee_status::attach_devices(&mut m, p);
+            opencomposer_core::zigbee_status::attach_devices(&mut m, p);
             println!("   zigbee mesh {} ({}): channel {:?}, {} access points, {} nodes ({} identified){}", m.server, m.name,
                 m.channel, m.zaps.len(), m.nodes.len(), m.nodes.iter().filter(|n| n.device.is_some()).count(),
                 if m.errors.is_empty() { String::new() } else { format!(", errors: {:?}", m.errors) });

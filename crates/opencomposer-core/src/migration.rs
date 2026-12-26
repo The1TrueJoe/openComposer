@@ -777,7 +777,7 @@ mod tests {
 
     #[test]
     fn custom_drivers_leave_out_what_the_os_has() {
-        let xml = include_str!("../../crates/c4-project/tests/fixtures/sample-project.xml");
+        let xml = include_str!("../../c4-project/tests/fixtures/sample-project.xml");
         let p = Project::parse(xml).unwrap();
         let all = custom_drivers(&p, &[]);
         assert!(all.keys().all(|d| !d.to_ascii_lowercase().starts_with("control4_")));

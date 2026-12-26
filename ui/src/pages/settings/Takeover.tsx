@@ -54,7 +54,7 @@ export function Takeover({ onChanged, initialHost, onDone }: { onChanged: () => 
   const [steps, setSteps] = useState<Partial<Record<TakeoverStage, { status: TakeoverStepStatus; detail: string }>>>({});
   const [failed, setFailed] = useState<string | null>(null);
 
-  // Live per-stage progress from the backend (app/src/takeover.rs). One run at a time.
+  // Live per-stage progress from the backend (crates/opencomposer-core/src/takeover.rs). One run at a time.
   useBackendEvent("takeover-progress", (p) => {
     setSteps((s) => ({ ...s, [p.stage]: { status: p.status, detail: p.detail } }));
   });

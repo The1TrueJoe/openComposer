@@ -3,6 +3,9 @@
 //! `/mcp` is for external clients (Claude Code, Codex, anything MCP); `/agent/mcp`
 //! is the same tool set for the in-app agent, so approval cards can say who asked.
 //! Stateless JSON responses (as in junohouse/core) keep it simple for every client.
+//! Sign-in through the browser for clients without a token is [`oauth`].
+
+pub mod oauth;
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -20,26 +23,10 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use rmcp::{ErrorData as McpError, ServerHandler, tool, tool_handler, tool_router};
 use serde_json::{Value, json};
 
-use crate::actions::{self, *};
-use crate::state::{App, AppResult};
+use opencomposer_core::actions::{self, *};
+use opencomposer_core::state::{App, AppResult};
+use opencomposer_core::mcp_status::{self, McpStatus};
 
-/// How to find, fix and write drivers: in the MCP instructions and the in-app agent's prompt.
-/// The DriverWorks SDK is linked, never copied or summarised here.
-macro_rules! driver_guidance {
-    () => {
-        "Drivers: to support a device, look in Open C4 Drivers first (search_drivers results with \
-source openc4drivers; registry_driver for its docs and versions). Each has repo_url, issues_url and \
-releases_url on GitHub: send the user there to report a problem, and offer a fix as a pull request to \
-that repository. If it isn't there, use Control4's database (source control4). If neither has one, \
-help the user write a driver. An installed driver's own documentation is driver_docs. To debug a \
-driver: turn its Debug Mode property on (propose_changes op set_property), then read lua_output, follow variables with \
-watch_variables, and send_command with watch_seconds to see what a command sets off. send_command \
-LUA_COMMANDS with a COMMANDS param runs Lua inside the driver; on an Approve controller the user \
-approves each run, and the project isn't re-read afterwards (refresh_project if the Lua changed it). For the DriverWorks API, read and link Control4's SDK documentation at \
-https://snap-one.github.io/docs-driverworks/ rather than guessing."
-    };
-}
-pub(crate) use driver_guidance;
 
 const INSTRUCTIONS: &str = concat!(
     "openComposer gives you a Control4 system the way Composer Pro sees it. \
@@ -49,7 +36,7 @@ To change anything call propose_changes with a list of ops; the user reviews a p
 and approves or declines, and the result tells you what happened. Never assume a change \
 was applied until the result says status=applied. Discovered network devices map to drivers \
 through their SDDP search type (search_drivers with search_type). ",
-    driver_guidance!()
+    opencomposer_core::driver_guidance!()
 );
 
 #[derive(Clone)]
@@ -556,9 +543,9 @@ impl OpenComposerMcp {
         `system` (disks, interfaces, sockets, process details, installed packages, kernel log), `timezones`, or \
         `logs` (loggers and log files). Reads only.",
         annotations(read_only_hint = true))]
-    async fn controller_system(&self, Parameters(a): Parameters<crate::system::SystemArgs>) -> Result<CallToolResult, McpError> {
+    async fn controller_system(&self, Parameters(a): Parameters<opencomposer_core::system::SystemArgs>) -> Result<CallToolResult, McpError> {
         let s = a.part.clone().unwrap_or_default();
-        self.run("controller_system", s, crate::system::controller_system(&self.app, a)).await
+        self.run("controller_system", s, opencomposer_core::system::controller_system(&self.app, a)).await
     }
 
     #[tool(description = "Ask the controller's system manager to start, stop or restart a service, start it at boot \
@@ -566,17 +553,17 @@ impl OpenComposerMcp {
         approval; changes no project data and can't be undone from here. Stopping director stops the project; a \
         restart takes the controller away for a few minutes.",
         annotations(read_only_hint = false, destructive_hint = true))]
-    async fn controller_action(&self, Parameters(a): Parameters<crate::system::ControllerActionArgs>) -> Result<CallToolResult, McpError> {
+    async fn controller_action(&self, Parameters(a): Parameters<opencomposer_core::system::ControllerActionArgs>) -> Result<CallToolResult, McpError> {
         let s = a.change.describe();
-        self.run("controller_action", s, crate::system::controller_action(&self.app, a, self.source)).await
+        self.run("controller_action", s, opencomposer_core::system::controller_action(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Whether the controller itself can reach a host (and TCP port), in its own words. With no \
         host it checks its own default targets. Changes nothing.",
         annotations(read_only_hint = true))]
-    async fn controller_net_test(&self, Parameters(a): Parameters<crate::system::NetTestArgs>) -> Result<CallToolResult, McpError> {
+    async fn controller_net_test(&self, Parameters(a): Parameters<opencomposer_core::system::NetTestArgs>) -> Result<CallToolResult, McpError> {
         let s = a.host.clone().unwrap_or_default();
-        self.run("controller_net_test", s, crate::system::controller_net_test(&self.app, a)).await
+        self.run("controller_net_test", s, opencomposer_core::system::controller_net_test(&self.app, a)).await
     }
 
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
@@ -668,9 +655,9 @@ impl OpenComposerMcp {
         engraving list, scenes) or system (controllers, OS version, devices and drivers with versions, Zigbee, agents). \
         format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). \
         Reads only.", annotations(read_only_hint = true))]
-    async fn project_report(&self, Parameters(a): Parameters<crate::reports::ReportArgs>) -> Result<CallToolResult, McpError> {
+    async fn project_report(&self, Parameters(a): Parameters<opencomposer_core::reports::ReportArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{:?} {:?}", a.kind, a.format);
-        self.run("project_report", s, crate::reports::project_report(&self.app, a)).await
+        self.run("project_report", s, opencomposer_core::reports::project_report(&self.app, a)).await
     }
 
     #[tool(description = "Set a driver property to a secret (a token, a password) read from a private file \
@@ -689,7 +676,7 @@ impl OpenComposerMcp {
     async fn device_read(&self, Parameters(a): Parameters<DeviceReadArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → #{}", a.command, a.device);
         // A camera proxy's GET_PROPERTIES carries its password; keep it from the assistant.
-        let f = async move { actions::device_read(&self.app, a).await.map(|mut v| { crate::cameras::hide_passwords(&mut v); v }) };
+        let f = async move { actions::device_read(&self.app, a).await.map(|mut v| { opencomposer_core::cameras::hide_passwords(&mut v); v }) };
         self.run("device_read", s, f).await
     }
 
@@ -700,7 +687,7 @@ impl OpenComposerMcp {
         annotations(read_only_hint = true))]
     async fn camera(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("camera #{}", a.id);
-        let f = async move { crate::cameras::camera(&self.app, a).await.map(|mut v| { crate::cameras::hide_passwords(&mut v); v }) };
+        let f = async move { opencomposer_core::cameras::camera(&self.app, a).await.map(|mut v| { opencomposer_core::cameras::hide_passwords(&mut v); v }) };
         self.run("camera", s, f).await
     }
 
@@ -708,8 +695,8 @@ impl OpenComposerMcp {
         Give the device or light proxy id and only the colors to change (six RGB hex digits). Set attached only when explicitly requested. \
         This does not operate the load. Recheck the device colors with get_item after applying. Attachment has no color-variable readback.",
         annotations(read_only_hint = false, destructive_hint = false))]
-    async fn set_light_leds(&self, Parameters(a): Parameters<crate::light_leds::LightLedArgs>) -> Result<CallToolResult, McpError> {
-        self.run("set_light_leds", format!("#{}", a.id), crate::light_leds::set_light_leds(&self.app, a, self.source)).await
+    async fn set_light_leds(&self, Parameters(a): Parameters<opencomposer_core::light_leds::LightLedArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_light_leds", format!("#{}", a.id), opencomposer_core::light_leds::set_light_leds(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Set a button's LED on one of Control4's older keypads (control4_keypad_kpz-…), as Composer's LED \
@@ -718,8 +705,8 @@ impl OpenComposerMcp {
         device the button is linked to replaces the colors. This does not turn the LED on or off or press the button. For a \
         keypad with a keypad_proxy use keypad_buttons.",
         annotations(read_only_hint = false, destructive_hint = false))]
-    async fn set_keypad_leds(&self, Parameters(a): Parameters<crate::keypad_leds::KeypadLedArgs>) -> Result<CallToolResult, McpError> {
-        self.run("set_keypad_leds", format!("#{}", a.id), crate::keypad_leds::set_keypad_leds(&self.app, a, self.source)).await
+    async fn set_keypad_leds(&self, Parameters(a): Parameters<opencomposer_core::keypad_leds::KeypadLedArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_keypad_leds", format!("#{}", a.id), opencomposer_core::keypad_leds::set_keypad_leds(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \
@@ -728,19 +715,19 @@ impl OpenComposerMcp {
         aspect_ratio (one of the camera's, e.g. 16x9). `id` is the camera device or its camera proxy; all the changes \
         go in one approval. Settings already at the value are skipped. Undo puts old values back, except the password.",
         annotations(read_only_hint = false, destructive_hint = false))]
-    async fn set_camera(&self, Parameters(a): Parameters<crate::cameras::SetCameraArgs>) -> Result<CallToolResult, McpError> {
+    async fn set_camera(&self, Parameters(a): Parameters<opencomposer_core::cameras::SetCameraArgs>) -> Result<CallToolResult, McpError> {
         let names: Vec<&str> = a.changes.iter().map(|c| c.setting.label()).collect();
         let s = format!("{} on camera #{}", names.join(", "), a.id);
-        self.run("set_camera", s, crate::cameras::set_camera(&self.app, a, self.source)).await
+        self.run("set_camera", s, opencomposer_core::cameras::set_camera(&self.app, a, self.source)).await
     }
 
     #[tool(description = "A camera stream's URL as Composer's Camera Test makes it: `snapshot` (a JPEG), `mjpeg` or \
         `video` (H.264, when the camera's modes include it), at a size and frame rate. The camera's driver answers with \
         the path; the address and port come from its settings. Logins in the URL are masked.",
         annotations(read_only_hint = true))]
-    async fn camera_url(&self, Parameters(a): Parameters<crate::cameras::CameraStreamArgs>) -> Result<CallToolResult, McpError> {
+    async fn camera_url(&self, Parameters(a): Parameters<opencomposer_core::cameras::CameraStreamArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} for camera #{}", a.stream, a.id);
-        let f = async move { crate::cameras::camera_url(&self.app, a).await.map(crate::cameras::for_assistant) };
+        let f = async move { opencomposer_core::cameras::camera_url(&self.app, a).await.map(opencomposer_core::cameras::for_assistant) };
         self.run("camera_url", s, f).await
     }
 
@@ -816,26 +803,26 @@ impl OpenComposerMcp {
         id, its room, path, menu and a name. Pass `room` for one room. The `set_favorites` op models an edit of one room's \
         list (add, remove, reorder; pass `before` as read here) but stays refused: Composer has no per-room favorites edit (the \
         navigators save their own), and the format for writing one room's list hasn't been seen.", annotations(read_only_hint = true))]
-    async fn favorites(&self, Parameters(a): Parameters<crate::navigators::FavoritesArgs>) -> Result<CallToolResult, McpError> {
+    async fn favorites(&self, Parameters(a): Parameters<opencomposer_core::navigators::FavoritesArgs>) -> Result<CallToolResult, McpError> {
         let s = a.room.map(|r| format!("room #{r}")).unwrap_or_default();
-        self.run("favorites", s, crate::navigators::favorites(&self.app, a)).await
+        self.run("favorites", s, opencomposer_core::navigators::favorites(&self.app, a)).await
     }
 
     #[tool(description = "Copy one room's navigator menus to other rooms in one approval, as Composer's Apply To does: each \
         device both rooms list takes the room's shown/hidden setting. `rooms` may name floors, buildings or the project for \
         every room in them; `lists` picks menus (empty: all). `order` copies the display order too. Rooms Director has stored no menus for are skipped and listed.",
         annotations(read_only_hint = false, destructive_hint = false))]
-    async fn copy_room_navigator(&self, Parameters(a): Parameters<crate::navigators::CopyNavigatorArgs>) -> Result<CallToolResult, McpError> {
+    async fn copy_room_navigator(&self, Parameters(a): Parameters<opencomposer_core::navigators::CopyNavigatorArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("room #{} to {:?}", a.room, a.rooms);
-        self.run("copy_room_navigator", s, crate::navigators::copy_room_navigator(&self.app, a, self.source)).await
+        self.run("copy_room_navigator", s, opencomposer_core::navigators::copy_room_navigator(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Have every navigator (touch screens, remotes, on-screen menus, apps) load its configuration again, \
         as Composer's File > Refresh Navigators does, so menu and favorites changes show at once. Needs approval; changes \
         no project data.",
         annotations(read_only_hint = false, destructive_hint = false))]
-    async fn refresh_navigators(&self, Parameters(a): Parameters<crate::navigators::RefreshArgs>) -> Result<CallToolResult, McpError> {
-        self.run("refresh_navigators", String::new(), crate::navigators::refresh_navigators(&self.app, a, self.source)).await
+    async fn refresh_navigators(&self, Parameters(a): Parameters<opencomposer_core::navigators::RefreshArgs>) -> Result<CallToolResult, McpError> {
+        self.run("refresh_navigators", String::new(), opencomposer_core::navigators::refresh_navigators(&self.app, a, self.source)).await
     }
 
     #[tool(description = "The Custom Buttons agent (custom menus of up to six buttons on navigators, up to four per room, \
@@ -846,7 +833,7 @@ impl OpenComposerMcp {
         programming) and remove_button_menu {agent, room, name} ops. Names are up to 30 characters. To add the agent, \
         propose add_agent with kind custom_buttons. `agent` is null when the project has none.", annotations(read_only_hint = true))]
     async fn custom_buttons(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
-        self.run("custom_buttons", String::new(), crate::navigators::custom_buttons(&self.app, a)).await
+        self.run("custom_buttons", String::new(), opencomposer_core::navigators::custom_buttons(&self.app, a)).await
     }
 
     #[tool(description = "Press a Control4 remote's button for a room, as an SR-250, SR-260, Neeo Remote or Halo bound \
@@ -858,9 +845,9 @@ impl OpenComposerMcp {
         volume, mute and room off are its own, and it passes the other keys on to the source it has selected. Like send_command it acts on \
         real equipment at once, without an approval card: press only what the user asked for. Refused when the \
         Director is read-only.", annotations(read_only_hint = false, destructive_hint = false))]
-    async fn room_remote(&self, Parameters(a): Parameters<crate::remotes::RoomRemoteArgs>) -> Result<CallToolResult, McpError> {
+    async fn room_remote(&self, Parameters(a): Parameters<opencomposer_core::remotes::RoomRemoteArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} in {}", a.button, a.room);
-        self.run("room_remote", s, crate::remotes::room_remote(&self.app, a, self.source)).await
+        self.run("room_remote", s, opencomposer_core::remotes::room_remote(&self.app, a, self.source)).await
     }
 
     #[tool(description = "A room's live now-playing and selected-source state from the controller's REST variable bus. \
@@ -977,9 +964,9 @@ impl OpenComposerMcp {
         access, touch screens) and the steps. Pass ports {old id: new id or null} to change the mapping. \
         Read-only; apply_migration does it.",
         annotations(read_only_hint = true))]
-    async fn plan_migration(&self, Parameters(a): Parameters<crate::migration::MigrationArgs>) -> Result<CallToolResult, McpError> {
+    async fn plan_migration(&self, Parameters(a): Parameters<opencomposer_core::migration::MigrationArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} -> {}", a.source, a.target);
-        self.run("plan_migration", s, crate::migration::plan_migration(&self.app, a)).await
+        self.run("plan_migration", s, opencomposer_core::migration::plan_migration(&self.app, a)).await
     }
 
     #[tool(description = "Move a project to another controller as plan_migration planned it (same arguments; give \
@@ -989,9 +976,9 @@ impl OpenComposerMcp {
         step that fails; `undo` names the target's backup, which load_backup puts back. Returns the steps, what \
         didn't survive the load, and a printable summary.",
         annotations(read_only_hint = false, destructive_hint = true))]
-    async fn apply_migration(&self, Parameters(a): Parameters<crate::migration::MigrationArgs>) -> Result<CallToolResult, McpError> {
+    async fn apply_migration(&self, Parameters(a): Parameters<opencomposer_core::migration::MigrationArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} -> {}", a.source, a.target);
-        self.run("apply_migration", s, crate::migration::apply_migration(&self.app, a, self.source)).await
+        self.run("apply_migration", s, opencomposer_core::migration::apply_migration(&self.app, a, self.source)).await
     }
 }
 
@@ -1030,32 +1017,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
-pub struct McpStatus {
-    pub listening: bool,
-    pub url: String,
-    pub lan: bool,
-    pub error: Option<String>,
-    /// The port actually bound — the configured one, or a fallback when it was taken (the
-    /// in-app agent always uses this).
-    pub port: u16,
-}
-
 static RUNNING: OnceLock<Mutex<Option<tokio::task::AbortHandle>>> = OnceLock::new();
-static STATUS: OnceLock<Mutex<McpStatus>> = OnceLock::new();
-
-pub fn status() -> McpStatus {
-    STATUS
-        .get_or_init(|| Mutex::new(McpStatus { listening: false, url: String::new(), lan: false, error: None, port: 0 }))
-        .lock()
-        .unwrap()
-        .clone()
-}
-
-fn set_status(app: &App, s: McpStatus) {
-    *STATUS.get_or_init(|| Mutex::new(s.clone())).lock().unwrap() = s.clone();
-    app.emit("mcp", &s);
-}
 
 /// (Re)start the server with the current settings.
 pub async fn restart(app: Arc<App>) {
@@ -1073,7 +1035,7 @@ pub async fn restart(app: Arc<App>) {
         Err(e) => match tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await {
             Ok(l) => (l, Some(format!("port {} is in use ({e}); external MCP clients can't connect until it's free", cfg.port))),
             Err(e2) => {
-                set_status(&app, McpStatus { listening: false, url, lan: cfg.lan, error: Some(format!("can't listen on {addr}: {e}; no fallback either: {e2}")), port: 0 });
+                mcp_status::set(&app, McpStatus { listening: false, url, lan: cfg.lan, error: Some(format!("can't listen on {addr}: {e}; no fallback either: {e2}")), port: 0 });
                 return;
             }
         },
@@ -1099,10 +1061,10 @@ pub async fn restart(app: Arc<App>) {
         .nest_service("/agent/mcp", service("In-app agent"))
         .layer(middleware::from_fn_with_state(app.clone(), require_token))
         // Driver web tabs: guarded by a per-launch key in the path, not the bearer token.
-        .merge(crate::webui::router(app.clone()))
+        .merge(opencomposer_core::webui::router(app.clone()))
         // Sign-in for MCP clients; approval happens in the app window.
         .merge(crate::oauth::router(app.clone()));
-    set_status(&app, McpStatus { listening: true, url, lan: cfg.lan, error: fallback, port });
+    mcp_status::set(&app, McpStatus { listening: true, url, lan: cfg.lan, error: fallback, port });
     let task = tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, router).await {
             tracing::error!("MCP server stopped: {e}");
