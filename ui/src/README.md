@@ -5,7 +5,7 @@ main.tsx          mounts App and loads the stylesheets, in order
 App.tsx           the shell: which tab is showing, app status, approvals, the drawer, events
 
 api/              the backend
-  types.ts          every shape it answers with (mirrors app/src and crates/c4/src/{diff,ops}.rs)
+  types.ts          every shape it answers with (mirrors app/src and crates/c4-ops/src/{lib,diff}.rs)
   client.ts         every command this app invokes; Tauri IPC, or lib/mock.ts in a plain browser
   index.ts          import from here: `import { api, type Approval } from "../api"`
 

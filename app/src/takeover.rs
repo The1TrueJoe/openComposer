@@ -1,7 +1,7 @@
 //! Taking over a controller the owner owns: install openComposer's CA so its client
 //! certificate is trusted, driving the `c4_takeover` engine and this app's storage.
 //!
-//! The engine (SSH, the REST bootstrap, the CA, the cert-chain swap) lives in `c4`; this
+//! The engine (SSH, the REST bootstrap, the CA, the cert-chain swap) lives in `c4-takeover`; this
 //! module owns the *app* side: where the CA is kept (sealed, under the data dir, like the
 //! client identity), adopting an existing "Gary tool" CA so issued certs chain to what a
 //! controller already trusts, and the orchestration that an explicit, confirmed user

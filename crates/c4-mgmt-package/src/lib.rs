@@ -230,10 +230,11 @@ fn collect_driver_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
     Ok(())
 }
 
-// ---- Consumers over c4's types ---------------------------------------------------------------
+// ---- Consumers over the catalog and dialect types ---------------------------------------------
 //
-// These extend `c4`'s `Catalog`/`Dialect` from outside, so this crate depends on `c4` and `c4`
-// never depends on this one. They are free functions rather than methods for the same reason.
+// These extend c4-project's `Catalog` and c4-dialect's `Dialect` from outside, so this crate
+// depends on those and they never depend on this one. Free functions rather than methods for the
+// same reason.
 
 /// Fill in built-in proxy event names on a Director's [`c4_project::catalog::Catalog`] from a loaded
 /// package.

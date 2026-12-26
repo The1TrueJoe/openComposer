@@ -1,6 +1,6 @@
 /** The Programming page's arithmetic, without the UI: where a new line goes in an event's
  *  script (and where it may not), what Composer would call the line, and which commands and
- *  conditionals a device offers. The rules mirror crates/c4/src/program.rs, which checks them
+ *  conditionals a device offers. The rules mirror crates/c4-ops/src/program.rs, which checks them
  *  again before anything is proposed. */
 
 import { useEffect, useState } from "react";

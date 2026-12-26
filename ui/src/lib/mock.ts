@@ -154,7 +154,7 @@ if (!fresh) {
   }, 20_000);
 }
 
-// ---- Zigbee (mirrors crates/c4/src/zigbee_status.rs) ------------------------------------------
+// ---- Zigbee (mirrors app/src/zigbee_status.rs) ------------------------------------------
 
 /** Nodes an approved remove_node took off the mesh, and meshes opened for pairing. */
 const zigbeeRemoved = new Set<string>();
@@ -873,7 +873,7 @@ const agentCtx = {
 };
 
 /** An event's script after one programming op, each line marked as the diff shows it. Placement
- *  follows Director's rules (crates/c4/src/program.rs): lines nest only in an If, While or Else,
+ *  follows Director's rules (crates/c4-ops/src/program.rs): lines nest only in an If, While or Else,
  *  nothing goes between an If and its Else, and an If moves and goes with its Else. */
 type Marked = CodeLineView & { op: "same" | "added" | "removed" };
 type CodeOp = Extract<Op, { op: "add_code" | "remove_code" | "add_conditional" | "add_else" | "add_control" | "add_variable_command" | "move_code" | "set_code_enabled" | "copy_code" | "edit_code" | "add_condition_part" | "remove_condition_part" }>;
