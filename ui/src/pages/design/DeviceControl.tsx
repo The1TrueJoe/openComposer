@@ -1,7 +1,8 @@
 /** Composer's proxy control, modernised into the device's own remote: a light gets a power
  *  button, a brightness slider and (when it does colour) a colour wheel and a warm–cool slider;
  *  a TV, receiver or player gets a remote laid out like the one in the drawer; an HDMI matrix
- *  gets its input × output grid; anything else gets big buttons for what it can do. Every
+ *  gets its input × output grid; a multi-zone amplifier its routes and each output's levels;
+ *  anything else gets big buttons for what it can do. Every
  *  command its driver declares stays one tab away, with parameter inputs, and the live state and
  *  a log of what was sent sit beside the remote.
  *
@@ -15,9 +16,9 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, DoorOpen, Dot, Droplets, Fan, FastForward, Flame, Gauge, Grid3x3, House, Info,
-  LayoutList, Lightbulb, ListTree, LogIn, Menu, Minus, Palette, Pause, Play, Plus, Power, RefreshCw, Rewind, Search, Send, SkipBack,
-  SkipForward, Snowflake, Square, Sun, SunDim, Thermometer, Tv, Undo2, Volume2, VolumeX, X,
+  AlertTriangle, AudioLines, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleSlash, DoorOpen, Dot, Droplets, Fan, FastForward, Flame, Gauge, Grid3x3, House, Info,
+  LayoutList, Lightbulb, ListTree, LogIn, Menu, Minus, Palette, Pause, Play, Plus, Power, RefreshCw, Rewind, Route, Search, Send, SkipBack,
+  SkipForward, SlidersHorizontal, Snowflake, Speaker, Square, Sun, SunDim, Thermometer, Tv, Undo2, Volume2, VolumeX, X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type CommandDef, type CommandParam, type ConnectionDef, type ItemDetail, type ParamDef } from "../../api";
@@ -26,9 +27,10 @@ import { Select, Spinner, Switch, Tabs } from "../../components/controls";
 import { DriverIcon } from "../../components/icons";
 import { ReadOnlyLock } from "../../components/shell";
 import {
-  capsOf, commandsOf, cssRgb, familyOf, fillParams, findCommand, humanize, hsvToRgb, initialValue, isOn, kelvinToXy, lightStateOf, matrixPorts,
-  normName, numberOf, paramOptions, paramProblem, paramType, parseVariables, rgbToXy, ROOM_COMMANDS, roomCommands, roomSources, routeCommand, routesFrom, stateOf, truthy, xyToRgb,
-  type Available, type Family, type LiveVar, type Port, type ProgrammedCommand, type Rgb,
+  ampOf, ampStateOf, capsOf, commandsOf, cssRgb, familyOf, fillParams, findCommand, humanize, hsvToRgb, initialValue, inputParams, isAmplifier, isOn, kelvinToXy, lightStateOf, matrixPorts,
+  normName, numberOf, outputParams, paramOptions, paramProblem, paramType, parseVariables, rgbToXy, ROOM_COMMANDS, roomCommands, roomSources, routeCommand, routeParams,
+  routesFrom, stateOf, togglePick, truthy, xyToRgb,
+  type Amp, type AmpLevelKind, type AmpState, type AmpToggle, type Available, type Family, type LiveVar, type Port, type ProgrammedCommand, type Rgb,
 } from "../../lib/control";
 import type { Shell } from "../../lib/shell";
 import { cx, time, useLoad } from "../../lib/ui";
@@ -55,7 +57,7 @@ export interface Sent {
 }
 
 type Send = (a: Available, params?: CommandParam[]) => Promise<void>;
-type Layout = "light" | "remote" | "switch" | "generic" | "room" | "thermostat";
+type Layout = "light" | "remote" | "switch" | "amp" | "generic" | "room" | "thermostat";
 
 /** Everything a remote needs to draw itself and send. */
 interface Ctl {
@@ -168,10 +170,8 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
     return () => clearInterval(t);
   }, [ids, read]);
 
-  const family: Family = useMemo(() => {
-    if (!d) return "generic";
-    return familyOf([...(d.device?.proxies ?? []), ...(items ?? []).slice(1).map((x) => x.driver), d.kind === "proxy" ? d.driver : null]);
-  }, [d, items]);
+  const proxyNames = useMemo(() => (d ? [...(d.device?.proxies ?? []), ...(items ?? []).slice(1).map((x) => x.driver), d.kind === "proxy" ? d.driver : null] : []), [d, items]);
+  const family: Family = useMemo(() => familyOf(proxyNames), [proxyNames]);
 
   // Every command, by where it goes, and which the device really takes. The variables that
   // decide it (TRANSPORTS_*, POWER_STATE) rarely change; the rest of the state doesn't count.
@@ -187,7 +187,12 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
   const connections = useMemo(() => (items ?? []).flatMap((x) => x.connections), [items]);
   const caps = useMemo(() => Object.assign({}, ...(items ?? []).map(capsOf)) as Record<string, string>, [items]);
   const route = useMemo(() => routeCommand(available), [available]);
-  const layout = useMemo(() => (isRoom ? "room" : layoutOf(family, available, connections, route)), [isRoom, family, available, connections, route]);
+  const amp = useMemo(() => ampOf(available, connections), [available, connections]);
+  const layout = useMemo(() => (isRoom ? "room" : layoutOf(family, available, connections, route, isAmplifier(proxyNames, amp, connections))),
+    [isRoom, family, available, connections, route, proxyNames, amp]);
+  // An amplifier's panel shows its levels and routes; the state list keeps the rest.
+  const ampUsed = useMemo(() => (layout === "amp" ? ampStateOf(vars, amp).used : null), [layout, vars, amp]);
+  const stateVars = ampUsed ? vars.filter((v) => !ampUsed.has(`${v.owner}:${v.id}`)) : vars;
 
   const { log, setLog, send } = useSender(read);
 
@@ -206,6 +211,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
     light: ["Light", <Lightbulb key="i" size={13} strokeWidth={1.8} />],
     remote: ["Remote", <Tv key="i" size={13} strokeWidth={1.8} />],
     switch: ["Matrix", <Grid3x3 key="i" size={13} strokeWidth={1.8} />],
+    amp: ["Amplifier", <Speaker key="i" size={13} strokeWidth={1.8} />],
     thermostat: ["Thermostat", <Thermometer key="i" size={13} strokeWidth={1.8} />],
     generic: [family === "thermostat" ? "Thermostat" : "Controls", family === "thermostat" ? <Thermometer key="i" size={13} strokeWidth={1.8} /> : <Gauge key="i" size={13} strokeWidth={1.8} />],
   };
@@ -242,7 +248,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
 
       <div className={cx("control-body", tab === "remote" && "stage")}>
         {tab === "remote" ? (
-          <div className={cx("rc-stage", layout === "switch" && "wide", (layout === "remote" || layout === "light" || layout === "room" || layout === "thermostat") && "fit")}>
+          <div className={cx("rc-stage", (layout === "switch" || layout === "amp") && "wide", layout === "amp" && "amp-stage", (layout === "remote" || layout === "light" || layout === "room" || layout === "thermostat") && "fit")}>
             <div className="rc-main">
               {!isRoom && !available.length && <Unlisted d={d} onAll={() => setTab("commands")} />}
               {layout === "light" && <Fit>{() => <LightRemote ctl={ctl} />}</Fit>}
@@ -250,6 +256,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
               {layout === "room" && <Fit>{() => <RoomRemote ctl={ctl} />}</Fit>}
               {layout === "thermostat" && <Fit>{() => <ThermostatRemote ctl={ctl} />}</Fit>}
               {layout === "switch" && route && <Matrix ctl={ctl} route={route} />}
+              {layout === "amp" && <AmpPanel ctl={ctl} amp={amp} />}
               {layout === "generic" && !!available.length && (
                 <section className="control-card rc-panel">
                   <div className="control-card-head"><Gauge size={13} strokeWidth={1.8} />Controls</div>
@@ -257,19 +264,21 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
                 </section>
               )}
               {(layout === "generic" || layout === "switch") && <Extras ctl={ctl} layout={layout} />}
+              {layout === "amp" && <Extras ctl={ctl} layout={layout} placed={ampPlaced(amp)} />}
             </div>
             <aside className="rc-side">
               {(layout === "remote" || layout === "light" || layout === "room" || layout === "thermostat") && <Extras ctl={ctl} layout={layout} />}
               <section className="control-card">
                 <div className="control-card-head">
-                  <span>Live state</span>
+                  <span>{ampUsed ? "Current state" : "Live state"}</span>
                   <span className="spread dim small">{stateError ? "" : `every ${POLL_MS / 1000}s`}</span>
                 </div>
                 {stateError && <p className="err small flush-p">{stateError}</p>}
                 {!stateError && !vars.length && <p className="dim small flush-p">{reading ? "Reading…" : "This device reports no variables."}</p>}
-                {!!vars.length && (
+                {!stateError && !!vars.length && !stateVars.length && <p className="dim small flush-p">Everything it reports is on the panel.</p>}
+                {!!stateVars.length && (
                   <div className="state-grid">
-                    {vars.map((v) => (
+                    {stateVars.map((v) => (
                       <div key={`${v.owner}:${v.id}`} className={cx("state-row", changed.has(`${v.owner}:${v.id}`) && "flash")}>
                         <span className="mono k" title={v.owner !== d.id ? (items.find((x) => x.id === v.owner)?.name ?? "") : undefined}>{v.name}</span>
                         <span className="mono v">{v.value === "" ? <i className="dim">empty</i> : v.value}</span>
@@ -570,11 +579,13 @@ const LIGHT_PLACED = new Set(["ON", "OFF", "TOGGLE", "SET_LEVEL", "RAMP_TO_LEVEL
 const QUICK_PLACED = new Set(["ON", "OFF", "SET_LEVEL", "RAMP_TO_LEVEL", "SET_VOLUME_LEVEL", "PULSE_VOL_UP", "PULSE_VOL_DOWN", "MUTE_TOGGLE",
   "MUTE_ON", "MUTE_OFF", "SET_INPUT", "PLAY", "PAUSE", "STOP", "SKIP_REV", "SKIP_FWD", "SET_SETPOINT_HEAT", "SET_SETPOINT_COOL", "SET_MODE_HVAC"]);
 
-function layoutOf(family: Family, available: Available[], connections: ConnectionDef[], route: ReturnType<typeof routeCommand>): Layout {
+function layoutOf(family: Family, available: Available[], connections: ConnectionDef[], route: ReturnType<typeof routeCommand>, amplifier: boolean): Layout {
   if (family === "light") return "light";
   // Its own panel when we have its thermostat controls (from the proxy's capabilities); a
   // thermostat that declares none falls back to the generic list.
   if (family === "thermostat") return available.some((a) => /^SET_(SETPOINT|MODE)/.test(normName(a.def.name))) ? "thermostat" : "generic";
+  // A multi-zone amplifier or audio matrix (lib/control.ts `isAmplifier`).
+  if (amplifier) return "amp";
   if (family === "switch" && route) return "switch";
   // Anything else with several video inputs and outputs and a command that routes between them
   // is a matrix too, whatever proxy its driver chose.
@@ -1317,6 +1328,240 @@ function Matrix({ ctl, route }: { ctl: Ctl; route: NonNullable<ReturnType<typeof
   );
 }
 
+// ---- amplifier ---------------------------------------------------------------------------------
+
+const LEVEL_LABEL: Record<AmpLevelKind, string> = { volume: "Volume", bass: "Bass", treble: "Treble", balance: "Balance" };
+
+/** Every command the amplifier panel sends, so More from this driver doesn't repeat them. */
+function ampPlaced(amp: Amp) {
+  const all = [amp.route?.a, amp.none?.a, amp.gain?.a, ...amp.levels.flatMap((l) => [l.set, l.up, l.down]),
+    ...[amp.mute, amp.loudness].flatMap((t) => (t ? [t.on, t.off, t.toggle] : []))];
+  return new Set([...all.filter((a): a is Available => !!a).map((a) => normName(a.def.name)), ...K.on, ...K.off, ...K.toggle]);
+}
+
+/** A multi-zone amplifier or audio matrix: which input each output plays, each output's levels and
+ *  each input's gain, all from the driver's per-output commands and read back from its variables
+ *  (`ampOf` and `ampStateOf` in lib/control.ts). Only what the driver has is drawn. */
+function AmpPanel({ ctl, amp }: { ctl: Ctl; amp: Amp }) {
+  const st = useMemo(() => ampStateOf(ctl.vars, amp), [ctl.vars, amp]);
+  const powerState = stateOf(ctl.vars, "POWER_STATE", "POWER");
+  const hasPower = !!findCommand(ctl.available, ...K.on, ...K.off, ...K.toggle);
+  return (
+    <div className="amp">
+      {hasPower && <div className="rc-row"><PowerKeys ctl={ctl} powered={powerState == null ? null : isOn(powerState)} /></div>}
+      {amp.route && <AmpRouting ctl={ctl} amp={amp} route={amp.route} st={st} />}
+      {(amp.levels.length > 0 || amp.mute || amp.loudness) && <AmpOutputs ctl={ctl} amp={amp} st={st} />}
+      {amp.gain && <AmpInputs ctl={ctl} amp={amp} gain={amp.gain} st={st} />}
+    </div>
+  );
+}
+
+/** Outputs down, inputs across, and a None column when the driver can send an output to nothing.
+ *  A filled cell is the route the driver reports; a dashed one was sent and isn't confirmed yet. */
+function AmpRouting({ ctl, amp, route, st }: { ctl: Ctl; amp: Amp; route: NonNullable<Amp["route"]>; st: AmpState }) {
+  const { inputs, outputs, none } = amp;
+  // Sent from here and not reported back yet: output key to input key (null for none).
+  const [sent, setSent] = useState<Map<string, string | null>>(new Map());
+  const reported = [...st.routes].map(([k, v]) => `${k}=${v}`).join("|");
+  useEffect(() => {
+    setSent((m) => {
+      const left = new Map([...m].filter(([k, v]) => st.routes.get(k) !== v));
+      return left.size === m.size ? m : left;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reported]);
+
+  const go = (i: Port | null, o: Port, oi: number) => {
+    const want = i?.key ?? null;
+    setSent((m) => {
+      const next = new Map(m);
+      if (st.routes.get(o.key) === want) next.delete(o.key);
+      else next.set(o.key, want);
+      return next;
+    });
+    if (i) void ctl.send(route.a, routeParams(route, i.value, o, oi));
+    else if (none) void ctl.send(none.a, none.input != null ? routeParams(route, none.input, o, oi) : outputParams(none.a.def, o, oi));
+  };
+
+  return (
+    <section className="control-card amp-card" aria-label="Routing">
+      <div className="amp-head"><Route size={14} strokeWidth={1.8} />Routing</div>
+      {!inputs.length || !outputs.length ? (
+        <p className="dim small flush-p">
+          {route.a.def.name} routes inputs to outputs, but the driver lists no {!inputs.length ? "inputs" : "outputs"} to draw a grid from.
+          Send it from All commands with the input and output you want.
+        </p>
+      ) : (
+        <>
+          <div className="rc-matrix amp-grid" role="grid" aria-label="Routes: outputs down, inputs across">
+            <table>
+              <thead>
+                <tr>
+                  <th className="corner"><span className="dim small">Output ↓ · input →</span></th>
+                  {inputs.map((i) => <th key={i.key} scope="col" title={i.detail ? `${i.label}, from ${i.detail}` : i.label}><span>{i.label}</span>{i.detail && <small>{i.detail}</small>}</th>)}
+                  {none && <th scope="col" className="amp-none-col" title="Play nothing on the output"><span>None</span></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {outputs.map((o, oi) => {
+                  const live = st.routes.get(o.key);
+                  const want = sent.get(o.key);
+                  const pending = want !== undefined && want !== live;
+                  const cell = (key: string | null, label: string, title: string, press: () => void) => {
+                    const on = live !== undefined && live === key, guess = pending && want === key;
+                    return (
+                      <td key={key ?? "none"}>
+                        <button type="button" className={cx("rc-cell", key == null && "none", on && "on", guess && "sent")} disabled={ctl.disabled}
+                                aria-pressed={on} aria-label={label} title={ctl.why ?? (guess ? `${title}: sent, not confirmed yet` : title)} onClick={press}>
+                          {key == null ? <CircleSlash size={14} strokeWidth={2} /> : on || guess ? <Check size={15} strokeWidth={2.6} /> : <Dot size={18} strokeWidth={2.4} />}
+                        </button>
+                      </td>
+                    );
+                  };
+                  return (
+                    <tr key={o.key}>
+                      <th scope="row" title={o.detail ? `${o.label}, to ${o.detail}` : o.label}><span>{o.label}</span>{o.detail && <small>{o.detail}</small>}</th>
+                      {inputs.map((i) => cell(i.key, `Play ${i.label} on ${o.label}`, `${i.label} → ${o.label} (${route.a.def.name})`, () => go(i, o, oi)))}
+                      {none && cell(null, `Play nothing on ${o.label}`, `Nothing on ${o.label} (${none.a.def.name}${none.input != null ? ` ${none.input}` : ""})`, () => go(null, o, oi))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="dim small flush-p">
+            {st.routes.size
+              ? "Filled cells are the routes the driver reports; a dashed one was sent and isn't confirmed yet."
+              : "The driver reports no routes, so dashed cells show what you sent from here, not what the amplifier is doing."}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** A row per output: its levels as compact sliders with steps, and mute and loudness. */
+function AmpOutputs({ ctl, amp, st }: { ctl: Ctl; amp: Amp; st: AmpState }) {
+  return (
+    <section className="control-card amp-card" aria-label="Output levels">
+      <div className="amp-head"><SlidersHorizontal size={14} strokeWidth={1.8} />Output levels</div>
+      <div className="amp-rows">
+        {amp.outputs.map((o, oi) => {
+          const s = st.outputs.get(o.key) ?? {};
+          const from = st.routes.get(o.key);
+          const playing = from === null ? "Nothing playing" : from != null ? `Playing ${amp.inputs.find((i) => i.key === from)?.label ?? from}` : null;
+          return (
+            <div key={o.key} className="amp-row">
+              <div className="amp-name">
+                <b title={o.label}>{o.label}</b>
+                {[o.detail, playing].filter(Boolean).map((t) => <small key={t}>{t}</small>)}
+              </div>
+              <div className="amp-levels">
+                {amp.levels.map((l) => (
+                  <AmpSlider key={l.kind} ctl={ctl} label={LEVEL_LABEL[l.kind]} target={o.label} value={s[l.kind] ?? null} min={l.min} max={l.max}
+                             names={[l.set, l.up, l.down].filter(Boolean).map((a) => a!.def.name).join(" · ")}
+                             set={l.set && ((n: number): Press => [l.set!, outputParams(l.set!.def, o, oi, n)])}
+                             up={l.up && ([l.up, outputParams(l.up.def, o, oi)] as Press)} down={l.down && ([l.down, outputParams(l.down.def, o, oi)] as Press)} />
+                ))}
+              </div>
+              {(amp.mute || amp.loudness) && (
+                <div className="amp-toggles">
+                  {amp.mute && <AmpSwitch ctl={ctl} t={amp.mute} now={s.mute} label={`Mute ${o.label}`} params={(a) => outputParams(a.def, o, oi)}
+                                          body={(on) => <>{on ? <VolumeX size={13} strokeWidth={2} /> : <Volume2 size={13} strokeWidth={2} />}Mute</>} />}
+                  {amp.loudness && <AmpSwitch ctl={ctl} t={amp.loudness} now={s.loudness} label={`Loudness on ${o.label}`} params={(a) => outputParams(a.def, o, oi)}
+                                              body={() => <>Loudness</>} />}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Each input's gain, when the driver has a command for it. */
+function AmpInputs({ ctl, amp, gain, st }: { ctl: Ctl; amp: Amp; gain: NonNullable<Amp["gain"]>; st: AmpState }) {
+  return (
+    <section className="control-card amp-card" aria-label="Input levels">
+      <div className="amp-head"><AudioLines size={14} strokeWidth={1.8} />Input levels</div>
+      <div className="amp-gains">
+        {amp.inputs.map((i, ii) => (
+          <div key={i.key} className="amp-gain">
+            <div className="amp-name"><b title={i.label}>{i.label}</b>{i.detail && <small>{i.detail}</small>}</div>
+            <AmpSlider ctl={ctl} label="Gain" target={i.label} value={st.gains.get(i.key) ?? null} min={gain.min} max={gain.max} names={gain.a.def.name}
+                       set={(n: number): Press => [gain.a, inputParams(gain.a.def, i, ii, n)]} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type Press = [Available, CommandParam[]];
+
+/** A compact level: its name and value, − and + steps, and a slider that sends while dragged
+ *  (throttled) and again when let go. Steps set the value one up or down; a driver with only
+ *  step commands gets those, and its slider just shows the level. */
+function AmpSlider({ ctl, label, target, value, min, max, names, set, up, down }: {
+  ctl: Ctl; label: string; target: string; value: number | null; min: number; max: number; names: string;
+  set?: (n: number) => Press; up?: Press; down?: Press;
+}) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const [held, hold] = useHeld(value);
+  const out = useThrottle((n: number) => { if (set) void ctl.send(...set(n)); });
+  const shown = drag ?? held;
+  const end = (n: number) => { setDrag(null); hold(n); out.flush(n); };
+  const canSet = !!set && shown != null;
+  const step = (dir: 1 | -1) => {
+    if (canSet) {
+      const n = Math.max(min, Math.min(max, Math.round(shown!) + dir));
+      hold(n);
+      void ctl.send(...set!(n));
+    } else {
+      const p = dir > 0 ? up : down;
+      if (p) void ctl.send(...p);
+    }
+  };
+  const can = (dir: 1 | -1) => !ctl.disabled && (canSet ? (dir > 0 ? shown! < max : shown! > min) : !!(dir > 0 ? up : down));
+  const pct = shown == null || max <= min ? 0 : (Math.max(min, Math.min(max, shown)) - min) / (max - min);
+  const tip = ctl.why ?? `${label} on ${target} (${names})`;
+  return (
+    <div className="amp-level">
+      <div className="amp-level-top"><span>{label}</span><span className="mono amp-val">{shown == null ? "—" : Math.round(shown)}</span></div>
+      <div className="amp-level-ctl">
+        <button type="button" className="amp-step" aria-label={`${label} down on ${target}`} disabled={!can(-1)} title={tip} onClick={() => step(-1)}>
+          <Minus size={12} strokeWidth={2.2} />
+        </button>
+        <input type="range" className={cx("amp-slider", shown == null && "idle")} min={min} max={max} step={1} value={shown ?? min}
+               disabled={ctl.disabled || !set} aria-label={`${label} on ${target}`} aria-valuetext={shown == null ? "Not reported" : String(Math.round(shown))}
+               title={tip} style={{ "--p": pct } as React.CSSProperties}
+               onChange={(e) => { const n = Number(e.target.value); setDrag(n); out.push(n); }}
+               onPointerUp={(e) => end(Number((e.target as HTMLInputElement).value))}
+               onKeyUp={(e) => { if (/Arrow|Page|Home|End/.test(e.key)) end(Number((e.target as HTMLInputElement).value)); }} />
+        <button type="button" className="amp-step" aria-label={`${label} up on ${target}`} disabled={!can(1)} title={tip} onClick={() => step(1)}>
+          <Plus size={12} strokeWidth={2.2} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Mute or loudness on one output: its discrete command for the way it should go, else the toggle. */
+function AmpSwitch({ ctl, t, now, label, params, body }: {
+  ctl: Ctl; t: AmpToggle; now: boolean | undefined; label: string; params: (a: Available) => CommandParam[]; body: (on: boolean) => React.ReactNode;
+}) {
+  const [shown, hold] = useHeld(now);
+  const a = togglePick(t, shown);
+  return (
+    <button type="button" className={cx("amp-toggle", shown && "on")} aria-pressed={!!shown} aria-label={label} disabled={ctl.disabled || !a}
+            title={ctl.why ?? (a ? `${label} (${a.def.name}${whyThere(a)})` : label)}
+            onClick={() => { if (!a) return; hold(a === t.toggle ? !shown : a === t.on); void ctl.send(a, params(a)); }}>
+      {body(!!shown)}
+    </button>
+  );
+}
+
 // ---- everything else the driver can do ---------------------------------------------------------
 
 /** The driver's other buttons (commands that take nothing) and choices (one list parameter),
@@ -1414,8 +1659,8 @@ function ModeRow({ ctl, label, icon, cmd, current }: { ctl: Ctl; label: string; 
   );
 }
 
-function Extras({ ctl, layout }: { ctl: Ctl; layout: Layout }) {
-  const placed = layout === "light" ? LIGHT_PLACED : layout === "generic" ? QUICK_PLACED : layout === "switch" ? new Set([...K.on, ...K.off, ...K.toggle])
+function Extras({ ctl, layout, placed: given }: { ctl: Ctl; layout: Layout; placed?: Set<string> }) {
+  const placed = given ? given : layout === "light" ? LIGHT_PLACED : layout === "generic" ? QUICK_PLACED : layout === "switch" ? new Set([...K.on, ...K.off, ...K.toggle])
     : layout === "room" ? new Set(ROOM_COMMANDS.map((x) => x.name)) : layout === "thermostat" ? THERMOSTAT_PLACED : REMOTE_PLACED;
   const seen = new Set<string>();
   const mine = ctl.available.filter((a) => {
