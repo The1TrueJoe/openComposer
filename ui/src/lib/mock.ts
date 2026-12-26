@@ -1296,7 +1296,46 @@ const CAPS = new Map<number, Record<string, string>>();
       ...["Projector", "Bar TV", "Patio TV", "Gym TV"].map((n, i) => ({ id: 2000 + i, name: `HDMI OUT ${i + 1} (${n})`, consumer: false, classes: ["HDMI"] })),
     ] });
     project.bindings.push({ provider_device: 64, provider_binding: 2000, consumer_device: 63, consumer_binding: 3000, consumer_name: "HDMI IN 1 (Cable)", classes: ["HDMI"] });
+    // A video-only switch: no commands of its own, so its capabilities say it routes.
+    const matrix = { can_switch: "True", has_discrete_input_select: "True", video_consumer_count: "4", video_provider_count: "4", audio_consumer_count: "0", audio_provider_count: "0" };
+    CAPS.set(62, matrix);
+    CAPS.set(63, matrix);
     vars(62, { POWER_STATE: "On", OUTPUT_1_SOURCE: "4", OUTPUT_2_SOURCE: "1", OUTPUT_3_SOURCE: "1", OUTPUT_4_SOURCE: "3" });
+
+    // A six-input, four-zone amplifier on Control4's amplifier proxy, shaped after Control4's own
+    // amp: the proxy declares no commands, so its capabilities say what it takes, and it reports
+    // AUDIO_OUTPUT_nn_INPUT (an input's binding id, 4294967295 for none) and OUTPUT_nn_* levels
+    // 0-100. The driver declares an input gain of its own.
+    add(74, "Whole House Audio", "device", 11, "example_amp_6x4.c4z", { manufacturer: "Example", model: "6x4 amplifier", driver_name: "Six-Input Amplifier",
+      control_method: "IP", proxies: ["amplifier"],
+      commands: [cmd("SET_INPUT_GAIN", prm("INPUT", "INTEGER"), prm("LEVEL", "RANGED_INTEGER", { minimum: "-12", maximum: "12" }))] });
+    add(75, "Whole House Audio", "proxy", 74, "amplifier.c4i", { model: "Amplifier", driver_name: "Amplifier", connections: [
+      { id: 5001, name: "AVSwitch", consumer: true, classes: ["AVSWITCH"] },
+      ...Array.from({ length: 6 }, (_, i) => ({ id: 3000 + i, name: `Audio Input ${i + 1}`, consumer: true, classes: ["STEREO"] })),
+      ...Array.from({ length: 4 }, (_, i) => ({ id: 4000 + i, name: `Audio Output ${i + 1}`, consumer: false, classes: ["SPEAKER"] })),
+      ...Array.from({ length: 4 }, (_, i) => ({ id: 7000 + i, name: `Room Selection ${i + 1}`, consumer: false, classes: ["AUDIO_SELECTION", "AUDIO_VOLUME"] })),
+    ] });
+    const amp = { can_switch: "True", has_discrete_input_select: "True", has_discrete_volume_control: "True", has_up_down_volume_control: "True",
+      has_discrete_bass_control: "True", has_up_down_bass_control: "True", has_discrete_treble_control: "True", has_up_down_treble_control: "True",
+      has_discrete_balance_control: "True", has_discrete_mute_control: "True", has_toggle_mute_control: "True", has_discrete_loudness_control: "True",
+      has_toggle_loudness_control: "False", audio_consumer_count: "6", audio_provider_count: "4", video_consumer_count: "0", video_provider_count: "0" };
+    CAPS.set(74, amp);
+    CAPS.set(75, amp);
+    project.bindings.push(
+      { provider_device: 24, provider_binding: 4100, consumer_device: 75, consumer_binding: 3000, consumer_name: "Audio Input 1", classes: ["STEREO"] },
+      { provider_device: 64, provider_binding: 4100, consumer_device: 75, consumer_binding: 3001, consumer_name: "Audio Input 2", classes: ["STEREO"] },
+      { provider_device: 42, provider_binding: 4002, consumer_device: 75, consumer_binding: 3002, consumer_name: "Audio Input 3", classes: ["STEREO"] },
+      ...[11, 13, 12].map((room, i) => ({ provider_device: 75, provider_binding: 7000 + i, consumer_device: room, consumer_binding: 2, consumer_name: "Audio End-Point 1", classes: ["AUDIO_SELECTION"] })),
+    );
+    const zone = (n: number, input: string, volume: number, bass: number, treble: number, balance: number, mute: boolean, loudness: boolean) => {
+      const z = String(n).padStart(2, "0");
+      return { [`AUDIO_OUTPUT_${z}_INPUT`]: input, [`OUTPUT_${z}_VOLUME_LEVEL`]: String(volume), [`OUTPUT_${z}_BASS_LEVEL`]: String(bass),
+        [`OUTPUT_${z}_TREBLE_LEVEL`]: String(treble), [`OUTPUT_${z}_BALANCE_LEVEL`]: String(balance), [`OUTPUT_${z}_MUTE`]: mute ? "1" : "0",
+        [`OUTPUT_${z}_LOUDNESS`]: loudness ? "1" : "0" };
+    };
+    vars(74, { ...zone(1, "3000", 38, 56, 50, 50, false, true), ...zone(2, "3003", 22, 50, 46, 50, false, false), ...zone(3, "4294967295", 30, 50, 50, 50, true, false),
+      ...zone(4, "3000", 45, 44, 55, 40, false, false), INPUT_1_GAIN: "0", INPUT_2_GAIN: "3", INPUT_3_GAIN: "-2", INPUT_4_GAIN: "0", INPUT_5_GAIN: "0", INPUT_6_GAIN: "-4",
+      FIRMWARE_VERSION: "1.4.2", AMP_TEMPERATURE_C: "38", SIGNAL_SENSE: "Inputs 1, 4" });
 
     // The living-room TV's proxy as a real tv.c4i is: its commands by template only (no names),
     // what the TV does in its capabilities, and Navigator's remote in TRANSPORTS_* variables
@@ -1365,8 +1404,34 @@ const CAPS = new Map<number, Record<string, string>>();
   }
 }
 
+/** The amplifier's commands, as Control4's amp answers them (levels 0-100, none = 4294967295). */
+function ampCommand(d: number, cmd: string, p: (n: string) => string): boolean {
+  if (getVar(d, "AUDIO_OUTPUT_01_INPUT") == null) return false;
+  if (cmd === "SET_INPUT_GAIN") {
+    setVar(d, `INPUT_${(Number(p("INPUT")) % 1000) + 1}_GAIN`, String(Math.max(-12, Math.min(12, Math.round(Number(p("LEVEL")))))));
+    return true;
+  }
+  const z = String((Number(p("OUTPUT")) % 1000) + 1).padStart(2, "0");
+  const clamp = (n: number) => String(Math.max(0, Math.min(100, Math.round(n))));
+  const level = (k: string) => `OUTPUT_${z}_${k}`;
+  const flag = (k: string, on: boolean | null) => setVar(d, level(k), (on ?? getVar(d, level(k)) !== "1") ? "1" : "0");
+  const LEVELS: Record<string, string> = { SET_VOLUME_LEVEL: "VOLUME_LEVEL", SET_BASS_LEVEL: "BASS_LEVEL", SET_TREBLE_LEVEL: "TREBLE_LEVEL", SET_BALANCE: "BALANCE_LEVEL" };
+  const STEPS: Record<string, [string, number]> = { PULSE_VOL_UP: ["VOLUME_LEVEL", 2], PULSE_VOL_DOWN: ["VOLUME_LEVEL", -2], PULSE_BASS_UP: ["BASS_LEVEL", 4],
+    PULSE_BASS_DOWN: ["BASS_LEVEL", -4], PULSE_TREBLE_UP: ["TREBLE_LEVEL", 4], PULSE_TREBLE_DOWN: ["TREBLE_LEVEL", -4] };
+  if (cmd === "SET_INPUT") setVar(d, `AUDIO_OUTPUT_${z}_INPUT`, p("INPUT"));
+  else if (cmd === "DISCONNECT_OUTPUT") setVar(d, `AUDIO_OUTPUT_${z}_INPUT`, "4294967295");
+  else if (LEVELS[cmd]) setVar(d, level(LEVELS[cmd]), clamp(Number(p("LEVEL"))));
+  else if (STEPS[cmd]) setVar(d, level(STEPS[cmd][0]), clamp(Number(getVar(d, level(STEPS[cmd][0])) ?? 0) + STEPS[cmd][1]));
+  else if (/^(MUTE|LOUDNESS)_(ON|OFF|TOGGLE)$/.test(cmd)) {
+    const [k, how] = cmd.split("_");
+    flag(k, how === "TOGGLE" ? null : how === "ON");
+  } else return false;
+  return true;
+}
+
 /** The showcase devices' commands; false when the command is someone else's. */
 function showcaseCommand(d: number, cmd: string, p: (n: string) => string): boolean {
+  if (ampCommand(d, cmd, p)) return true;
   if (cmd === "SET_INPUT" && p("OUTPUT")) {
     setVar(d, `OUTPUT_${(Number(p("OUTPUT")) % 1000) + 1}_SOURCE`, String((Number(p("INPUT")) % 1000) + 1));
     return true;

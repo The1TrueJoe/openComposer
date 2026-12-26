@@ -44,12 +44,14 @@ const SHOTS = [
   { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
   // The design shot again with another accent, then back to the built-in blue.
   { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
+  // A multi-zone amplifier's control panel: routes, output levels and input gains.
+  { name: "control-amp", go: (p) => control(p, "Whole House Audio", ".amp-grid .rc-cell.on") },
   // Source content: the living room's streamer with its apps, its cable box with channel logos,
   // and the Theater matrix with each input's source.
   { name: "sources-apps", go: (p) => roomSource(p, /Living Streamer/), optional: true },
   { name: "sources-channels", go: (p) => roomSource(p, /Living Cable/), optional: true },
   { name: "sources-matrix", go: async (p) => {
-    await control(p, /Theater Matrix/);
+    await control(p, "Theater Matrix", ".rc-matrix");
     await p.locator(".rc-matrix .rc-port-art img").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source artwork on the matrix"); });
   }, optional: true },
   { name: "remote", go: (p) => remote(p, "SR-260", true) },
@@ -58,6 +60,14 @@ const SHOTS = [
   { name: "remote-halo", go: (p) => remote(p, "Halo"), only: "light" },
   { name: "remote-neeo", go: (p) => remote(p, "Neeo Remote"), only: "light" },
 ];
+
+/** A device's control panel, opened from Design once its live state is in. */
+async function control(p, device, ready) {
+  await tab(p, "Design");
+  await p.getByRole("treeitem", { name: new RegExp(device) }).first().click();
+  await p.locator(".insp-acts button", { hasText: /^Control$/ }).first().click();
+  await p.locator(ready).first().waitFor({ timeout: 20_000 });
+}
 
 /** A remote for the living room; on an SR remote, Watch pressed so its screen lists the sources. */
 async function remote(p, model, watch = false) {
@@ -76,16 +86,9 @@ async function remote(p, model, watch = false) {
   }
 }
 
-/** An item's control panel from Design (Room controls for a room). */
-async function control(p, item) {
-  await tab(p, "Design");
-  await p.getByRole("treeitem", { name: item }).first().click();
-  await p.locator(".insp-acts button", { hasText: /^Control$/ }).first().click();
-}
-
 /** The living room's controls with Watch open and a source's apps or channels showing. */
 async function roomSource(p, source) {
-  await control(p, /Living Room/);
+  await control(p, "Living Room", ".rc-nav");
   await p.locator(".rc-nav .nav-tile", { hasText: /^Watch$/ }).first().click({ timeout: 20_000 });
   await p.locator(".rc-nav .nav-item", { hasText: source }).first().click({ timeout: 10_000 });
   await p.locator(".rc-nav .nav-chip").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source content view"); });
