@@ -50,16 +50,15 @@ pub fn targets(host: &str, web_api_addr: Option<&str>) -> Vec<Target> {
     ]
 }
 
-/// Probe every target in parallel, each with `timeout`. Results come back in `targets` order.
-pub async fn probe(targets: Vec<Target>, timeout: Duration) -> Vec<Probe> {
+/// Probe every target in parallel by `route`, each with `timeout`. Results come back in
+/// `targets` order.
+pub async fn probe(route: &c4_net::Route, targets: Vec<Target>, timeout: Duration) -> Vec<Probe> {
     let mut set = tokio::task::JoinSet::new();
     for (i, t) in targets.into_iter().enumerate() {
+        let route = route.clone();
         set.spawn(async move {
             let start = Instant::now();
-            let ok = matches!(
-                tokio::time::timeout(timeout, tokio::net::TcpStream::connect((t.host.as_str(), t.port))).await,
-                Ok(Ok(_))
-            );
+            let ok = matches!(tokio::time::timeout(timeout, route.connect(&t.host, t.port)).await, Ok(Ok(_)));
             let ms = ok.then(|| start.elapsed().as_millis() as u64);
             (i, Probe { target: t, reachable: ok, ms })
         });
@@ -152,6 +151,7 @@ mod tests {
             c.local_addr().unwrap().port()
         };
         let got = probe(
+            &c4_net::Route::Direct,
             vec![
                 Target { service: "director", host: "127.0.0.1".into(), port: open },
                 Target { service: "sysman", host: "127.0.0.1".into(), port: closed },

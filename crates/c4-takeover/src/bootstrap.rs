@@ -187,12 +187,13 @@ impl Bootstrap {
     /// controller's HTTPS cert to match (trust-on-first-use otherwise).
     ///
     /// `password` is used only for this one request and then dropped; it is never stored.
-    pub async fn sign_in(host: &str, email: &str, password: &str, pin: Option<&str>) -> Result<Self> {
+    /// `route` is how the controller is reached: directly, or through the site's proxy.
+    pub async fn sign_in(host: &str, route: &c4_net::Route, email: &str, password: &str, pin: Option<&str>) -> Result<Self> {
         let (config, seen) = web_tls_config_seen(pin);
-        let http = reqwest::Client::builder()
-            .use_preconfigured_tls(config)
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
+        let builder = reqwest::Client::builder().use_preconfigured_tls(config).timeout(std::time::Duration::from_secs(30));
+        let http = route
+            .http(builder)
+            .and_then(|b| b.build())
             .map_err(|e| BootstrapError::Client(e.to_string()))?;
         let base = if host.contains(':') { format!("https://{host}") } else { format!("https://{host}:443") };
 

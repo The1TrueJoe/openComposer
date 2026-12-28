@@ -32,23 +32,29 @@ pub fn key() -> &'static str {
     KEY.get_or_init(crate::config::new_token)
 }
 
-fn web_client() -> &'static reqwest::Client {
-    static C: OnceLock<reqwest::Client> = OnceLock::new();
-    C.get_or_init(|| {
-        reqwest::Client::builder()
-            .use_preconfigured_tls(control4_soap::soap::web_tls_config(None))
-            .user_agent(crate::USER_AGENT)
-            .timeout(std::time::Duration::from_secs(60))
-            .build()
-            .expect("http client")
-    })
+/// One client per way to a controller (directly, or each proxy), kept for the launch.
+fn web_client(route: &c4_net::Route) -> reqwest::Client {
+    static C: OnceLock<std::sync::Mutex<std::collections::HashMap<c4_net::Route, reqwest::Client>>> = OnceLock::new();
+    let mut clients = C.get_or_init(Default::default).lock().unwrap();
+    clients
+        .entry(route.clone())
+        .or_insert_with(|| {
+            let b = reqwest::Client::builder()
+                .use_preconfigured_tls(control4_soap::soap::web_tls_config(None))
+                .user_agent(crate::USER_AGENT)
+                .timeout(std::time::Duration::from_secs(60));
+            route.http(b).and_then(|b| b.build()).expect("http client")
+        })
+        .clone()
 }
 
-/// Where a Director's web API and package files are: (`host[:port]` the page calls, base URLs to try for files).
-fn endpoints(app: &App, director: &str) -> AppResult<(String, Vec<String>)> {
+/// Where a Director's web API and package files are: (`host[:port]` the page calls, base URLs
+/// to try for files, the way there).
+fn endpoints(app: &App, director: &str) -> AppResult<(String, Vec<String>, c4_net::Route)> {
     let saved = app.resolve_director(Some(director))?;
+    let route = crate::state::route_of(&saved)?;
     let api = saved.web_api_addr.clone().unwrap_or_else(|| saved.host.clone());
-    Ok((api.clone(), vec![format!("http://{}", saved.host), format!("https://{api}")]))
+    Ok((api.clone(), vec![format!("http://{}", saved.host), format!("https://{api}")], route))
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -75,7 +81,7 @@ pub async fn tabs(app: &Arc<App>, director: Option<&str>, device: u32) -> AppRes
     let driver = snap.project.item(device).and_then(|i| i.driver.clone()).unwrap_or_default();
     let stem = driver.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(driver);
     let broker = app.broker(&s).await?;
-    let (api, _) = endpoints(app, &s.id)?;
+    let (api, _, _) = endpoints(app, &s.id)?;
     let port = crate::mcp_status::status().port;
     let enc = |v: &str| v.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
     let tabs: Vec<Value> = info
@@ -96,7 +102,7 @@ pub async fn tabs(app: &Arc<App>, director: Option<&str>, device: u32) -> AppRes
 
 async fn shim(State(app): State<Arc<App>>, Path((k, director)): Path<(String, String)>) -> Result<Response, StatusCode> {
     check(&k)?;
-    let (api, _) = endpoints(&app, &director).map_err(|_| StatusCode::NOT_FOUND)?;
+    let (api, _, _) = endpoints(&app, &director).map_err(|_| StatusCode::NOT_FOUND)?;
     let js = format!(
         r#"(() => {{
   const API = "https://{api}", WSAPI = "wss://{api}";
@@ -149,7 +155,7 @@ async fn page(
 /// A file from a driver package's www folder, with its type: as the controller serves it, else
 /// read out of the package (a Virtual Director has no web server for packages).
 pub async fn www_file(app: &Arc<App>, director: &str, stem: &str, path: &str) -> Option<(String, Bytes)> {
-    let (_, bases) = endpoints(app, director).ok()?;
+    let (_, bases, route) = endpoints(app, director).ok()?;
     // Sources that couldn't be reached are skipped for the rest of the launch (a Virtual
     // Director's PC has no web server; waiting on it for every file adds up).
     static DEAD: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
@@ -159,7 +165,7 @@ pub async fn www_file(app: &Arc<App>, director: &str, stem: &str, path: &str) ->
             continue;
         }
         let url = format!("{base}/c4z/{stem}/www/{path}");
-        let Ok(r) = web_client().get(&url).timeout(std::time::Duration::from_secs(4)).send().await else {
+        let Ok(r) = web_client(&route).get(&url).timeout(std::time::Duration::from_secs(4)).send().await else {
             dead.lock().unwrap().insert(base);
             continue;
         };
@@ -238,14 +244,15 @@ async fn api(
     body: Bytes,
 ) -> Result<Response, StatusCode> {
     check(&k)?;
-    let (api, _) = endpoints(&app, &director).map_err(|_| StatusCode::NOT_FOUND)?;
+    let (api, _, route) = endpoints(&app, &director).map_err(|_| StatusCode::NOT_FOUND)?;
     let q = query.map(|q| format!("?{q}")).unwrap_or_default();
     if let Ok(ws) = ws {
         let target = format!("wss://{api}/{rest}{q}");
-        return Ok(ws.on_upgrade(move |socket| bridge(socket, target)));
+        let (host, port) = control4_soap::soap::split_addr(&api, 443);
+        return Ok(ws.on_upgrade(move |socket| bridge(socket, target, route, host, port)));
     }
     let url = format!("https://{api}/{rest}{q}");
-    let mut req = web_client().request(method, &url);
+    let mut req = web_client(&route).request(method, &url);
     for h in [header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT] {
         if let Some(v) = headers.get(&h) {
             req = req.header(h, v);
@@ -263,9 +270,12 @@ async fn api(
     Ok(resp)
 }
 
-async fn bridge(client: WebSocket, target: String) {
+async fn bridge(client: WebSocket, target: String, route: c4_net::Route, host: String, port: u16) {
     let connector = tokio_tungstenite::Connector::Rustls(Arc::new(control4_soap::soap::web_tls_config(None)));
-    let Ok((upstream, _)) = tokio_tungstenite::connect_async_tls_with_config(target.as_str(), None, false, Some(connector)).await else {
+    let Ok(stream) = route.connect(&host, port).await else {
+        return;
+    };
+    let Ok((upstream, _)) = tokio_tungstenite::client_async_tls_with_config(target.as_str(), stream, None, Some(connector)).await else {
         return;
     };
     let (mut up_tx, mut up_rx) = upstream.split();

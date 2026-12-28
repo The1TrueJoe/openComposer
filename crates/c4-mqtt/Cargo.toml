@@ -1,6 +1,6 @@
 # Watching and publishing on an MQTT broker: topic filters, a capped per-topic message store and
-# a subscribe/publish client over TLS with a caller-supplied rustls config. Knows nothing about
-# Control4 or openComposer.
+# a subscribe/publish client over TLS with a caller-supplied rustls config, directly or through
+# c4-net's proxy route. Knows nothing about Control4 or openComposer.
 [package]
 name = "c4-mqtt"
 version.workspace = true
@@ -8,6 +8,7 @@ edition.workspace = true
 license-file.workspace = true
 
 [dependencies]
+c4-net = { path = "../c4-net" }
 # The established MQTT client. No crypto provider of its own: the caller's rustls config
 # (legacy client keys, self-signed brokers) carries one.
 rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls-no-provider"] }

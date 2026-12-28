@@ -151,10 +151,11 @@ pub(crate) async fn key_login(app: &App, host: &str) -> AppResult<ssh::Ssh> {
             "openComposer has no SSH key yet: set up access to this controller first (Connect → Set up access)".into(),
         ));
     };
+    let route = app.route_to(host)?;
     let host = host.to_string();
     let shown = host.clone();
     tokio::task::spawn_blocking(move || {
-        let s = ssh::Ssh::new(host, "root", ssh::Auth::KeyPem(pem));
+        let s = ssh::Ssh::new(host, "root", ssh::Auth::KeyPem(pem)).via(route);
         s.ok().then_some(s)
     })
     .await
@@ -181,7 +182,7 @@ pub(crate) async fn key_login_recent(app: &App, host: &str) -> AppResult<ssh::Ss
     let fresh = key_checked().lock().unwrap().get(host).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(300));
     if fresh {
         if let Some((pem, _)) = stored_ssh_key(app)? {
-            return Ok(ssh::Ssh::new(host, "root", ssh::Auth::KeyPem(pem)));
+            return Ok(ssh::Ssh::new(host, "root", ssh::Auth::KeyPem(pem)).via(app.route_to(host)?));
         }
     }
     let s = key_login(app, host).await?;
@@ -194,18 +195,24 @@ pub(crate) fn key_login_failed(host: &str) {
     key_checked().lock().unwrap().remove(host);
 }
 
+/// The controller's MAC at `host`: the one its site supplies, else this computer's neighbour
+/// table (Control4 OUI only), which only knows controllers on its own network.
+pub async fn mac_for(app: &App, host: &str) -> Option<String> {
+    if let Some(m) = app.site_at(host).and_then(|s| s.mac_for(host).map(String::from)) {
+        return Some(c4_takeover::authderive::normalize_mac(&m).unwrap_or(m));
+    }
+    let h = host.to_string();
+    tokio::task::spawn_blocking(move || c4_takeover::authderive::mac_for_host(&h)).await.ok().flatten()
+}
+
 /// Root SSH for reads such as a full backup: the key a takeover from this computer installed,
 /// else (OS 4.1 and older, where password SSH is on) the stock logins the takeover tries, from
 /// the controller's MAC. Never the Control4 account. Says why when nothing logs in.
 pub async fn read_login(app: &App, host: &str, era: TakeoverEra) -> Result<ssh::Ssh, String> {
     let key = stored_ssh_key(app).ok().flatten().map(|(pem, _)| pem);
     let had_key = key.is_some();
-    let mac = if era == TakeoverEra::Modern {
-        None
-    } else {
-        let h = host.to_string();
-        tokio::task::spawn_blocking(move || c4_takeover::authderive::mac_for_host(&h)).await.ok().flatten()
-    };
+    let mac = if era == TakeoverEra::Modern { None } else { mac_for(app, host).await };
+    let route = app.route_to(host).map_err(|e| e.to_string())?;
     let (host, era2) = (host.to_string(), era);
     let found = tokio::task::spawn_blocking(move || {
         let mut cands: Vec<(String, ssh::Auth)> = Vec::new();
@@ -215,7 +222,7 @@ pub async fn read_login(app: &App, host: &str, era: TakeoverEra) -> Result<ssh::
         if era2 != TakeoverEra::Modern {
             cands.extend(ssh::candidates(era2, None, mac.as_deref()));
         }
-        ssh::first_working(&host, &cands)
+        ssh::first_working(&host, &route, &cands)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -436,19 +443,20 @@ fn local_originals(app: &App, paths: &[&str]) -> Vec<(String, String)> {
 /// (dealer, MAC-derived, factory). `None` if nothing connected.
 async fn ssh_ladder(
     host: &str,
+    route: &c4_net::Route,
     era: TakeoverEra,
     dealer: Option<String>,
     mac: Option<String>,
     key_pem: Option<String>,
 ) -> Option<ssh::Ssh> {
-    let host = host.to_string();
+    let (host, route) = (host.to_string(), route.clone());
     tokio::task::spawn_blocking(move || {
         let mut cands: Vec<(String, ssh::Auth)> = Vec::new();
         if let Some(pem) = key_pem {
             cands.push(("root".into(), ssh::Auth::KeyPem(pem)));
         }
         cands.extend(ssh::candidates(era, dealer.as_deref(), mac.as_deref()));
-        ssh::first_working(&host, &cands)
+        ssh::first_working(&host, &route, &cands)
     })
     .await
     .ok()
@@ -476,7 +484,8 @@ pub async fn root_login(
     key_pem: Option<String>,
 ) -> AppResult<ssh::Ssh> {
     prog.step("connect", "running", Some("connecting over SSH"));
-    if let Some(s) = ssh_ladder(host, era, dealer.clone(), mac.clone(), key_pem.clone()).await {
+    let route = prog.app.route_to(host)?;
+    if let Some(s) = ssh_ladder(host, &route, era, dealer.clone(), mac.clone(), key_pem.clone()).await {
         return Ok(s);
     }
     match (account_email, account_password) {
@@ -484,13 +493,13 @@ pub async fn root_login(
             // Sign in to the controller's REST API and turn password SSH on. `pw` is used
             // for this one request and dropped here — never stored or logged.
             prog.step("connect", "running", Some("SSH is off. Signing in to your Control4 account to turn it on"));
-            let boot = Bootstrap::sign_in(host, email, pw, None)
+            let boot = Bootstrap::sign_in(host, &route, email, pw, None)
                 .await
                 .map_err(|e| AppError::Other(e.to_string()))?;
             prog.step("connect", "running", Some("turning SSH on"));
             boot.enable_password_ssh().await.map_err(|e| AppError::Other(e.to_string()))?;
             prog.step("connect", "running", Some("logging in as root"));
-            ssh_ladder(host, era, dealer, mac, key_pem).await.ok_or_else(|| {
+            ssh_ladder(host, &route, era, dealer, mac, key_pem).await.ok_or_else(|| {
                 AppError::Other(format!(
                     "turned SSH on with your Control4 account on {host}, but still could not log \
                      in as root. The controller may need a moment; try again"

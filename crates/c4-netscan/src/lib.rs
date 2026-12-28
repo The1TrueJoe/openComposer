@@ -39,6 +39,9 @@ pub struct Options {
     pub connect_timeout: Duration,
     /// How long to browse mDNS; zero turns it off.
     pub mdns: Duration,
+    /// Addresses and MACs known without looking (a site off this computer's network supplies
+    /// them): listed whether or not they answer here, their MAC over the neighbour table's.
+    pub supplied: BTreeMap<Ipv4Addr, String>,
 }
 
 impl Default for Options {
@@ -49,6 +52,7 @@ impl Default for Options {
             rate: 150,
             connect_timeout: Duration::from_millis(700),
             mdns: Duration::from_secs(5),
+            supplied: BTreeMap::new(),
         }
     }
 }
@@ -188,6 +192,29 @@ pub fn merge(
     out
 }
 
+/// Put supplied neighbours in, found or not.
+pub fn add_supplied(hosts: &mut Vec<Host>, supplied: &BTreeMap<Ipv4Addr, String>) {
+    for (ip, mac) in supplied {
+        let i = match hosts.iter().position(|h| h.ip == *ip) {
+            Some(i) => i,
+            None => {
+                hosts.push(Host::new(*ip));
+                hosts.len() - 1
+            }
+        };
+        let h = &mut hosts[i];
+        h.mac = Some(mac.clone());
+        if !h.found_by.iter().any(|b| b == "supplied") {
+            h.found_by.push("supplied".into());
+        }
+        h.vendor = classify::vendor(mac);
+        let (kind, c4) = classify::kind(h);
+        h.kind = kind;
+        h.control4 = c4;
+    }
+    hosts.sort_by_key(|h| h.ip);
+}
+
 /// Scan: probe the subnets, browse mDNS alongside, read the neighbour table and merge with the
 /// caller's SDDP answers. Stops early, keeping what it found, when `stop` turns true.
 pub async fn scan(opts: Options, sddp: Vec<(Ipv4Addr, Sddp)>, stop: tokio::sync::watch::Receiver<bool>) -> Result<ScanResult, String> {
@@ -238,7 +265,8 @@ pub async fn scan(opts: Options, sddp: Vec<(Ipv4Addr, Sddp)>, stop: tokio::sync:
         }
         Err(_) => BTreeMap::new(),
     };
-    let hosts = merge(&answers, &arp, &found, &sddp, &nets);
+    let mut hosts = merge(&answers, &arp, &found, &sddp, &nets);
+    add_supplied(&mut hosts, &opts.supplied);
     Ok(ScanResult {
         hosts,
         subnets: nets.iter().map(|n| n.to_string()).collect(),
@@ -299,5 +327,21 @@ mod tests {
         assert_eq!(sonos.kind.as_deref(), Some("Sonos speaker"));
         // A refused port says the host is there but isn't listed as open.
         assert!(hosts.iter().find(|h| h.ip == ip("192.168.1.20")).unwrap().open_ports.is_empty());
+    }
+
+    #[test]
+    fn supplied_neighbours_are_listed_and_win() {
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        let mut hosts = vec![Host::new(ip("192.168.1.20"))];
+        hosts[0].mac = Some("11:22:33:44:55:66".into());
+        let supplied = BTreeMap::from([
+            (ip("192.168.1.20"), "aa:bb:cc:dd:ee:ff".to_string()),
+            (ip("192.168.1.5"), "00:0f:ff:01:02:03".to_string()),
+        ]);
+        add_supplied(&mut hosts, &supplied);
+        assert_eq!(hosts.len(), 2);
+        assert_eq!(hosts[0].ip, ip("192.168.1.5"));
+        assert_eq!(hosts[0].found_by, ["supplied"]);
+        assert_eq!(hosts[1].mac.as_deref(), Some("aa:bb:cc:dd:ee:ff"));
     }
 }

@@ -9,6 +9,7 @@ license-file.workspace = true
 
 [dependencies]
 c4-director = { path = "../c4-director", default-features = false }
+c4-net = { path = "../c4-net" }
 c4-webapi = { path = "../c4-webapi" }
 control4-soap.workspace = true
 serde = { version = "1.0.229", features = ["derive"] }

@@ -1,6 +1,6 @@
 # A client for a Control4 controller's system manager (sysmand, TCP 5810): log levels, the
-# machine's health, following log files and a closed set of service actions. Depends only on the
-# c4soap library for the mutual-TLS identity.
+# machine's health, following log files and a closed set of service actions. Depends on the
+# c4soap library for the mutual-TLS identity and c4-net for the way to the controller.
 [package]
 name = "c4-sysman"
 version.workspace = true
@@ -8,6 +8,7 @@ edition.workspace = true
 license-file.workspace = true
 
 [dependencies]
+c4-net = { path = "../c4-net" }
 control4-soap.workspace = true
 quick-xml = "0.42"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }

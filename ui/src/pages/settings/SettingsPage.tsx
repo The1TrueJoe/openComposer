@@ -1,7 +1,7 @@
 import { CircleCheck, CircleX, Eye, EyeOff, Fingerprint, KeyRound, Plug, PlugZap, RefreshCw, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type AccessMode, type Provider, type SavedDirector } from "../../api";
+import { api, errText, type Provider, type SavedDirector } from "../../api";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
@@ -125,7 +125,7 @@ function DirectorRow({ d, active, connected }: { d: SavedDirector; active: boole
       setBusy(false);
     }
   };
-  const save = (patch: { name?: string; host?: string; mode?: AccessMode; webApi?: boolean; webApiAddr?: string }) =>
+  const save = (patch: Parameters<typeof api.updateDirector>[1]) =>
     run(() => api.updateDirector(d.id, patch));
 
   return (
@@ -187,7 +187,25 @@ function DirectorRow({ d, active, connected }: { d: SavedDirector; active: boole
           </>
         )}
       </div>
+      <div className="dir-web">
+        <SiteField label="Proxy" value={d.proxy} placeholder="socks5://host:1080" onSave={(proxy) => save({ proxy })} />
+        <SiteField label="Controller address" value={d.address} placeholder="from the host" onSave={(address) => save({ address })} />
+        <SiteField label="Controller MAC" value={d.mac} placeholder="looked up on this network" onSave={(mac) => save({ mac })} />
+        <span className="dim small">for a controller on another network: every connection goes through the proxy</span>
+      </div>
     </div>
+  );
+}
+
+/** One optional site setting, saved when it loses focus; blank clears it. */
+function SiteField({ label, value, placeholder, onSave }: { label: string; value?: string | null; placeholder: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value ?? "");
+  useEffect(() => setV(value ?? ""), [value]);
+  return (
+    <input className="mono" value={v} placeholder={placeholder} aria-label={label} title={label}
+           onChange={(e) => setV(e.target.value)}
+           onBlur={() => v.trim() !== (value ?? "") && onSave(v.trim())}
+           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
   );
 }
 

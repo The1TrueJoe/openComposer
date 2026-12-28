@@ -1,5 +1,7 @@
 //! The controllers a program may reach, and how. A [`Site`] is one controller: its address,
-//! the certificates pinned for it and its [`AccessMode`]. [`file`] reads sites from a sites
+//! the proxy it is reached through, if any, the certificates pinned for it and its
+//! [`AccessMode`]. A site off this computer's network can also say what LAN discovery would
+//! have found: the controller's own address and MAC, and its neighbours. [`file`] reads sites from a sites
 //! file. [`Site::connect`] and [`Site::connect_web_api`] open its Director and web API, pinning
 //! the certificate on first contact. [`Sessions`] keeps one Director connection per site and
 //! reopens it after it drops.
@@ -16,6 +18,7 @@ pub mod file;
 use std::collections::HashMap;
 
 use c4_director::{Director, DirectorError};
+use c4_net::{Route, RouteError, Target};
 use c4_webapi::{Broker, BrokerError};
 use control4_soap::soap::{Identity, split_addr};
 use serde::{Deserialize, Serialize};
@@ -74,6 +77,32 @@ pub struct Site {
     pub web_api_addr: Option<String>,
     #[serde(default)]
     pub web_api_fingerprint: Option<String>,
+    /// A SOCKS5 proxy every connection to the site goes through
+    /// (`socks5://[user:password@]host:port`): the Director, the system manager, MQTT, SSH and
+    /// the web API. Unset: direct.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+    /// The controller's own address, for its other services, when `host` doesn't give it (a
+    /// forwarded port). Through a proxy, an address on the site's own network.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The controller's MAC, when this computer can't look it up (it isn't on the same network).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac: Option<String>,
+    /// Other devices on the site's network, for what a LAN scan from here can't see.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub neighbours: Vec<Neighbour>,
+}
+
+/// A device on a site's network, as supplied rather than discovered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Neighbour {
+    pub address: String,
+    /// `aa:bb:cc:dd:ee:ff`.
+    pub mac: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 pub(crate) fn yes() -> bool {
@@ -92,13 +121,55 @@ impl Site {
     /// `None` when the Director is reached through a forwarded port, which leads only to
     /// Director.
     pub fn controller_host(&self) -> Option<String> {
+        if let Some(a) = self
+            .address
+            .as_deref()
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+        {
+            return Some(a.into());
+        }
         let (host, port) = split_addr(&self.host, 0);
         (port == 0).then_some(host)
     }
 
+    /// How connections to the site go: through its proxy, or directly.
+    pub fn route(&self) -> Result<Route, RouteError> {
+        Route::parse(self.proxy.as_deref())
+    }
+
+    /// [`Self::controller_host`] with the way there.
+    pub fn controller(&self) -> Result<Option<Target>, RouteError> {
+        let route = self.route()?;
+        Ok(self.controller_host().map(|h| Target::new(h, route)))
+    }
+
+    /// The MAC supplied for `host`: the controller's, or a neighbour's. `None` means look it up
+    /// on this computer's own network, as before.
+    pub fn mac_for(&self, host: &str) -> Option<&str> {
+        let host = host.trim();
+        let controller = [Some(split_addr(&self.host, 0).0), self.controller_host()]
+            .into_iter()
+            .flatten()
+            .any(|c| c.eq_ignore_ascii_case(host));
+        if controller && let Some(m) = self.mac.as_deref() {
+            return Some(m);
+        }
+        self.neighbours
+            .iter()
+            .find(|n| n.address.eq_ignore_ascii_case(host))
+            .map(|n| n.mac.as_str())
+    }
+
     /// Open the site's Director, checking its certificate against the pin when there is one.
     pub async fn connect(&self, identity: &Identity) -> Result<Director, DirectorError> {
-        Director::connect(&self.host, identity, self.fingerprint.as_deref()).await
+        Director::connect_via(
+            &self.route()?,
+            &self.host,
+            identity,
+            self.fingerprint.as_deref(),
+        )
+        .await
     }
 
     /// Pin the certificate `d` presented when none was pinned yet. True when the site changed,
@@ -117,7 +188,8 @@ impl Site {
         identity: &Identity,
         user_agent: &str,
     ) -> Result<Broker, BrokerError> {
-        Broker::connect(
+        Broker::connect_via(
+            &self.route()?,
             &self.web_api_addr(),
             identity,
             self.web_api_fingerprint.as_deref(),
@@ -210,6 +282,10 @@ mod tests {
             web_api: true,
             web_api_addr: None,
             web_api_fingerprint: None,
+            proxy: None,
+            address: None,
+            mac: None,
+            neighbours: vec![],
         }
     }
 
@@ -258,6 +334,33 @@ mod tests {
         assert_eq!(s.web_api_addr(), "127.0.0.1");
         s.web_api_addr = Some("127.0.0.1:18443".into());
         assert_eq!(s.web_api_addr(), "127.0.0.1:18443");
+        // A forwarded Director whose controller's own address is supplied.
+        s.address = Some("192.168.1.50".into());
+        assert_eq!(s.controller_host().as_deref(), Some("192.168.1.50"));
+    }
+
+    #[test]
+    fn routes_and_supplied_macs() {
+        let mut s = site("a", "A", "192.168.1.50");
+        assert_eq!(s.route().unwrap(), Route::Direct);
+        assert_eq!(s.controller().unwrap().unwrap().route, Route::Direct);
+        s.proxy = Some("socks5://jump.example:1080".into());
+        let t = s.controller().unwrap().unwrap();
+        assert_eq!(t.host, "192.168.1.50");
+        assert!(!t.route.is_direct());
+        s.proxy = Some("http://nope".into());
+        assert!(s.route().is_err());
+
+        assert_eq!(s.mac_for("192.168.1.50"), None);
+        s.mac = Some("00:0f:ff:01:02:03".into());
+        s.neighbours = vec![Neighbour {
+            address: "192.168.1.60".into(),
+            mac: "aa:bb:cc:dd:ee:ff".into(),
+            name: None,
+        }];
+        assert_eq!(s.mac_for("192.168.1.50"), Some("00:0f:ff:01:02:03"));
+        assert_eq!(s.mac_for("192.168.1.60"), Some("aa:bb:cc:dd:ee:ff"));
+        assert_eq!(s.mac_for("192.168.1.70"), None);
     }
 
     #[test]
@@ -269,5 +372,9 @@ mod tests {
         .unwrap();
         assert!(s.web_api);
         assert_eq!(s.mode, AccessMode::Approve);
+        assert!(s.proxy.is_none() && s.neighbours.is_empty());
+        // And the new fields stay out of what is saved until they are set.
+        let saved = serde_json::to_string(&s).unwrap();
+        assert!(!saved.contains("proxy") && !saved.contains("neighbours"));
     }
 }

@@ -57,7 +57,12 @@ async fn reach(app: &Arc<App>, director: Option<&str>) -> Check {
     let Ok(d) = app.resolve_director(director) else {
         return rules::skipped("reach", "No controller is set up.");
     };
+    let route = match crate::state::route_of(&d) {
+        Ok(r) => r,
+        Err(e) => return rules::skipped("reach", e.to_string()),
+    };
     let probes = c4_director::reach::probe(
+        &route,
         c4_director::reach::targets(&d.host, d.web_api_addr.as_deref()),
         Duration::from_secs(3),
     )

@@ -41,6 +41,8 @@ pub enum DirectorError {
     Soap(#[from] SoapError),
     #[error(transparent)]
     Model(#[from] ModelError),
+    #[error(transparent)]
+    Route(#[from] c4_net::RouteError),
     #[error("{0}")]
     Other(String),
 }
@@ -111,8 +113,14 @@ pub struct Director {
 
 impl Director {
     pub async fn connect(host: &str, identity: &Identity, pin: Option<&str>) -> Result<Self> {
+        Self::connect_via(&c4_net::Route::Direct, host, identity, pin).await
+    }
+
+    /// [`Self::connect`] by `route`: directly, or through the site's proxy.
+    pub async fn connect_via(route: &c4_net::Route, host: &str, identity: &Identity, pin: Option<&str>) -> Result<Self> {
         let (name, port) = control4_soap::soap::split_addr(host, TLS_PORT);
-        let conn = Connection::connect(&name, port, identity, pin).await?;
+        let stream = route.connect(&name, port).await.map_err(|source| SoapError::Connect { host: name.clone(), source })?;
+        let conn = Connection::connect_over(stream, &name, identity, pin).await?;
         let ver = conn.call(Call::new("GetVersionInfo")).await?;
         let dialect = Dialect::from_version_info(&ver.raw)
             .ok_or_else(|| DirectorError::Other("GetVersionInfo did not include a Director version".into()))?;

@@ -85,7 +85,9 @@ fn sites(data: &Path) -> anyhow::Result<(PathBuf, Vec<Entry>)> {
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("sites file {}", path.display()))?;
     let sites = match file::parse(&text) {
-        Err(e @ FileError::Id(_)) => bail!("sites file {}: {e}", path.display()),
+        Err(e @ (FileError::Id(_) | FileError::Proxy { .. })) => {
+            bail!("sites file {}: {e}", path.display())
+        }
         r => r.with_context(|| format!("sites file {}", path.display()))?,
     };
     Ok((path, sites))

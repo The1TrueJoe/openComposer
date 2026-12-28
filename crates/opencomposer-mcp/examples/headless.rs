@@ -50,6 +50,10 @@ async fn main() -> anyhow::Result<()> {
                 web_api: i == 0,
                 web_api_addr: if i == 0 { std::env::var("VIRTUAL_WEB_API").ok() } else { None },
                 web_api_fingerprint: kept.and_then(|d| d.web_api_fingerprint.clone()),
+                proxy: None,
+                address: None,
+                mac: None,
+                neighbours: vec![],
                 id,
             });
         }

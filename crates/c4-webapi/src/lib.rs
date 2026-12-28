@@ -25,6 +25,8 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 pub enum BrokerError {
     #[error(transparent)]
     Tls(#[from] SoapError),
+    #[error(transparent)]
+    Route(#[from] c4_net::RouteError),
     #[error("controller web API unreachable at {addr}: {source}")]
     Http { addr: String, source: reqwest::Error },
     #[error("controller refused {what}: HTTP {status} {body}")]
@@ -48,13 +50,15 @@ pub struct Broker {
 impl Broker {
     /// `addr` is `host` (port 443) or `host:port`; `user_agent` is how the caller names itself.
     pub async fn connect(addr: &str, identity: &Identity, pin: Option<&str>, user_agent: &str) -> Result<Self> {
+        Self::connect_via(&c4_net::Route::Direct, addr, identity, pin, user_agent).await
+    }
+
+    /// [`Self::connect`] by `route`: directly, or through the site's proxy.
+    pub async fn connect_via(route: &c4_net::Route, addr: &str, identity: &Identity, pin: Option<&str>, user_agent: &str) -> Result<Self> {
         let (config, seen) = tls_config(identity, pin)?;
-        let http = reqwest::Client::builder()
-            .use_preconfigured_tls(config)
-            .user_agent(user_agent)
-            .timeout(Duration::from_secs(120))
-            .build()
-            .map_err(|source| BrokerError::Http { addr: addr.into(), source })?;
+        let http_err = |source| BrokerError::Http { addr: addr.into(), source };
+        let builder = reqwest::Client::builder().use_preconfigured_tls(config).user_agent(user_agent).timeout(Duration::from_secs(120));
+        let http = route.http(builder).map_err(http_err)?.build().map_err(http_err)?;
         let base = format!("https://{addr}");
         let r = http
             .post(format!("{base}/api/v1/localjwt"))

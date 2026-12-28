@@ -536,14 +536,14 @@ pub async fn relay_unenrol(app: &Arc<App>, a: RelayDirectorArgs, source: &str) -
 /// to tell a path that's down from one that forwards only some ports. Plain TCP connects: no
 /// TLS, no certificate, nothing written, no session opened.
 pub async fn check_reach(app: &Arc<App>, a: ReachArgs) -> AppResult<Value> {
-    let (host, web_api_addr, name) = match a.host.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
-        Some(h) => (h.to_string(), a.web_api_addr.clone(), None),
+    let (host, web_api_addr, name, route) = match a.host.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
+        Some(h) => (h.to_string(), a.web_api_addr.clone(), None, app.route_to(h)?),
         None => {
             let d = app.resolve_director(a.director.as_deref())?;
-            (d.host.clone(), d.web_api_addr.clone(), Some(d.name.clone()))
+            (d.host.clone(), d.web_api_addr.clone(), Some(d.name.clone()), crate::state::route_of(&d)?)
         }
     };
-    let probes = c4_director::reach::probe(c4_director::reach::targets(&host, web_api_addr.as_deref()), Duration::from_secs(3)).await;
+    let probes = c4_director::reach::probe(&route, c4_director::reach::targets(&host, web_api_addr.as_deref()), Duration::from_secs(3)).await;
     let director_up = probes.iter().any(|p| p.target.service == "director" && p.reachable);
     Ok(json!({
         "host": host,
@@ -2711,6 +2711,7 @@ pub async fn driver_icons(app: &Arc<App>, a: IconsArgs) -> AppResult<Value> {
         wanted.retain(|k, _| keep.contains(&k.to_lowercase()));
     }
     let host = s.director.info.host.clone();
+    let http = app.http_to(&app.resolve_director(Some(&s.id))?)?;
     let mut cache = s.icons.lock().await;
     let todo: Vec<_> = wanted.into_iter().filter(|(f, _)| !cache.contains_key(f)).collect();
     let mut set = tokio::task::JoinSet::new();
@@ -2720,7 +2721,7 @@ pub async fn driver_icons(app: &Arc<App>, a: IconsArgs) -> AppResult<Value> {
         }
         let stem = file.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| file.clone());
         let path = path.clone().unwrap_or_else(|| "icons/device_sm.png".into());
-        let (http, host, file) = (app.http.clone(), host.clone(), file.clone());
+        let (http, host, file) = (http.clone(), host.clone(), file.clone());
         set.spawn(async move {
             let url = format!("http://{host}/c4z/{stem}/www/{}", path.trim_start_matches('/'));
             let got = async {

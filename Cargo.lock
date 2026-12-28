@@ -639,6 +639,7 @@ version = "0.4.0"
 dependencies = [
  "c4-dialect",
  "c4-media",
+ "c4-net",
  "c4-project",
  "c4-sysman",
  "c4-updates",
@@ -759,12 +760,26 @@ dependencies = [
 name = "c4-mqtt"
 version = "0.4.0"
 dependencies = [
+ "c4-net",
  "rumqttc",
  "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "c4-net"
+version = "0.4.0"
+dependencies = [
+ "percent-encoding",
+ "reqwest",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-socks",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -829,6 +844,7 @@ name = "c4-site"
 version = "0.4.0"
 dependencies = [
  "c4-director",
+ "c4-net",
  "c4-webapi",
  "control4-soap",
  "serde",
@@ -859,6 +875,7 @@ dependencies = [
 name = "c4-sysman"
 version = "0.4.0"
 dependencies = [
+ "c4-net",
  "control4-soap",
  "quick-xml",
  "rustls",
@@ -878,6 +895,7 @@ version = "0.4.0"
 dependencies = [
  "c4-dialect",
  "c4-director",
+ "c4-net",
  "c4-ops",
  "control4-soap",
  "getrandom 0.3.4",
@@ -915,6 +933,7 @@ dependencies = [
 name = "c4-webapi"
 version = "0.4.0"
 dependencies = [
+ "c4-net",
  "control4-soap",
  "percent-encoding",
  "reqwest",
@@ -1197,7 +1216,7 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 [[package]]
 name = "control4-soap"
 version = "0.1.0"
-source = "git+https://github.com/The1TrueJoe/control4-soap?rev=63805ea#63805ea925cb228cf5affa2d995786861896d607"
+source = "git+https://github.com/The1TrueJoe/control4-soap?rev=e2b431d#e2b431d5934d6ab9f98d5633c2693f206f64ec45"
 dependencies = [
  "hex",
  "rand_core 0.6.4",
@@ -1872,6 +1891,12 @@ dependencies = [
  "subtle",
  "zeroize",
 ]
+
+[[package]]
+name = "either"
+version = "1.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "elliptic-curve"
@@ -4136,6 +4161,7 @@ dependencies = [
  "c4-media",
  "c4-migrate",
  "c4-mqtt",
+ "c4-net",
  "c4-netscan",
  "c4-ops",
  "c4-project",
@@ -7106,6 +7132,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls",
+ "tokio",
+]
+
+[[package]]
+name = "tokio-socks"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7e2948f60dbe26b35f2c7fb74ac2854c1fddded0fe9d7548fcc674a246f7615"
+dependencies = [
+ "either",
+ "futures-util",
+ "thiserror 1.0.69",
  "tokio",
 ]
 

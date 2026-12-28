@@ -62,8 +62,11 @@ pub async fn update_director(
     mode: Option<AccessMode>,
     web_api: Option<bool>,
     web_api_addr: Option<String>,
+    proxy: Option<String>,
+    address: Option<String>,
+    mac: Option<String>,
 ) -> R<()> {
-    c::update_director(app.inner(), c::UpdateDirector { id, name, host, mode, web_api, web_api_addr }).await
+    c::update_director(app.inner(), c::UpdateDirector { id, name, host, mode, web_api, web_api_addr, proxy, address, mac }).await
 }
 
 #[tauri::command]
@@ -233,8 +236,8 @@ pub async fn mcp_revoke(app: S<'_>, id: String) -> R<()> {
 }
 
 #[tauri::command]
-pub async fn mac_for_host(host: String) -> R<Option<String>> {
-    c::mac_for_host(c::Host { host }).await
+pub async fn mac_for_host(app: S<'_>, host: String) -> R<Option<String>> {
+    c::mac_for_host(app.inner(), c::Host { host }).await
 }
 
 #[tauri::command]
