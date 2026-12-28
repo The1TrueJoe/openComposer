@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use c4_project::catalog::{Catalog, ConditionalDef, PropertyDef};
 use c4_project::{CodeItem, Project};
 use crate::{CodeParam, Op};
-use control4_soap::xml::escape;
+use c4_soap::xml::escape;
 
 /// Director's code item types.
 pub mod kind {
@@ -738,16 +738,16 @@ fn read_quoted(s: &str) -> Option<(String, &str)> {
 pub fn code_command(ci: &CodeItem) -> Option<(String, Vec<CodeParam>)> {
     let doc = roxmltree::Document::parse(&ci.cmdcond).ok()?;
     let cmd = doc.descendants().find(|n| n.has_tag_name("devicecommand"))?;
-    let name = control4_soap::xml::child_text(cmd, "command")?.to_string();
+    let name = c4_soap::xml::child_text(cmd, "command")?.to_string();
     let params = cmd
         .descendants()
         .filter(|n| n.has_tag_name("param"))
         .map(|n| {
-            let value = control4_soap::xml::child(n, "value");
+            let value = c4_soap::xml::child(n, "value");
             CodeParam {
-                name: control4_soap::xml::child_text(n, "name").unwrap_or_default().to_string(),
+                name: c4_soap::xml::child_text(n, "name").unwrap_or_default().to_string(),
                 r#type: value.and_then(|v| v.attribute("type")).unwrap_or("STRING").to_string(),
-                value: value.and_then(|v| control4_soap::xml::child_text(v, "static")).unwrap_or_default().to_string(),
+                value: value.and_then(|v| c4_soap::xml::child_text(v, "static")).unwrap_or_default().to_string(),
             }
         })
         .collect();
@@ -1203,8 +1203,8 @@ pub fn parse_condition(ci: &CodeItem) -> Option<Condition> {
         };
         return Some(Condition::Variable { variable, logic, value, other, var_type: 0 });
     }
-    let name = control4_soap::xml::child_text(c, "name")?.to_string();
-    let logic = match control4_soap::xml::child_text(c, "conditional") {
+    let name = c4_soap::xml::child_text(c, "name")?.to_string();
+    let logic = match c4_soap::xml::child_text(c, "conditional") {
         Some(l) => Some(Logic::from_driver(l.trim())?),
         None => None,
     };
@@ -1212,11 +1212,11 @@ pub fn parse_condition(ci: &CodeItem) -> Option<Condition> {
         .descendants()
         .filter(|n| n.has_tag_name("param"))
         .map(|n| {
-            let value = control4_soap::xml::child(n, "value");
+            let value = c4_soap::xml::child(n, "value");
             CodeParam {
-                name: control4_soap::xml::child_text(n, "name").unwrap_or_default().to_string(),
+                name: c4_soap::xml::child_text(n, "name").unwrap_or_default().to_string(),
                 r#type: value.and_then(|v| v.attribute("type")).unwrap_or("STRING").to_string(),
-                value: value.and_then(|v| control4_soap::xml::child_text(v, "static")).unwrap_or_default().to_string(),
+                value: value.and_then(|v| c4_soap::xml::child_text(v, "static")).unwrap_or_default().to_string(),
             }
         })
         .collect();

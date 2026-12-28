@@ -233,7 +233,7 @@ fn images<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, doc_path: &str, c
 /// RTF as simple HTML: paragraphs, bold, italic, underline, strike, super/subscript.
 pub fn rtf_to_html(rtf: &str) -> Option<String> {
     let doc = rtf_parser::RtfDocument::try_from(prepare_rtf(rtf).as_str()).ok()?;
-    let esc = control4_soap::xml::escape;
+    let esc = c4_soap::xml::escape;
     let mut html = String::from("<p>");
     for block in &doc.body {
         let p = &block.painter;

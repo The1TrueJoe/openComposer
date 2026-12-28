@@ -16,7 +16,7 @@
 //!
 //! The crate root is the transport and the closed set of actions; [`sysinfo`](mod@sysinfo) parses what the
 //! machine reports. Authentication is the caller's Director identity and certificate pin
-//! ([`control4_soap::soap::Identity`]); nothing here stores either.
+//! ([`c4_soap::soap::Identity`]); nothing here stores either.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +29,7 @@ use tokio_stream::StreamExt;
 use tokio_util::codec::{AnyDelimiterCodec, FramedRead, LinesCodec};
 
 use c4_net::{Stream, Target};
-use control4_soap::soap::{Identity, SoapError, tls_config};
+use c4_soap::soap::{Identity, SoapError, tls_config};
 
 pub mod sysinfo;
 use crate::sysinfo::{About, ProcPoll, Service, SysInfo};

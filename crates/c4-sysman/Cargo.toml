@@ -9,7 +9,7 @@ license-file.workspace = true
 
 [dependencies]
 c4-net = { path = "../c4-net" }
-control4-soap.workspace = true
+c4-soap.workspace = true
 quick-xml = "0.42"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 schemars = "1.2.3"

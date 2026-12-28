@@ -256,7 +256,7 @@ impl LocalDriver {
         let xml = driver_xml(filename, bytes)?;
         let doc = roxmltree::Document::parse_with_options(&xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).ok()?;
         let root = doc.descendants().find(|n| n.has_tag_name("devicedata"))?;
-        let t = |tag: &str| control4_soap::xml::child_text(root, tag).unwrap_or_default().to_string();
+        let t = |tag: &str| c4_soap::xml::child_text(root, tag).unwrap_or_default().to_string();
         let texts = |tag: &str| -> Vec<String> {
             root.descendants().filter(|n| n.has_tag_name(tag)).filter_map(|n| n.text()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
         };
@@ -265,8 +265,8 @@ impl LocalDriver {
         let network_bindings = root
             .descendants()
             .filter(|n| n.has_tag_name("connection"))
-            .filter(|c| control4_soap::xml::child_u32(*c, "type") == Some(4))
-            .filter_map(|c| control4_soap::xml::child_u32(c, "id"))
+            .filter(|c| c4_soap::xml::child_u32(*c, "type") == Some(4))
+            .filter_map(|c| c4_soap::xml::child_u32(c, "id"))
             .collect();
         Some(Self {
             filename: filename.to_string(),

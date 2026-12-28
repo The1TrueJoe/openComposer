@@ -18,8 +18,8 @@
 
 pub mod scan;
 
-use control4_soap::soap::{Call, Value};
-use control4_soap::xml::escape;
+use c4_soap::soap::{Call, Value};
+use c4_soap::xml::escape;
 use serde::{Deserialize, Serialize};
 
 /// A media record's type, as Director spells it.

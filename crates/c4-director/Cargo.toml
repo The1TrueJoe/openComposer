@@ -16,7 +16,7 @@ c4-sysman = { path = "../c4-sysman", optional = true }
 c4-updates = { path = "../c4-updates", optional = true }
 c4-zigbee = { path = "../c4-zigbee" }
 c4-zwave = { path = "../c4-zwave", optional = true }
-control4-soap.workspace = true
+c4-soap.workspace = true
 roxmltree = "0.21.1"
 schemars = "1.2.3"
 # SDDP parsing and the multicast sweep come from the shared crate; `discovery` is the projection.

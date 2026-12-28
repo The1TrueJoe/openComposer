@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use control4_soap::devicecommand::DeviceCommand;
-use control4_soap::soap::Call;
+use c4_soap::devicecommand::DeviceCommand;
+use c4_soap::soap::Call;
 
 use crate::{DeviceStatus, Evaluation, parse_evaluation};
 

@@ -14,11 +14,11 @@
 //! answers ENOENT).
 //!
 //! Authentication is the caller's Director identity and certificate pin
-//! ([`control4_soap::soap::Identity`]); the caller also names itself with a User-Agent.
+//! ([`c4_soap::soap::Identity`]); the caller also names itself with a User-Agent.
 
 use std::time::Duration;
 
-use control4_soap::soap::{Identity, SoapError, tls_config};
+use c4_soap::soap::{Identity, SoapError, tls_config};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 #[derive(Debug, thiserror::Error)]

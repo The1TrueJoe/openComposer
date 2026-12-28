@@ -31,9 +31,9 @@ use serde::{Deserialize, Serialize};
 use c4_dialect::Dialect;
 use c4_project::catalog::{self, Catalog, ConnectionDef};
 use c4_project::ModelError;
-use control4_soap::devicecommand::{DeviceCommand, reply_failure};
-use control4_soap::soap::{Call, Connection, Identity, SoapError, TLS_PORT};
-use control4_soap::xml::{child_text, to_json};
+use c4_soap::devicecommand::{DeviceCommand, reply_failure};
+use c4_soap::soap::{Call, Connection, Identity, SoapError, TLS_PORT};
+use c4_soap::xml::{child_text, to_json};
 
 #[derive(Debug, thiserror::Error)]
 pub enum DirectorError {
@@ -118,7 +118,7 @@ impl Director {
 
     /// [`Self::connect`] by `route`: directly, or through the site's proxy.
     pub async fn connect_via(route: &c4_net::Route, host: &str, identity: &Identity, pin: Option<&str>) -> Result<Self> {
-        let (name, port) = control4_soap::soap::split_addr(host, TLS_PORT);
+        let (name, port) = c4_soap::soap::split_addr(host, TLS_PORT);
         let stream = route.connect(&name, port).await.map_err(|source| SoapError::Connect { host: name.clone(), source })?;
         let conn = Connection::connect_over(stream, &name, identity, pin).await?;
         let ver = conn.call(Call::new("GetVersionInfo")).await?;
@@ -675,7 +675,7 @@ fn media_guard(call: &Call) -> Result<()> {
 }
 
 /// Wait up to `wait` for an event named `name` whose `param` is `value`.
-async fn wait_for_event(rx: &mut tokio::sync::broadcast::Receiver<control4_soap::soap::Event>, name: &str, param: &str, value: &str, wait: Duration) -> bool {
+async fn wait_for_event(rx: &mut tokio::sync::broadcast::Receiver<c4_soap::soap::Event>, name: &str, param: &str, value: &str, wait: Duration) -> bool {
     use tokio::sync::broadcast::error::RecvError;
     tokio::time::timeout(wait, async {
         loop {
@@ -692,7 +692,7 @@ async fn wait_for_event(rx: &mut tokio::sync::broadcast::Receiver<control4_soap:
 
 /// What a change's reply says: the ids Director gave what it created, a driver's answer, or a
 /// refusal that came back as success.
-fn read_reply(r: &control4_soap::soap::Reply, applied: &mut Applied) -> Result<()> {
+fn read_reply(r: &c4_soap::soap::Reply, applied: &mut Applied) -> Result<()> {
     // Agents answer a change they refuse with `<failure>why</failure>` rather than an error.
     if r.method == "SendToDevice" {
         if let Some(why) = reply_failure(r.body()) {
@@ -737,7 +737,7 @@ fn read_reply(r: &control4_soap::soap::Reply, applied: &mut Applied) -> Result<(
 }
 
 /// Commands that only read: what [`Director::agent_read`] and [`Director::device_read`] send
-/// without an approval. Wider than `control4_soap::devicecommand::is_read_command`: the Timer
+/// without an approval. Wider than `c4_soap::devicecommand::is_read_command`: the Timer
 /// agent names its list read without the underscore, the Communication agent its gateway reads,
 /// and the Access agent asks for a user's settings with QUERY_.
 pub fn is_read_command(command: &str) -> bool {
@@ -763,7 +763,7 @@ mod reply_tests {
     fn new_ids_come_from_the_reply() {
         // As a 3.4.3 controller answered AddVariable: the new id, bare.
         let mut a = Applied::default();
-        let r = |method: &str, raw: &str| control4_soap::soap::Reply { method: method.into(), raw: raw.into() };
+        let r = |method: &str, raw: &str| c4_soap::soap::Reply { method: method.into(), raw: raw.into() };
         read_reply(&r("AddVariable", r#"<c4soap name="AddVariable" result="1">946</c4soap>"#), &mut a).unwrap();
         read_reply(&r("RemoveVariable", r#"<c4soap name="RemoveVariable" result="1"/>"#), &mut a).unwrap();
         assert_eq!(a.created, [946]);

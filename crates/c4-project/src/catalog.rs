@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use control4_soap::xml::{child, child_text, child_u32, inner_xml};
+use c4_soap::xml::{child, child_text, child_u32, inner_xml};
 
 use crate::{Names, event_key};
 

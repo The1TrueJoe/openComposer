@@ -539,7 +539,7 @@ mod tests {
     #[test]
     fn keys_are_blanked_in_json_and_in_escaped_text() {
         let d = roxmltree::Document::parse(MESH).unwrap();
-        let mut v = control4_soap::xml::to_json(d.root_element());
+        let mut v = c4_soap::xml::to_json(d.root_element());
         redact_json(&mut v);
         assert_eq!(v["networkKey_"], HIDDEN);
         assert_eq!(v["preconfiguredKey_"], HIDDEN);

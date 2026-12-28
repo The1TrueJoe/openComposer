@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use c4_director::{Director, DirectorError};
 use c4_net::{Route, RouteError, Target};
 use c4_webapi::{Broker, BrokerError};
-use control4_soap::soap::{Identity, split_addr};
+use c4_soap::soap::{Identity, split_addr};
 use serde::{Deserialize, Serialize};
 
 /// What a program may do on a site.
