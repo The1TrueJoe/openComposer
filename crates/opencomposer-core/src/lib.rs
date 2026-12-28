@@ -12,6 +12,7 @@ pub mod bridge;
 pub mod bugreport;
 pub mod cameras;
 pub mod certs;
+pub mod commands;
 pub mod config;
 pub mod doctor;
 pub mod driver_dev;

@@ -4,7 +4,7 @@
 // The text size is the webview's zoom, set by the app (commands::apply_appearance); only the
 // browser build zooms with CSS.
 import { useSyncExternalStore } from "react";
-import { api, isMock, on, type Appearance, type ThemeMode } from "../api";
+import { api, inTauri, on, type Appearance, type ThemeMode } from "../api";
 import { accentShades, hexColor, type Mode } from "./theme";
 import "../styles/appearance.css";
 
@@ -56,7 +56,7 @@ function paint() {
   mode = resolve(current.mode);
   root.dataset.theme = mode;
   root.dataset.density = current.density;
-  if (isMock) root.dataset.zoom = current.text_size;
+  if (!inTauri) root.dataset.zoom = current.text_size;
   const vars: Record<string, string> = current.accent ? { ...accentShades(current.accent, mode).tokens } : {};
   for (const [kind, color] of Object.entries(current.connection_colors)) vars[`--conn-${kind}`] = color;
   for (const k of applied) if (!(k in vars)) root.style.removeProperty(k);

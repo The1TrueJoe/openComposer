@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { isMock } from "../api";
+import { inTauri, isMock } from "../api";
 
 /** Files dragged onto an element. In the app the webview reports drops with real paths (and
  *  the page never sees an HTML drop); the browser mock only gets file names, so it makes up
- *  paths the mock backend accepts. `accept` decides which drags light the target up. */
+ *  paths the mock backend accepts. Against openComposer's server a dropped file isn't one the
+ *  server can read, so nothing lights up. `accept` decides which drags light the target up. */
 export function useDropFiles(onPaths: (paths: string[]) => void, accept: (path: string) => boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(false);
@@ -13,7 +14,7 @@ export function useDropFiles(onPaths: (paths: string[]) => void, accept: (path: 
   accepts.current = accept;
 
   useEffect(() => {
-    if (isMock) return;
+    if (!inTauri) return;
     let off: (() => void) | undefined;
     let gone = false;
     let carrying = false;
