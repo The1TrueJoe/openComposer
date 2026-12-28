@@ -6,6 +6,12 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Server and remote controllers
+- opencomposer-server can now serve the whole openComposer window to a web browser: set `OC_UI_PORT` (and `OC_UI_DIR` for the built UI) and open it from any computer on your network. It signs in with the server's MCP token and stays on this machine only unless you set `OC_UI_LISTEN=all`. File pickers ask for a path on the server, and dropping files isn't available there. Servers without these settings work exactly as before.
+- Manage a controller that isn't on your network, such as the one at a second house: in Settings › Directors, give a site a SOCKS5 proxy (`socks5://user:password@host:port`), for example an SSH tunnel's. Everything openComposer does with that controller then goes through the proxy: Director, the system manager, MQTT, the terminal and files, backups, the web API, takeover and driver web pages.
+- A site can also give its controller's own address and MAC when the controller sits behind a forwarded port or the network can't be scanned from here. Takeover uses that MAC, and the network scan lists any neighbours you add in the sites file. A proxy's password never appears in logs or bug reports.
+- Finding controllers on your own network works as before and is still the default.
+
 ### Driver development
 - A new Drivers page for writing your own drivers: keep a list of driver projects (folders on this computer), build each into a .c4z, and see the build output as it runs.
 - New driver starts a project from the Control4 driver template by Finite Labs, using your own copier (or uvx copier). It shows the exact command and the licence first: the template is AGPL-3.0, and so is a driver made from it. If copier isn't installed, it says how to get it. Template projects build with their own make package.
