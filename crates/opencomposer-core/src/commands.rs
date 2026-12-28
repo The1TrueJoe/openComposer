@@ -140,6 +140,10 @@ pub async fn add_director(app: &Arc<App>, a: AddDirector) -> R<Site> {
         web_api: true,
         web_api_addr: None,
         web_api_fingerprint: None,
+        proxy: None,
+        address: None,
+        mac: None,
+        neighbours: vec![],
     };
     let out = d.clone();
     app.update_config(|c| {
@@ -161,6 +165,17 @@ pub struct UpdateDirector {
     pub mode: Option<AccessMode>,
     pub web_api: Option<bool>,
     pub web_api_addr: Option<String>,
+    /// `socks5://…`; empty for direct.
+    pub proxy: Option<String>,
+    /// The controller's own address; empty to take it from the host.
+    pub address: Option<String>,
+    /// The controller's MAC; empty to look it up.
+    pub mac: Option<String>,
+}
+
+/// An empty setting is an unset one.
+fn set(v: String) -> Option<String> {
+    Some(v.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 pub async fn update_director(app: &Arc<App>, a: UpdateDirector) -> R<()> {
@@ -171,8 +186,19 @@ pub async fn update_director(app: &Arc<App>, a: UpdateDirector) -> R<()> {
         mode,
         web_api,
         web_api_addr,
+        proxy,
+        address,
+        mac,
     } = a;
-    let host_changed = host.is_some();
+    if let Some(p) = &proxy {
+        c4_net::Route::parse(Some(p.as_str())).map_err(err)?;
+    }
+    if let Some(m) = mac.as_deref().map(str::trim).filter(|m| !m.is_empty())
+        && c4_takeover::authderive::normalize_mac(m).is_none()
+    {
+        return Err(format!("\"{m}\" isn't a MAC address: write it as 00:0f:ff:12:34:56"));
+    }
+    let reconnect = host.is_some() || proxy.is_some() || address.is_some();
     app.update_config(|c| {
         if let Some(d) = c.directors.iter_mut().find(|d| d.id == id) {
             if let Some(n) = name {
@@ -192,10 +218,19 @@ pub async fn update_director(app: &Arc<App>, a: UpdateDirector) -> R<()> {
                 d.web_api_addr = Some(a).filter(|s| !s.trim().is_empty());
                 d.web_api_fingerprint = None;
             }
+            if let Some(p) = proxy {
+                d.proxy = set(p);
+            }
+            if let Some(a) = address {
+                d.address = set(a);
+            }
+            if let Some(m) = mac {
+                d.mac = set(m).map(|m| c4_takeover::authderive::normalize_mac(&m).unwrap_or(m));
+            }
         }
     })
     .map_err(err)?;
-    if host_changed {
+    if reconnect {
         app.disconnect(&id).await;
     }
     Ok(())
@@ -781,14 +816,11 @@ pub struct Host {
     pub host: String,
 }
 
-/// The controller's MAC from the ARP cache (Control4 OUI only), so the takeover form can
-/// offer the MAC-derived root password without the owner reading it off a label.
-pub async fn mac_for_host(a: Host) -> R<Option<String>> {
-    Ok(
-        tokio::task::spawn_blocking(move || c4_takeover::authderive::mac_for_host(&a.host))
-            .await
-            .unwrap_or(None),
-    )
+/// The controller's MAC, as its site supplies it or from the neighbour table (Control4 OUI
+/// only), so the takeover form can offer the MAC-derived root password without the owner
+/// reading it off a label.
+pub async fn mac_for_host(app: &Arc<App>, a: Host) -> R<Option<String>> {
+    Ok(crate::takeover::mac_for(app, &a.host).await)
 }
 
 /// Whether openComposer has a takeover CA yet, and where it came from.
@@ -1037,7 +1069,7 @@ pub async fn invoke(app: &Arc<App>, cmd: &str, a: Value) -> R<Value> {
         "agent_delete" => out(agent_delete(app, req(a)?).await),
         "mcp_grants" => out(mcp_grants(app).await),
         "mcp_revoke" => out(mcp_revoke(app, req(a)?).await),
-        "mac_for_host" => out(mac_for_host(req(a)?).await),
+        "mac_for_host" => out(mac_for_host(app, req(a)?).await),
         "takeover_status" => takeover_status(app).await,
         "adopt_gary_ca" => out(adopt_gary_ca(app, req(a)?).await),
         "take_over_controller" => out(take_over_controller(app, req(a)?).await),

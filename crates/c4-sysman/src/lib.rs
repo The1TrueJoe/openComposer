@@ -24,11 +24,11 @@ use std::time::Duration;
 use rustls::pki_types::ServerName;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream};
 use tokio_stream::StreamExt;
 use tokio_util::codec::{AnyDelimiterCodec, FramedRead, LinesCodec};
 
+use c4_net::{Stream, Target};
 use control4_soap::soap::{Identity, SoapError, tls_config};
 
 pub mod sysinfo;
@@ -118,7 +118,7 @@ pub fn parse_loggers(lines: &[String]) -> Vec<Logger> {
 }
 
 /// Every logger, or the rows for one.
-pub async fn loggers(host: &str, identity: &Identity, pin: Option<&str>, name: Option<&str>) -> Result<Vec<Logger>> {
+pub async fn loggers(host: &Target, identity: &Identity, pin: Option<&str>, name: Option<&str>) -> Result<Vec<Logger>> {
     let line = match name {
         Some(n) => {
             check_logger(n)?;
@@ -132,7 +132,7 @@ pub async fn loggers(host: &str, identity: &Identity, pin: Option<&str>, name: O
 /// Set `name` to `level` and read it back. Returns the rows as the controller now has them;
 /// an answer of `OK` whose readback shows the level on none of the name's rows counts as a
 /// failure (a set changes one row of a name that has several).
-pub async fn set_level(host: &str, identity: &Identity, pin: Option<&str>, name: &str, level: &str) -> Result<Vec<Logger>> {
+pub async fn set_level(host: &Target, identity: &Identity, pin: Option<&str>, name: &str, level: &str) -> Result<Vec<Logger>> {
     check_logger(name)?;
     check_level(level)?;
     let line = format!("log {name} {level}");
@@ -153,15 +153,16 @@ fn took(rows: &[Logger], level: &str) -> bool {
 }
 
 /// A connection of its own to the system manager.
-async fn open(host: &str, identity: &Identity, pin: Option<&str>) -> Result<TlsStream<TcpStream>> {
+async fn open(to: &Target, identity: &Identity, pin: Option<&str>) -> Result<TlsStream<Stream>> {
     let (config, _) = tls_config(identity, pin)?;
-    let tcp = connect_any(host).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
+    let host = to.host.as_str();
+    let tcp = to.route.connect(host, PORT).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
     let name = ServerName::try_from(host.to_string()).map_err(|e| SysmanError::Connect { host: host.into(), source: std::io::Error::other(e) })?;
     TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|source| SysmanError::Connect { host: host.into(), source })
 }
 
 /// Send one command on a connection of its own and return the answer's lines before `OK`.
-pub async fn command(host: &str, identity: &Identity, pin: Option<&str>, line: &str) -> Result<Vec<String>> {
+pub async fn command(host: &Target, identity: &Identity, pin: Option<&str>, line: &str) -> Result<Vec<String>> {
     let run = async {
         let mut tls = open(host, identity, pin).await?;
         let read_err = |source| SysmanError::Read { command: line.into(), source };
@@ -182,24 +183,24 @@ pub async fn command(host: &str, identity: &Identity, pin: Option<&str>, line: &
 // ---- the machine --------------------------------------------------------------------------------
 
 /// Every service the system manager runs and whether it starts at boot.
-pub async fn services(host: &str, identity: &Identity, pin: Option<&str>) -> Result<Vec<Service>> {
+pub async fn services(host: &Target, identity: &Identity, pin: Option<&str>) -> Result<Vec<Service>> {
     Ok(sysinfo::parse_services(&command(host, identity, pin, "status").await?))
 }
 
 /// Load, memory and processes: cheap enough to ask every few seconds.
-pub async fn procpoll(host: &str, identity: &Identity, pin: Option<&str>) -> Result<ProcPoll> {
+pub async fn procpoll(host: &Target, identity: &Identity, pin: Option<&str>) -> Result<ProcPoll> {
     Ok(sysinfo::parse_procpoll(&command(host, identity, pin, "procpoll").await?.join("\n")))
 }
 
 /// Disks, interfaces, sockets, processes, packages and the kernel log (about 60 KB; the
 /// controller runs `dpkg -l` and `netstat` for it, so ask on demand, not on a timer).
-pub async fn sysinfo(host: &str, identity: &Identity, pin: Option<&str>) -> Result<SysInfo> {
+pub async fn sysinfo(host: &Target, identity: &Identity, pin: Option<&str>) -> Result<SysInfo> {
     Ok(sysinfo::parse_sysinfo(&command(host, identity, pin, "sysinfo").await?.join("\n")))
 }
 
 /// Who the controller is and what its clock says. Each part is its own command, asked
 /// together; a part the controller refuses is left empty rather than failing the rest.
-pub async fn about(host: &str, identity: &Identity, pin: Option<&str>) -> Result<About> {
+pub async fn about(host: &Target, identity: &Identity, pin: Option<&str>) -> Result<About> {
     let one = |line: &'static str| async move { command(host, identity, pin, line).await.map(|l| l.join(" ").trim().to_string()) };
     let (cn, uuid, tag, version, date, time, zone) =
         tokio::join!(one("commonname"), one("uuid"), one("servicetag"), one("systemversion"), one("date"), one("time"), one("timezone"));
@@ -228,13 +229,13 @@ pub async fn about(host: &str, identity: &Identity, pin: Option<&str>) -> Result
 }
 
 /// The zone names `timezone` accepts.
-pub async fn timezones(host: &str, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
+pub async fn timezones(host: &Target, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
     Ok(command(host, identity, pin, "timezones").await?.into_iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
 }
 
 /// Whether the controller can reach `host` (and `port`), in its own words. With no host it
 /// checks its own default targets.
-pub async fn net_test(host: &str, identity: &Identity, pin: Option<&str>, target: Option<&str>, port: Option<u16>) -> Result<Vec<String>> {
+pub async fn net_test(host: &Target, identity: &Identity, pin: Option<&str>, target: Option<&str>, port: Option<u16>) -> Result<Vec<String>> {
     let line = match target {
         Some(t) => {
             check_host(t)?;
@@ -275,7 +276,7 @@ pub fn check_file(path: &str) -> Result<()> {
 /// Follow `file` until the connection drops or `lines` returns false. Lines come in batches
 /// (at most every quarter second) so a busy log doesn't flood the caller. Returns an error if
 /// the file doesn't exist.
-pub async fn tail(host: &str, identity: &Identity, pin: Option<&str>, file: &str, mut lines: impl FnMut(Vec<String>) -> bool + Send) -> Result<()> {
+pub async fn tail(host: &Target, identity: &Identity, pin: Option<&str>, file: &str, mut lines: impl FnMut(Vec<String>) -> bool + Send) -> Result<()> {
     check_file(file)?;
     let command = format!("tail {file}");
     let mut tls = tokio::time::timeout(TIMEOUT, open(host, identity, pin)).await.map_err(|_| SysmanError::Timeout { command: command.clone() })??;
@@ -455,7 +456,7 @@ impl SysmanAction {
 
     /// Send it. A restart closes the connection before it answers, which counts as sent. A
     /// service start, stop or restart then waits for the process list to show it took.
-    pub async fn run(&self, host: &str, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
+    pub async fn run(&self, host: &Target, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
         self.validate().map_err(SysmanError::BadArgument)?;
         let pids = |p: ProcPoll, name: &str| p.processes.iter().filter(|x| x.name == name).map(|x| x.pid).collect::<Vec<_>>();
         let watch = match (self.service(), self.expect()) {
@@ -514,26 +515,6 @@ impl SysmanAction {
     fn late(&self, service: &str, what: &str, secs: u64) -> SysmanError {
         SysmanError::Refused { command: self.lines().join("; "), reason: format!("it was accepted, but {service} {what} after {secs} s; check System › Services") }
     }
-}
-
-/// Try every address `host` resolves to at once and keep the first that answers, as Director's
-/// connect does: a `.local` name often resolves first to an IPv6 link-local address that never
-/// connects.
-async fn connect_any(host: &str) -> std::io::Result<TcpStream> {
-    let addrs: Vec<_> = tokio::net::lookup_host((host, PORT)).await?.collect();
-    let mut set = tokio::task::JoinSet::new();
-    for addr in addrs {
-        set.spawn(TcpStream::connect(addr));
-    }
-    let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "the name didn't resolve");
-    while let Some(res) = set.join_next().await {
-        match res {
-            Ok(Ok(s)) => return Ok(s),
-            Ok(Err(e)) => last = e,
-            Err(e) => last = std::io::Error::other(e),
-        }
-    }
-    Err(last)
 }
 
 /// Lines up to the closing `OK` (`Ok`) or `ERROR` (`Err`), without it.

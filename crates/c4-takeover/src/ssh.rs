@@ -80,6 +80,8 @@ pub struct Ssh {
     pub host: String,
     pub user: String,
     pub auth: Auth,
+    /// Directly, or through the site's proxy.
+    pub route: c4_net::Route,
 }
 
 /// The algorithms to offer, modern first then the legacy ones old controllers still run.
@@ -171,7 +173,13 @@ where
 
 impl Ssh {
     pub fn new(host: impl Into<String>, user: impl Into<String>, auth: Auth) -> Self {
-        Ssh { host: host.into(), user: user.into(), auth }
+        Ssh { host: host.into(), user: user.into(), auth, route: c4_net::Route::Direct }
+    }
+
+    /// The same login, reached by `route`.
+    pub fn via(mut self, route: c4_net::Route) -> Self {
+        self.route = route;
+        self
     }
 
     /// Connect and authenticate, returning a live session handle.
@@ -186,7 +194,10 @@ impl Ssh {
 
     async fn open_with(&self, config: client::Config) -> Result<client::Handle<AcceptAnyHost>, SshError> {
         let config = Arc::new(config);
-        let connect = client::connect(config, (self.host.as_str(), 22u16), AcceptAnyHost);
+        let connect = async {
+            let stream = self.route.connect(&self.host, 22).await?;
+            client::connect_stream(config, stream, AcceptAnyHost).await
+        };
         let mut handle = tokio::time::timeout(CONNECT_TIMEOUT, connect)
             .await
             .map_err(|_| SshError::Connect { host: self.host.clone(), msg: "timed out".into() })?
@@ -559,10 +570,10 @@ pub fn candidates(
     out
 }
 
-/// Try each login in order; return the first that answers. Blocking.
-pub fn first_working(host: &str, candidates: &[(String, Auth)]) -> Option<Ssh> {
+/// Try each login in order, by `route`; return the first that answers. Blocking.
+pub fn first_working(host: &str, route: &c4_net::Route, candidates: &[(String, Auth)]) -> Option<Ssh> {
     for (user, auth) in candidates {
-        let ssh = Ssh::new(host, user.clone(), auth.clone());
+        let ssh = Ssh::new(host, user.clone(), auth.clone()).via(route.clone());
         if ssh.ok() {
             return Some(ssh);
         }

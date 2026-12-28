@@ -10,6 +10,7 @@ license-file.workspace = true
 [dependencies]
 c4-dialect = { path = "../c4-dialect" }
 c4-media = { path = "../c4-media" }
+c4-net = { path = "../c4-net" }
 c4-project = { path = "../c4-project" }
 c4-sysman = { path = "../c4-sysman", optional = true }
 c4-updates = { path = "../c4-updates", optional = true }

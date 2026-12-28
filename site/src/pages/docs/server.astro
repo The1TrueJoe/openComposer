@@ -50,6 +50,16 @@ spec:
         - { name: sites, configMap: { name: opencomposer-sites } }
         - { name: secrets, secret: { secretName: opencomposer, defaultMode: 0400 } }`;
 
+const remote = `{
+  "id": "lake-house",
+  "name": "Lake house",
+  "host": "192.168.50.10",
+  "mode": "read_only",
+  "proxy": "socks5://user:password@jump.example.net:1080",
+  "mac": "00:0f:ff:12:34:56",
+  "neighbours": [{ "address": "192.168.50.20", "mac": "00:04:20:aa:bb:cc", "name": "Family room TV" }]
+}`;
+
 const claude = `claude mcp add --transport http opencomposer http://opencomposer.internal:7710/mcp \\
   --header "Authorization: Bearer $(cat secrets/mcp-token)"`;
 ---
@@ -77,6 +87,10 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
         <li><code>approve</code>: every change waits for an approval. Nobody can click one on a server, so changes expire. Use <code>bypass</code> or <code>read_only</code> here.</li>
       </ul>
       <p>Each controller's certificate is pinned the first time the server connects, and a changed certificate is refused afterwards. To pin it up front, add <code>"fingerprint"</code> with its SHA-256.</p>
+      <h3>Controllers on another network</h3>
+      <p>A site the server can't reach directly can go through a SOCKS5 proxy there, such as <code>ssh -D</code> on a machine at the site. Every connection to it then goes through the proxy: Director, the system manager, MQTT, SSH, the web API and file transfers. Names and addresses are looked up at the far end, so use the controller's address on its own network.</p>
+      <p>Discovery and the neighbour table only see the server's own network, so a site elsewhere can say what they would have found: <code>address</code> (the controller's own address, when <code>host</code> is a forwarded port), <code>mac</code> (for the takeover's MAC-derived login) and <code>neighbours</code> (for the network scan).</p>
+      <pre><code>{remote}</code></pre>
 
       <h2>2. Make a token</h2>
       <p>MCP clients send a bearer token. Make a long random one and keep it with the certificate:</p>

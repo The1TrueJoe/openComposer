@@ -18,6 +18,14 @@ export interface SavedDirector {
   /** When it isn't `host:443` — a Virtual Director serves it on 127.0.0.1:8443 of its own PC. */
   web_api_addr: string | null;
   web_api_fingerprint: string | null;
+  /** SOCKS5 proxy every connection to the site goes through, `socks5://host:port`. */
+  proxy?: string | null;
+  /** The controller's own address, when the host is a forwarded port. */
+  address?: string | null;
+  /** The controller's MAC, when it can't be looked up from this computer. */
+  mac?: string | null;
+  /** Devices on the site's network, supplied in the sites file. */
+  neighbours?: { address: string; mac: string; name?: string | null }[];
 }
 
 export type ThemeMode = "system" | "light" | "dark";

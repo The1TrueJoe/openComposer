@@ -215,6 +215,42 @@ impl App {
         }
     }
 
+    /// The saved site whose controller is at `host` (the active one first, when two match), for
+    /// the paths that only know an address: SSH, the takeover, a MAC lookup.
+    pub fn site_at(&self, host: &str) -> Option<Site> {
+        let c = self.config.read().unwrap();
+        let host = host.trim();
+        let at = |s: &&Site| {
+            control4_soap::soap::split_addr(&s.host, 0).0.eq_ignore_ascii_case(host)
+                || s.controller_host().is_some_and(|c| c.eq_ignore_ascii_case(host))
+        };
+        let active = c.active_director.as_deref();
+        c.directors
+            .iter()
+            .filter(at)
+            .find(|s| Some(s.id.as_str()) == active)
+            .or_else(|| c.directors.iter().find(at))
+            .cloned()
+    }
+
+    /// How to reach `host`: its site's route, else directly.
+    pub fn route_to(&self, host: &str) -> AppResult<c4_net::Route> {
+        match self.site_at(host) {
+            Some(s) => route_of(&s),
+            None => Ok(c4_net::Route::Direct),
+        }
+    }
+
+    /// The HTTP client for a site's controller: the shared one, or one through its proxy.
+    pub fn http_to(&self, saved: &Site) -> AppResult<reqwest::Client> {
+        let route = route_of(saved)?;
+        if route.is_direct() {
+            return Ok(self.http.clone());
+        }
+        let b = reqwest::Client::builder().user_agent(crate::USER_AGENT).timeout(std::time::Duration::from_secs(30));
+        route.http(b).and_then(|b| b.build()).map_err(|e| AppError::Other(e.to_string()))
+    }
+
     /// A live session, connecting (or reconnecting) as needed.
     pub async fn session(&self, which: Option<&str>) -> AppResult<Arc<Session>> {
         let saved = self.resolve_director(which)?;
@@ -331,12 +367,12 @@ impl App {
     /// Where the controller's system manager is and how to reach it: the Director's own host,
     /// with the Director's identity, pinned to the certificate the live Director connection
     /// presented (the system manager presents the same one).
-    pub async fn sysman_target(&self, s: &Session) -> AppResult<(String, control4_soap::soap::Identity, Option<String>)> {
+    pub async fn sysman_target(&self, s: &Session) -> AppResult<(c4_net::Target, control4_soap::soap::Identity, Option<String>)> {
         let saved = self.resolve_director(Some(&s.id))?;
         // A forwarded Director's port leads only to Director; the system manager isn't there.
-        let Some(host) = saved.controller_host() else {
+        let Some(host) = saved.controller().map_err(|e| AppError::Other(e.to_string()))? else {
             return Err(AppError::Other(format!(
-                "{} is reached through a forwarded port ({}), so its system manager (port {}) can't be; the System page and log levels need the controller's own address",
+                "{} is reached through a forwarded port ({}), so its system manager (port {}) can't be; the System page and log levels need the controller's own address: set it in the site's settings",
                 saved.name, saved.host, c4_sysman::PORT
             )));
         };
@@ -523,6 +559,11 @@ fn without_ciphertext(xml: &str) -> String {
         text = out;
     }
     text
+}
+
+/// A site's route, its proxy refused in words if it can't be read.
+pub fn route_of(saved: &Site) -> AppResult<c4_net::Route> {
+    saved.route().map_err(|e| AppError::Other(format!("{}: {e}", saved.name)))
 }
 
 #[cfg(test)]

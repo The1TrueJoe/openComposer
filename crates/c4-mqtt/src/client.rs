@@ -22,6 +22,8 @@ pub struct Broker {
     pub username: Option<String>,
     pub password: Option<String>,
     pub client_id: String,
+    /// Directly, or through a proxy (by a local forward: the MQTT client dials by address).
+    pub route: c4_net::Route,
 }
 
 impl Broker {
@@ -29,8 +31,16 @@ impl Broker {
         format!("{}:{}", self.host, self.port)
     }
 
-    fn options(&self) -> MqttOptions {
-        let mut o = MqttOptions::new(self.client_id.clone(), self.host.clone(), self.port);
+    /// Where to dial: the broker, or the forward to it while `at` is kept.
+    async fn forward(&self) -> Result<c4_net::Forward, MqttError> {
+        self.route
+            .forward(&self.host, self.port)
+            .await
+            .map_err(|e| MqttError::Unreachable { addr: self.addr(), why: e.to_string() })
+    }
+
+    fn options(&self, at: &c4_net::Forward) -> MqttOptions {
+        let mut o = MqttOptions::new(self.client_id.clone(), at.host.clone(), at.port);
         o.set_keep_alive(Duration::from_secs(30));
         o.set_clean_session(true);
         // rumqttc's default incoming cap (10 KiB) is smaller than many state payloads.
@@ -114,7 +124,8 @@ pub async fn watch(
     mut on_phase: impl FnMut(Phase) + Send,
 ) -> Result<(), MqttError> {
     topic::check_filter(filter).map_err(MqttError::Invalid)?;
-    let (client, mut events) = AsyncClient::new(b.options(), 64);
+    let at = b.forward().await?;
+    let (client, mut events) = AsyncClient::new(b.options(&at), 64);
     let mut connected = false;
     loop {
         tokio::select! {
@@ -173,7 +184,8 @@ pub async fn listen(b: &Broker, filter: &str, secs: u64, store: Arc<Mutex<Store>
 pub async fn publish(b: &Broker, topic_name: &str, payload: &[u8], retain: bool) -> Result<(), MqttError> {
     topic::check_topic(topic_name).map_err(MqttError::Invalid)?;
     topic::check_payload(payload).map_err(MqttError::Invalid)?;
-    let (client, mut events) = AsyncClient::new(b.options(), 8);
+    let at = b.forward().await?;
+    let (client, mut events) = AsyncClient::new(b.options(&at), 8);
     let secs = 15;
     let run = async {
         let mut connected = false;

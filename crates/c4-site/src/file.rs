@@ -4,15 +4,15 @@
 //! { "sites": [ { "id": "smith", "name": "Smith residence", "host": "10.20.0.11", "mode": "bypass" } ] }
 //! ```
 //!
-//! Each entry takes `id`, `name`, `host` and `mode`, and optionally `fingerprint`, `web_api`
-//! and `web_api_addr` (see [`Entry`]). Anything else is refused, so a misspelt key fails
-//! instead of being ignored.
+//! Each entry takes `id`, `name`, `host` and `mode`, and optionally `fingerprint`, `web_api`,
+//! `web_api_addr`, and for a site off this network `proxy`, `address`, `mac` and `neighbours`
+//! (see [`Entry`]). Anything else is refused, so a misspelt key fails instead of being ignored.
 
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
-use crate::{AccessMode, Site};
+use crate::{AccessMode, Neighbour, Site};
 
 #[derive(Deserialize)]
 struct SitesFile {
@@ -36,6 +36,18 @@ pub struct Entry {
     pub web_api: bool,
     #[serde(default)]
     pub web_api_addr: Option<String>,
+    /// SOCKS5 proxy to reach the site through, `socks5://[user:password@]host:port`.
+    #[serde(default)]
+    pub proxy: Option<String>,
+    /// The controller's own address on its network, when `host` is a forwarded port.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// The controller's MAC, for what would otherwise be looked up on this computer's network.
+    #[serde(default)]
+    pub mac: Option<String>,
+    /// Devices on the site's network and their MACs.
+    #[serde(default)]
+    pub neighbours: Vec<Neighbour>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +56,11 @@ pub enum FileError {
     Json(#[from] serde_json::Error),
     #[error("every site needs its own non-empty id (\"{0}\")")]
     Id(String),
+    #[error("site \"{id}\": {error}")]
+    Proxy {
+        id: String,
+        error: c4_net::RouteError,
+    },
 }
 
 /// The sites in a sites file's text, each with its own non-empty id.
@@ -54,6 +71,10 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, FileError> {
         if s.id.trim().is_empty() || !seen.insert(s.id.clone()) {
             return Err(FileError::Id(s.id.clone()));
         }
+        c4_net::Route::parse(s.proxy.as_deref()).map_err(|error| FileError::Proxy {
+            id: s.id.clone(),
+            error,
+        })?;
     }
     Ok(f.sites)
 }
@@ -78,6 +99,10 @@ impl Entry {
             web_api: self.web_api,
             web_api_addr: self.web_api_addr.clone(),
             web_api_fingerprint: kept.and_then(|d| d.web_api_fingerprint.clone()),
+            proxy: self.proxy.clone(),
+            address: self.address.clone(),
+            mac: self.mac.clone(),
+            neighbours: self.neighbours.clone(),
         }
     }
 }
@@ -115,6 +140,18 @@ mod tests {
         assert!(matches!(parse(dup), Err(FileError::Id(id)) if id == "a"));
         let blank = r#"{"sites":[{"id":" ","name":"A","host":"h","mode":"auto"}]}"#;
         assert!(matches!(parse(blank), Err(FileError::Id(_))));
+        assert!(matches!(
+            parse(&one(r#","proxy":"http://jump:3128""#)),
+            Err(FileError::Proxy { .. })
+        ));
+        let remote = parse(&one(
+            r#","proxy":"socks5://jump:1080","address":"192.168.1.50","mac":"00:0f:ff:01:02:03","neighbours":[{"address":"192.168.1.60","mac":"aa:bb:cc:dd:ee:ff","name":"TV"}]"#,
+        ))
+        .unwrap()
+        .remove(0)
+        .to_site(&[]);
+        assert_eq!(remote.mac_for("192.168.1.50"), Some("00:0f:ff:01:02:03"));
+        assert_eq!(remote.neighbours[0].name.as_deref(), Some("TV"));
     }
 
     #[test]

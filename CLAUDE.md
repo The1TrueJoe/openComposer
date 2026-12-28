@@ -40,7 +40,9 @@
   swap, root SSH, bootstrap, MQTT, backup files over SSH), `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
   API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-zwave`, `crates/c4-media`,
   `crates/c4-mgmt-package`, `crates/c4-site` (sites: address, pins, access mode, the sites file,
-  connecting a site's Director and web API; core's saved Directors are `c4_site::Site`)
+  connecting a site's Director and web API; core's saved Directors are `c4_site::Site`),
+  `crates/c4-net` (the one way connections to a controller are opened: direct or a site's SOCKS5
+  proxy, TCP, HTTP clients and a local forward; no crate dials a controller itself)
   (driver packages), `crates/c4-driver-pack` (plain .c4z packing for folders with no build),
   `crates/c4-driver-dev` (driver projects: template command, tool detection, build plans,
   saved tests and their runner, git/gh fork and pull request commands). The c4soap wire protocol is the separate `control4-soap` library, pinned

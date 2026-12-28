@@ -2699,6 +2699,13 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
         if (a.mode != null) d.mode = a.mode as AccessMode;
         if (a.webApi != null) d.web_api = !!a.webApi;
         if (a.webApiAddr != null) { d.web_api_addr = String(a.webApiAddr).trim() || null; d.web_api_fingerprint = null; }
+        if (a.proxy != null) {
+          const p = String(a.proxy).trim();
+          if (p && !/^socks5h?:\/\/[^/]+$/.test(p)) throw `"${p}" isn't a SOCKS5 proxy: only socks5:// (and socks5h://) proxies are supported`;
+          d.proxy = p || null;
+        }
+        if (a.address != null) d.address = String(a.address).trim() || null;
+        if (a.mac != null) d.mac = String(a.mac).trim() || null;
       }
       emit("config", config);
       return null;

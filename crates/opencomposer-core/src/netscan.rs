@@ -45,6 +45,16 @@ pub struct ScanArgs {
     pub sddp: Option<bool>,
 }
 
+/// The controller and neighbours a site supplies, by IPv4 address.
+fn supplied(site: &c4_site::Site) -> std::collections::BTreeMap<Ipv4Addr, String> {
+    let controller = site.controller_host().zip(site.mac.clone());
+    controller
+        .into_iter()
+        .chain(site.neighbours.iter().map(|n| (n.address.clone(), n.mac.clone())))
+        .filter_map(|(ip, mac)| Some((ip.trim().parse().ok()?, c4_netscan::neighbours::mac(mac.trim())?)))
+        .collect()
+}
+
 /// Run a scan; a new one stops the one before. Read-only.
 pub async fn scan(app: &Arc<App>, a: ScanArgs) -> AppResult<Value> {
     let subnets = a
@@ -69,6 +79,10 @@ pub async fn scan(app: &Arc<App>, a: ScanArgs) -> AppResult<Value> {
     }
     if a.mdns == Some(false) {
         opts.mdns = Duration::ZERO;
+    }
+    // What a site off this network says is on it, which the scan can't see from here.
+    if let Ok(site) = app.resolve_director(a.director.as_deref()) {
+        opts.supplied = supplied(&site);
     }
     let (tx, rx) = tokio::sync::watch::channel(false);
     if let Some(old) = current().lock().unwrap().replace(tx) {

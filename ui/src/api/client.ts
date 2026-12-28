@@ -82,7 +82,7 @@ export const api = {
   discoverCerts: () => call<FoundCert[]>("discover_certs"),
 
   addDirector: (name: string, host: string, mode: AccessMode) => call<SavedDirector>("add_director", { name, host, mode }),
-  updateDirector: (id: string, patch: { name?: string; host?: string; mode?: AccessMode; webApi?: boolean; webApiAddr?: string }) =>
+  updateDirector: (id: string, patch: { name?: string; host?: string; mode?: AccessMode; webApi?: boolean; webApiAddr?: string; proxy?: string; address?: string; mac?: string }) =>
     call<void>("update_director", { id, ...patch }),
   removeDirector: (id: string) => call<void>("remove_director", { id }),
   setActiveDirector: (id: string) => call<void>("set_active_director", { id }),

@@ -101,7 +101,8 @@ async fn broker(app: &Arc<App>, s: &Session) -> AppResult<(Broker, String, bool)
     let id = uuid::Uuid::new_v4().simple().to_string();
     Ok((
         Broker {
-            host,
+            host: host.host,
+            route: host.route,
             port: PORT,
             tls: Arc::new(tls),
             username,

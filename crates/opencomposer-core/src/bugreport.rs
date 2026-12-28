@@ -38,6 +38,10 @@ pub async fn collect(app: &Arc<App>, version: &str, include_log: bool) -> BugRep
     for d in &config.directors {
         names.push((d.name.clone(), "controller"));
         names.push((d.host.clone(), "controller"));
+        names.extend(d.address.clone().map(|a| (a, "controller")));
+        if let Ok(c4_net::Route::Socks5(p)) = d.route() {
+            names.push((p.host, "proxy"));
+        }
     }
     if let Some(h) = hostname() {
         names.push((h, "computer"));
