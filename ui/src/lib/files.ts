@@ -1,6 +1,6 @@
 /** Choosing files on disk. The backend reads them itself, so only paths cross over. */
 
-import { isMock } from "../api";
+import { isMock, onServer } from "../api";
 
 export interface PickOpts {
   title: string;
@@ -10,9 +10,16 @@ export interface PickOpts {
   expect?: string;
 }
 
-/** Paths the user picked, or an empty list if they cancelled. Without Tauri (the browser
- *  mock) there is no native dialog, so a plausible path stands in. */
+/** Without the app there is no file dialog. Against openComposer's server the files are the
+ *  server's, so the person types a path there; null if they cancelled. */
+function askPath(title: string, suggestion = ""): string | null {
+  return window.prompt(`${title}: a path on the server`, suggestion)?.trim() || null;
+}
+
+/** Paths the user picked, or an empty list if they cancelled. In the browser mock a plausible
+ *  path stands in. */
 export async function pickFiles(o: PickOpts): Promise<string[]> {
+  if (onServer) return [askPath(o.title)].filter((p): p is string => !!p);
   if (isMock) return [`/Users/you/Downloads/${o.expect ?? (o.extensions.length ? `composer.${o.extensions[0]}` : "Living Room rack.pdf")}`];
   const { open } = await import("@tauri-apps/plugin-dialog");
   // No extensions: any file (attachments).
@@ -24,6 +31,7 @@ export async function pickFiles(o: PickOpts): Promise<string[]> {
 
 /** A single directory the user picked, or null if they cancelled. */
 export async function pickDir(title: string): Promise<string | null> {
+  if (onServer) return askPath(title);
   if (isMock) return "/Users/you/Desktop/Control4/Control4 Gary";
   const { open } = await import("@tauri-apps/plugin-dialog");
   const r = await open({ title, directory: true, multiple: false });
@@ -32,6 +40,7 @@ export async function pickDir(title: string): Promise<string | null> {
 
 /** Where to save a new file, or null if they cancelled. */
 export async function pickSavePath(title: string, defaultName: string, extensions: string[]): Promise<string | null> {
+  if (onServer) return askPath(title, defaultName);
   if (isMock) return `/Users/you/Downloads/${defaultName}`;
   const { save } = await import("@tauri-apps/plugin-dialog");
   // No extensions: any file name (a controller file).

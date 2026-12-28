@@ -21,9 +21,13 @@
 //!                       auto sites, proposed on approve ones); "off" or 0 turns them off
 //!                       (the default)
 //!   OC_RELAY_DIR        openComposer's relay folder (default $OPENCOMPOSER_DATA/relay)
+//!   OC_UI_PORT          serve the window's UI to browsers on this port (off when unset)
+//!   OC_UI_LISTEN        "loopback" (default) or "all"
+//!   OC_UI_DIR           the built UI (ui/dist) to serve at /; without it only the API is served
 //!
 //! Besides /mcp, the port serves /events: health and change events as server-sent events,
-//! behind the same token (opencomposer_core::events).
+//! behind the same token (opencomposer_core::events). With OC_UI_PORT, a second port serves
+//! the UI's commands and events to a browser, behind the same token (see `ui`).
 //!
 //! See site/src/pages/docs/server.md for setup.
 
@@ -35,6 +39,8 @@ use c4_site::AccessMode;
 use c4_site::file::{self, Entry, FileError};
 use opencomposer_core::config;
 use opencomposer_core::{certs, state};
+
+mod ui;
 
 fn env(name: &str) -> anyhow::Result<Option<String>> {
     if let Ok(v) = std::env::var(name) {
@@ -163,6 +169,19 @@ async fn main() -> anyhow::Result<()> {
         Some(other) => bail!("OC_LISTEN is \"{other}\"; use \"all\" or \"loopback\""),
     };
     let port = port()?;
+    let ui_port = match env("OC_UI_PORT")? {
+        Some(p) => Some(
+            p.parse::<u16>()
+                .with_context(|| format!("OC_UI_PORT is \"{p}\""))?,
+        ),
+        None => None,
+    };
+    let ui_ip: std::net::IpAddr = match env("OC_UI_LISTEN")?.as_deref() {
+        None | Some("loopback") => [127, 0, 0, 1].into(),
+        Some("all") => [0, 0, 0, 0].into(),
+        Some(other) => bail!("OC_UI_LISTEN is \"{other}\"; use \"loopback\" or \"all\""),
+    };
+    let ui_dir = std::env::var_os("OC_UI_DIR").map(PathBuf::from);
     let driver_updates = match env("OC_DRIVER_UPDATES")?.as_deref().map(str::trim) {
         None => None,
         Some("" | "off" | "0") => Some(0),
@@ -221,6 +240,20 @@ async fn main() -> anyhow::Result<()> {
         env!("CARGO_PKG_VERSION"),
         if lan { "0.0.0.0" } else { "127.0.0.1" }
     );
+    if let Some(p) = ui_port {
+        let addr = std::net::SocketAddr::new(ui_ip, p);
+        let listener = tokio::net::TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("OC_UI_PORT: can't listen on {addr}"))?;
+        let what = if ui_dir.is_some() { "the UI" } else { "the UI's API" };
+        tracing::info!("{what} on http://{addr}/ (same token as MCP)");
+        let router = ui::router(app.clone(), ui_dir);
+        tokio::spawn(async move {
+            if let Err(e) = axum::serve(listener, router).await {
+                tracing::error!("UI server stopped: {e}");
+            }
+        });
+    }
 
     #[cfg(unix)]
     {

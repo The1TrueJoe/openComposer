@@ -112,6 +112,12 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
       <p>Nothing here polls the controller: an event fires when the server learns it, from a connection, a Doctor run, a Zigbee or System read, a driver's Lua output or a finished change. <code>?site=&lt;id&gt;</code> keeps one site's events. On a reconnect, send <code>Last-Event-ID</code> (or <code>?after=&lt;seq&gt;</code>) to get the recent ones you missed first.</p>
       <pre><code>curl -N -H "Authorization: Bearer $TOKEN" http://&lt;host&gt;:7710/events</code></pre>
 
+      <h2>6. Use it from a browser</h2>
+      <p>Set <code>OC_UI_PORT</code> (such as <code>7711</code>) and the server also runs the desktop app's screens for a browser: the same commands, approvals and live updates, with the same token. Point <code>OC_UI_DIR</code> at a built UI (<code>ui/dist</code> after <code>npm run build</code>) and it serves the page too. Open <code>http://&lt;host&gt;:7711/#token=&lt;token&gt;</code> once and the browser keeps the token; without it the page asks.</p>
+      <p>It listens on loopback only unless <code>OC_UI_LISTEN=all</code>. In a container, publish the port only behind your VPN or a reverse proxy with TLS. A proxy may serve it under a path, such as <code>/oc/</code>, as long as it strips the path before passing requests on.</p>
+      <p>A few things stay in the desktop app: the app's own updates, its MCP port and token settings, opening the log folder and saving files with a dialog. Where a screen asks for a file, type a path on the server.</p>
+      <p>To put the UI inside another page, set <code>window.__OC_SERVER__ = {'{'} url: "https://&lt;host&gt;/oc/", token {'}'}</code> before loading its script.</p>
+
       <h2>Dealer automation</h2>
       <p>A typical setup: your ticketing or email system starts an agent when a ticket comes in, with the ticket text and the client's site id. The agent connects to the server, looks at the project and the controller (System page data, logs, driver output), and makes the fix on a <code>bypass</code> site. Then it replies on the ticket with what it changed.</p>
       <ul>
@@ -136,6 +142,9 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
         <li><code>OC_MCP_TOKEN</code>: the bearer token.</li>
         <li><code>OC_MCP_PORT</code>: default 7710.</li>
         <li><code>OC_LISTEN</code>: <code>all</code> (default in the image) or <code>loopback</code>.</li>
+        <li><code>OC_UI_PORT</code>: the browser UI's port; off when unset.</li>
+        <li><code>OC_UI_LISTEN</code>: <code>loopback</code> (default) or <code>all</code>.</li>
+        <li><code>OC_UI_DIR</code>: the built UI to serve at <code>/</code>.</li>
         <li><code>OC_DRIVER_UPDATES</code>: hours between scheduled driver update checks, such as <code>24</code>. Updates are applied on <code>bypass</code> and <code>auto</code> sites and proposed on <code>approve</code> ones; <code>read_only</code> sites are skipped. <code>off</code> (the default) turns them off.</li>
         <li><code>OPENCOMPOSER_LOG</code>: log filter, such as <code>info</code> or <code>debug</code>.</li>
       </ul>

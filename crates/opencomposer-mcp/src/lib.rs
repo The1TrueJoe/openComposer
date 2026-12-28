@@ -1323,7 +1323,9 @@ impl ServerHandler for OpenComposerMcp {
     }
 }
 
-async fn require_token(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
+/// The MCP token, or one issued through sign-in, as a bearer header or `?token=`. The server's
+/// browser API uses it too.
+pub async fn require_token(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
     let expected = app.config.read().unwrap().mcp.token.clone();
     let header = req
         .headers()

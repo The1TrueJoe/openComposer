@@ -11,23 +11,39 @@ import type {
 import type { Appearance } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
+import type { ServerConfig } from "./server";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 type Listen = <K extends keyof Events>(event: K, handler: (payload: Events[K]) => void) => Promise<() => void>;
 
-// Inside Tauri the real IPC; in a plain browser (`npm run dev` without the app) a fixture
-// backend, so every screen can be built and looked at without a controller. Loaded lazily so
-// the fixtures never reach the production bundle's first chunk.
-const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+// Inside Tauri the real IPC; against openComposer's server, HTTP (`window.__OC_SERVER__`, set by
+// the server or a page embedding the UI, or VITE_OC_SERVER at build time); otherwise, in a plain
+// browser (`npm run dev` without the app), a fixture backend, so every screen can be built and
+// looked at without a controller. Loaded lazily so the fixtures never reach the production
+// bundle's first chunk.
+declare global {
+  interface Window {
+    __OC_SERVER__?: ServerConfig;
+  }
+}
+
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+const server: ServerConfig | null = inTauri || typeof window === "undefined" ? null
+  : window.__OC_SERVER__ ?? (import.meta.env.VITE_OC_SERVER ? { url: import.meta.env.VITE_OC_SERVER as string } : null);
 
 const backend: Promise<{ invoke: Invoke; listen: Listen }> = inTauri
   ? Promise.all([import("@tauri-apps/api/core"), import("@tauri-apps/api/event")]).then(([core, event]) => ({
       invoke: core.invoke as Invoke,
       listen: (async (name, handler) => event.listen(name, (e) => handler(e.payload as never))) as Listen,
     }))
-  : import("../lib/mock").then((m) => ({ invoke: m.invoke, listen: m.listen }));
+  : server
+    ? import("./server").then((m) => m.connect(server) as { invoke: Invoke; listen: Listen })
+    : import("../lib/mock").then((m) => ({ invoke: m.invoke, listen: m.listen }));
 
-export const isMock = !inTauri;
+export const isMock = !inTauri && !server;
+/** In a browser against openComposer's server: files and folders are the server's. */
+export const onServer = !!server;
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   return (await backend).invoke<T>(cmd, args);
@@ -317,7 +333,7 @@ export const api = {
   /** Keep an appearance (lib/appearance.ts shows it); the app also applies the text size. */
   setAppearance: (appearance: Appearance) => call<void>("set_appearance", { appearance }),
   /** Open an http(s) or mailto link in the default browser rather than in the app's window. */
-  openUrl: (url: string) => call<void>("open_url", { url }),
+  openUrl: (url: string) => (inTauri ? call<void>("open_url", { url }) : Promise.resolve(void window.open(url, "_blank", "noopener,noreferrer"))),
 
   /** The tail of the diagnostic log, to copy and hand back for support. */
   getLogs: () => call<string>("get_logs"),
