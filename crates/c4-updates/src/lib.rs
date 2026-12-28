@@ -21,8 +21,8 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use control4_soap::devicecommand::DeviceCommand;
-use control4_soap::soap::Call;
+use c4_soap::devicecommand::DeviceCommand;
+use c4_soap::soap::Call;
 
 use c4_dialect::Version;
 use c4_project::Project;
@@ -271,7 +271,7 @@ impl DeviceStatus {
 }
 
 pub fn envelope(op: &str, fields: &[(&str, &str)]) -> String {
-    let inner: String = fields.iter().map(|(k, v)| format!("<{k}>{}</{k}>", control4_soap::xml::escape(v))).collect();
+    let inner: String = fields.iter().map(|(k, v)| format!("<{k}>{}</{k}>", c4_soap::xml::escape(v))).collect();
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\">\
          <soap:Body><{op} xmlns=\"{NAMESPACE}\">{inner}</{op}></soap:Body></soap:Envelope>"

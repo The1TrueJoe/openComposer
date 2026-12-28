@@ -40,7 +40,7 @@ fn web_client(route: &c4_net::Route) -> reqwest::Client {
         .entry(route.clone())
         .or_insert_with(|| {
             let b = reqwest::Client::builder()
-                .use_preconfigured_tls(control4_soap::soap::web_tls_config(None))
+                .use_preconfigured_tls(c4_soap::soap::web_tls_config(None))
                 .user_agent(crate::USER_AGENT)
                 .timeout(std::time::Duration::from_secs(60));
             route.http(b).and_then(|b| b.build()).expect("http client")
@@ -248,7 +248,7 @@ async fn api(
     let q = query.map(|q| format!("?{q}")).unwrap_or_default();
     if let Ok(ws) = ws {
         let target = format!("wss://{api}/{rest}{q}");
-        let (host, port) = control4_soap::soap::split_addr(&api, 443);
+        let (host, port) = c4_soap::soap::split_addr(&api, 443);
         return Ok(ws.on_upgrade(move |socket| bridge(socket, target, route, host, port)));
     }
     let url = format!("https://{api}/{rest}{q}");
@@ -271,7 +271,7 @@ async fn api(
 }
 
 async fn bridge(client: WebSocket, target: String, route: c4_net::Route, host: String, port: u16) {
-    let connector = tokio_tungstenite::Connector::Rustls(Arc::new(control4_soap::soap::web_tls_config(None)));
+    let connector = tokio_tungstenite::Connector::Rustls(Arc::new(c4_soap::soap::web_tls_config(None)));
     let Ok(stream) = route.connect(&host, port).await else {
         return;
     };

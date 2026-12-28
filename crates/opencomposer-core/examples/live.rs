@@ -8,7 +8,7 @@
 use c4_ops::diff::{DiffOptions, diff};
 use c4_director::ZigbeeQuery;
 use c4_director::Director;
-use control4_soap::soap::Identity;
+use c4_soap::soap::Identity;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

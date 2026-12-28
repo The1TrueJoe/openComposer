@@ -29,7 +29,7 @@ true) and `web_api_addr` (when the web API isn't on port 443 of `host`).
 
 ```rust,no_run
 use c4_site::{Sessions, Site, file};
-use control4_soap::soap::Identity;
+use c4_soap::soap::Identity;
 
 async fn example(sites_json: &str, cert: &[u8], key: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     let identity = Identity::from_pem(cert, key)?;

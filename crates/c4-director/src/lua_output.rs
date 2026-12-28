@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use control4_soap::devicecommand::DeviceCommand;
+use c4_soap::devicecommand::DeviceCommand;
 
 /// Lines a driver printed, per device, newest last.
 #[derive(Clone, Default)]

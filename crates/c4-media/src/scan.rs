@@ -8,8 +8,8 @@
 //! has been seen answering (the Virtual Director doesn't serve them), so they are untested.
 //! How a client learns that a scan finished isn't known either.
 
-use control4_soap::soap::Call;
-use control4_soap::xml::escape;
+use c4_soap::soap::Call;
+use c4_soap::xml::escape;
 use serde::{Deserialize, Serialize};
 
 /// The extensions Composer uses when the controller names none.

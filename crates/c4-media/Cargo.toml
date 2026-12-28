@@ -8,7 +8,7 @@ edition.workspace = true
 license-file.workspace = true
 
 [dependencies]
-control4-soap.workspace = true
+c4-soap.workspace = true
 roxmltree = "0.21.1"
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }

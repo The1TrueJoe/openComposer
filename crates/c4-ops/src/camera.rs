@@ -160,7 +160,7 @@ impl CameraSetting {
     /// The `<devicecommand>` Composer sends the proxy for it.
     pub fn device_command(self, value: &str) -> String {
         let (command, param) = self.command();
-        control4_soap::devicecommand::DeviceCommand::new(command).param(param, "STRING", value).encode()
+        c4_soap::devicecommand::DeviceCommand::new(command).param(param, "STRING", value).encode()
     }
 }
 

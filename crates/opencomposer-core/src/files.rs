@@ -36,7 +36,7 @@ impl Runner for SshRunner {
 
 /// The controller's address for SSH: the Director's host without its port.
 pub(crate) fn ssh_host(saved: &Site) -> String {
-    control4_soap::soap::split_addr(&saved.host, 0).0
+    c4_soap::soap::split_addr(&saved.host, 0).0
 }
 
 /// openComposer's root login on the Director's controller, with its own key only.

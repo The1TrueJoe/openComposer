@@ -156,7 +156,7 @@ impl App {
     }
 
     /// The client identity, waiting (up to two minutes) for the keychain unlock at startup.
-    async fn identity_for_use(&self) -> AppResult<control4_soap::soap::Identity> {
+    async fn identity_for_use(&self) -> AppResult<c4_soap::soap::Identity> {
         let mut rx = self.unlocked.subscribe();
         if tokio::time::timeout(std::time::Duration::from_secs(120), rx.wait_for(|v| *v)).await.is_err() {
             return Err(AppError::Other("still waiting for keychain access to the certificate: answer the macOS prompt".into()));
@@ -221,7 +221,7 @@ impl App {
         let c = self.config.read().unwrap();
         let host = host.trim();
         let at = |s: &&Site| {
-            control4_soap::soap::split_addr(&s.host, 0).0.eq_ignore_ascii_case(host)
+            c4_soap::soap::split_addr(&s.host, 0).0.eq_ignore_ascii_case(host)
                 || s.controller_host().is_some_and(|c| c.eq_ignore_ascii_case(host))
         };
         let active = c.active_director.as_deref();
@@ -367,7 +367,7 @@ impl App {
     /// Where the controller's system manager is and how to reach it: the Director's own host,
     /// with the Director's identity, pinned to the certificate the live Director connection
     /// presented (the system manager presents the same one).
-    pub async fn sysman_target(&self, s: &Session) -> AppResult<(c4_net::Target, control4_soap::soap::Identity, Option<String>)> {
+    pub async fn sysman_target(&self, s: &Session) -> AppResult<(c4_net::Target, c4_soap::soap::Identity, Option<String>)> {
         let saved = self.resolve_director(Some(&s.id))?;
         // A forwarded Director's port leads only to Director; the system manager isn't there.
         let Some(host) = saved.controller().map_err(|e| AppError::Other(e.to_string()))? else {

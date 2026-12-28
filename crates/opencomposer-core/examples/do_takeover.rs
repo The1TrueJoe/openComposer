@@ -14,7 +14,7 @@
 //! proving the controller now trusts openComposer-signed certs, i.e. the app will connect.
 
 use c4_director::Director;
-use control4_soap::soap::Identity;
+use c4_soap::soap::Identity;
 use opencomposer_core::{config, state, takeover};
 
 #[tokio::main]

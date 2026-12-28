@@ -15,8 +15,8 @@ use c4_project::Project;
 use crate::agents::{self, AgentData, AgentKind, AgentState, LightStep};
 use c4_project::ItemKind;
 use crate::{Op, OpError};
-use control4_soap::soap::Call;
-use control4_soap::devicecommand::DeviceCommand;
+use c4_soap::soap::Call;
+use c4_soap::devicecommand::DeviceCommand;
 
 /// What a light has in a scene now, filled in by [`prepare`] for `SetSceneLight`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -956,7 +956,7 @@ fn timer_uses(p: &Project, agent: u32, timer: u32) -> Vec<String> {
 /// The `id` param of a line's command or condition.
 fn line_id(cmdcond: &str) -> Option<u32> {
     let doc = roxmltree::Document::parse(cmdcond).ok()?;
-    let param = doc.descendants().find(|n| n.has_tag_name("param") && control4_soap::xml::child_text(*n, "name").is_some_and(|t| t.trim().eq_ignore_ascii_case("id")))?;
+    let param = doc.descendants().find(|n| n.has_tag_name("param") && c4_soap::xml::child_text(*n, "name").is_some_and(|t| t.trim().eq_ignore_ascii_case("id")))?;
     let value = param.children().find(|n| n.has_tag_name("value"))?;
     value.descendants().filter(|n| n.is_text()).filter_map(|n| n.text()).find_map(|t| t.trim().parse().ok())
 }
@@ -1089,7 +1089,7 @@ pub fn calls(op: &Op) -> Option<Vec<Call>> {
         Op::SetIntercomTimeout { agent, seconds, .. } => vec![send(*agent, "SET_TIMEOUT", &[("timeout", "INT", &int(*seconds))])],
         Op::IntercomSetting { agent, change } => send_all(*agent, change.commands()),
         Op::AddMediaScene { agent, name } => {
-            let x = format!("<scene><name>{}</name></scene>", control4_soap::xml::escape(name.trim()));
+            let x = format!("<scene><name>{}</name></scene>", c4_soap::xml::escape(name.trim()));
             vec![send(*agent, "ADD_SCENE", &[("SCENE_XML", "XML", &x)])]
         }
         Op::ModifyMediaScene { agent, id, scene } => {

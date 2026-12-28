@@ -27,8 +27,8 @@
 
 use std::collections::BTreeMap;
 
-use control4_soap::devicecommand::DeviceCommand;
-use control4_soap::soap::Call;
+use c4_soap::devicecommand::DeviceCommand;
+use c4_soap::soap::Call;
 use serde::{Deserialize, Serialize};
 
 /// What Composer sends as `BUTTON_BEHAVIOR` for every button it adds (see the module note).

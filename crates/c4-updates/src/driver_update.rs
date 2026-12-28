@@ -9,9 +9,9 @@
 use std::io::Read;
 
 use c4_project::Project;
-use control4_soap::devicecommand::DeviceCommand;
-use control4_soap::soap::Call;
-use control4_soap::xml::escape;
+use c4_soap::devicecommand::DeviceCommand;
+use c4_soap::soap::Call;
+use c4_soap::xml::escape;
 
 pub const AGENT_DRIVER: &str = "control4_agent_driverupdate.c4i";
 

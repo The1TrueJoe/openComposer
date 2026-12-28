@@ -10,7 +10,7 @@ license-file.workspace = true
 [dependencies]
 c4-dialect = { path = "../c4-dialect" }
 c4-net = { path = "../c4-net" }
-control4-soap.workspace = true
+c4-soap.workspace = true
 # MAC-derived stock root password (older OS): PBKDF2-HMAC-SHA384 over the sha2 0.10 digest
 # traits (sha2_10 below). x509-parser is pure Rust, for deduping chain certs by subject.
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }

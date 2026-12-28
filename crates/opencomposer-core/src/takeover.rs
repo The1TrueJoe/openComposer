@@ -901,7 +901,7 @@ fn check(state: &str, title: &str, detail: impl Into<String>, fix: Option<&str>)
 
 fn ssh_host_of(app: &App, director: &str) -> AppResult<String> {
     let saved = app.resolve_director(Some(director))?;
-    Ok(control4_soap::soap::split_addr(&saved.host, 0).0)
+    Ok(c4_soap::soap::split_addr(&saved.host, 0).0)
 }
 
 /// Check what the takeover set up on a controller: for now, whether its MQTT broker trusts

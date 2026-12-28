@@ -355,7 +355,7 @@ pub(crate) async fn follow(
     events: std::sync::Arc<Events>,
     site: String,
     n: u64,
-    mut rx: broadcast::Receiver<control4_soap::soap::Event>,
+    mut rx: broadcast::Receiver<c4_soap::soap::Event>,
 ) {
     use broadcast::error::RecvError;
     loop {

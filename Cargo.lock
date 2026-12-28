@@ -641,11 +641,11 @@ dependencies = [
  "c4-media",
  "c4-net",
  "c4-project",
+ "c4-soap",
  "c4-sysman",
  "c4-updates",
  "c4-zigbee",
  "c4-zwave",
- "control4-soap",
  "roxmltree",
  "schemars 1.2.3",
  "sddp",
@@ -691,7 +691,7 @@ dependencies = [
 name = "c4-drivers"
 version = "0.4.0"
 dependencies = [
- "control4-soap",
+ "c4-soap",
  "hex",
  "md-5",
  "reqwest",
@@ -717,7 +717,7 @@ dependencies = [
 name = "c4-media"
 version = "0.4.0"
 dependencies = [
- "control4-soap",
+ "c4-soap",
  "roxmltree",
  "schemars 1.2.3",
  "serde",
@@ -732,8 +732,8 @@ dependencies = [
  "c4-director",
  "c4-drivers",
  "c4-project",
+ "c4-soap",
  "c4-updates",
- "control4-soap",
  "hex",
  "md-5",
  "reqwest",
@@ -804,11 +804,11 @@ dependencies = [
  "c4-mqtt",
  "c4-project",
  "c4-relay",
+ "c4-soap",
  "c4-sysman",
  "c4-updates",
  "c4-zigbee",
  "c4-zwave",
- "control4-soap",
  "rand_core 0.6.4",
  "roxmltree",
  "schemars 1.2.3",
@@ -822,7 +822,7 @@ dependencies = [
 name = "c4-project"
 version = "0.4.0"
 dependencies = [
- "control4-soap",
+ "c4-soap",
  "roxmltree",
  "schemars 1.2.3",
  "serde",
@@ -845,12 +845,31 @@ version = "0.4.0"
 dependencies = [
  "c4-director",
  "c4-net",
+ "c4-soap",
  "c4-webapi",
- "control4-soap",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "c4-soap"
+version = "0.1.0"
+source = "git+https://github.com/The1TrueJoe/c4-soap?rev=ae23d96#ae23d96b0e777961ac53cdae5b4fdbff68fe9a7f"
+dependencies = [
+ "hex",
+ "rand_core 0.6.4",
+ "roxmltree",
+ "rsa 0.9.10",
+ "rustls",
+ "serde_json",
+ "sha2 0.10.9",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
 ]
 
 [[package]]
@@ -876,7 +895,7 @@ name = "c4-sysman"
 version = "0.4.0"
 dependencies = [
  "c4-net",
- "control4-soap",
+ "c4-soap",
  "quick-xml",
  "rustls",
  "schemars 1.2.3",
@@ -897,7 +916,7 @@ dependencies = [
  "c4-director",
  "c4-net",
  "c4-ops",
- "control4-soap",
+ "c4-soap",
  "getrandom 0.3.4",
  "pbkdf2 0.12.2",
  "rand 0.8.8",
@@ -921,7 +940,7 @@ version = "0.4.0"
 dependencies = [
  "c4-dialect",
  "c4-project",
- "control4-soap",
+ "c4-soap",
  "reqwest",
  "roxmltree",
  "serde",
@@ -934,7 +953,7 @@ name = "c4-webapi"
 version = "0.4.0"
 dependencies = [
  "c4-net",
- "control4-soap",
+ "c4-soap",
  "percent-encoding",
  "reqwest",
  "serde",
@@ -946,8 +965,8 @@ dependencies = [
 name = "c4-zigbee"
 version = "0.4.0"
 dependencies = [
+ "c4-soap",
  "chrono",
- "control4-soap",
  "hex",
  "roxmltree",
  "schemars 1.2.3",
@@ -959,7 +978,7 @@ dependencies = [
 name = "c4-zwave"
 version = "0.4.0"
 dependencies = [
- "control4-soap",
+ "c4-soap",
  "roxmltree",
  "schemars 1.2.3",
  "serde",
@@ -1212,25 +1231,6 @@ name = "const-oid"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
-
-[[package]]
-name = "control4-soap"
-version = "0.1.0"
-source = "git+https://github.com/The1TrueJoe/control4-soap?rev=e2b431d#e2b431d5934d6ab9f98d5633c2693f206f64ec45"
-dependencies = [
- "hex",
- "rand_core 0.6.4",
- "roxmltree",
- "rsa 0.9.10",
- "rustls",
- "serde_json",
- "sha2 0.10.9",
- "sha2 0.11.1",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tracing",
-]
 
 [[package]]
 name = "cookie"
@@ -4167,6 +4167,7 @@ dependencies = [
  "c4-project",
  "c4-relay",
  "c4-site",
+ "c4-soap",
  "c4-sources",
  "c4-sysman",
  "c4-takeover",
@@ -4177,7 +4178,6 @@ dependencies = [
  "chacha20poly1305",
  "chrono",
  "chrono-tz",
- "control4-soap",
  "csv",
  "directories",
  "futures-util",

@@ -726,7 +726,7 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
         }
         Err(e) => note = Some(format!("project only, no driver files: {e}")),
     }
-    let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
+    let (host, port) = c4_soap::soap::split_addr(&saved.host, 0);
     if port != 0 {
         extras_notes.push(format!(
             "the media and identity databases and images were left out: {} is reached through a forwarded port, and they are copied over SSH",

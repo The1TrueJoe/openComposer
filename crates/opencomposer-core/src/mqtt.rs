@@ -54,7 +54,7 @@ fn watchers() -> &'static Mutex<HashMap<String, Watcher>> {
 /// How to reach the active (or named) controller's broker as openComposer.
 async fn broker(app: &Arc<App>, s: &Session) -> AppResult<(Broker, String, bool)> {
     let saved = app.resolve_director(Some(&s.id))?;
-    let (_, port) = control4_soap::soap::split_addr(&saved.host, 0);
+    let (_, port) = c4_soap::soap::split_addr(&saved.host, 0);
     if port != 0 {
         return Err(AppError::Other(format!(
             "{} is reached through a forwarded port ({}), so its MQTT broker (port {PORT}) can't be; forward {PORT} too and connect to the controller's own address",
@@ -62,7 +62,7 @@ async fn broker(app: &Arc<App>, s: &Session) -> AppResult<(Broker, String, bool)
         )));
     }
     let (host, identity, pin) = app.sysman_target(s).await?;
-    let (tls, _) = control4_soap::soap::tls_config(&identity, None).map_err(|e| AppError::Other(e.to_string()))?;
+    let (tls, _) = c4_soap::soap::tls_config(&identity, None).map_err(|e| AppError::Other(e.to_string()))?;
     let cert_pem = app
         .identity
         .read()

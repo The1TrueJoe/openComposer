@@ -8,7 +8,7 @@ license-file.workspace = true
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
-control4-soap.workspace = true
+c4-soap.workspace = true
 hex = "0.4.3"
 roxmltree = "0.21.1"
 schemars = "1.2.3"

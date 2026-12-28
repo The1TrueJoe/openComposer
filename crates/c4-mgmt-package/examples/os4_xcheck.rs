@@ -10,7 +10,7 @@
 //! names, and we report matches/mismatches by id.
 
 use c4_director::Director;
-use control4_soap::soap::Identity;
+use c4_soap::soap::Identity;
 use c4_mgmt_package::MgmtPackage;
 use std::path::Path;
 

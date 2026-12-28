@@ -27,8 +27,8 @@ c4-director = { git = "https://github.com/The1TrueJoe/openComposer", default-fea
 ```rust,no_run
 use c4_director::Director;
 use c4_project::{ItemKind, Project};
-use control4_soap::devicecommand::DeviceCommand;
-use control4_soap::soap::{Call, Identity};
+use c4_soap::devicecommand::DeviceCommand;
+use c4_soap::soap::{Call, Identity};
 
 async fn example(cert: &[u8], key: &[u8], pin: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     // Connect. Keep the fingerprint to pin it next time.

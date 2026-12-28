@@ -45,7 +45,7 @@
   proxy, TCP, HTTP clients and a local forward; no crate dials a controller itself)
   (driver packages), `crates/c4-driver-pack` (plain .c4z packing for folders with no build),
   `crates/c4-driver-dev` (driver projects: template command, tool detection, build plans,
-  saved tests and their runner, git/gh fork and pull request commands). The c4soap wire protocol is the separate `control4-soap` library, pinned
+  saved tests and their runner, git/gh fork and pull request commands). The c4soap wire protocol is the separate `c4-soap` library, pinned
   once in `[workspace.dependencies]`. A split-out crate is a standalone library: its own docs,
   no openComposer app types, and consumers depend on it directly (no re-exports).
 - Every change to a Director is an `Op` (`crates/c4-ops/src/lib.rs`) with `predict` (applies to a

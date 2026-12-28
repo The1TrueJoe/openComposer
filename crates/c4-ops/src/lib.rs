@@ -30,8 +30,8 @@ use crate::agents::AgentState;
 use c4_director::{Applied, Director, DirectorError};
 use c4_project::catalog::Catalog;
 use c4_project::{Binding, Item, ItemKind, NetworkBinding, Project};
-use control4_soap::soap::Call;
-use control4_soap::devicecommand::DeviceCommand;
+use c4_soap::soap::Call;
+use c4_soap::devicecommand::DeviceCommand;
 
 /// `SetRoomVisibility`'s list for "every menu the device is in".
 pub const ROOM_LISTS_ALL: &str = "ALL";
@@ -1748,7 +1748,7 @@ impl Op {
                 Call::new("RemoveNetworkBinding").num("iddevice", *device).num("networkbindingid", *binding),
             ],
             Op::SetProperty { device, name, value } => {
-                let e = control4_soap::xml::escape;
+                let e = c4_soap::xml::escape;
                 let cmd = format!(
                     r#"<devicecommand owneridtype="" owneriditem="-1"><command>UPDATE_PROPERTY</command><params><param><name>Name</name><value type="STRING"><static>{}</static></value></param><param><name>Value</name><value type="STRING"><static>{}</static></value></param></params></devicecommand>"#,
                     e(name),
@@ -1799,7 +1799,7 @@ impl Op {
             // Unread menus are refused by predict; favorites by `not_captured`.
             Op::AddButtonMenu { .. } | Op::ModifyButtonMenu { .. } | Op::RemoveButtonMenu { .. } | Op::SetFavorites { .. } => vec![],
             Op::SendCommand { device, command, params } => {
-                let e = control4_soap::xml::escape;
+                let e = c4_soap::xml::escape;
                 let ps: String = params
                     .iter()
                     .map(|p| format!(r#"<param><name>{}</name><value type="{}"><static>{}</static></value></param>"#, e(&p.name), e(&p.r#type), e(&p.value)))
@@ -1877,7 +1877,7 @@ impl Op {
             Op::RunAction { device, command } => {
                 let cmd = format!(
                     r#"<devicecommand owneridtype="" owneriditem="-1"><command>LUA_ACTION</command><params><param><name>ACTION</name><value type="STRING"><static>{}</static></value></param></params></devicecommand>"#,
-                    control4_soap::xml::escape(command)
+                    c4_soap::xml::escape(command)
                 );
                 vec![Call::new("SendToDevice").num("iddevice", *device).xml("data", cmd)]
             }
@@ -2318,7 +2318,7 @@ fn owner_name(p: &Project, id: u32) -> String {
 
 /// A device command line's `cmdcond`.
 pub(crate) fn line_command(command: &str, params: &[CodeParam]) -> String {
-    let e = control4_soap::xml::escape;
+    let e = c4_soap::xml::escape;
     let ps: String = params
         .iter()
         .map(|p| format!(r#"<param><name>{}</name><value type="{}"><static>{}</static></value></param>"#, e(&p.name), e(&p.r#type), e(&p.value)))

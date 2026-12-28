@@ -31,8 +31,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use control4_soap::devicecommand::DeviceCommand;
-use control4_soap::soap::Call;
+use c4_soap::devicecommand::DeviceCommand;
+use c4_soap::soap::Call;
 
 /// A Zigbee mesh management action. Closed set (not an arbitrary RPC) so every approval
 /// card says exactly what will happen.

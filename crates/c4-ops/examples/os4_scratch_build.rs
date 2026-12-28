@@ -16,7 +16,7 @@
 use c4_project::ItemKind;
 use c4_ops::{template_for, LocationKind, Op};
 use c4_director::Director;
-use control4_soap::soap::Identity;
+use c4_soap::soap::Identity;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

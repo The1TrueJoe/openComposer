@@ -14,7 +14,7 @@ c4-dialect = { path = "../c4-dialect" }
 c4-drivers = { path = "../c4-drivers" }
 c4-project = { path = "../c4-project" }
 c4-updates = { path = "../c4-updates" }
-control4-soap.workspace = true
+c4-soap.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query"] }
 roxmltree = "0.21.1"
 md-5 = "0.10"
