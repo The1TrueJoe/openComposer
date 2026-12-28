@@ -16,6 +16,7 @@ pub mod config;
 pub mod doctor;
 pub mod driver_dev;
 pub mod driver_updates;
+pub mod events;
 pub mod files;
 pub mod keypad_leds;
 pub mod library;

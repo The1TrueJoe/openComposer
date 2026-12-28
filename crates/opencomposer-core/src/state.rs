@@ -16,7 +16,8 @@ use serde::Serialize;
 
 use crate::approvals::Approvals;
 use crate::certs::{self, StoredIdentity};
-use crate::config::{AccessMode, Config, Paths, SavedDirector};
+use crate::config::{Config, Paths};
+use c4_site::Site;
 
 type Emitter = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 type SharedEmitter = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
@@ -45,6 +46,8 @@ pub struct App {
     activity_seq: AtomicU64,
     pub http: reqwest::Client,
     emitter: OnceLock<SharedEmitter>,
+    /// Health and change events for programs that subscribe (`events.rs`).
+    pub events: Arc<crate::events::Events>,
 }
 
 /// One connected Director plus the cached views of its project.
@@ -65,6 +68,7 @@ pub struct Session {
     broker: tokio::sync::Mutex<Option<(Instant, Arc<c4_webapi::Broker>)>>,
     /// Driver file → icon as a data URL (or None when it has none we can fetch).
     pub icons: tokio::sync::Mutex<HashMap<String, Option<String>>>,
+    pub(crate) events: Arc<crate::events::Events>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -129,6 +133,7 @@ impl App {
                 .build()
                 .expect("http client"),
             emitter: OnceLock::new(),
+            events: Default::default(),
         })
     }
 
@@ -199,19 +204,10 @@ impl App {
     }
 
     /// Find a saved Director by id, name or host; `None` means the active one.
-    pub fn resolve_director(&self, which: Option<&str>) -> AppResult<SavedDirector> {
+    pub fn resolve_director(&self, which: Option<&str>) -> AppResult<Site> {
         let c = self.config.read().unwrap();
         let wanted = which.map(str::trim).filter(|w| !w.is_empty());
-        let found = match wanted {
-            Some(w) => c.directors.iter().find(|d| {
-                d.id == w || d.host.eq_ignore_ascii_case(w) || d.name.eq_ignore_ascii_case(w)
-            }),
-            None => c
-                .active_director
-                .as_deref()
-                .and_then(|a| c.director(a))
-                .or_else(|| c.directors.first()),
-        };
+        let found = c4_site::find(&c.directors, c.active_director.as_deref(), wanted);
         match (found, wanted) {
             (Some(d), _) => Ok(d.clone()),
             (None, Some(w)) => Err(AppError::UnknownDirector(w.into())),
@@ -227,15 +223,22 @@ impl App {
             if !s.director.conn.is_closed() {
                 return Ok(s.clone());
             }
+            self.events.offline(&saved.id, None);
         }
         let identity = self.identity_for_use().await?;
-        let director = Director::connect(&saved.host, &identity, saved.fingerprint.as_deref()).await?;
-        if saved.fingerprint.is_none() {
-            let fp = director.info.server_fingerprint.clone();
+        let director = match saved.connect(&identity).await {
+            Ok(d) => d,
+            Err(e) => {
+                self.events.offline(&saved.id, Some(e.to_string()));
+                return Err(e.into());
+            }
+        };
+        let mut pinned = saved.clone();
+        if pinned.learn_pin(&director) {
             let id = saved.id.clone();
             self.update_config(|c| {
                 if let Some(d) = c.directors.iter_mut().find(|d| d.id == id) {
-                    d.fingerprint = Some(fp);
+                    d.fingerprint = pinned.fingerprint.clone();
                 }
             })?;
         }
@@ -251,12 +254,15 @@ impl App {
             write_lock: Default::default(),
             broker: Default::default(),
             icons: Default::default(),
+            events: self.events.clone(),
         });
         if let Some(emit) = emit {
             tokio::spawn(Session::watch(Arc::downgrade(&s), emit.clone()));
         }
         sessions.insert(saved.id.clone(), s.clone());
         drop(sessions);
+        let n = self.events.online(&saved.id, &s.director.info);
+        tokio::spawn(crate::events::follow(self.events.clone(), saved.id.clone(), n, s.director.conn.events()));
         self.emit("director", serde_json::json!({ "id": saved.id, "connected": true, "info": s.director.info }));
         Ok(s)
     }
@@ -296,17 +302,13 @@ impl App {
         let identity = self.identity_for_use().await?;
         // A Director reached through a forwarded port has its web API somewhere else; without a
         // web API address of its own, assume the usual port on the same host.
-        let addr = saved.web_api_addr.clone().unwrap_or_else(|| control4_soap::soap::split_addr(&saved.host, 0).0);
-        let b = Arc::new(
-            c4_webapi::Broker::connect(&addr, &identity, saved.web_api_fingerprint.as_deref(), crate::USER_AGENT)
-                .await
-                .map_err(|e| AppError::Other(e.to_string()))?,
-        );
-        if saved.web_api_fingerprint.is_none() {
-            let (id, fp) = (saved.id.clone(), b.fingerprint.clone());
+        let b = Arc::new(saved.connect_web_api(&identity, crate::USER_AGENT).await.map_err(|e| AppError::Other(e.to_string()))?);
+        let mut pinned = saved.clone();
+        if pinned.learn_web_api_pin(&b) {
+            let id = saved.id.clone();
             self.update_config(|c| {
                 if let Some(d) = c.directors.iter_mut().find(|d| d.id == id) {
-                    d.web_api_fingerprint = Some(fp);
+                    d.web_api_fingerprint = pinned.web_api_fingerprint.clone();
                 }
             })?;
         }
@@ -331,22 +333,18 @@ impl App {
     /// presented (the system manager presents the same one).
     pub async fn sysman_target(&self, s: &Session) -> AppResult<(String, control4_soap::soap::Identity, Option<String>)> {
         let saved = self.resolve_director(Some(&s.id))?;
-        let (host, port) = control4_soap::soap::split_addr(&saved.host, 0);
         // A forwarded Director's port leads only to Director; the system manager isn't there.
-        if port != 0 {
+        let Some(host) = saved.controller_host() else {
             return Err(AppError::Other(format!(
                 "{} is reached through a forwarded port ({}), so its system manager (port {}) can't be; the System page and log levels need the controller's own address",
                 saved.name, saved.host, c4_sysman::PORT
             )));
-        }
+        };
         Ok((host, self.identity_for_use().await?, Some(s.director.info.server_fingerprint.clone())))
     }
 
-    pub fn ensure_writable(&self, saved: &SavedDirector) -> AppResult<()> {
-        match saved.mode {
-            AccessMode::ReadOnly => Err(AppError::ReadOnly(saved.name.clone())),
-            AccessMode::Approve | AccessMode::Auto | AccessMode::Bypass => Ok(()),
-        }
+    pub fn ensure_writable(&self, saved: &Site) -> AppResult<()> {
+        if saved.mode.allows_writes() { Ok(()) } else { Err(AppError::ReadOnly(saved.name.clone())) }
     }
 
     pub fn log(&self, source: &str, tool: &str, summary: String, ok: bool, ms: u64) {

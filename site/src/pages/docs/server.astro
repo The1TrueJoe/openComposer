@@ -98,6 +98,20 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
       <pre><code>{claude}</code></pre>
       <p>Any MCP client that can send a header works the same way. The agent gets the same tools as in the desktop app: <code>list_directors</code> shows your sites, and the rest take a <code>director</code> argument with the site's id.</p>
 
+      <h2>5. Watch events</h2>
+      <p><code>http://&lt;host&gt;:7710/events</code> streams health and change events as server-sent events, with the same token. Each is JSON with its <code>seq</code>, <code>site</code> and <code>kind</code>:</p>
+      <ul>
+        <li><code>online</code>, <code>offline</code>: a controller connected, dropped or couldn't be reached.</li>
+        <li><code>doctor</code>: a Doctor run's checks.</li>
+        <li><code>zigbee</code>: nodes that joined, went on or offline or changed health since the last read.</li>
+        <li><code>services</code>: system manager services whose state changed.</li>
+        <li><code>battery</code>: a Zigbee node's battery went low, or recovered.</li>
+        <li><code>driver_error</code>: a driver printed a Lua error.</li>
+        <li><code>change</code>: a change was applied or failed, with its approval id.</li>
+      </ul>
+      <p>Nothing here polls the controller: an event fires when the server learns it, from a connection, a Doctor run, a Zigbee or System read, a driver's Lua output or a finished change. <code>?site=&lt;id&gt;</code> keeps one site's events. On a reconnect, send <code>Last-Event-ID</code> (or <code>?after=&lt;seq&gt;</code>) to get the recent ones you missed first.</p>
+      <pre><code>curl -N -H "Authorization: Bearer $TOKEN" http://&lt;host&gt;:7710/events</code></pre>
+
       <h2>Dealer automation</h2>
       <p>A typical setup: your ticketing or email system starts an agent when a ticket comes in, with the ticket text and the client's site id. The agent connects to the server, looks at the project and the controller (System page data, logs, driver output), and makes the fix on a <code>bypass</code> site. Then it replies on the ticket with what it changed.</p>
       <ul>

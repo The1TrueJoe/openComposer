@@ -22,44 +22,19 @@
 //!                       (the default)
 //!   OC_RELAY_DIR        openComposer's relay folder (default $OPENCOMPOSER_DATA/relay)
 //!
+//! Besides /mcp, the port serves /events: health and change events as server-sent events,
+//! behind the same token (opencomposer_core::events).
+//!
 //! See site/src/pages/docs/server.md for setup.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use opencomposer_core::config::{self, AccessMode, SavedDirector};
+use c4_site::AccessMode;
+use c4_site::file::{self, Entry, FileError};
+use opencomposer_core::config;
 use opencomposer_core::{certs, state};
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct SitesFile {
-    sites: Vec<Site>,
-}
-
-/// One controller the server may reach.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Site {
-    /// Stable id agents pass as `director`; keep it when the address changes.
-    id: String,
-    name: String,
-    /// Address or hostname of the controller (or a tunnel/VPN address that reaches it).
-    host: String,
-    /// read_only, approve, auto or bypass. Approve waits for a click nobody can give here.
-    mode: AccessMode,
-    /// SHA-256 of the controller's certificate. Unset: pinned on first connect.
-    #[serde(default)]
-    fingerprint: Option<String>,
-    #[serde(default = "yes")]
-    web_api: bool,
-    #[serde(default)]
-    web_api_addr: Option<String>,
-}
-
-fn yes() -> bool {
-    true
-}
 
 fn env(name: &str) -> anyhow::Result<Option<String>> {
     if let Ok(v) = std::env::var(name) {
@@ -97,34 +72,17 @@ fn identity() -> anyhow::Result<certs::StoredIdentity> {
     }
 }
 
-fn sites(data: &Path) -> anyhow::Result<(PathBuf, Vec<Site>)> {
+fn sites(data: &Path) -> anyhow::Result<(PathBuf, Vec<Entry>)> {
     let path = std::env::var_os("OC_SITES")
         .map(PathBuf::from)
         .unwrap_or_else(|| data.join("sites.json"));
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("sites file {}", path.display()))?;
-    let f: SitesFile =
-        serde_json::from_str(&text).with_context(|| format!("sites file {}", path.display()))?;
-    let mut seen = std::collections::HashSet::new();
-    for s in &f.sites {
-        if s.id.trim().is_empty() || !seen.insert(s.id.clone()) {
-            bail!(
-                "sites file {}: every site needs its own non-empty id (\"{}\")",
-                path.display(),
-                s.id
-            );
-        }
-    }
-    Ok((path, f.sites))
-}
-
-fn mode_name(m: &AccessMode) -> &'static str {
-    match m {
-        AccessMode::ReadOnly => "read_only",
-        AccessMode::Approve => "approve",
-        AccessMode::Auto => "auto",
-        AccessMode::Bypass => "bypass",
-    }
+    let sites = match file::parse(&text) {
+        Err(e @ FileError::Id(_)) => bail!("sites file {}: {e}", path.display()),
+        r => r.with_context(|| format!("sites file {}", path.display()))?,
+    };
+    Ok((path, sites))
 }
 
 /// Write a secret where only the owner can read it, the way the config file is saved.
@@ -188,7 +146,7 @@ async fn main() -> anyhow::Result<()> {
             println!(
                 "  {:<16} {:<10} {}  ({})",
                 s.id,
-                mode_name(&s.mode),
+                s.mode.as_str(),
                 s.host,
                 s.name
             );
@@ -222,22 +180,7 @@ async fn main() -> anyhow::Result<()> {
         // Keep fingerprints pinned by an earlier run for the same site and address, so a
         // changed certificate is refused instead of trusted afresh.
         let earlier = std::mem::take(&mut c.directors);
-        for s in &sites {
-            let kept = earlier.iter().find(|d| d.id == s.id && d.host == s.host);
-            c.directors.push(SavedDirector {
-                id: s.id.clone(),
-                name: s.name.clone(),
-                host: s.host.clone(),
-                fingerprint: s
-                    .fingerprint
-                    .clone()
-                    .or_else(|| kept.and_then(|d| d.fingerprint.clone())),
-                mode: s.mode.clone(),
-                web_api: s.web_api,
-                web_api_addr: s.web_api_addr.clone(),
-                web_api_fingerprint: kept.and_then(|d| d.web_api_fingerprint.clone()),
-            });
-        }
+        c.directors = sites.iter().map(|s| s.to_site(&earlier)).collect();
         c.active_director = sites.first().map(|s| s.id.clone());
         c.mcp.port = port;
         c.mcp.lan = lan;
@@ -246,7 +189,7 @@ async fn main() -> anyhow::Result<()> {
         }
     })?;
     for s in &sites {
-        tracing::info!(site = %s.id, host = %s.host, mode = mode_name(&s.mode), "site");
+        tracing::info!(site = %s.id, host = %s.host, mode = s.mode.as_str(), "site");
         if s.mode == AccessMode::Approve {
             tracing::warn!(site = %s.id, "approve mode: writes wait for an approval nobody can give here, then expire; use bypass or read_only");
         }
@@ -259,6 +202,7 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     tokio::spawn(opencomposer_core::driver_updates::run(app.clone(), true));
+    opencomposer_mcp::serve_events();
     opencomposer_mcp::restart(app.clone()).await;
     let st = opencomposer_core::mcp_status::status();
     if !st.listening || st.port != port || st.lan != lan {
@@ -273,7 +217,7 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!("MCP bearer token in {}", f.display());
     }
     tracing::info!(
-        "openComposer server {} listening on {}:{port}/mcp",
+        "openComposer server {} listening on {}:{port}/mcp (events at /events)",
         env!("CARGO_PKG_VERSION"),
         if lan { "0.0.0.0" } else { "127.0.0.1" }
     );

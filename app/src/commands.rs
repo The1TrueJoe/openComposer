@@ -13,7 +13,8 @@ use opencomposer_core::driver_dev;
 use opencomposer_core::agent::{self, ConversationInfo, ProviderStatus};
 use opencomposer_core::approvals::Approval;
 use opencomposer_core::certs;
-use opencomposer_core::config::{AccessMode, Appearance, Config, Provider, SavedDirector, ThemeMode};
+use c4_site::{AccessMode, Site};
+use opencomposer_core::config::{Appearance, Config, Provider, ThemeMode};
 use opencomposer_core::state::{Activity, App, AppError};
 
 type S<'a> = State<'a, Arc<App>>;
@@ -96,8 +97,8 @@ pub async fn import_identity_p12(app: S<'_>, path: String, password: String) -> 
 }
 
 #[tauri::command]
-pub async fn add_director(app: S<'_>, name: String, host: String, mode: Option<AccessMode>) -> R<SavedDirector> {
-    let d = SavedDirector {
+pub async fn add_director(app: S<'_>, name: String, host: String, mode: Option<AccessMode>) -> R<Site> {
+    let d = Site {
         id: uuid::Uuid::new_v4().to_string(),
         name: if name.trim().is_empty() { host.clone() } else { name.trim().into() },
         host: host.trim().into(),

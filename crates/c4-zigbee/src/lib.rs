@@ -355,6 +355,9 @@ fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
+/// A battery at or below this percent is low.
+pub const LOW_BATTERY: u64 = 20;
+
 /// The verdict on a node. ponytail: fixed thresholds picked from Zigbee rules of
 /// thumb (RSSI below about -80 dBm is marginal, a mains node shouldn't reboot daily), not tuned
 /// on a large install and not Composer's; adjust here if they prove noisy.
@@ -370,7 +373,7 @@ fn judge(n: &Node) -> (Health, Vec<String>) {
     if let Some(r) = n.rssi.filter(|r| *r <= -80) {
         warn.push(format!("weak signal ({r} dBm)"));
     }
-    if let Some(b) = n.battery.filter(|b| *b <= 20) {
+    if let Some(b) = n.battery.filter(|b| *b <= LOW_BATTERY) {
         warn.push(format!("battery at {b}%"));
     }
     if let Some(f) = n.route_failures_per_hour.filter(|f| *f >= 1.0) {

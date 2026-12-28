@@ -586,7 +586,9 @@ pub async fn zigbee_overview_of(s: &crate::state::Session, p: &Project, server: 
     for id in servers {
         meshes.push(s.director.zigbee_mesh(id, now).await);
     }
-    crate::zigbee_status::overview(meshes, p)
+    let o = crate::zigbee_status::overview(meshes, p);
+    s.events.zigbee(&s.id, &o);
+    o
 }
 
 pub async fn search_drivers(app: &Arc<App>, a: DriverSearchArgs) -> AppResult<Value> {

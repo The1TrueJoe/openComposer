@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use c4_director::Applied;
 
 use crate::approvals;
-use crate::config::AccessMode;
+use c4_site::AccessMode;
 use crate::state::{App, AppError, AppResult};
 
 const TIMEOUT_DEFAULT: u64 = 30;

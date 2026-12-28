@@ -38,3 +38,7 @@ jobs:
           npm --prefix ui test
       - name: Rust tests
         run: cargo test --workspace
+      # The library crates other programs use, with nothing optional turned on.
+      - name: Standalone crates
+        if: matrix.os == 'ubuntu-22.04'
+        run: cargo test -p c4-director -p c4-site --no-default-features

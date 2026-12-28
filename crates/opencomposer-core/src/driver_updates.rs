@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 
 use crate::actions::{self, UpdateDriversArgs};
-use crate::config::AccessMode;
+use c4_site::AccessMode;
 use crate::state::App;
 
 /// Who the activity log and approval cards say asked.

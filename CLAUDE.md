@@ -37,7 +37,8 @@
   Update Manager and Driver Update agents' calls), `crates/c4-takeover` (the takeover: CA, chain
   swap, root SSH, bootstrap, MQTT, backup files over SSH), `crates/c4-sysman` (system manager on 5810, `sysinfo` parsers), `crates/c4-webapi` (the web
   API broker), `crates/c4-zigbee` (reading Zigbee meshes, key redaction), `crates/c4-zwave`, `crates/c4-media`,
-  `crates/c4-mgmt-package`
+  `crates/c4-mgmt-package`, `crates/c4-site` (sites: address, pins, access mode, the sites file,
+  connecting a site's Director and web API; core's saved Directors are `c4_site::Site`)
   (driver packages), `crates/c4-driver-pack` (plain .c4z packing for folders with no build),
   `crates/c4-driver-dev` (driver projects: template command, tool detection, build plans,
   saved tests and their runner, git/gh fork and pull request commands). The c4soap wire protocol is the separate `control4-soap` library, pinned
@@ -430,6 +431,10 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `OC_SITES` (JSON); the guide is `site/src/pages/docs/server.astro`. `AccessMode::Bypass` skips every
   approval, `always_ask` batches included; `App::log` also writes each tool call to tracing
   (`opencomposer::activity`) as the server's audit trail.
+- Events (`opencomposer-core/src/events.rs`, `App::events`): a typed stream of online/offline,
+  Doctor results, Zigbee node and battery changes, sysman services, driver Lua errors and
+  finished approvals, published where the data is already read (no polling). The server serves
+  it as SSE at `/events` (`opencomposer_mcp::serve_events`); the window doesn't.
 - Appearance (`config::Appearance`, Settings › Appearance, `ui/src/lib/appearance.ts` and `theme.ts`):
   the mode is `<html data-theme>`, set before the first paint by `ui/index.html` from
   `window.__OC_APPEARANCE__` (a plugin init script, `commands::appearance_init_script`). Dark

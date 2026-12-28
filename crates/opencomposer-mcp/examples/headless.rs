@@ -13,7 +13,7 @@
 
 use std::time::Duration;
 
-use opencomposer_core::config::{AccessMode, SavedDirector};
+use c4_site::{AccessMode, Site};
 use opencomposer_core::{certs, config, state};
 
 #[tokio::main]
@@ -41,7 +41,7 @@ async fn main() -> anyhow::Result<()> {
         for (i, h) in hosts.iter().enumerate() {
             let id = format!("d{i}");
             let kept = earlier.iter().find(|d| d.id == id && &d.host == h);
-            c.directors.push(SavedDirector {
+            c.directors.push(Site {
                 name: if i == 0 { "Virtual".into() } else { "Real".into() },
                 host: h.clone(),
                 fingerprint: kept.and_then(|d| d.fingerprint.clone()),

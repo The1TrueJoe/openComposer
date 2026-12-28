@@ -379,6 +379,9 @@ pub async fn checks(app: &Arc<App>, a: &DoctorArgs) -> AppResult<(Vec<Check>, Op
     out.extend(version_c);
     let order = |c: &Check| rules::CHECKS.iter().position(|(id, _)| *id == c.id).unwrap_or(usize::MAX);
     out.sort_by_key(order);
+    if let Ok(site) = app.resolve_director(director) {
+        app.events.doctor(&site.id, &out);
+    }
     Ok((out, name, project))
 }
 

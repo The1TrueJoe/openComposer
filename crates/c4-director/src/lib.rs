@@ -5,9 +5,19 @@
 //!
 //! It knows the project model and the catalog of driver definitions (c4-project), but not the
 //! changes made to them or the built-in agents: those build on this.
+//!
+//! Cargo features, all on by default: `discovery` (SDDP), `reach`, `updates` (the Driver Update
+//! and Update Manager agents' calls) and `zwave` (the Z-Wave agent's calls and pushes). With
+//! `default-features = false` it is the client alone. See the README.
 
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;
+
+#[cfg(feature = "discovery")]
 pub mod discovery;
 pub mod lua_output;
+#[cfg(feature = "reach")]
 pub mod reach;
 pub mod sidecar;
 pub mod ui_events;
@@ -217,6 +227,7 @@ impl Director {
 
     /// Ask the Driver Update agent whether `filename` may replace the installed driver of that
     /// name. Sends only a question: nothing changes on the controller.
+    #[cfg(feature = "updates")]
     pub async fn evaluate_driver(&self, agent: u32, filename: &str, new_xml: &str) -> Result<c4_updates::driver_update::Evaluation> {
         let r = self.conn.call(c4_updates::driver_update::evaluate_call(agent, filename, new_xml)).await?;
         if let Some(why) = reply_failure(r.body()) {
@@ -228,23 +239,27 @@ impl Director {
 
     /// Replace the installed driver with the file already on the controller. Answered later
     /// by events, so this only sends.
+    #[cfg(feature = "updates")]
     pub async fn update_driver(&self, agent: u32, filename: &str, director_restart: bool) -> Result<()> {
         Ok(self.conn.send_async(&c4_updates::driver_update::update_call(agent, filename, director_restart)).await?)
     }
 
     /// [`Self::update_driver`] for several files in one agent call.
+    #[cfg(feature = "updates")]
     pub async fn update_drivers(&self, agent: u32, files: &[(String, bool)]) -> Result<()> {
         Ok(self.conn.send_async(&c4_updates::driver_update::update_call_many(agent, files)).await?)
     }
 
     /// Ask the Update Manager agent for each device's update status; it answers with
     /// `device_status` events in [`Self::ui`]. Changes nothing.
+    #[cfg(feature = "updates")]
     pub async fn os_update_status(&self, agent: u32) -> Result<()> {
         Ok(self.conn.send_async(&c4_updates::status_call(agent)).await?)
     }
 
     /// Have the Update Manager agent install `release` from `catalog`, then ask what it will
     /// fetch (`GET_UPDATE_INFO`), as Composer does. Answered by events.
+    #[cfg(feature = "updates")]
     pub async fn start_os_update(&self, agent: u32, release: &str, catalog: &str) -> Result<()> {
         self.conn.send_async(&c4_updates::start_call(agent, release, catalog)).await?;
         Ok(self.conn.send_async(&c4_updates::manager::read_call(agent, c4_updates::manager::Read::UpdateInfo)).await?)
@@ -253,6 +268,7 @@ impl Director {
     /// Ask the Update Manager agent one of its parameterless questions. Those answered in the
     /// reply return its XML; the rest return "" and answer with events in [`Self::ui`].
     /// Changes nothing.
+    #[cfg(feature = "updates")]
     pub async fn os_update_read(&self, agent: u32, read: c4_updates::manager::Read) -> Result<String> {
         let call = c4_updates::manager::read_call(agent, read);
         if read.in_reply() {
@@ -264,12 +280,14 @@ impl Director {
 
     /// Ask the Z-Wave agent for its controllers; it answers with a `GET_CONTROLLER_STATUS`
     /// push in [`Self::ui`]. Changes nothing.
+    #[cfg(feature = "zwave")]
     pub async fn zwave_status(&self, agent: u32) -> Result<()> {
         Ok(self.conn.send_async(&c4_zwave::status_call(agent)).await?)
     }
 
     /// Send the Z-Wave agent a mesh change, as Composer does (async); its progress arrives as
     /// pushes in [`Self::ui`]. Untested: no controller with Z-Wave has answered it.
+    #[cfg(feature = "zwave")]
     pub async fn zwave(&self, agent: u32, action: &c4_zwave::ZwaveAction) -> Result<()> {
         action.validate().map_err(DirectorError::Other)?;
         Ok(self.conn.send_async(&action.call(agent)).await?)
@@ -278,11 +296,13 @@ impl Director {
     /// Ask the Update Manager agent whether the system can move to `release` (Composer's
     /// pre-flight); it answers with an `update_evaluation_result` event in [`Self::ui`].
     /// Changes nothing. Untested on a controller.
+    #[cfg(feature = "updates")]
     pub async fn evaluate_os_update(&self, agent: u32, release: &str, catalog: &str) -> Result<()> {
         Ok(self.conn.send_async(&c4_updates::evaluate_call(agent, release, catalog)).await?)
     }
 
     /// Have the Update Manager agent cancel an update waiting to start. Untested on a controller.
+    #[cfg(feature = "updates")]
     pub async fn cancel_os_update(&self, agent: u32) -> Result<Applied> {
         self.conn.send_async(&c4_updates::cancel_call(agent)).await?;
         Ok(Applied { created: vec![], notes: vec!["asked the Update Manager agent to cancel the pending update".into()] })
