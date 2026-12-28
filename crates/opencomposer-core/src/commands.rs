@@ -386,10 +386,8 @@ pub async fn action(app: &Arc<App>, a: Action) -> R<Value> {
         "plan_driver_swap" => actions::plan_driver_swap(app, req(a)?).await,
         "apply_driver_swap" => actions::apply_driver_swap(app, req(a)?, UI_SOURCE).await,
         "clear_project" => actions::clear_project(app, self::args(a)?, UI_SOURCE).await,
-        "plan_migration" => opencomposer_core::migration::plan_migration(app, req(a)?).await,
-        "apply_migration" => {
-            opencomposer_core::migration::apply_migration(app, req(a)?, UI_SOURCE).await
-        }
+        "plan_migration" => crate::migration::plan_migration(app, req(a)?).await,
+        "apply_migration" => crate::migration::apply_migration(app, req(a)?, UI_SOURCE).await,
         "driver_status" => actions::driver_status(app, req(a)?).await,
         "install_driver" => actions::install_driver(app, req(a)?, UI_SOURCE).await,
         "update_driver" => actions::update_driver(app, req(a)?, UI_SOURCE).await,
@@ -404,52 +402,36 @@ pub async fn action(app: &Arc<App>, a: Action) -> R<Value> {
         "start_os_update" => actions::start_os_update(app, req(a)?, UI_SOURCE).await,
         "os_update_check" => actions::os_update_check(app, req(a)?).await,
         "cancel_os_update" => actions::cancel_os_update(app, self::args(a)?, UI_SOURCE).await,
-        "os_update_status" => opencomposer_core::os_update::os_update_status(app, req(a)?).await,
+        "os_update_status" => crate::os_update::os_update_status(app, req(a)?).await,
         "log_sources" => actions::device_log_sources(app, self::args(a)?).await,
         "media_channels" => actions::media_channels(app, req(a)?).await,
         "media_scan_settings" => actions::media_scan_settings(app, self::args(a)?).await,
         "log_level" => actions::log_level(app, self::args(a)?, UI_SOURCE).await,
-        "project_report" => opencomposer_core::reports::project_report(app, req(a)?).await,
-        "controller_system" => {
-            opencomposer_core::system::controller_system(app, self::args(a)?).await
-        }
-        "controller_action" => {
-            opencomposer_core::system::controller_action(app, req(a)?, UI_SOURCE).await
-        }
-        "controller_net_test" => {
-            opencomposer_core::system::controller_net_test(app, self::args(a)?).await
-        }
-        "list_controller_files" => {
-            opencomposer_core::files::list_controller_files(app, self::args(a)?).await
-        }
-        "read_controller_file" => {
-            opencomposer_core::files::read_controller_file(app, req(a)?).await
-        }
-        "download_controller_file" => {
-            opencomposer_core::files::download_controller_file(app, req(a)?).await
-        }
+        "project_report" => crate::reports::project_report(app, req(a)?).await,
+        "controller_system" => crate::system::controller_system(app, self::args(a)?).await,
+        "controller_action" => crate::system::controller_action(app, req(a)?, UI_SOURCE).await,
+        "controller_net_test" => crate::system::controller_net_test(app, self::args(a)?).await,
+        "list_controller_files" => crate::files::list_controller_files(app, self::args(a)?).await,
+        "read_controller_file" => crate::files::read_controller_file(app, req(a)?).await,
+        "download_controller_file" => crate::files::download_controller_file(app, req(a)?).await,
         "change_controller_file" => {
-            opencomposer_core::files::change_controller_file(app, req(a)?, UI_SOURCE).await
+            crate::files::change_controller_file(app, req(a)?, UI_SOURCE).await
         }
-        "controller_shell" => {
-            opencomposer_core::shell::controller_shell(app, req(a)?, UI_SOURCE).await
-        }
+        "controller_shell" => crate::shell::controller_shell(app, req(a)?, UI_SOURCE).await,
         "controller_shell_session" => {
-            opencomposer_core::shell::controller_shell_session(app, req(a)?, UI_SOURCE).await
+            crate::shell::controller_shell_session(app, req(a)?, UI_SOURCE).await
         }
-        "mqtt_watch" => opencomposer_core::mqtt::watch(app, self::args(a)?).await,
-        "mqtt_snapshot" => opencomposer_core::mqtt::snapshot(app, self::args(a)?).await,
-        "mqtt_subscribe" => opencomposer_core::mqtt::subscribe(app, self::args(a)?).await,
-        "mqtt_publish" => opencomposer_core::mqtt::publish(app, req(a)?, UI_SOURCE).await,
+        "mqtt_watch" => crate::mqtt::watch(app, self::args(a)?).await,
+        "mqtt_snapshot" => crate::mqtt::snapshot(app, self::args(a)?).await,
+        "mqtt_subscribe" => crate::mqtt::subscribe(app, self::args(a)?).await,
+        "mqtt_publish" => crate::mqtt::publish(app, req(a)?, UI_SOURCE).await,
         // UI only, like the takeover: no assistant tool changes a controller's trust.
-        "takeover_health" => opencomposer_core::takeover::health(app, self::args(a)?).await,
-        "trust_broker" => {
-            opencomposer_core::takeover::trust_broker(app, self::args(a)?, UI_SOURCE).await
-        }
-        "network_scan" => opencomposer_core::netscan::scan(app, self::args(a)?).await,
-        "network_scan_stop" => Ok(opencomposer_core::netscan::stop()),
-        "doctor" => opencomposer_core::doctor::doctor(app, self::args(a)?).await,
-        "doctor_export" => opencomposer_core::doctor::export(app, req(a)?).await,
+        "takeover_health" => crate::takeover::health(app, self::args(a)?).await,
+        "trust_broker" => crate::takeover::trust_broker(app, self::args(a)?, UI_SOURCE).await,
+        "network_scan" => crate::netscan::scan(app, self::args(a)?).await,
+        "network_scan_stop" => Ok(crate::netscan::stop()),
+        "doctor" => crate::doctor::doctor(app, self::args(a)?).await,
+        "doctor_export" => crate::doctor::export(app, req(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
         "import_driver" => actions::import_driver(app, req(a)?),
         "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
@@ -464,49 +446,39 @@ pub async fn action(app: &Arc<App>, a: Action) -> R<Value> {
         "room_navigator" => actions::room_navigator(app, req(a)?).await,
         "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,
         "room_live_menus" => actions::room_live_menus(app, req(a)?).await,
-        "list_source_content" => {
-            opencomposer_core::sources::list_source_content(app, req(a)?).await
-        }
-        "source_artwork" => opencomposer_core::sources::source_artwork(app, req(a)?).await,
-        "play_source_content" => {
-            opencomposer_core::sources::play_source_content(app, req(a)?, UI_SOURCE).await
-        }
-        "room_remote_info" => opencomposer_core::remotes::room_remote_info(app, req(a)?).await,
+        "list_source_content" => crate::sources::list_source_content(app, req(a)?).await,
+        "source_artwork" => crate::sources::source_artwork(app, req(a)?).await,
+        "play_source_content" => crate::sources::play_source_content(app, req(a)?, UI_SOURCE).await,
+        "room_remote_info" => crate::remotes::room_remote_info(app, req(a)?).await,
         "copy_room_navigator" => {
-            opencomposer_core::navigators::copy_room_navigator(app, req(a)?, UI_SOURCE).await
+            crate::navigators::copy_room_navigator(app, req(a)?, UI_SOURCE).await
         }
         "refresh_navigators" => {
-            opencomposer_core::navigators::refresh_navigators(app, self::args(a)?, UI_SOURCE).await
+            crate::navigators::refresh_navigators(app, self::args(a)?, UI_SOURCE).await
         }
-        "favorites" => opencomposer_core::navigators::favorites(app, self::args(a)?).await,
+        "favorites" => crate::navigators::favorites(app, self::args(a)?).await,
         "update_favorites" => {
-            opencomposer_core::navigators::update_favorites(app, self::args(a)?, UI_SOURCE).await
+            crate::navigators::update_favorites(app, self::args(a)?, UI_SOURCE).await
         }
         "reset_favorites" => {
-            opencomposer_core::navigators::reset_favorites(app, self::args(a)?, UI_SOURCE).await
+            crate::navigators::reset_favorites(app, self::args(a)?, UI_SOURCE).await
         }
         "clear_user_favorites" => {
-            opencomposer_core::navigators::clear_user_favorites(app, req(a)?, UI_SOURCE).await
+            crate::navigators::clear_user_favorites(app, req(a)?, UI_SOURCE).await
         }
-        "custom_buttons" => {
-            opencomposer_core::navigators::custom_buttons(app, self::args(a)?).await
-        }
+        "custom_buttons" => crate::navigators::custom_buttons(app, self::args(a)?).await,
         "wallpapers" => actions::wallpapers(app, req(a)?).await,
         "wallpaper_image" => actions::wallpaper_image(app, req(a)?).await,
         "set_room_wallpaper" => actions::set_room_wallpaper(app, req(a)?, UI_SOURCE).await,
         "add_wallpaper" => actions::add_wallpaper(app, req(a)?, UI_SOURCE).await,
         "remove_wallpaper" => actions::remove_wallpaper(app, req(a)?, UI_SOURCE).await,
         "history" => actions::history(app, req(a)?).await,
-        "camera" => opencomposer_core::cameras::camera(app, req(a)?).await,
-        "camera_url" => opencomposer_core::cameras::camera_url(app, req(a)?).await,
-        "camera_snapshot" => opencomposer_core::cameras::camera_snapshot(app, req(a)?).await,
-        "set_keypad_leds" => {
-            opencomposer_core::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await
-        }
-        "set_light_leds" => {
-            opencomposer_core::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await
-        }
-        "set_camera" => opencomposer_core::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
+        "camera" => crate::cameras::camera(app, req(a)?).await,
+        "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
+        "camera_snapshot" => crate::cameras::camera_snapshot(app, req(a)?).await,
+        "set_keypad_leds" => crate::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
+        "set_light_leds" => crate::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
+        "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         "driver_projects" => driver_dev::driver_projects(app, self::args(a)?).await,
         "driver_dev_tools" => Ok(driver_dev::driver_dev_tools()),
         "new_driver_project" => driver_dev::new_driver_project(app, req(a)?).await,
