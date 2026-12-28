@@ -1,7 +1,7 @@
 import { CircleCheck, CircleX, Eye, EyeOff, Fingerprint, KeyRound, Plug, PlugZap, RefreshCw, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type AccessMode, type Provider, type SavedDirector } from "../../api";
+import { api, errText, type Provider, type SavedDirector } from "../../api";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
