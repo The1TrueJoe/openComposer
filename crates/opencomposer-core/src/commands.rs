@@ -378,6 +378,12 @@ pub struct Action {
 
 /// One entry point for every project action, mirroring the MCP tools.
 pub async fn action(app: &Arc<App>, a: Action) -> R<Value> {
+    // Boxed: the match holds every action's future (about 225 KB in 0.4.0), and a Tauri
+    // command's future is built on the main thread, which has 1 MB on Windows (#120).
+    Box::pin(run_action(app, a)).await
+}
+
+async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
     let Action { name, args: a } = a;
     let a = a.unwrap_or(Value::Null);
     let t = std::time::Instant::now();

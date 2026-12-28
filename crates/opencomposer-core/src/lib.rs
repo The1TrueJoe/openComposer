@@ -62,5 +62,12 @@ pub fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::Wo
         .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
         .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(file_writer))
         .init();
+    // Panics into the log too: the Windows app has no console for stderr.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        tracing::error!(thread = thread.name().unwrap_or("unnamed"), "panic: {info}");
+        default_hook(info);
+    }));
     guard
 }
