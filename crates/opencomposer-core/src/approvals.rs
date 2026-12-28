@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use crate::backups;
-use crate::config::{AccessMode, SavedDirector};
+use c4_site::{AccessMode, Site};
 use crate::state::{App, AppError, AppResult, Session};
 
 const DECISION_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -160,10 +160,14 @@ impl Approvals {
     fn update(&self, app: &App, id: &str, f: impl FnOnce(&mut Approval)) -> Option<Approval> {
         let mut all = self.all.lock().unwrap();
         let a = all.iter_mut().find(|a| a.id == id)?;
+        let was = a.status;
         f(a);
         let out = a.clone();
         drop(all);
         app.emit("approval", &out);
+        if out.status != was {
+            app.events.change(&out);
+        }
         Some(out)
     }
 }
@@ -299,7 +303,7 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
 
 /// Show the card (or skip it, see [`skips_card`]) and wait for the answer: the approver's note
 /// when approved, else the approval as it ended (declined or expired).
-async fn decide(app: &Arc<App>, saved: &SavedDirector, approval: &Approval, source: &str, ask: Ask) -> Result<Option<String>, Approval> {
+async fn decide(app: &Arc<App>, saved: &Site, approval: &Approval, source: &str, ask: Ask) -> Result<Option<String>, Approval> {
     let id = approval.id.clone();
     // The user's own UI actions apply straight away, as a trusted ("auto") Director does; an
     // agent's change waits for its approval card: the card is there to review what an agent

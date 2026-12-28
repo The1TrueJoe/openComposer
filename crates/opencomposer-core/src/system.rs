@@ -45,10 +45,15 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
     let (host, identity, pin) = app.sysman_target(&s).await?;
     let pin = pin.as_deref();
     let part = a.part.as_deref().unwrap_or("overview");
+    let seen = |list: &[sysman::sysinfo::Service]| app.events.services(&s.id, list);
     Ok(match part {
         "live" => json!(sysman::procpoll(&host, &identity, pin).await.map_err(sys_err)?),
         "about" => json!(sysman::about(&host, &identity, pin).await.map_err(sys_err)?),
-        "services" => json!({ "services": sysman::services(&host, &identity, pin).await.map_err(sys_err)? }),
+        "services" => {
+            let services = sysman::services(&host, &identity, pin).await.map_err(sys_err)?;
+            seen(services.as_slice());
+            json!({ "services": services })
+        }
         "system" => json!(sysman::sysinfo(&host, &identity, pin).await.map_err(sys_err)?),
         "timezones" => json!({ "timezones": sysman::timezones(&host, &identity, pin).await.map_err(sys_err)? }),
         "logs" => {
@@ -64,6 +69,9 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
             );
             let about = about.map_err(sys_err)?;
             let live = live.map_err(sys_err)?;
+            if let Ok(list) = &services {
+                seen(list.as_slice());
+            }
             let mut busiest = live.processes.clone();
             busiest.sort_by(|a, b| b.rss_kb.cmp(&a.rss_kb));
             busiest.truncate(8);
@@ -123,6 +131,7 @@ pub async fn controller_action(app: &Arc<App>, a: ControllerActionArgs, source: 
         | SysmanAction::PauseService { service }
         | SysmanAction::ContinueService { service } => {
             let services = sysman::services(&host, &identity, pin.as_deref()).await.map_err(sys_err)?;
+            app.events.services(&s.id, &services);
             let Some(found) = services.iter().find(|x| &x.name == service) else {
                 let names: Vec<&str> = services.iter().map(|x| x.name.as_str()).collect();
                 return Err(AppError::Other(format!("The controller has no service “{service}”; it has {}.", names.join(", "))));

@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use crate::actions::{self, BackupArgs};
 use crate::approvals::{self, Status};
 use crate::backups;
-use crate::config::SavedDirector;
+use c4_site::Site;
 use crate::reports::doc::{Block, Report, Section, Table, fact};
 use crate::state::{App, AppError, AppResult, Session};
 
@@ -83,7 +83,7 @@ struct Source {
 
 struct Target {
     session: Arc<Session>,
-    saved: SavedDirector,
+    saved: Site,
     facts: TargetFacts,
     project: Project,
     catalog: Arc<Catalog>,

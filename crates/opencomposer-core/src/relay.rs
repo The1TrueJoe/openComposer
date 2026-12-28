@@ -20,7 +20,7 @@ use c4_takeover::ca::{Ca, LeafRole};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::config::SavedDirector;
+use c4_site::Site;
 use crate::state::{App, AppError, AppResult};
 
 /// The relay folder in use.
@@ -169,13 +169,13 @@ pub fn endpoint(app: &App) -> AppResult<Endpoint> {
     read_info(&dir(app))?.endpoint.ok_or_else(|| AppError::Other("relay.json has no endpoint; run relay-init again".into()))
 }
 
-fn ssh_host(saved: &SavedDirector) -> String {
+fn ssh_host(saved: &Site) -> String {
     control4_soap::soap::split_addr(&saved.host, 0).0
 }
 
 /// Enrol: issue the controller a client certificate under the relay CA and install the
 /// controller side over openComposer's SSH key. Runs from an approved `Op::RelayEnrol`.
-pub async fn enrol(app: &Arc<App>, saved: &SavedDirector, relay_at: &str) -> AppResult<Vec<String>> {
+pub async fn enrol(app: &Arc<App>, saved: &Site, relay_at: &str) -> AppResult<Vec<String>> {
     let dir = dir(app);
     let mut info = read_info(&dir)?;
     let endpoint = Endpoint::parse(relay_at).map_err(|e| AppError::Other(e.to_string()))?;
@@ -206,7 +206,7 @@ pub async fn enrol(app: &Arc<App>, saved: &SavedDirector, relay_at: &str) -> App
 
 /// Unenrol: remove the controller side (if the controller can be reached) and shut the client's
 /// certificate out at the relay either way. Runs from an approved `Op::RelayUnenrol`.
-pub async fn unenrol(app: &Arc<App>, saved: &SavedDirector) -> AppResult<Vec<String>> {
+pub async fn unenrol(app: &Arc<App>, saved: &Site) -> AppResult<Vec<String>> {
     let dir = dir(app);
     let mut info = read_info(&dir)?;
     let Some(cn) = info.enrolled.get(&saved.id).cloned() else {

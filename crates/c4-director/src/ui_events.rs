@@ -115,16 +115,8 @@ pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, Stri
         return Some((device, status, params));
     }
     if let Some(z) = doc.descendants().find(|n| n.has_tag_name("zwave")) {
-        let xml = raw[z.range()].to_string();
-        let p = c4_zwave::parse_push(&xml)?;
-        let mut params = p.fields;
-        for (k, v) in [("result", p.result), ("actor", p.actor), ("operation", p.operation), ("role", p.role)] {
-            if !v.is_empty() {
-                params.insert(k.into(), v);
-            }
-        }
-        params.insert("xml".into(), xml);
-        return Some((device, p.command, params));
+        let (command, params) = zwave_push(&raw[z.range()])?;
+        return Some((device, command, params));
     }
     let cmd = doc.descendants().find(|n| n.has_tag_name("devicecommand")).and_then(DeviceCommand::from_node)?;
     if cmd.command == "LUA_OUTPUT" {
@@ -132,6 +124,26 @@ pub fn parse_ui_message(raw: &str) -> Option<(u32, String, BTreeMap<String, Stri
     }
     let params = cmd.params.into_iter().map(|p| (p.name, p.value)).collect();
     Some((device, cmd.command, params))
+}
+
+/// A Z-Wave agent push as `(command, params)`.
+#[cfg(feature = "zwave")]
+fn zwave_push(xml: &str) -> Option<(String, BTreeMap<String, String>)> {
+    let p = c4_zwave::parse_push(xml)?;
+    let mut params = p.fields;
+    for (k, v) in [("result", p.result), ("actor", p.actor), ("operation", p.operation), ("role", p.role)] {
+        if !v.is_empty() {
+            params.insert(k.into(), v);
+        }
+    }
+    params.insert("xml".into(), xml.to_string());
+    Some((p.command, params))
+}
+
+/// Without the `zwave` feature, Z-Wave pushes aren't read.
+#[cfg(not(feature = "zwave"))]
+fn zwave_push(_xml: &str) -> Option<(String, BTreeMap<String, String>)> {
+    None
 }
 
 #[cfg(test)]
@@ -156,6 +168,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "zwave")]
     fn reads_zwave_agent_pushes() {
         let raw = r#"<c4soap async="1" name="OnDataToUI" result="0"><param name="iddevice" type="ulong">100123</param><param name="data" type="xml"><zwave><command>AddRemoveNodeMsg</command><result>success</result><actor>agent</actor><operation>add</operation><timeout>60</timeout><abort>false</abort><uuid/></zwave></param></c4soap>"#;
         let (device, command, params) = parse_ui_message(raw).unwrap();

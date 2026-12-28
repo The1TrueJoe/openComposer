@@ -1,0 +1,17 @@
+# The controllers a program may reach and how: each site's address, pinned certificates and
+# access mode, the sites file a server reads them from, and connecting to a site's Director and
+# web API. No openComposer app types: a separate program can use it on its own.
+[package]
+name = "c4-site"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+c4-director = { path = "../c4-director", default-features = false }
+c4-webapi = { path = "../c4-webapi" }
+control4-soap.workspace = true
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.0", features = ["sync"] }

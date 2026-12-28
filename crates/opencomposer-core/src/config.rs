@@ -8,45 +8,6 @@ use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 
 pub const DEFAULT_MCP_PORT: u16 = 7710;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum AccessMode {
-    /// Every tool that changes the project is refused.
-    ReadOnly,
-    /// Writes pause for an approval card showing the predicted diff.
-    Approve,
-    /// Writes apply at once, no approval card — for a controller you own and trust.
-    Auto,
-    /// Every write applies at once, including the undo, driver-swap and scene-import batches
-    /// `Auto` still shows a card for. For unattended automation (the container server), where
-    /// nobody is there to click and the ticket is the owner's OK. Still logged.
-    Bypass,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SavedDirector {
-    pub id: String,
-    pub name: String,
-    pub host: String,
-    /// SHA-256 of the controller's TLS certificate, pinned on first connect.
-    pub fingerprint: Option<String>,
-    pub mode: AccessMode,
-    /// Use the controller's web API (driver files). Asking it for a token changes
-    /// nothing, but it can be switched off per Director.
-    #[serde(default = "yes")]
-    pub web_api: bool,
-    /// Web API address when it isn't `host:443` (a Virtual Director serves it on
-    /// 127.0.0.1:8443 of its own PC).
-    #[serde(default)]
-    pub web_api_addr: Option<String>,
-    #[serde(default)]
-    pub web_api_fingerprint: Option<String>,
-}
-
-fn yes() -> bool {
-    true
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct McpConfig {
     pub port: u16,
@@ -89,7 +50,7 @@ pub struct AgentConfig {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Config {
-    pub directors: Vec<SavedDirector>,
+    pub directors: Vec<c4_site::Site>,
     pub active_director: Option<String>,
     pub mcp: McpConfig,
     pub agent: AgentConfig,
@@ -383,7 +344,7 @@ impl Config {
         Ok(())
     }
 
-    pub fn director(&self, id: &str) -> Option<&SavedDirector> {
+    pub fn director(&self, id: &str) -> Option<&c4_site::Site> {
         self.directors.iter().find(|d| d.id == id)
     }
 }

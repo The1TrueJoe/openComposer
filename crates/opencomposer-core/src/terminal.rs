@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::approvals::UI_SOURCE;
-use crate::config::AccessMode;
+use c4_site::AccessMode;
 use crate::state::{App, AppError, AppResult};
 
 /// What the window sends to a shell.

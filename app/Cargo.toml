@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 base64 = "0.23.1"
 c4-director = { version = "0.4.0", path = "../crates/c4-director" }
+c4-site = { version = "0.4.0", path = "../crates/c4-site" }
 c4-takeover = { version = "0.4.0", path = "../crates/c4-takeover" }
 chrono = { version = "0.4.45", features = ["serde"] }
 opencomposer-core = { version = "0.4.0", path = "../crates/opencomposer-core" }

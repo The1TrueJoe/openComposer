@@ -927,7 +927,7 @@ pub async fn watch_driver(app: &Arc<App>, a: WatchArgs, source: &str) -> AppResu
     );
     Ok(
         json!({ "watching": true, "project": k, "director": saved.name,
-        "note": if matches!(saved.mode, crate::config::AccessMode::Approve) { "Each push waits for an approval on this controller." } else { "Each push goes straight through on this controller." } }),
+        "note": if matches!(saved.mode, c4_site::AccessMode::Approve) { "Each push waits for an approval on this controller." } else { "Each push goes straight through on this controller." } }),
     )
 }
 

@@ -3,17 +3,20 @@
 //! `/mcp` is for external clients (Claude Code, Codex, anything MCP); `/agent/mcp`
 //! is the same tool set for the in-app agent, so approval cards can say who asked.
 //! Stateless JSON responses (as in junohouse/core) keep it simple for every client.
-//! Sign-in through the browser for clients without a token is [`oauth`].
+//! Sign-in through the browser for clients without a token is [`oauth`]. The container server
+//! also serves health and change events at `/events` ([`serve_events`]).
 
 pub mod oauth;
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
+use axum::response::sse::{self, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -1348,6 +1351,58 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 static RUNNING: OnceLock<Mutex<Option<tokio::task::AbortHandle>>> = OnceLock::new();
 
+/// Off unless [`serve_events`] was called: the container server turns it on, the window doesn't.
+static EVENTS: AtomicBool = AtomicBool::new(false);
+
+/// Also serve the health and change events (`GET /events`) on this port, behind the same token
+/// as `/mcp`. Call before [`restart`].
+pub fn serve_events() {
+    EVENTS.store(true, Ordering::Relaxed);
+}
+
+#[derive(serde::Deserialize)]
+struct EventsQuery {
+    /// Only this site's events.
+    #[serde(default)]
+    site: Option<String>,
+    /// Start after this event number (what `Last-Event-ID` says on a reconnect).
+    #[serde(default)]
+    after: Option<u64>,
+}
+
+/// Server-sent events, one per [`opencomposer_core::events::Stamped`] as JSON, with `id` its
+/// number and `event` its kind. A stream rather than a tool: a tool answers once, so a watcher
+/// would have to poll it. A client that reconnects with `Last-Event-ID` (or `?after=`) first
+/// gets the kept events it missed. ponytail: one that falls a few hundred events behind skips
+/// ahead; resume from the last id seen to fill the gap from what's kept.
+async fn events(State(app): State<Arc<App>>, headers: axum::http::HeaderMap, axum::extract::Query(q): axum::extract::Query<EventsQuery>) -> impl IntoResponse {
+    use futures_util::StreamExt;
+    use tokio::sync::broadcast::error::RecvError;
+    // Subscribe before reading the backlog so nothing falls between them.
+    let rx = app.events.subscribe();
+    let after = headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()).or(q.after);
+    let backlog = after.map(|n| app.events.since(n)).unwrap_or_default();
+    let last = backlog.last().map(|e| e.seq).or(after).unwrap_or(0);
+    let live = futures_util::stream::unfold(rx, move |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(e) if e.seq > last => return Some((e, rx)),
+                Ok(_) | Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return None,
+            }
+        }
+    });
+    let site = q.site;
+    let stream = futures_util::stream::iter(backlog)
+        .chain(live)
+        .filter(move |e| std::future::ready(site.as_deref().is_none_or(|s| s == e.site)))
+        .map(|e| {
+            let data = serde_json::to_string(&e).unwrap_or_default();
+            Ok::<_, std::convert::Infallible>(sse::Event::default().id(e.seq.to_string()).event(e.event.kind()).data(data))
+        });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
 /// (Re)start the server with the current settings.
 pub async fn restart(app: Arc<App>) {
     if let Some(h) = RUNNING.get_or_init(Default::default).lock().unwrap().take() {
@@ -1385,9 +1440,13 @@ pub async fn restart(app: Arc<App>) {
             },
         )
     };
-    let router = axum::Router::new()
+    let mut router = axum::Router::new()
         .nest_service("/mcp", service("MCP client"))
-        .nest_service("/agent/mcp", service("In-app agent"))
+        .nest_service("/agent/mcp", service("In-app agent"));
+    if EVENTS.load(Ordering::Relaxed) {
+        router = router.merge(axum::Router::new().route("/events", axum::routing::get(events)).with_state(app.clone()));
+    }
+    let router = router
         .layer(middleware::from_fn_with_state(app.clone(), require_token))
         // Driver web tabs: guarded by a per-launch key in the path, not the bearer token.
         .merge(opencomposer_core::webui::router(app.clone()))

@@ -12,7 +12,7 @@ use c4_ops::snapshot::Snapshot;
 use c4_project::Project;
 use serde::Serialize;
 
-use crate::config::SavedDirector;
+use c4_site::Site;
 use crate::state::App;
 
 #[derive(Clone, Debug, Serialize)]
@@ -79,13 +79,13 @@ pub fn read_project(path: &Path) -> anyhow::Result<(String, Project)> {
 
 /// Restore points: the project only (they are taken before every approved change, so
 /// they stay fast; driver files don't change when a project does).
-pub fn save_snapshot(app: &App, saved: &SavedDirector, version: &str, snap: &Snapshot, label: &str) -> anyhow::Result<PathBuf> {
+pub fn save_snapshot(app: &App, saved: &Site, version: &str, snap: &Snapshot, label: &str) -> anyhow::Result<PathBuf> {
     save(app, saved, version, snap, label, BTreeMap::new(), BTreeMap::new())
 }
 
 pub fn save(
     app: &App,
-    saved: &SavedDirector,
+    saved: &Site,
     version: &str,
     snap: &Snapshot,
     label: &str,

@@ -825,6 +825,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "c4-site"
+version = "0.4.0"
+dependencies = [
+ "c4-director",
+ "c4-webapi",
+ "control4-soap",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "c4-sources"
 version = "0.4.0"
 dependencies = [
@@ -4070,6 +4083,7 @@ version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "c4-director",
+ "c4-site",
  "c4-takeover",
  "chrono",
  "opencomposer-core",
@@ -4110,6 +4124,7 @@ dependencies = [
  "c4-ops",
  "c4-project",
  "c4-relay",
+ "c4-site",
  "c4-sources",
  "c4-sysman",
  "c4-takeover",
@@ -4156,7 +4171,9 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
+ "c4-site",
  "chrono",
+ "futures-util",
  "hex",
  "opencomposer-core",
  "rmcp",
@@ -4176,9 +4193,9 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "c4-relay",
+ "c4-site",
  "opencomposer-core",
  "opencomposer-mcp",
- "serde",
  "serde_json",
  "tokio",
  "tracing",

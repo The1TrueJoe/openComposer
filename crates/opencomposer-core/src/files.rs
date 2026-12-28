@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::actions::outcome;
 use crate::approvals;
-use crate::config::SavedDirector;
+use c4_site::Site;
 use crate::state::{App, AppError, AppResult};
 
 /// Runs `c4_files` commands over one SSH login.
@@ -35,12 +35,12 @@ impl Runner for SshRunner {
 }
 
 /// The controller's address for SSH: the Director's host without its port.
-pub(crate) fn ssh_host(saved: &SavedDirector) -> String {
+pub(crate) fn ssh_host(saved: &Site) -> String {
     control4_soap::soap::split_addr(&saved.host, 0).0
 }
 
 /// openComposer's root login on the Director's controller, with its own key only.
-pub(crate) async fn login(app: &App, saved: &SavedDirector) -> AppResult<SshRunner> {
+pub(crate) async fn login(app: &App, saved: &Site) -> AppResult<SshRunner> {
     crate::takeover::key_login_recent(app, &ssh_host(saved)).await.map(SshRunner)
 }
 
@@ -252,7 +252,7 @@ pub(crate) async fn apply(app: &Arc<App>, director_id: &str, change: &FileChange
 
 /// What each file change in `ops` touches now, for the approval card. Best effort: a preview
 /// that can't be read says why instead.
-pub(crate) async fn previews(app: &Arc<App>, saved: &SavedDirector, ops: &[Op]) -> Vec<c4_files::Preview> {
+pub(crate) async fn previews(app: &Arc<App>, saved: &Site, ops: &[Op]) -> Vec<c4_files::Preview> {
     let changes: Vec<FileChange> = ops
         .iter()
         .filter_map(|o| if let Op::ControllerFile { change } = o { Some(change.clone()) } else { None })
