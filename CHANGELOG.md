@@ -53,6 +53,8 @@ What changed in each openComposer release. Every release gets a section here bef
 - A new Takeover card in Settings checks a controller taken over before this. If it says "MQTT doesn't trust openComposer yet", click Fix: one approval adds openComposer to the broker, and you can undo it. The change takes effect when the controller next restarts, so the card then offers Restart controller now, which asks for its own approval.
 
 ### Fixed
+- openComposer no longer quits a second or two after opening on Windows. In 0.4.0 it closed itself as soon as the window loaded, before you could do anything, and left nothing in the log.
+- When something inside openComposer fails unexpectedly, the details now go in its log file, so a bug report shows what happened.
 - Stop and Restart in System › Services now really stop and restart a service. Before, they only paused it, so a stopped service sat frozen instead of stopping, and Restart paused it and let it carry on.
 - A stopped service stays stopped, after a controller restart too, until you start it again. That's how the controller works, so the separate Boot switch is gone: each service now shows On or Off.
 - Pause and Continue are their own buttons now, for the rare case you want a service frozen in place, or need to unfreeze one an earlier version paused. Pausing Director or the MQTT broker hangs the controller, so the confirm says so.
