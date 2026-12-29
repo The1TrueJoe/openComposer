@@ -264,8 +264,13 @@ fn req<T: serde::de::DeserializeOwned>(v: Value) -> R<T> {
 /// One entry point for every project action, mirroring the MCP tools.
 #[tauri::command]
 pub async fn action(app: S<'_>, name: String, args: Option<Value>) -> R<Value> {
+    // Boxed: the match holds every action's future (about 225 KB in 0.4.0), and a Tauri
+    // command's future is built on the main thread, which has 1 MB on Windows (#120).
+    Box::pin(run_action(&app, name, args)).await
+}
+
+async fn run_action(app: &Arc<App>, name: String, args: Option<Value>) -> R<Value> {
     let a = args.unwrap_or(Value::Null);
-    let app: &Arc<App> = &app;
     let t = std::time::Instant::now();
     let r: Result<Value, AppError> = match name.as_str() {
         "director_info" => actions::director_info(app, self::args(a)?).await,

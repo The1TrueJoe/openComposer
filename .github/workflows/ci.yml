@@ -38,3 +38,31 @@ jobs:
           npm --prefix ui test
       - name: Rust tests
         run: cargo test --workspace
+      # The release app, page built in, has to stay up once the page loads and calls in.
+      # 0.4.0 quit here on Windows with no log line: a main-thread stack overflow (#120).
+      # Release, as users run it: a debug build didn't show the overflow.
+      - name: App stays open
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release -p opencomposer --features tauri/custom-protocol
+          $start = Get-Date
+          $p = Start-Process target\release\opencomposer.exe -PassThru
+          Start-Sleep 20
+          $crash = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $start } -ErrorAction SilentlyContinue |
+            Where-Object Message -like '*opencomposer.exe*'
+          Get-ChildItem "$env:APPDATA\openComposer" -Recurse -Filter 'openComposer.log*' -ErrorAction SilentlyContinue | Get-Content
+          if ($p.HasExited -or $crash) {
+            if ($p.HasExited) { 'openComposer quit after launch, exit code 0x{0:X8}' -f $p.ExitCode }
+            $crash | ForEach-Object Message
+            exit 1
+          }
+          Stop-Process -Id $p.Id -Force
+          'openComposer stayed open for 20 seconds'
+      - name: Windows app for testing
+        if: runner.os == 'Windows' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencomposer-windows-exe
+          path: target/release/opencomposer.exe
+          retention-days: 7

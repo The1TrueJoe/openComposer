@@ -6,6 +6,12 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+## 0.4.1 — 2026-12-28
+
+### Fixed
+- openComposer no longer quits a second or two after opening on Windows. In 0.4.0 it closed itself as soon as the window loaded, before you could do anything, and left nothing in the log.
+- When something inside openComposer fails unexpectedly, the details now go in its log file, so a bug report shows what happened.
+
 ## 0.4.0 — 2026-12-25
 
 The biggest release yet: printable reports with a whole-house wiring chart, virtual room remotes, moving a project to a new controller, AND/OR programming, the rest of the agents, tuner channel lists, favorites, a System update tab for every device, Z-Wave, your own relay, and colours and themes you can set.
