@@ -360,8 +360,8 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `UPDATE_COMPONENTS` are built but not offered (they install on the controller). Touch screen
   firmware has no install of its own: it comes with `START_UPDATE`.
 - Log levels (`crates/c4-sysman`, `log_level`): the controller's system manager (sysmand)
-  answers one text command per line on TCP 5810, over the same mutual TLS and certificate as
-  Director, so Director's pin applies; answers end in `OK` or `ERROR`. `log` lists loggers,
+  answers one text command per line on TCP 5810, over mutual TLS. Use the site's separate
+  System Manager pin when configured, otherwise Director's. Answers end in `OK` or `ERROR`. `log` lists loggers,
   `log <name> <level>` sets one (levels from its own `log help`). Composer's controller
   Logging tab sends the same commands (seen in sysmand's log on a controller we manage). A set
   is an `Op` (`SetLogLevel`, no restore point) read back afterwards; setting `director`

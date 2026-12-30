@@ -1,6 +1,6 @@
 //! The controller's system manager (sysmand): a line-at-a-time text service on TCP 5810, over
-//! the same mutual TLS as Director's port 5021 and with the same certificate, so Director's pin
-//! applies. Composer's controller Logging tab uses it to show and set log levels; openComposer's
+//! mutual TLS. Use the site's System Manager pin when configured, otherwise Director's pin.
+//! Composer's controller Logging tab uses it to show and set log levels; openComposer's
 //! System page also reads the machine's health from it ([`sysinfo`](mod@crate::sysinfo)), follows log files
 //! live, and runs the few actions in [`SysmanAction`]. Its `help` lists more (network setup,
 //! backups, restarting or killing every daemon); nothing here sends those.
@@ -15,7 +15,7 @@
 //! answers `Usage: tail <file>` and `OK`.
 //!
 //! The crate root is the transport and the closed set of actions; [`sysinfo`](mod@sysinfo) parses what the
-//! machine reports. Authentication is the caller's Director identity and certificate pin
+//! machine reports. Authentication is the caller's client identity and the service certificate pin
 //! ([`c4_soap::soap::Identity`]); nothing here stores either.
 
 use std::sync::Arc;
