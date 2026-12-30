@@ -64,12 +64,19 @@ pub async fn app_status(app: &Arc<App>, version: String) -> R<AppStatus> {
             .map(|i| i.fingerprint()),
         error: app.identity_error.read().unwrap().clone(),
     };
+    let pinned = crate::scope::current();
+    let mut connected = app.connected().await;
+    let mut config = app.config();
+    if let Some(p) = &pinned {
+        connected.retain(|id| id == p);
+        config = crate::scope::config_for(config, p);
+    }
     Ok(AppStatus {
         version,
-        config: app.config(),
+        config,
         identity,
         mcp: crate::mcp_status::status(),
-        connected: app.connected().await,
+        connected,
         stdio_command: crate::proc::self_exe()
             .map(|p| p.display().to_string())
             .unwrap_or_default(),
@@ -196,7 +203,9 @@ pub async fn update_director(app: &Arc<App>, a: UpdateDirector) -> R<()> {
     if let Some(m) = mac.as_deref().map(str::trim).filter(|m| !m.is_empty())
         && c4_takeover::authderive::normalize_mac(m).is_none()
     {
-        return Err(format!("\"{m}\" isn't a MAC address: write it as 00:0f:ff:12:34:56"));
+        return Err(format!(
+            "\"{m}\" isn't a MAC address: write it as 00:0f:ff:12:34:56"
+        ));
     }
     let reconnect = host.is_some() || proxy.is_some() || address.is_some();
     app.update_config(|c| {
@@ -674,7 +683,11 @@ pub async fn set_ui_context(app: &Arc<App>, a: UiContext) -> R<()> {
 }
 
 pub async fn approvals(app: &Arc<App>) -> R<Vec<Approval>> {
-    Ok(app.approvals.list())
+    let mut all = app.approvals.list();
+    if let Some(p) = crate::scope::current() {
+        all.retain(|a| a.director_id == p);
+    }
+    Ok(all)
 }
 
 #[derive(Deserialize)]
@@ -685,13 +698,22 @@ pub struct Decide {
 }
 
 pub async fn decide_approval(app: &Arc<App>, a: Decide) -> R<bool> {
+    if let Some(p) = crate::scope::current() {
+        if app.approvals.get(&a.id).is_none_or(|x| x.director_id != p) {
+            return Err(format!("no change {} is waiting on this site", a.id));
+        }
+    }
     Ok(app
         .approvals
         .decide(&a.id, a.approve, a.note.filter(|n| !n.trim().is_empty())))
 }
 
 pub async fn activity(app: &Arc<App>) -> R<Vec<Activity>> {
-    Ok(app.activity())
+    let mut all = app.activity();
+    if let Some(p) = crate::scope::current() {
+        all.retain(|a| a.site.as_deref() == Some(p.as_str()));
+    }
+    Ok(all)
 }
 
 #[derive(Deserialize)]

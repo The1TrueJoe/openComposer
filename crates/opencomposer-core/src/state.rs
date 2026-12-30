@@ -80,6 +80,9 @@ pub struct Activity {
     pub summary: String,
     pub ok: bool,
     pub ms: u64,
+    /// The site it was done on, when it came from a page pinned to one site.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -207,9 +210,16 @@ impl App {
     pub fn resolve_director(&self, which: Option<&str>) -> AppResult<Site> {
         let c = self.config.read().unwrap();
         let wanted = which.map(str::trim).filter(|w| !w.is_empty());
-        let found = c4_site::find(&c.directors, c.active_director.as_deref(), wanted);
+        // Pinned to one site, that site is the active one and the only one there is.
+        let found = match crate::scope::current() {
+            Some(p) => {
+                let one: Vec<Site> = c.directors.iter().filter(|d| d.id == p).cloned().collect();
+                c4_site::find(&one, Some(&p), wanted).cloned()
+            }
+            None => c4_site::find(&c.directors, c.active_director.as_deref(), wanted).cloned(),
+        };
         match (found, wanted) {
-            (Some(d), _) => Ok(d.clone()),
+            (Some(d), _) => Ok(d),
             (None, Some(w)) => Err(AppError::UnknownDirector(w.into())),
             (None, None) => Err(AppError::NoDirector),
         }
@@ -224,6 +234,9 @@ impl App {
             c4_soap::soap::split_addr(&s.host, 0).0.eq_ignore_ascii_case(host)
                 || s.controller_host().is_some_and(|c| c.eq_ignore_ascii_case(host))
         };
+        if let Some(p) = crate::scope::current() {
+            return c.directors.iter().filter(at).find(|s| s.id == p).cloned();
+        }
         let active = c.active_director.as_deref();
         c.directors
             .iter()
@@ -392,6 +405,7 @@ impl App {
             summary,
             ok,
             ms,
+            site: crate::scope::current(),
         };
         let mut log = self.activity.lock().unwrap();
         log.push_back(a.clone());
