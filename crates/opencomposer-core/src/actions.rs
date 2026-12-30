@@ -500,6 +500,17 @@ fn repair_requires_unique_identity_and_preserves_the_binding() {
     let device = |ip: &str| c4_director::PhysicalDevice { address: ip.into(), uuid: b.uuid.clone(), address_type: 1, device_type: b.search_type.clone() };
     let check = |items: &[c4_director::PhysicalDevice]| network_findings(std::slice::from_ref(&b), items)[0]["repair"].clone();
     let op = check(&[device("192.168.1.3")]);
+    let repair: Op = serde_json::from_value(op.clone()).unwrap();
+    let mut project = Project::default();
+    project.network_bindings.push(b.clone());
+    let mut agents = Default::default();
+    repair.predict(&mut project, &mut agents).unwrap();
+    assert_eq!(project.network_bindings[0].address, "192.168.1.3");
+    // Replaying a stale operation must never replace a new binding.
+    assert!(repair.predict(&mut project, &mut agents).is_err());
+    let mut unresolved = b.clone();
+    unresolved.address.clear();
+    assert_eq!(network_findings(&[unresolved], &[])[0]["issue"], "Director reports offline");
     assert_eq!(op["binding"], 6003);
     assert_eq!(op["address"], b.uuid);
     assert!(check(&[device("192.168.1.3"), device("192.168.1.4")]).is_null());
