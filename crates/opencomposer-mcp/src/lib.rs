@@ -554,7 +554,7 @@ impl OpenComposerMcp {
         self.run("relay_unenrol", s, actions::relay_unenrol(&self.app, a, self.source)).await
     }
 
-    #[tool(description = "How the controller itself is doing, from its system manager: `overview` (default: model, \
+    #[tool(description = "Read controller details. Use `maintenance` for secondary reboot operations to pass to propose_changes individually or together, and `recovery` for reboot progress during disconnect. Other parts: `overview` (default: model, \
         OS version, clock, load, memory, disks, services and the busiest processes), `live` (load, memory, every \
         process with its memory and CPU), `about`, `services` (each service and whether it starts at boot), \
         `system` (disks, interfaces, sockets, process details, installed packages, kernel log), `timezones`, or \

@@ -1120,6 +1120,7 @@ export type EditedLine =
   | { op: "operator"; operator: Joiner };
 
 export type Op =
+  | { op: "reboot_secondary"; device: number; address: string; uuid: string }
   | { op: "add_device"; room: number; name: string; driver: string }
   | { op: "add_room"; floor: number; name: string }
   | { op: "add_location"; parent: number; kind: LocationKind; name: string }

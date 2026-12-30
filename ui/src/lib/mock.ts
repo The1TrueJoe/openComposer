@@ -589,6 +589,7 @@ function describe(op: Op): string {
       return op.change.experiences.length
         ? `Add experience favorites (${op.change.experiences.join(", ").replace(/_/g, " ")}) to the rooms they apply to`
         : "Add every experience favorite to the rooms they apply to";
+    case "reboot_secondary": return `Reboot secondary controller ${n(op.device)}`;
     case "set_touch_screen_ui": return `Change a UI setting of ${n(op.device)}: ${op.setting.setting.replace(/_/g, " ")} (untested, needs a touch screen)`;
     case "add_schedule_entry":
     case "modify_schedule_entry":

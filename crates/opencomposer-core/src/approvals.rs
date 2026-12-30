@@ -1124,6 +1124,10 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 .await
                 .map(|notes| Applied { created: vec![], notes })
                 .map_err(|e| e.to_string()),
+            Op::RebootSecondary { device, address, uuid } => crate::maintenance::secondary(app, session, *device, address, uuid).await
+                .map(|notes| Applied { created: vec![], notes }),
+            Op::ControllerAction { action: c4_sysman::SysmanAction::Reboot } => crate::maintenance::primary(app, session).await
+                .map(|notes| Applied { created: vec![], notes }),
             Op::ControllerAction { action } => match app.sysman_target(session).await {
                 Ok((host, identity, pin)) => action
                     .run(&host, &identity, pin.as_deref())

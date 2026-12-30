@@ -154,11 +154,25 @@ fn took(rows: &[Logger], level: &str) -> bool {
 
 /// A connection of its own to the system manager.
 async fn open(to: &Target, identity: &Identity, pin: Option<&str>) -> Result<TlsStream<Stream>> {
-    let (config, _) = tls_config(identity, pin)?;
+    Ok(open_seen(to, identity, pin).await?.0)
+}
+
+async fn open_seen(to: &Target, identity: &Identity, pin: Option<&str>) -> Result<(TlsStream<Stream>, String)> {
+    let (config, seen) = tls_config(identity, pin)?;
     let host = to.host.as_str();
     let tcp = to.route.connect(host, PORT).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
     let name = ServerName::try_from(host.to_string()).map_err(|e| SysmanError::Connect { host: host.into(), source: std::io::Error::other(e) })?;
-    TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|source| SysmanError::Connect { host: host.into(), source })
+    let stream = TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
+    let fingerprint = seen.lock().ok().and_then(|v| v.clone()).unwrap_or_default();
+    Ok((stream, fingerprint))
+}
+
+/// Bind subsequent identity checks and reboot to the same secondary's TLS certificate.
+pub async fn fingerprint(to: &Target, identity: &Identity) -> Result<String> {
+    let (_, pin) = tokio::time::timeout(TIMEOUT, open_seen(to, identity, None)).await
+        .map_err(|_| SysmanError::Timeout { command: "controller identification".into() })??;
+    if pin.is_empty() { return Err(SysmanError::BadArgument("No certificate fingerprint".into())); }
+    Ok(pin)
 }
 
 /// Send one command on a connection of its own and return the answer's lines before `OK`.

@@ -37,6 +37,7 @@ pub struct App {
     /// Becomes true once the stored identity has been read (or found absent).
     unlocked: tokio::sync::watch::Sender<bool>,
     sessions: tokio::sync::Mutex<HashMap<String, Arc<Session>>>,
+    pub(crate) restarts: crate::maintenance::Restarts,
     pub approvals: Approvals,
     pub agents: crate::agent::Agents,
     /// What the window is showing (view, selected item, tab), reported by the UI so an
@@ -125,6 +126,7 @@ impl App {
             identity_error: RwLock::new(identity_error),
             unlocked,
             sessions: Default::default(),
+            restarts: Default::default(),
             approvals: Approvals::default(),
             agents: Default::default(),
             ui: RwLock::new(serde_json::Value::Null),

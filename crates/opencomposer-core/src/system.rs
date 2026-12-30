@@ -41,12 +41,17 @@ pub struct SystemArgs {
 
 /// How the controller is doing, read from its system manager.
 pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value> {
+    if a.part.as_deref() == Some("recovery") {
+        let site = app.resolve_director(a.director.as_deref())?;
+        return Ok(crate::maintenance::recovery(app, &site.id));
+    }
     let s = app.session(a.director.as_deref()).await?;
     let (host, identity, pin) = app.sysman_target(&s).await?;
     let pin = pin.as_deref();
     let part = a.part.as_deref().unwrap_or("overview");
     let seen = |list: &[sysman::sysinfo::Service]| app.events.services(&s.id, list);
     Ok(match part {
+        "maintenance" => crate::maintenance::inventory(&s).await?,
         "live" => json!(sysman::procpoll(&host, &identity, pin).await.map_err(sys_err)?),
         "about" => json!(sysman::about(&host, &identity, pin).await.map_err(sys_err)?),
         "services" => {
@@ -92,7 +97,7 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
                 "interfaces": info.as_ref().map(|i| i.interfaces.iter().filter(|x| !x.loopback && x.ipv4.is_some()).cloned().collect::<Vec<_>>()),
             })
         }
-        other => return Err(AppError::Other(format!("“{other}” isn't a part; use overview, live, about, services, system, timezones or logs"))),
+        other => return Err(AppError::Other(format!("“{other}” isn't a part; use overview, live, about, services, system, timezones, logs, maintenance or recovery"))),
     })
 }
 

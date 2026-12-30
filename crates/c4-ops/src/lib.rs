@@ -580,6 +580,8 @@ pub enum Op {
     /// set the clock or zone, or restart the controller (see
     /// [`c4_sysman::SysmanAction`]). Changes no project data, so it takes no restore point.
     ControllerAction { action: c4_sysman::SysmanAction },
+    /// Reboot a project secondary only while its approved address and identity still match.
+    RebootSecondary { device: u32, address: String, uuid: String },
     /// Enrol the controller in openComposer's own relay at `relay` (`host:port`, see
     /// [`c4_relay`]): install a separate OpenVPN client on it, over the takeover SSH login,
     /// that keeps a tunnel open to the dealer's relay. Never touches Control4's remote access.
@@ -816,6 +818,7 @@ impl Op {
                 | Op::CancelOsUpdate { .. }
                 | Op::SetLogLevel { .. }
                 | Op::ControllerAction { .. }
+                | Op::RebootSecondary { .. }
                 | Op::RelayEnrol { .. }
                 | Op::RelayUnenrol
                 | Op::ControllerFile { .. }
@@ -1067,6 +1070,7 @@ impl Op {
             }
             Op::SetLogLevel { logger, level } => format!("Set the controller's {logger} log level to {level}"),
             Op::ControllerAction { action } => action.describe(),
+            Op::RebootSecondary { device, address, .. } => format!("Reboot secondary controller {} at {address} (attached equipment unavailable for several minutes)", n(*device)),
             Op::RelayEnrol { relay } => {
                 format!("Enrol the controller in openComposer's relay at {relay}: it keeps its own tunnel open to it")
             }
@@ -1569,6 +1573,11 @@ impl Op {
             Op::SetLogLevel { logger, level } => {
                 c4_sysman::check_logger(logger).and_then(|_| c4_sysman::check_level(level)).map_err(|e| OpError::BadAgentChange(e.to_string()))?
             }
+            Op::RebootSecondary { device, address, uuid } => {
+                if !p.network_bindings.iter().any(|b| b.device == *device && b.address == *address && b.uuid == *uuid && b.address_type == 1) {
+                    return Err(OpError::BadAgentChange("Controller identity changed. Refresh maintenance.".into()));
+                }
+            }
             Op::ControllerAction { action } => action.validate().map_err(OpError::BadAgentChange)?,
             Op::RelayEnrol { relay } => {
                 c4_relay::Endpoint::parse(relay).map_err(|e| OpError::BadAgentChange(e.to_string()))?;
@@ -1946,7 +1955,7 @@ impl Op {
             // Async, so `Director::start_os_update` sends it rather than `send_calls`.
             Op::StartOsUpdate { .. } => vec![],
             // Not Director's: the app sends it to the controller's system manager.
-            Op::SetLogLevel { .. } | Op::ControllerAction { .. } => vec![],
+            Op::SetLogLevel { .. } | Op::ControllerAction { .. } | Op::RebootSecondary { .. } => vec![],
             // Sent by the app: Z-Wave goes async to the agent, the counters to the web API.
             Op::ZwaveControl { .. } | Op::ResetZigbeeCounters { .. } => vec![],
             // What Composer sends (it creates the list the first time a device is left out).
