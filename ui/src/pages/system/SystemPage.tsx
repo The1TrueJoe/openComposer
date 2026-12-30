@@ -204,6 +204,6 @@ function Maintenance({ shell }: { shell: Shell }) {
     <h3 className="h">Recent reboots</h3>
     {error && <p className="warn">{error}</p>}
     {!progress.length && !error && <p className="hint">Reboot progress appears here for 30 minutes. The system manager can return before automation is ready.</p>}
-    <div aria-live="polite">{progress.map(p => <p key={p.device}>{p.active && <Spinner />} <b>{rows.find(r => r.device === p.device)?.name ?? "Controller #" + p.device}</b> · {p.status}</p>)}</div>
+    <div aria-live="polite">{progress.map(p => <p key={p.device}>{p.active && <Spinner />} <b>{p.device === 0 ? "Primary controller" : rows.find(r => r.device === p.device)?.name ?? "Controller #" + p.device}</b> · {p.status}</p>)}</div>
   </>;
 }
