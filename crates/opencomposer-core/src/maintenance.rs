@@ -188,7 +188,7 @@ pub(crate) async fn restart(
             .0
             .lock()
             .unwrap()
-            .insert(key, (start, "Reboot request failed", false));
+            .insert(key.clone(), (start, "Reboot request failed", false));
         e.to_string()
     })?;
     let app = app.clone();
