@@ -15,6 +15,7 @@ What changed in each openComposer release. Every release gets a section here bef
 - A site's page works inside a frame on another web page and behind a proxy that serves it under a path of its own. A proxy can add the server's token for the page, so the token never reaches the browser.
 - Changes on `approve` sites on the server can now be approved in its browser UI, on the site's page or the whole server's.
 - The server image now includes the browser UI: set `OC_UI_PORT` to use it.
+- opencomposer-server's sites can now be changed while it runs: `PUT /sites/<id>` adds or replaces one (a sites file entry), `DELETE /sites/<id>` takes it away and `GET /sites` lists them, on the MCP port with its token. A change to where a controller is, or to its proxy, reconnects it the new way. With no sites file, the server starts with the sites it kept.
 
 ### Driver development
 - A new Drivers page for writing your own drivers: keep a list of driver projects (folders on this computer), build each into a .c4z, and see the build output as it runs.

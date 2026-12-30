@@ -12,7 +12,8 @@
 //!   OPENCOMPOSER_DATA   data folder (config, pinned fingerprints, backups, logs). Image: /data
 //!   C4_CERT, C4_KEY     client certificate and key (PEM), or
 //!   C4_P12, C4_P12_PASSWORD
-//!   OC_SITES            sites file (default $OPENCOMPOSER_DATA/sites.json)
+//!   OC_SITES            sites file (default $OPENCOMPOSER_DATA/sites.json). With none named
+//!                       and no default one, the sites are those saved over /sites
 //!   OC_MCP_TOKEN        bearer token MCP clients send (default: the saved or a new one,
 //!                       written to $OPENCOMPOSER_DATA/mcp-token)
 //!   OC_MCP_PORT         default 7710
@@ -27,7 +28,8 @@
 //!                       /sites/<id>/ (the image has it); without it only the API is served
 //!
 //! Besides /mcp, the port serves /events: health and change events as server-sent events,
-//! behind the same token (opencomposer_core::events). With OC_UI_PORT, a second port serves
+//! and /sites, to add, change and remove sites while it runs (see `site_api`), behind the same
+//! token (opencomposer_core::events). With OC_UI_PORT, a second port serves
 //! the UI's commands and events to a browser, behind the same token, for the whole server at /
 //! and for one site at /sites/<id>/ (see `ui`).
 //!
@@ -42,6 +44,7 @@ use c4_site::file::{self, Entry, FileError};
 use opencomposer_core::config;
 use opencomposer_core::{certs, state};
 
+mod site_api;
 mod ui;
 
 fn env(name: &str) -> anyhow::Result<Option<String>> {
@@ -80,10 +83,14 @@ fn identity() -> anyhow::Result<certs::StoredIdentity> {
     }
 }
 
-fn sites(data: &Path) -> anyhow::Result<(PathBuf, Vec<Entry>)> {
-    let path = std::env::var_os("OC_SITES")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| data.join("sites.json"));
+/// The sites file, or `None` when none is named and the default one isn't there: the sites are
+/// then the ones saved by an earlier run, kept over the site API (`site_api`).
+fn sites(data: &Path) -> anyhow::Result<Option<(PathBuf, Vec<Entry>)>> {
+    let named = std::env::var_os("OC_SITES").map(PathBuf::from);
+    let path = named.clone().unwrap_or_else(|| data.join("sites.json"));
+    if named.is_none() && !path.exists() {
+        return Ok(None);
+    }
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("sites file {}", path.display()))?;
     let sites = match file::parse(&text) {
@@ -92,7 +99,7 @@ fn sites(data: &Path) -> anyhow::Result<(PathBuf, Vec<Entry>)> {
         }
         r => r.with_context(|| format!("sites file {}", path.display()))?,
     };
-    Ok((path, sites))
+    Ok(Some((path, sites)))
 }
 
 /// Write a secret where only the owner can read it, the way the config file is saved.
@@ -145,26 +152,27 @@ async fn main() -> anyhow::Result<()> {
     let paths = config::Paths::resolve()?;
     let _log = opencomposer_core::init_logging(&paths);
     let id = identity()?;
-    let (sites_path, sites) = sites(&paths.data)?;
+    let file = sites(&paths.data)?;
+    let app = state::App::new(paths.clone());
     if cmd == "check" {
-        println!(
-            "identity ok; {} site(s) in {}:",
-            sites.len(),
-            sites_path.display()
-        );
-        for s in &sites {
-            println!(
-                "  {:<16} {:<10} {}  ({})",
-                s.id,
-                s.mode.as_str(),
-                s.host,
-                s.name
-            );
+        match &file {
+            Some((path, sites)) => {
+                println!("identity ok; {} site(s) in {}:", sites.len(), path.display());
+                for s in sites {
+                    println!("  {:<16} {:<10} {}  ({})", s.id, s.mode.as_str(), s.host, s.name);
+                }
+            }
+            None => {
+                let saved = app.config().directors;
+                println!("identity ok; no sites file, {} saved site(s):", saved.len());
+                for s in &saved {
+                    println!("  {:<16} {:<10} {}  ({})", s.id, s.mode.as_str(), s.host, s.name);
+                }
+            }
         }
         return Ok(());
     }
 
-    let app = state::App::new(paths.clone());
     app.use_identity(id);
     let token = env("OC_MCP_TOKEN")?;
     let lan = match env("OC_LISTEN")?.as_deref() {
@@ -202,16 +210,21 @@ async fn main() -> anyhow::Result<()> {
         }
         // Keep fingerprints pinned by an earlier run for the same site and address, so a
         // changed certificate is refused instead of trusted afresh.
-        let earlier = std::mem::take(&mut c.directors);
-        c.directors = sites.iter().map(|s| s.to_site(&earlier)).collect();
-        c.active_director = sites.first().map(|s| s.id.clone());
+        if let Some((_, sites)) = &file {
+            let earlier = std::mem::take(&mut c.directors);
+            c.directors = sites.iter().map(|s| s.to_site(&earlier)).collect();
+            c.active_director = sites.first().map(|s| s.id.clone());
+        }
         c.mcp.port = port;
         c.mcp.lan = lan;
         if let Some(t) = &token {
             c.mcp.token = t.clone();
         }
     })?;
-    for s in &sites {
+    if file.is_none() {
+        tracing::info!("no sites file: {} saved site(s), changed over /sites", cfg.directors.len());
+    }
+    for s in &cfg.directors {
         tracing::info!(site = %s.id, host = %s.host, mode = s.mode.as_str(), "site");
         if s.mode == AccessMode::Approve {
             if ui_port.is_none() {
@@ -228,6 +241,7 @@ async fn main() -> anyhow::Result<()> {
     }
     tokio::spawn(opencomposer_core::driver_updates::run(app.clone(), true));
     opencomposer_mcp::serve_events();
+    opencomposer_mcp::also_serve(site_api::router(app.clone()));
     opencomposer_mcp::restart(app.clone()).await;
     let st = opencomposer_core::mcp_status::status();
     if !st.listening || st.port != port || st.lan != lan {

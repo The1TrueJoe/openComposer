@@ -1356,6 +1356,14 @@ static RUNNING: OnceLock<Mutex<Option<tokio::task::AbortHandle>>> = OnceLock::ne
 /// Off unless [`serve_events`] was called: the container server turns it on, the window doesn't.
 static EVENTS: AtomicBool = AtomicBool::new(false);
 
+/// More routes for this port, behind the same token (the container server's site list).
+static EXTRA: OnceLock<Mutex<Option<axum::Router>>> = OnceLock::new();
+
+/// Also serve `routes` on this port, behind the same token as `/mcp`. Call before [`restart`].
+pub fn also_serve(routes: axum::Router) {
+    *EXTRA.get_or_init(Default::default).lock().unwrap() = Some(routes);
+}
+
 /// Also serve the health and change events (`GET /events`) on this port, behind the same token
 /// as `/mcp`. Call before [`restart`].
 pub fn serve_events() {
@@ -1447,6 +1455,9 @@ pub async fn restart(app: Arc<App>) {
         .nest_service("/agent/mcp", service("In-app agent"));
     if EVENTS.load(Ordering::Relaxed) {
         router = router.merge(axum::Router::new().route("/events", axum::routing::get(events)).with_state(app.clone()));
+    }
+    if let Some(extra) = EXTRA.get_or_init(Default::default).lock().unwrap().clone() {
+        router = router.merge(extra);
     }
     let router = router
         .layer(middleware::from_fn_with_state(app.clone(), require_token))
