@@ -85,8 +85,9 @@ export function Services({ shell, live, initial }: { shell: Shell; live: Live; i
   const procs = useMemo(() => {
     const by = new Map<string, { pid: number; rss: number }>();
     for (const p of live.now?.processes ?? []) {
-      const was = by.get(p.name);
-      by.set(p.name, { pid: was?.pid ?? p.pid, rss: (was?.rss ?? 0) + p.rss_kb });
+      const name = p.name.trim().split(/\s+/)[0].split("/").pop() || p.name;
+      const was = by.get(name);
+      by.set(name, { pid: was?.pid ?? p.pid, rss: (was?.rss ?? 0) + p.rss_kb });
     }
     return by;
   }, [live.now]);

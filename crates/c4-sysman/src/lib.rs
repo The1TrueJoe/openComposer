@@ -387,6 +387,18 @@ pub fn impact(service: &str, pause: bool) -> &'static str {
     }
 }
 
+// CORE controllers report a path and arguments, older controllers the executable alone.
+fn service_process(command: &str, name: &str) -> bool {
+    command.split_whitespace().next().and_then(|p| p.rsplit('/').next()) == Some(name)
+}
+
+#[test]
+fn process_identity_ignores_arguments_and_directories() {
+    assert!(service_process("/control4/bin/director cwd=", "director"));
+    assert!(service_process("/app/bin/control4-osd --con", "control4-osd"));
+    assert!(!service_process("other --director", "director"));
+}
+
 impl SysmanAction {
     /// The command lines, sent in order on their own connections.
     pub fn lines(&self) -> Vec<String> {
@@ -458,7 +470,7 @@ impl SysmanAction {
     /// service start, stop or restart then waits for the process list to show it took.
     pub async fn run(&self, host: &Target, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
         self.validate().map_err(SysmanError::BadArgument)?;
-        let pids = |p: ProcPoll, name: &str| p.processes.iter().filter(|x| x.name == name).map(|x| x.pid).collect::<Vec<_>>();
+        let pids = |p: ProcPoll, name: &str| p.processes.iter().filter(|x| service_process(&x.name, name)).map(|x| x.pid).collect::<Vec<_>>();
         let watch = match (self.service(), self.expect()) {
             (Some(s), Some(e)) => Some((s, e, pids(procpoll(host, identity, pin).await?, s))),
             _ => None,
