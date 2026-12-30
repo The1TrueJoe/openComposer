@@ -122,12 +122,14 @@ pub async fn secondary(
                 .into(),
         );
     }
-    let (mut to, identity, _) = app.sysman_target(s).await.map_err(|e| e.to_string())?;
+    let (mut to, identity, primary_pin) = app.sysman_target(s).await.map_err(|e| e.to_string())?;
     to.host = address.into();
     let pin = fingerprint(&to, &identity)
         .await
         .map_err(|e| e.to_string())?;
-    if pin.eq_ignore_ascii_case(&info.server_fingerprint) {
+    if pin.eq_ignore_ascii_case(&info.server_fingerprint)
+        || primary_pin.is_some_and(|p| pin.eq_ignore_ascii_case(&p))
+    {
         return Err("Refusing to reboot the primary as a secondary.".into());
     }
     let read = |line| command(&to, &identity, Some(&pin), line);
@@ -205,12 +207,11 @@ pub(crate) async fn restart(
             if !up && !down && secondary.is_none() {
                 // A reboot can leave the old TCP socket half-open for minutes.
                 if let Some(session) = app.existing_session(&key.0).await {
-                    if session
-                        .director
-                        .info
-                        .server_fingerprint
-                        .eq_ignore_ascii_case(&pin)
-                    {
+                    if app.resolve_director(Some(&key.0)).is_ok_and(|site| {
+                        site.controller().ok().flatten().as_ref() == Some(&to)
+                            && site.sysman_pin(&session.director.info.server_fingerprint)
+                                .eq_ignore_ascii_case(&pin)
+                    }) {
                         let _ = tokio::time::timeout(
                             Duration::from_secs(2),
                             session.director.conn.close(),

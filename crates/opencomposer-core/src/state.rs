@@ -395,7 +395,7 @@ impl App {
                 saved.name, saved.host, c4_sysman::PORT
             )));
         };
-        Ok((host, self.identity_for_use().await?, Some(s.director.info.server_fingerprint.clone())))
+        Ok((host, self.identity_for_use().await?, Some(saved.sysman_pin(&s.director.info.server_fingerprint).to_owned())))
     }
 
     pub fn ensure_writable(&self, saved: &Site) -> AppResult<()> {

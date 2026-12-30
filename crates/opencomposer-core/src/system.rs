@@ -126,6 +126,7 @@ pub async fn controller_action(app: &Arc<App>, a: ControllerActionArgs, source: 
             .ok_or_else(|| AppError::Other("Set the site's controller address before restarting.".into()))?;
         let pin = saved.fingerprint.as_deref().filter(|v| !v.is_empty())
             .ok_or_else(|| AppError::Other("Connect to this controller first to verify its identity.".into()))?;
+        let pin = saved.sysman_pin(pin);
         let identity = app.identity_for_use().await?;
         let session = app.existing_session(&saved.id).await;
         let op = Op::ControllerAction { action: a.change.clone() };
@@ -136,7 +137,7 @@ pub async fn controller_action(app: &Arc<App>, a: ControllerActionArgs, source: 
             };
             let current = app.resolve_director(Some(&saved.id)).map_err(|e| e.to_string())?;
             app.ensure_writable(&current).map_err(|e| e.to_string())?;
-            if current.fingerprint != saved.fingerprint || current.controller().ok().flatten().as_ref() != Some(&target) {
+            if current.fingerprint != saved.fingerprint || current.sysman_fingerprint != saved.sysman_fingerprint || current.controller().ok().flatten().as_ref() != Some(&target) {
                 return Err("Controller changed during approval. Refresh before retrying.".into());
             }
             let notes = if a.change == SysmanAction::Reboot {
