@@ -349,7 +349,8 @@ mod tests {
 
     #[test]
     fn every_action_is_a_site_or_a_server_one() {
-        let src = include_str!("commands.rs");
+        // A Windows checkout has CRLF line ends.
+        let src = include_str!("commands.rs").replace("\r\n", "\n");
         let body = src.split("async fn run_action").nth(1).unwrap();
         let body = &body[..body.find("\n}\n").unwrap()];
         let names: Vec<&str> = body
