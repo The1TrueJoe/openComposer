@@ -161,7 +161,11 @@ impl App {
     }
 
     /// The client identity, waiting (up to two minutes) for the keychain unlock at startup.
-    async fn identity_for_use(&self) -> AppResult<c4_soap::soap::Identity> {
+    pub(crate) async fn existing_session(&self, id: &str) -> Option<Arc<Session>> {
+        self.sessions.lock().await.get(id).cloned()
+    }
+
+    pub(crate) async fn identity_for_use(&self) -> AppResult<c4_soap::soap::Identity> {
         let mut rx = self.unlocked.subscribe();
         if tokio::time::timeout(std::time::Duration::from_secs(120), rx.wait_for(|v| *v)).await.is_err() {
             return Err(AppError::Other("still waiting for keychain access to the certificate: answer the macOS prompt".into()));

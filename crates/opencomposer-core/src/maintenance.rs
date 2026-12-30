@@ -128,14 +128,14 @@ pub async fn secondary(
             "Could not verify {address} as the expected secondary controller. Check the binding and Director role."
         ));
     }
-    restart(app, s, device, to, identity, pin).await
+    restart(app, &s.id, device, to, identity, pin).await
 }
 
 pub async fn primary(app: &Arc<App>, s: &Session) -> Result<Vec<String>, String> {
     let (to, identity, pin) = app.sysman_target(s).await.map_err(|e| e.to_string())?;
     restart(
         app,
-        s,
+        &s.id,
         s.director.info.device_id,
         to,
         identity,
@@ -144,15 +144,15 @@ pub async fn primary(app: &Arc<App>, s: &Session) -> Result<Vec<String>, String>
     .await
 }
 
-async fn restart(
+pub(crate) async fn restart(
     app: &Arc<App>,
-    s: &Session,
+    site: &str,
     device: u32,
     to: c4_net::Target,
     identity: c4_soap::soap::Identity,
     pin: String,
 ) -> Result<Vec<String>, String> {
-    let key = (s.id.clone(), device);
+    let key = (site.to_owned(), device);
     let start = Instant::now();
     {
         let mut rows = app.restarts.0.lock().unwrap();

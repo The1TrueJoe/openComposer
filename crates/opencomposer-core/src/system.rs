@@ -119,6 +119,39 @@ pub struct ControllerActionArgs {
 /// One approved system manager action.
 pub async fn controller_action(app: &Arc<App>, a: ControllerActionArgs, source: &str) -> AppResult<Value> {
     a.change.validate().map_err(AppError::Other)?;
+    if a.change == SysmanAction::Reboot || matches!(&a.change, SysmanAction::RestartService { service } if service == "director") {
+        let saved = app.resolve_director(a.director.as_deref())?;
+        app.ensure_writable(&saved)?;
+        let target = saved.controller().map_err(|e| AppError::Other(e.to_string()))?
+            .ok_or_else(|| AppError::Other("Set the site's controller address before restarting.".into()))?;
+        let pin = saved.fingerprint.as_deref().filter(|v| !v.is_empty())
+            .ok_or_else(|| AppError::Other("Connect to this controller first to verify its identity.".into()))?;
+        let identity = app.identity_for_use().await?;
+        let session = app.existing_session(&saved.id).await;
+        let op = Op::ControllerAction { action: a.change.clone() };
+        let result = approvals::propose_run(app, Some(&saved.id), op, a.reason, source, || async {
+            let _lock = match &session {
+                Some(s) => Some(s.write_lock.try_lock().map_err(|_| "Another change is running. Try again once it finishes.".to_owned())?),
+                None => None,
+            };
+            let current = app.resolve_director(Some(&saved.id)).map_err(|e| e.to_string())?;
+            app.ensure_writable(&current).map_err(|e| e.to_string())?;
+            if current.fingerprint != saved.fingerprint || current.controller().ok().flatten().as_ref() != Some(&target) {
+                return Err("Controller changed during approval. Refresh before retrying.".into());
+            }
+            let notes = if a.change == SysmanAction::Reboot {
+                crate::maintenance::restart(app, &saved.id, session.as_ref().map_or(0, |s| s.director.info.device_id), target, identity, pin.to_owned()).await?
+            } else {
+                let services = sysman::services(&target, &identity, Some(pin)).await.map_err(|e| e.to_string())?;
+                if !services.iter().any(|s| s.name == "director" && s.enabled) { return Err("Director is not enabled.".into()); }
+                a.change.run(&target, &identity, Some(pin)).await.map_err(|e| e.to_string())?
+            };
+            Ok(c4_director::Applied { created: vec![], notes })
+        }).await?;
+        let mut out = outcome(&result);
+        out["notes"] = json!(result.applied.iter().flat_map(|x| x.notes.clone()).collect::<Vec<_>>());
+        return Ok(out);
+    }
     let s = app.session(a.director.as_deref()).await?;
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
     let (host, identity, pin) = app.sysman_target(&s).await?;
