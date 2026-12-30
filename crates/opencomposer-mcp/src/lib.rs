@@ -269,7 +269,7 @@ impl OpenComposerMcp {
         self.run("reset_zigbee_counters", String::new(), actions::reset_zigbee_counters(&self.app, a, self.source)).await
     }
 
-    #[tool(description = "Semantic diff between two projects: `live`, `live:<director>` or `backup:<file>`.",
+    #[tool(description = "Semantic diff with counts by change type and possible matches across changed IDs. Use summary_only for a short investigation. Sources: `live`, `live:<director>` or `backup:<file>`.",
         annotations(read_only_hint = true))]
     async fn compare_projects(&self, Parameters(a): Parameters<CompareArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → {}", a.from, a.to);

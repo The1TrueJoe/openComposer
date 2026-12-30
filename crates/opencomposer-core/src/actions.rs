@@ -176,6 +176,9 @@ pub struct CompareArgs {
     /// Include runtime churn (variable values, online status, discovered IPs).
     #[serde(default)]
     pub runtime: bool,
+    /// Return only the counts and possible matches across changed IDs.
+    #[serde(default)]
+    pub summary_only: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1531,7 +1534,53 @@ pub async fn compare(app: &Arc<App>, a: CompareArgs) -> AppResult<Value> {
     names.connections.extend(nb.connections);
     names.events.extend(nb.events);
     let d = approvals::redact(diff(&pa, &pb, &aga, &agb, &names, DiffOptions { runtime: a.runtime }));
-    Ok(json!({ "from": la, "to": lb, "diff": d }))
+    let mut result = json!({ "from": la, "to": lb, "investigation": investigation(&d) });
+    if !a.summary_only {
+        result["diff"] = json!(d);
+    }
+    Ok(result)
+}
+
+// Suggest rebuilt items only when the match is unique on both sides. Preserve the actual
+// additions/removals: sharing a room, name and driver does not prove physical identity.
+fn investigation(d: &c4_ops::diff::Diff) -> Value {
+    use c4_ops::diff::Change;
+    use std::collections::BTreeMap;
+    let mut counts = BTreeMap::new();
+    let mut pairs = BTreeMap::new();
+    for change in &d.changes {
+        let kind = json!(change)["kind"].as_str().unwrap_or("other").to_owned();
+        *counts.entry(kind).or_insert(0usize) += 1;
+        let (item, driver, side) = match change {
+            Change::ItemAdded { item, driver, .. } => (item, driver, 1),
+            Change::ItemRemoved { item, driver, .. } => (item, driver, 0),
+            _ => continue,
+        };
+        let key = (&item.location, &item.name, driver, json!(item.item_kind).to_string());
+        pairs.entry(key).or_insert_with(|| [Vec::new(), Vec::new()])[side].push(item.id);
+    }
+    let mut matches = Vec::new();
+    for ((location, name, _, _), [old, new]) in pairs {
+        if let ([from], [to]) = (old.as_slice(), new.as_slice()) {
+            matches.push(json!({ "location": location, "name": name, "from": from, "to": to }));
+        }
+    }
+    json!({ "counts": counts, "possible_matches": matches })
+}
+
+#[test]
+fn investigation_avoids_ambiguous_matches() {
+    use c4_ops::diff::{Diff, Change, ItemRef};
+    let item = |id| ItemRef { id, name: "TV".into(), item_kind: c4_project::ItemKind::Device, location: vec!["Den".into()] };
+    let add = |id| Change::ItemAdded { item: item(id), driver: None, descendants: 0 };
+    let mut d = Diff::default();
+    d.changes.push(Change::ItemRemoved { item: item(1), driver: None, descendants: 0 });
+    d.changes.push(add(2));
+    assert_eq!(investigation(&d)["possible_matches"][0]["to"], 2);
+    d.changes.push(add(3));
+    assert_eq!(investigation(&d)["possible_matches"], json!([]));
+    assert_eq!(investigation(&d)["counts"]["item_added"], 2);
+
 }
 
 pub async fn director_read(app: &Arc<App>, a: ReadArgs) -> AppResult<Value> {

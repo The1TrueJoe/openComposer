@@ -202,7 +202,7 @@ export const api = {
   logSources: () => action<{ sources: LogSource[] }>("log_sources"),
   /** A tuner's channel list, from Director's media database. */
   mediaChannels: (device: number) => action<MediaChannels>("media_channels", { device }),
-  compare: (from: string, to: string, runtime = false) => action<{ from: string; to: string; diff: Diff }>("compare_projects", { from, to, runtime }),
+  compare: (from: string, to: string, runtime = false) => action<{ from: string; to: string; diff: Diff; investigation?: { counts: Record<string, number>; possible_matches: { location: string[]; name: string; from: number; to: number }[] } }>("compare_projects", { from, to, runtime }),
   directorRead: (method: string, params: Record<string, unknown> = {}) => action<unknown>("director_read", { method, params }),
   /** Resolves only once the change was approved and applied, declined, or expired. */
   propose: (ops: Op[], reason?: string) => action<Outcome>("propose_changes", { ops, reason }),
