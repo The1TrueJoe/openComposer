@@ -420,8 +420,8 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Mesh and ZAP answers carry the network and trust-centre keys: `redact_json`/`redact_text`
   blank them before anything leaves the backend (the Hue driver's Lua output prints them too).
   Health verdicts are our own thresholds (`judge`), not Composer's score. Verified read-only on
-  the real EA-1 (3 meshes). Permit-join, remove node, identify AP and ENABLE/DISABLE_ZAP are
-  built but unverified: the 3.3.3 Virtual Director has no Zigbee server.
+  the real EA-1 (3 meshes). Permit-join is verified on a 3.4.3 controller (`AllowZigbeeJoin`,
+  `timeout`). Remove node, identify AP and ENABLE/DISABLE_ZAP are built but unverified: the 3.3.3 Virtual Director has no Zigbee server.
 - Website and screenshots: `site/` is the Astro site, deployed to GitHub Pages by `site.yml`
   (only when the repository variable `SITE_DEPLOY` is `true`). `screenshots.yml` builds the UI,
   serves it on its fixture data (`ui/src/lib/mock.ts`) and runs `.github/scripts/screenshots.mjs`

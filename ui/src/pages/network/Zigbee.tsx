@@ -143,7 +143,7 @@ function PairButtons({ m, shell }: { m: ZigbeeMesh; shell: Shell }) {
     seconds ? `Open the ${m.name} Zigbee mesh to pair a device for ${seconds} seconds` : `Close the ${m.name} Zigbee mesh to pairing`);
   return (
     <span className="seg">
-      <Tip text="Let a new device join this mesh for 60 seconds"><button className="act small" onClick={() => join(60)}><RadioTower size={13} strokeWidth={1.8} />Pair a device</button></Tip>
+      <Tip text="Let a new device join this mesh for 60 seconds. Press the pairing buttons on the device in that time."><button className="act small" onClick={() => join(60)}><RadioTower size={13} strokeWidth={1.8} />Pair a device</button></Tip>
       <Tip text="Stop accepting new devices now"><button className="act small" onClick={() => join(0)}>Stop pairing</button></Tip>
       <Tip text="Zero the reboot and route failure counters of every node on this mesh, as Composer's Zigbee Health page does (untested)">
         <button className="act small" disabled={!shell.writable}
