@@ -345,7 +345,25 @@ pub async fn checks(app: &Arc<App>, a: &DoctorArgs) -> AppResult<(Vec<Check>, Op
                         return None;
                     }
                     match (&snap, s.catalog(false).await) {
-                        (Ok(snap), Ok(cat)) => Some(devices(&snap.project, &cat)),
+                        (Ok(snap), Ok(cat)) => {
+                            let p = &snap.project;
+                            let mut check = devices(p, &cat);
+                            if let Ok(found) = s.director.physical_devices().await {
+                                let issues = crate::actions::network_findings(&p.network_bindings, &found);
+                                let mut lines = Vec::new();
+                                for row in issues.iter().filter(|x| x["issue"] != "Director reports offline") {
+                                    let id = row["device"].as_u64().unwrap_or_default() as u32;
+                                    lines.push(format!("{}: {} ({}).", p.path(id), row["issue"].as_str().unwrap_or_default(), row["previous"].as_str().unwrap_or_default()));
+                                }
+                                if !lines.is_empty() {
+                                    let previous = if check.status == Status::Pass { String::new() } else { check.summary.clone() };
+                                    check.summary = format!("Review {} network address findings. {previous}", lines.len());
+                                    check.status = Status::Warn;
+                                    check = check.detail(lines).fix(rules::Fix::view("Open Network", "network", None));
+                                }
+                            }
+                            Some(check)
+                        },
                         (Err(e), _) => Some(rules::skipped("devices", format!("Couldn't read the project: {e}"))),
                         (_, Err(e)) => Some(rules::skipped("devices", format!("Couldn't read the drivers: {e}"))),
                     }

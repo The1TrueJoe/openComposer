@@ -135,7 +135,7 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Network identities (SDDP/IP/Zigbee bindings) in the project and every device Director has \
-        discovered, including discovered devices not yet in the project.", annotations(read_only_hint = true))]
+        discovered, including devices outside the project. Inspect diagnostics for changed addresses. Review non-null repair operations before using propose_changes.", annotations(read_only_hint = true))]
     async fn network_status(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
         self.run("network_status", String::new(), actions::network(&self.app, a)).await
     }

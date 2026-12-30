@@ -650,6 +650,7 @@ export interface ProgrammingEvent {
 }
 
 export interface NetworkView {
+  diagnostics?: { device: number; binding: number; previous: string; detected: string | null; issue: string; repair: Op | null }[];
   identified: {
     device: { id: number; name: string; path: string };
     address_type: number; address: string; uuid: string; search_type: string; status: string;

@@ -438,7 +438,55 @@ pub async fn network(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
         .filter(|d| !d.device_type.starts_with("c4:director"))
         .collect();
     let ignored = c4_ops::diagnostics_ignored(p).1;
-    Ok(json!({ "identified": identified, "discovered": found, "discovered_not_in_project": unidentified, "diagnostics_ignored": ignored }))
+    Ok(json!({ "diagnostics": network_findings(&p.network_bindings, &found), "identified": identified, "discovered": found, "discovered_not_in_project": unidentified, "diagnostics_ignored": ignored }))
+}
+
+pub(crate) fn network_findings(bindings: &[c4_project::NetworkBinding], found: &[c4_director::PhysicalDevice]) -> Vec<Value> {
+    use std::net::Ipv4Addr;
+    let mut findings = Vec::new();
+    for b in bindings.iter().filter(|b| b.address_type == 1) {
+        let Ok(old) = b.address.parse::<Ipv4Addr>() else { continue };
+        if old.is_loopback() || old.is_unspecified() { continue; }
+        let same: Vec<_> = found.iter().filter(|d| !b.uuid.is_empty() && d.uuid.eq_ignore_ascii_case(&b.uuid)).collect();
+        let occupied = found.iter().any(|d| d.address == b.address && !d.uuid.eq_ignore_ascii_case(&b.uuid));
+        let mut repair = None;
+        let mut detected = None;
+        let issue = match same.as_slice() {
+            [d] if d.address != b.address => {
+                detected = Some(&d.address);
+                let unique = bindings.iter().filter(|x| x.uuid.eq_ignore_ascii_case(&b.uuid)).count() == 1
+                    && !bindings.iter().any(|x| x.address == d.address)
+                    && found.iter().filter(|x| x.address == d.address).count() == 1;
+                if b.device != 0 && d.address_type == 1 && !occupied && unique && d.address.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_private())
+                    && b.search_type.contains(':') && b.search_type.eq_ignore_ascii_case(&d.device_type)
+                    && d.uuid.to_ascii_lowercase().starts_with(&format!("{}-", d.device_type.to_ascii_lowercase()))
+                    && !d.device_type.starts_with("c4:director") && b.binding != 0 {
+                    repair = Some(Op::AddNetworkBinding { device: b.device, binding: b.binding, address_type: 1,
+                        address: d.uuid.clone(), search_type: b.search_type.clone() });
+                }
+                if occupied { "Address changed and old IP occupied" } else { "Address changed" }
+            }
+            [_, _, ..] => "Multiple discovery records for this ID",
+            [] if occupied && !b.uuid.is_empty() => "Different identity at this address",
+            _ if b.status == "offline" => "Director reports offline",
+            _ => continue,
+        };
+        findings.push(json!({ "device": b.device, "binding": b.binding, "previous": b.address, "detected": detected, "issue": issue, "repair": repair }));
+    }
+    findings
+}
+
+#[test]
+fn repair_requires_unique_identity_and_preserves_the_binding() {
+    let b = c4_project::NetworkBinding { device: 42, binding: 6003, address_type: 1, address: "192.168.1.2".into(),
+        uuid: "vendor:tv-den".into(), search_type: "vendor:tv".into(), status: "offline".into() };
+    let device = |ip: &str| c4_director::PhysicalDevice { address: ip.into(), uuid: b.uuid.clone(), address_type: 1, device_type: b.search_type.clone() };
+    let check = |items: &[c4_director::PhysicalDevice]| network_findings(std::slice::from_ref(&b), items)[0]["repair"].clone();
+    let op = check(&[device("192.168.1.3")]);
+    assert_eq!(op["binding"], 6003);
+    assert_eq!(op["address"], b.uuid);
+    assert!(check(&[device("192.168.1.3"), device("192.168.1.4")]).is_null());
+    assert!(check(&[]).is_null());
 }
 
 pub async fn discover_sddp(a: SddpArgs) -> AppResult<Value> {
