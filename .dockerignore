@@ -1,5 +1,5 @@
 target
-ui
+ui/dist
 site
 docs
 **/node_modules

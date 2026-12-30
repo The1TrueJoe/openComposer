@@ -38,7 +38,18 @@ pub fn list(app: &App) -> Vec<BackupInfo> {
         .filter_map(|e| info(&e.path()).ok())
         .collect();
     out.sort_by(|a, b| b.file.cmp(&a.file));
+    if let Some(p) = crate::scope::current() {
+        let name = app.config.read().unwrap().directors.iter().find(|d| d.id == p).map(|d| d.name.clone());
+        out.retain(|b| name.as_deref().is_some_and(|n| of_site(&b.director, n)));
+    }
     out
+}
+
+/// A backup is written with "<version> (<site name>)" as its Director (see [`save`]).
+/// ponytail: by the site's name, so two sites with one name share their backups; recording the
+/// site's id in the backup would end that.
+fn of_site(director: &str, name: &str) -> bool {
+    director.ends_with(&format!("({name})"))
 }
 
 pub fn info(path: &Path) -> anyhow::Result<BackupInfo> {
@@ -61,6 +72,13 @@ pub fn info(path: &Path) -> anyhow::Result<BackupInfo> {
 /// Resolve a backup by file name (in the library) or by absolute path.
 pub fn resolve(app: &App, which: &str) -> anyhow::Result<PathBuf> {
     let p = PathBuf::from(which);
+    if crate::scope::current().is_some() {
+        // A page pinned to one site reaches that site's backups in the library, nothing else.
+        if list(app).iter().any(|b| b.file == which) {
+            return Ok(app.paths.backups().join(which));
+        }
+        anyhow::bail!("no backup of this site named “{which}” (list_backups shows them)")
+    }
     if p.is_absolute() && p.exists() {
         return Ok(p);
     }

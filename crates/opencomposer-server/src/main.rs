@@ -23,11 +23,13 @@
 //!   OC_RELAY_DIR        openComposer's relay folder (default $OPENCOMPOSER_DATA/relay)
 //!   OC_UI_PORT          serve the window's UI to browsers on this port (off when unset)
 //!   OC_UI_LISTEN        "loopback" (default) or "all"
-//!   OC_UI_DIR           the built UI (ui/dist) to serve at /; without it only the API is served
+//!   OC_UI_DIR           the built UI (ui/dist) to serve at / and at each site's page,
+//!                       /sites/<id>/ (the image has it); without it only the API is served
 //!
 //! Besides /mcp, the port serves /events: health and change events as server-sent events,
 //! behind the same token (opencomposer_core::events). With OC_UI_PORT, a second port serves
-//! the UI's commands and events to a browser, behind the same token (see `ui`).
+//! the UI's commands and events to a browser, behind the same token, for the whole server at /
+//! and for one site at /sites/<id>/ (see `ui`).
 //!
 //! See site/src/pages/docs/server.md for setup.
 
@@ -212,7 +214,9 @@ async fn main() -> anyhow::Result<()> {
     for s in &sites {
         tracing::info!(site = %s.id, host = %s.host, mode = s.mode.as_str(), "site");
         if s.mode == AccessMode::Approve {
-            tracing::warn!(site = %s.id, "approve mode: writes wait for an approval nobody can give here, then expire; use bypass or read_only");
+            if ui_port.is_none() {
+                tracing::warn!(site = %s.id, "approve mode: writes wait for an approval nobody can give without OC_UI_PORT, then expire; use bypass or read_only, or approve them on the site's page");
+            }
         }
     }
 
