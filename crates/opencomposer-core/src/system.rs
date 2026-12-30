@@ -44,7 +44,7 @@ pub struct SystemArgs {
 pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     if a.part.as_deref() == Some("driver_memory") {
-        let (_, bytes) = app.broker(&s).await?.snapshot().await.map_err(|e| AppError::Other(e.to_string()))?;
+        let (_, bytes) = app.broker(&s).await?.bounded_snapshot(128 * 1024 * 1024).await.map_err(|e| AppError::Other(e.to_string()))?;
         return tokio::task::spawn_blocking(move || crate::driver_memory::report(bytes))
             .await.map_err(|e| AppError::Other(e.to_string()))?.map_err(AppError::Other);
     }

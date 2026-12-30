@@ -114,6 +114,7 @@ function DriverMemory() {
   const run = async () => {
     setBusy(true);
     setError("");
+    setData(undefined);
     try { setData(await api.driverMemory()); }
     catch (e) { setError(errText(e)); }
     finally { setBusy(false); }
@@ -128,7 +129,7 @@ function DriverMemory() {
       <table className="grid-table"><thead><tr><th>Driver</th><th><button className="act small" onClick={() => setSize(true)}>Last sample</button></th>
         <th>Daily lows</th><th><button className="act small" onClick={() => setSize(false)}>Growth/day</button></th><th>Assessment</th></tr></thead>
         <tbody>{[...data.drivers].sort((a,b) => size ? b.bytes - a.bytes : 0).map(d => <tr key={d.id}>
-          <td>{d.name} · #{d.id}</td><td title={new Date(d.last * 1000).toLocaleString()}>{mb(d.bytes)}</td>
+          <td>{d.name} · #{d.id}</td><td title={new Date(d.last * 1000).toLocaleString()}>{mb(d.bytes)}<div className="small dim">{new Date(d.last * 1000).toLocaleString()}</div></td>
           <td><svg width="98" height="24" role="img" aria-label={d.baseline.map(mb).join(", ")}>
             {d.baseline.map((v,i) => { const h = Math.max(1, 24 * v / Math.max(1,...d.baseline));
               return <rect key={i} x={i*7} y={24-h} width="5" height={h} fill="currentColor"><title>{mb(v)}</title></rect>; })}

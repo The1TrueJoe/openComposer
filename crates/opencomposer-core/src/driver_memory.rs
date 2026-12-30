@@ -74,6 +74,7 @@ fn sample(line: &str) -> Option<Sample> {
 // A new Director process starts a fresh series, even if an old PID is reused.
 fn analyze(mut points: Vec<Sample>) -> Value {
     points.sort_by_key(|p| p.at);
+    let latest = points.last().map_or(0, |p| p.at);
     let mut series = BTreeMap::new();
     let mut pid = None;
     for p in points {
@@ -89,6 +90,7 @@ fn analyze(mut points: Vec<Sample>) -> Value {
     let mut drivers = Vec::new();
     for (id, history) in series {
         let last = history.last_key_value().unwrap().1;
+        if latest - last.at > 2 * 3600 { continue; }
         let mut baseline = Vec::new();
         for day in 0..14 {
             let end = last.at - 86400 * day;
