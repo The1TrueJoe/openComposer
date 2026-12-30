@@ -23,9 +23,10 @@
 //! (a top-level `AddZaps` c4soap verb) was rejected live as "Unknown or invalid method":
 //! that verb is a zserver-internal, localhost-only command, not reachable over c4soap.
 //! Their *param* names/types (`coordinator`, `idowner`, both INT) are still inferred from
-//! the broker JS. The three mesh-node verbs (`SetZigbeePermitJoin`, `RemoveZigbeeNode`,
-//! `IdentifyZigbeeZap`) remain best-inference and unverified. Every write is gated behind
-//! the approval path, so a wrong name errors harmlessly. Precondition for enable-zap: the
+//! the broker JS. `AllowZigbeeJoin` is what Composer sends to pair a device (seen in
+//! director.log) and `timeout` is its param, both verified on a 3.4.3 controller. The other
+//! two mesh-node verbs (`RemoveZigbeeNode`, `IdentifyZigbeeZap`) remain best-inference and
+//! unverified. Every write is gated behind the approval path, so a wrong name errors harmlessly. Precondition for enable-zap: the
 //! target device must already be radio-capable (its announce) with a Target IP set, or the
 //! Director refuses it — that identity/driver gap is separate work.
 
@@ -40,8 +41,10 @@ use c4_soap::soap::Call;
 #[serde(tag = "zigbee", rename_all = "snake_case")]
 pub enum ZigbeeAction {
     /// Open the mesh so a new device can join and be paired, for `seconds` (Composer's
-    /// "Add Zigbee Device"). `0` closes the window again. After the device joins, bind it
-    /// to its driver with an `add_network_binding` of type 3 — that half is a verified path.
+    /// "Add Zigbee Device", which uses 254, the most there is). `0` closes the window again.
+    /// Someone still has to press the device's own pairing buttons while it is open. After
+    /// the device joins, bind it to its driver with an `add_network_binding` of type 3 —
+    /// that half is a verified path.
     PermitJoin { seconds: u32 },
     /// Tell the Zigbee server to drop a node from the mesh by its Zigbee address (the node
     /// leaves; this is the mesh-side counterpart to removing the device's project identity).
@@ -62,13 +65,14 @@ pub enum ZigbeeAction {
 
 impl ZigbeeAction {
     /// The c4soap call(s) Composer would send for this action. See the module `ponytail`
-    /// note: the method/param names are unverified against a live mesh.
+    /// note for which method/param names are verified.
     pub fn calls(&self, iddevice: u32) -> Vec<Call> {
         match self {
-            // ponytail: unverified mesh-node verbs (see module note).
+            // Without a `timeout` the Director sends 255, which leaves the mesh open.
             Self::PermitJoin { seconds } => {
-                vec![Call::new("SetZigbeePermitJoin").num("iddevice", iddevice).num("seconds", *seconds)]
+                vec![Call::new("AllowZigbeeJoin").num("iddevice", iddevice).num("timeout", *seconds)]
             }
+            // ponytail: the next two verbs are unverified (see module note).
             Self::RemoveNode { address } => {
                 vec![Call::new("RemoveZigbeeNode").num("iddevice", iddevice).str("address", address)]
             }
@@ -108,10 +112,14 @@ impl ZigbeeAction {
     }
 
     /// A node/AP address has to be present; an empty one would be a silent no-op on the mesh.
+    /// The join window is one byte of seconds, and 255 means "until closed".
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::RemoveNode { address } | Self::IdentifyAccessPoint { address } if address.trim().is_empty() => {
                 Err("a Zigbee address is required".into())
+            }
+            Self::PermitJoin { seconds } if *seconds > 254 => {
+                Err("the Zigbee mesh can be open for at most 254 seconds".into())
             }
             _ => Ok(()),
         }
@@ -125,9 +133,9 @@ mod tests {
     #[test]
     fn calls_carry_the_server_device_and_params() {
         let open = ZigbeeAction::PermitJoin { seconds: 60 }.calls(15)[0].encode(false);
-        assert!(open.contains(r#"name="SetZigbeePermitJoin""#), "{open}");
+        assert!(open.contains(r#"name="AllowZigbeeJoin""#), "{open}");
         assert!(open.contains(r#"<param name="iddevice" type="number">15</param>"#), "{open}");
-        assert!(open.contains(r#"<param name="seconds" type="number">60</param>"#), "{open}");
+        assert!(open.contains(r#"<param name="timeout" type="number">60</param>"#), "{open}");
 
         let rm = ZigbeeAction::RemoveNode { address: "00:0b:57".into() }.calls(15)[0].encode(false);
         assert!(rm.contains("<param name=\"address\" type=\"string\">00:0b:57</param>"), "{rm}");
@@ -138,6 +146,13 @@ mod tests {
         assert!(ZigbeeAction::RemoveNode { address: "  ".into() }.validate().is_err());
         assert!(ZigbeeAction::IdentifyAccessPoint { address: "".into() }.validate().is_err());
         assert!(ZigbeeAction::PermitJoin { seconds: 0 }.validate().is_ok());
+    }
+
+    #[test]
+    fn a_join_window_the_mesh_would_never_close_is_refused() {
+        assert!(ZigbeeAction::PermitJoin { seconds: 254 }.validate().is_ok());
+        assert!(ZigbeeAction::PermitJoin { seconds: 255 }.validate().is_err());
+        assert!(ZigbeeAction::PermitJoin { seconds: 600 }.validate().is_err());
     }
 
     #[test]
