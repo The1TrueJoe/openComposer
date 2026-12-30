@@ -4235,12 +4235,14 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
+ "c4-net",
  "c4-relay",
  "c4-site",
  "opencomposer-core",
  "opencomposer-mcp",
  "serde_json",
  "tokio",
+ "tower",
  "tower-http",
  "tracing",
 ]

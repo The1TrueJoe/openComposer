@@ -68,18 +68,27 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, FileError> {
     let f: SitesFile = serde_json::from_str(text)?;
     let mut seen = HashSet::new();
     for s in &f.sites {
-        if s.id.trim().is_empty() || !seen.insert(s.id.clone()) {
+        if !seen.insert(s.id.clone()) {
             return Err(FileError::Id(s.id.clone()));
         }
-        c4_net::Route::parse(s.proxy.as_deref()).map_err(|error| FileError::Proxy {
-            id: s.id.clone(),
-            error,
-        })?;
+        s.check()?;
     }
     Ok(f.sites)
 }
 
 impl Entry {
+    /// What [`parse`] checks of each entry: a non-empty id and a proxy that parses.
+    pub fn check(&self) -> Result<(), FileError> {
+        if self.id.trim().is_empty() {
+            return Err(FileError::Id(self.id.clone()));
+        }
+        c4_net::Route::parse(self.proxy.as_deref()).map_err(|error| FileError::Proxy {
+            id: self.id.clone(),
+            error,
+        })?;
+        Ok(())
+    }
+
     /// This entry as a [`Site`], keeping the pins an earlier run learned for the same id at
     /// the same address, so a changed certificate is refused instead of trusted afresh. A
     /// fingerprint in the file wins.

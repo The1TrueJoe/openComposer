@@ -60,6 +60,10 @@ const remote = `{
   "neighbours": [{ "address": "192.168.50.20", "mac": "00:04:20:aa:bb:cc", "name": "Family room TV" }]
 }`;
 
+const putSite = `curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \\
+  -d '{"name":"Lake house","host":"192.168.50.10","mode":"read_only","proxy":"socks5://user:password@jump.example.net:1080"}' \\
+  http://opencomposer.internal:7710/sites/lake-house`;
+
 const claude = `claude mcp add --transport http opencomposer http://opencomposer.internal:7710/mcp \\
   --header "Authorization: Bearer $(cat secrets/mcp-token)"`;
 ---
@@ -126,6 +130,17 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
       <p>Nothing here polls the controller: an event fires when the server learns it, from a connection, a Doctor run, a Zigbee or System read, a driver's Lua output or a finished change. <code>?site=&lt;id&gt;</code> keeps one site's events. On a reconnect, send <code>Last-Event-ID</code> (or <code>?after=&lt;seq&gt;</code>) to get the recent ones you missed first.</p>
       <pre><code>curl -N -H "Authorization: Bearer $TOKEN" http://&lt;host&gt;:7710/events</code></pre>
 
+      <h2>Change sites while it runs</h2>
+      <p>A program that keeps the site list itself can change it over the same port and token, with no restart:</p>
+      <ul>
+        <li><code>PUT /sites/&lt;id&gt;</code> adds or replaces a site. The body is one sites file entry; its <code>id</code> may be left out. A bad entry, a misspelt key or a proxy that doesn't parse is refused with 400.</li>
+        <li><code>DELETE /sites/&lt;id&gt;</code> takes it away.</li>
+        <li><code>GET /sites</code> lists them, each proxy without its password, and whether each is connected.</li>
+      </ul>
+      <p>Changes are saved in the data folder. When one moves the controller (its host, address, proxy or web API address), the open connection is closed and the next use connects the new way, so a proxy login that changes often can simply be put again. A pinned certificate stays pinned while the address is the same.</p>
+      <p>The sites file still wins at startup: with one, it replaces what was saved. Leave <code>OC_SITES</code> unset and have no <code>/data/sites.json</code> to keep the sites over the API alone.</p>
+      <pre><code>{putSite}</code></pre>
+
       <h2>6. Use it from a browser</h2>
       <p>Set <code>OC_UI_PORT</code> (such as <code>7711</code>) and the server also runs the desktop app's screens for a browser: the same commands, approvals and live updates, with the same token. Point <code>OC_UI_DIR</code> at a built UI (<code>ui/dist</code> after <code>npm run build</code>) and it serves the page too. Open <code>http://&lt;host&gt;:7711/#token=&lt;token&gt;</code> once and the browser keeps the token; without it the page asks.</p>
       <p>It listens on loopback only unless <code>OC_UI_LISTEN=all</code>. In a container, publish the port only behind your VPN or a reverse proxy with TLS. A proxy may serve it under a path, such as <code>/oc/</code>, as long as it strips the path before passing requests on.</p>
@@ -152,7 +167,7 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
       <ul>
         <li><code>OPENCOMPOSER_DATA</code>: data folder, <code>/data</code> in the image.</li>
         <li><code>C4_CERT</code> and <code>C4_KEY</code>, or <code>C4_P12</code> and <code>C4_P12_PASSWORD</code>: the client certificate.</li>
-        <li><code>OC_SITES</code>: the sites file, default <code>/data/sites.json</code>.</li>
+        <li><code>OC_SITES</code>: the sites file, default <code>/data/sites.json</code>. With none named and no default one, the sites are the ones kept over <code>/sites</code>.</li>
         <li><code>OC_MCP_TOKEN</code>: the bearer token.</li>
         <li><code>OC_MCP_PORT</code>: default 7710.</li>
         <li><code>OC_LISTEN</code>: <code>all</code> (default in the image) or <code>loopback</code>.</li>

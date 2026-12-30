@@ -11,6 +11,7 @@ What changed in each openComposer release. Every release gets a section here bef
 - Manage a controller that isn't on your network, such as the one at a second house: in Settings › Directors, give a site a SOCKS5 proxy (`socks5://user:password@host:port`), for example an SSH tunnel's. Everything openComposer does with that controller then goes through the proxy: Director, the system manager, MQTT, the terminal and files, backups, the web API, takeover and driver web pages.
 - A site can also give its controller's own address and MAC when the controller sits behind a forwarded port or the network can't be scanned from here. Takeover uses that MAC, and the network scan lists any neighbours you add in the sites file. A proxy's password never appears in logs or bug reports.
 - Finding controllers on your own network works as before and is still the default.
+- opencomposer-server's sites can now be changed while it runs: `PUT /sites/<id>` adds or replaces one (a sites file entry), `DELETE /sites/<id>` takes it away and `GET /sites` lists them, on the MCP port with its token. A change to where a controller is, or to its proxy, reconnects it the new way. With no sites file, the server starts with the sites it kept.
 
 ### Driver development
 - A new Drivers page for writing your own drivers: keep a list of driver projects (folders on this computer), build each into a .c4z, and see the build output as it runs.
