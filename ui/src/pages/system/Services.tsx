@@ -26,6 +26,7 @@ const ABOUT: Record<string, string> = {
   crond: "Runs scheduled jobs",
   smbd: "Shares files (media, logs)",
   nmbd: "Windows network names",
+  "control4-osd": "On-screen display",
   navigator: "On-screen navigator",
   zserver2: "Zigbee",
   zap: "Zigbee access point",
@@ -54,6 +55,7 @@ const IMPACT: Record<string, { stop: string; pause?: string }> = {
   zwaved: { stop: "Z-Wave devices stop responding until it's running again." },
   dropbear: { stop: "Open SSH sessions drop, openComposer's terminal and file browser included." },
   sshd: { stop: "Open SSH sessions drop, openComposer's terminal and file browser included." },
+  "control4-osd": { stop: "The on-screen display goes away until the service restarts." },
   navigator: { stop: "The on-screen navigator on the controller's video output goes away until it's back." },
 };
 
@@ -90,8 +92,9 @@ export function Services({ shell, live, initial }: { shell: Shell; live: Live; i
   }, [live.now]);
   const [issue, setIssue] = useState("");
   const issues = [...new Set(services.flatMap(s => s.symptom ? [s.symptom] : []))];
+  const activeIssue = issues.includes(issue) ? issue : "";
   const needle = q.trim().toLowerCase();
-  const shown = services.filter(s => (!issue || s.symptom === issue) && [s.name, ABOUT[s.name], s.symptom].some(t => t?.toLowerCase().includes(needle)));
+  const shown = services.filter(s => (!activeIssue || s.symptom === activeIssue) && [s.name, ABOUT[s.name], s.symptom].some(t => t?.toLowerCase().includes(needle)));
 
   const run = async (s: SysService, kind: Kind) => {
     setBusy(`${s.name}:${kind}`);
@@ -115,7 +118,7 @@ export function Services({ shell, live, initial }: { shell: Shell; live: Live; i
         <span className="search-box inline"><Search size={12} strokeWidth={1.8} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a service" aria-label="Find a service" />
         </span>
-        {issues.length > 0 && <select aria-label="Troubleshoot a symptom" className="act small" value={issue} onChange={e => { setIssue(e.target.value); setQ(""); }}>
+        {issues.length > 0 && <select aria-label="Troubleshoot a symptom" className="act small" value={activeIssue} onChange={e => { setIssue(e.target.value); setQ(""); }}>
           <option value="">All services</option>
           {issues.map(text => <option key={text}>{text}</option>)}
         </select>}
@@ -124,7 +127,7 @@ export function Services({ shell, live, initial }: { shell: Shell; live: Live; i
         <span className="dim small">{services.filter((s) => s.enabled).length} of {services.length} on</span>
       </div>
       {list.error && <p className="warn small">{list.error}</p>}
-      {issue && <p className="hint">Check the running state and logs first. These services may explain the symptom. Restarting one interrupts its clients.</p>}
+      {activeIssue && <p className="hint">Check the running state and logs first. These services may explain the symptom. Restarting one interrupts its clients.</p>}
       <div className="sys-svc-grid">
         {shown.map((s) => {
           const p = procs.get(s.name);
@@ -140,7 +143,7 @@ export function Services({ shell, live, initial }: { shell: Shell; live: Live; i
                 </Tip>
               </div>
               <div className="sys-svc-about">{ABOUT[s.name] ?? <span className="dim">{s.state}</span>}</div>
-              {issue && s.restart_impact && <div className="small warn">{s.restart_impact}</div>}
+              {activeIssue && s.restart_impact && <div className="small warn">{s.restart_impact}</div>}
               <div className="sys-svc-foot">
                 {p ? <span className="sys-run"><i />Running · pid {p.pid} · {kb(p.rss)}</span> : <span className="dim small">{s.enabled ? "No process by this name" : "Stopped"}</span>}
                 <span className="grow" />

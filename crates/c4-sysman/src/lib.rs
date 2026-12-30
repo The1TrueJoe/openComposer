@@ -382,7 +382,7 @@ pub fn impact(service: &str, pause: bool) -> &'static str {
         ("zap" | "zserver2", _) => "Zigbee devices stop responding until it's running again",
         ("zwaved", _) => "Z-Wave devices stop responding until it's running again",
         ("dropbear" | "sshd", _) => "Open SSH sessions drop, openComposer's terminal and file browser included",
-        ("navigator", _) => "The on-screen navigator on the controller's video output goes away until it's back",
+        ("navigator" | "control4-osd", _) => "The on-screen navigator on the controller's video output goes away until it's back",
         _ => "",
     }
 }

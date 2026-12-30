@@ -221,7 +221,7 @@ pub fn stop_tail(id: u64) {
 
 fn service_guide(s: &sysman::sysinfo::Service) -> Value {
     let symptom = match s.name.as_str() {
-        "navigator" => "TV menus frozen or missing",
+        "navigator" | "control4-osd" => "TV menus frozen or missing",
         "director" => "Automation, scenes or keypads unresponsive",
         "zap" | "zserver2" => "Zigbee devices offline",
         "zwaved" => "Z-Wave devices offline",
