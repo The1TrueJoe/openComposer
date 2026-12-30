@@ -61,6 +61,7 @@ pub struct Session {
     catalog: tokio::sync::RwLock<Option<Arc<Catalog>>>,
     /// When something last read the project; the watcher sleeps while this is old.
     last_read: Mutex<Instant>,
+    pub(crate) zone_test: tokio::sync::Mutex<()>,
     /// One Upload at a time: a read that finds one running waits for it instead of starting another.
     fetching: tokio::sync::Mutex<()>,
     /// One batch of writes at a time per Director.
@@ -299,6 +300,7 @@ impl App {
             snapshot: Default::default(),
             catalog: Default::default(),
             last_read: Mutex::new(Instant::now()),
+            zone_test: Default::default(),
             fetching: Default::default(),
             write_lock: Default::default(),
             broker: Default::default(),

@@ -302,6 +302,8 @@ export const api = {
   /** A device's variables right now (power, level, input…). */
   deviceState: (device: number) => action<DeviceState>("device_state", { device }),
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */
+  isolateOutput: (device: number, params: CommandParam[]) =>
+    action<{ restored: boolean }>("send_command", { device, command: "MUTE_ON", params, mute_seconds: 4 }),
   sendCommand: (device: number, command: string, params: CommandParam[] = []) =>
     action<{ status: "sent"; reply: string[] }>("send_command", { device, command, params }),
 
