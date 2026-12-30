@@ -437,9 +437,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    fn two_sites() -> (Ui, PathBuf) {
+    fn two_sites(test: &str) -> (Ui, PathBuf) {
         let dir =
-            std::env::temp_dir().join(format!("oc-ui-pin-{}-{}", std::process::id(), line!()));
+            std::env::temp_dir().join(format!("oc-ui-pin-{}-{test}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let app = App::new(opencomposer_core::config::Paths { data: dir.clone() });
         app.update_config(|c| {
@@ -470,7 +470,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_site_page_sees_its_own_site_alone() {
-        let (ui, dir) = two_sites();
+        let (ui, dir) = two_sites("status");
         let st = run_pinned(&ui, "a", "app_status", json!({})).await.unwrap();
         let sites = st["config"]["directors"].as_array().unwrap();
         assert_eq!(sites.len(), 1);
@@ -571,7 +571,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_site_page_hears_its_own_events_alone() {
-        let (ui, dir) = two_sites();
+        let (ui, dir) = two_sites("events");
         let ev =
             |event: &str, payload: Value| json!({ "event": event, "payload": payload }).to_string();
         assert!(
