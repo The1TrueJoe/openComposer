@@ -149,6 +149,7 @@ export async function systemAct(name: string, a: Record<string, unknown>, sleep:
     case "services": return { services: SERVICES };
     case "system": return sysinfo();
     case "timezones": return { timezones: ["America/Chicago", "America/Denver", "America/Los_Angeles", "America/New_York", "Europe/London", "Europe/Paris", "UTC"] };
+    case "driver_memory": return { drivers: [] };
     case "logs": {
       const out: SysLogs = { files: LOG_FILES, loggers: LOGGERS, levels: LEVELS };
       return out;

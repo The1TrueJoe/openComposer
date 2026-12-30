@@ -143,6 +143,7 @@ export const api = {
   zigbeeOverview: (server?: number) => action<ZigbeeOverview>("zigbee_overview", { server }),
 
   /** The controller itself, from its system manager (the System page). */
+  driverMemory: () => action<{ drivers: { id: number; name: string; bytes: number; daily: number | null; baseline: number[]; growing: boolean; last: number }[] }>("controller_system", { part: "driver_memory" }),
   systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
   systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
   systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),

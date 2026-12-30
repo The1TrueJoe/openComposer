@@ -36,6 +36,7 @@ pub mod sources;
 pub mod reports;
 pub mod scope;
 pub mod state;
+mod driver_memory;
 pub mod system;
 pub mod takeover;
 pub mod terminal;
