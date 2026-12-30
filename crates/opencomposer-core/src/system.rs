@@ -140,10 +140,13 @@ pub async fn controller_action(app: &Arc<App>, a: ControllerActionArgs, source: 
                 return Err("Controller changed during approval. Refresh before retrying.".into());
             }
             let notes = if a.change == SysmanAction::Reboot {
-                crate::maintenance::restart(app, &saved.id, session.as_ref().map_or(0, |s| s.director.info.device_id), target, identity, pin.to_owned()).await?
+                crate::maintenance::restart(app, &saved.id, None, target, identity, pin.to_owned()).await?
             } else {
                 let services = sysman::services(&target, &identity, Some(pin)).await.map_err(|e| e.to_string())?;
                 if !services.iter().any(|s| s.name == "director" && s.enabled) { return Err("Director is not enabled.".into()); }
+                if let Some(s) = &session {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), s.director.conn.close()).await;
+                }
                 a.change.run(&target, &identity, Some(pin)).await.map_err(|e| e.to_string())?
             };
             Ok(c4_director::Applied { created: vec![], notes })

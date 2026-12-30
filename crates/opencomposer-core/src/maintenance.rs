@@ -128,7 +128,7 @@ pub async fn secondary(
             "Could not verify {address} as the expected secondary controller. Check the binding and Director role."
         ));
     }
-    restart(app, &s.id, device, to, identity, pin).await
+    restart(app, &s.id, Some(device), to, identity, pin).await
 }
 
 pub async fn primary(app: &Arc<App>, s: &Session) -> Result<Vec<String>, String> {
@@ -136,7 +136,7 @@ pub async fn primary(app: &Arc<App>, s: &Session) -> Result<Vec<String>, String>
     restart(
         app,
         &s.id,
-        s.director.info.device_id,
+        None,
         to,
         identity,
         pin.ok_or("Missing controller fingerprint")?,
@@ -147,12 +147,14 @@ pub async fn primary(app: &Arc<App>, s: &Session) -> Result<Vec<String>, String>
 pub(crate) async fn restart(
     app: &Arc<App>,
     site: &str,
-    device: u32,
+    secondary: Option<u32>,
     to: c4_net::Target,
     identity: c4_soap::soap::Identity,
     pin: String,
 ) -> Result<Vec<String>, String> {
-    let key = (site.to_owned(), device);
+    // A primary may have no live Director session (and thus no device ID).
+    // Use the same key before and after the session reconnects.
+    let key = (site.to_owned(), secondary.unwrap_or(0));
     let start = Instant::now();
     {
         let mut rows = app.restarts.0.lock().unwrap();
@@ -184,6 +186,14 @@ pub(crate) async fn restart(
             )
             .await
             .is_ok_and(|v| v.is_ok_and(|lines| !lines.join("").trim().is_empty()));
+            if !up && !down && secondary.is_none() {
+                // A reboot can leave the old TCP socket half-open for minutes.
+                if let Some(session) = app.existing_session(&key.0).await {
+                    if session.director.info.server_fingerprint.eq_ignore_ascii_case(&pin) {
+                        let _ = tokio::time::timeout(Duration::from_secs(2), session.director.conn.close()).await;
+                    }
+                }
+            }
             down |= !up;
             let (status, active) = progress(down, up, start.elapsed().as_secs() >= 300);
             app.restarts
