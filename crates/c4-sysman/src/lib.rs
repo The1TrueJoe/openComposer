@@ -181,7 +181,12 @@ pub async fn command(host: &Target, identity: &Identity, pin: Option<&str>, line
         let mut tls = open(host, identity, pin).await?;
         let read_err = |source| SysmanError::Read { command: line.into(), source };
         tls.write_all(format!("{line}\n").as_bytes()).await.map_err(read_err)?;
-        read_answer(tls).await.map_err(read_err)
+        match read_answer(tls).await {
+            // A reboot may close its socket after accepting the complete command.
+            Err(e) if line == "reboot" && e.kind() == std::io::ErrorKind::UnexpectedEof =>
+                Ok(Ok(vec!["Reboot sent. The connection closed before acknowledgement.".into()])),
+            other => other.map_err(read_err),
+        }
     };
     match tokio::time::timeout(TIMEOUT, run).await {
         Err(_) => Err(SysmanError::Timeout { command: line.into() }),
@@ -481,7 +486,6 @@ impl SysmanAction {
         for line in self.lines() {
             match command(host, identity, pin, &line).await {
                 Ok(l) => out.extend(l),
-                Err(SysmanError::Read { .. } | SysmanError::Timeout { .. }) if matches!(self, Self::Reboot) => out.push("the controller closed the connection to restart".into()),
                 Err(e) => return Err(e),
             }
         }

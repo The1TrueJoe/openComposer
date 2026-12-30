@@ -39,6 +39,10 @@ const TABS: { id: Tab; label: string }[] = [
  *  manager with the Director's certificate, so it works on any controller openComposer can
  *  connect to, no SSH needed. Changes (a service, the clock, a restart) are approved like any. */
 export function SystemPage({ shell }: { shell: Shell }) {
+  return <SiteSystem key={shell.director?.id} shell={shell} />;
+}
+
+function SiteSystem({ shell }: { shell: Shell }) {
   const [tab, setTab] = useState<Tab>("overview");
   const key = shell.director?.id;
   const overview = useLoad(() => api.systemOverview(), [key, shell.rev]);
@@ -60,14 +64,10 @@ export function SystemPage({ shell }: { shell: Shell }) {
   useEffect(() => { if (tab === "terminal") setTermSeen(true); }, [tab]);
   useEffect(() => { setTermSeen(false); }, [key]);
 
-  if (!overview.data && tab === "maintenance") {
-    return <div className="page sys"><Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS} />
-      <div className="sys-body"><Maintenance key={key} shell={shell} /></div></div>;
-  }
   if (!overview.data) {
-    return overview.error
-      ? <div className="page"><div className="page-body"><Failure error={overview.error} retry={overview.reload} /></div></div>
-      : <Loading what="Asking the controller's system manager" />;
+    return <div className="page sys"><Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS} />
+      <div className="sys-body">{tab === "maintenance" ? <Maintenance key={key} shell={shell} /> :
+        overview.error ? <Failure error={overview.error} retry={overview.reload} /> : <Loading what="Reading controller" />}</div></div>;
   }
   const o = overview.data;
   const a = o.about;
@@ -167,12 +167,14 @@ function Maintenance({ shell }: { shell: Shell }) {
   }, []);
   const rows = inventory.data?.controllers ?? [];
   const ready = rows.filter(r => r.reboot && !progress.some(p => p.device === r.device && p.active));
-  const locked = busy || !shell.writable;
+  const locked = busy || !shell.writable || progress.some(p => p.active && !rows.some(r => r.device === p.device));
   const restart = async (targets: typeof rows) => {
-    if (!await dialog.confirm({ title: "Reboot secondary controllers?", danger: true, confirmLabel: "Reboot",
+    const site = shell.director;
+    if (!site) return;
+    if (!await dialog.confirm({ title: site.name + " · Reboot secondary controllers?", danger: true, confirmLabel: "Reboot",
       description: targets.map(t => t.name + " (" + t.address + ")").join(", ") + ". Connected equipment will be unavailable for several minutes. The primary stays on. A failure stops the remaining requests." })) return;
     setBusy(true);
-    try { await shell.propose(targets.flatMap(t => t.reboot ? [t.reboot] : []), "Restart selected secondary controllers."); }
+    try { await shell.settle(api.propose(targets.flatMap(t => t.reboot ? [t.reboot] : []), "Restart selected secondary controllers.", site.id)); }
     finally { setBusy(false); }
   };
   const primary = async (full: boolean) => {
