@@ -960,6 +960,16 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
         None
     };
     let mut applied = Vec::new();
+    // Secondary-only batches cannot change project bindings. Refresh once after
+    // approval, then check each endpoint's identity and role immediately before reboot.
+    if ops.iter().any(|op| matches!(op, Op::RebootSecondary { .. })) {
+        if !ops.iter().all(|op| matches!(op, Op::RebootSecondary { .. })) {
+            return (applied, Some("Submit secondary reboots separately from other changes.".into()), ops);
+        }
+        if let Err(e) = session.snapshot(true).await {
+            return (applied, Some(e.to_string()), ops);
+        }
+    }
     let mut last_device: Option<u32> = None;
     let total = ops.len();
     // Ops already pointed at a real scene id, so a later new scene's prediction can't catch them.

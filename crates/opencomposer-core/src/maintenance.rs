@@ -92,7 +92,7 @@ pub async fn secondary(
     address: &str,
     uuid: &str,
 ) -> Result<Vec<String>, String> {
-    let snapshot = s.snapshot(true).await.map_err(|e| e.to_string())?;
+    let snapshot = s.snapshot(false).await.map_err(|e| e.to_string())?;
     let p = &snapshot.project;
     let info = &s.director.info;
     if !p.network_bindings.iter().any(|b| {
