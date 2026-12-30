@@ -249,9 +249,13 @@ function Investigation({ result }: { result: Awaited<ReturnType<typeof api.compa
   const [kind, setKind] = useState("");
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
-  const changes = useMemo(() => result.diff.changes.filter(c =>
-    (!kind || c.kind === kind) && (!needle || JSON.stringify(c).toLowerCase().includes(needle))
-  ), [result, kind, needle]);
+  const index = useMemo(() => {
+    const values = (v: unknown): string => v && typeof v === "object" ? Object.values(v).map(values).join(" ") : String(v ?? "");
+    return result.diff.changes.map(c => values(c).toLowerCase());
+  }, [result]);
+  const changes = useMemo(() => result.diff.changes.filter((c, i) =>
+    (!kind || c.kind === kind) && (!needle || index[i].includes(needle))
+  ), [result, index, kind, needle]);
   return <>
     {!!result.diff.changes.length && <div className="sys-toolbar">
       <input className="input" aria-label="Search changes" placeholder="Room, device or value" value={query} onChange={e => setQuery(e.target.value)} />
