@@ -1,15 +1,15 @@
-# The container server image (backend + MCP, no frontend), built natively per arch.
+# The container server image (backend, MCP and the browser UI), built natively per arch.
 # Pull requests: build only. main: ghcr.io/<owner>/opencomposer-server:edge.
 # Tags vX.Y.Z: :X.Y.Z, :X.Y and :latest.
 name: server image
 
 on:
   pull_request:
-    paths: ["app/**", "crates/**", "server/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/server-image.yml"]
+    paths: ["app/**", "crates/**", "server/**", "ui/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/server-image.yml"]
   push:
     branches: [main]
     tags: ["v*"]
-    paths: ["app/**", "crates/**", "server/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/server-image.yml"]
+    paths: ["app/**", "crates/**", "server/**", "ui/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/server-image.yml"]
   workflow_dispatch:
 
 permissions:
@@ -64,6 +64,35 @@ jobs:
           # No certificate: it must refuse to start, with a clear message.
           if docker run --rm opencomposer-server:test serve 2>err.txt; then echo "started without a certificate"; exit 1; fi
           grep -q "no client certificate" err.txt
+      - name: Site pages smoke test
+        if: github.event_name == 'pull_request'
+        run: |
+          # A throwaway self-signed certificate: nothing here reaches a controller.
+          mkdir -p pin && cd pin
+          openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=smoke -days 1 -keyout client.key -out client.pem 2>/dev/null
+          echo '{"sites":[{"id":"north","name":"North","host":"192.0.2.10","mode":"read_only"},{"id":"south","name":"South","host":"192.0.2.20","mode":"read_only"}]}' > sites.json
+          chmod 644 client.key
+          docker run -d --name pin -p 127.0.0.1:7711:7711 -v "$PWD:/config:ro" \
+            -e OC_SITES=/config/sites.json -e C4_CERT=/config/client.pem -e C4_KEY=/config/client.key \
+            -e OC_MCP_TOKEN=smoke-token -e OC_UI_PORT=7711 -e OC_UI_LISTEN=all opencomposer-server:test
+          for i in $(seq 30); do curl -fs -o /dev/null http://127.0.0.1:7711/sites/north/ && break; sleep 1; done
+          docker logs pin 2>&1 | tail -n 20
+          # A site's page is the UI, its files resolve under it, and an unknown site is 404.
+          curl -fsS http://127.0.0.1:7711/sites/north/ | grep -q "__OC_SERVER__"
+          asset=$(curl -fsS http://127.0.0.1:7711/sites/north/ | grep -o 'assets/[^"]*\.js' | head -n 1)
+          curl -fsS -o /dev/null "http://127.0.0.1:7711/sites/north/$asset"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7711/sites/nowhere/)" = 404
+          test "$(curl -s -o /dev/null -w '%{redirect_url}' http://127.0.0.1:7711/sites/north)" = "http://127.0.0.1:7711/sites/north/"
+          # Its API sees that site alone, refuses the server's commands and wants the token.
+          api() {
+            local body=${2:-'{}'}
+            curl -s -H "Authorization: Bearer smoke-token" -H 'content-type: application/json' -d "$body" "http://127.0.0.1:7711/sites/north/api/invoke/$1"
+          }
+          api app_status | jq -e '.config.directors | length == 1 and .[0].id == "north"'
+          api app_status | jq -e '.config.mcp.token == ""'
+          api add_director '{"name":"","host":"192.0.2.30"}' | jq -e 'test("whole server")'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -d '{}' http://127.0.0.1:7711/sites/north/api/invoke/app_status)" = 401
+          docker rm -f pin
       - name: Relay image smoke test
         if: github.event_name == 'pull_request'
         run: |

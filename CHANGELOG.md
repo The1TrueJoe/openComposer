@@ -11,6 +11,10 @@ What changed in each openComposer release. Every release gets a section here bef
 - Manage a controller that isn't on your network, such as the one at a second house: in Settings › Directors, give a site a SOCKS5 proxy (`socks5://user:password@host:port`), for example an SSH tunnel's. Everything openComposer does with that controller then goes through the proxy: Director, the system manager, MQTT, the terminal and files, backups, the web API, takeover and driver web pages.
 - A site can also give its controller's own address and MAC when the controller sits behind a forwarded port or the network can't be scanned from here. Takeover uses that MAC, and the network scan lists any neighbours you add in the sites file. A proxy's password never appears in logs or bug reports.
 - Finding controllers on your own network works as before and is still the default.
+- Each site now has a page of its own on the server's browser UI, at `/sites/<id>/`. It shows that one site: its project, approvals, activity, backups and live updates, and it can't reach another site or the server's own settings, files, network scan or relay. Give someone a site's page and that site is all they can work on.
+- A site's page works inside a frame on another web page and behind a proxy that serves it under a path of its own. A proxy can add the server's token for the page, so the token never reaches the browser.
+- Changes on `approve` sites on the server can now be approved in its browser UI, on the site's page or the whole server's.
+- The server image now includes the browser UI: set `OC_UI_PORT` to use it.
 - opencomposer-server's sites can now be changed while it runs: `PUT /sites/<id>` adds or replaces one (a sites file entry), `DELETE /sites/<id>` takes it away and `GET /sites` lists them, on the MCP port with its token. A change to where a controller is, or to its proxy, reconnects it the new way. With no sites file, the server starts with the sites it kept.
 
 ### Driver development

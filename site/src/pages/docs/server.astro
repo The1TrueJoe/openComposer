@@ -88,7 +88,7 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
         <li><code>read_only</code>: agents can look at everything and change nothing.</li>
         <li><code>bypass</code>: every change applies straight away with no approval, including undo, driver swaps and scene imports. This is the one for automation. Treat the ticket as the homeowner's OK, and keep a backup first (agents have <code>backup_project</code>).</li>
         <li><code>auto</code>: like bypass, but undo, driver swaps and scene imports still wait for an approval.</li>
-        <li><code>approve</code>: every change waits for an approval. Nobody can click one on a server, so changes expire. Use <code>bypass</code> or <code>read_only</code> here.</li>
+        <li><code>approve</code>: every change waits for an approval, which someone gives in the browser UI (step 6). Without it, nobody can click one, so changes expire: use <code>bypass</code> or <code>read_only</code> then.</li>
       </ul>
       <p>Each controller's certificate is pinned the first time the server connects, and a changed certificate is refused afterwards. To pin it up front, add <code>"fingerprint"</code> with its SHA-256.</p>
       <h3>Controllers on another network</h3>
@@ -146,6 +146,10 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
       <p>It listens on loopback only unless <code>OC_UI_LISTEN=all</code>. In a container, publish the port only behind your VPN or a reverse proxy with TLS. A proxy may serve it under a path, such as <code>/oc/</code>, as long as it strips the path before passing requests on.</p>
       <p>A few things stay in the desktop app: the app's own updates, its MCP port and token settings, opening the log folder and saving files with a dialog. Where a screen asks for a file, type a path on the server.</p>
       <p>To put the UI inside another page, set <code>window.__OC_SERVER__ = {'{'} url: "https://&lt;host&gt;/oc/", token {'}'}</code> before loading its script.</p>
+      <p>The image carries the built UI, so setting <code>OC_UI_PORT</code> is enough there.</p>
+      <h3>A page for each site</h3>
+      <p>Besides the whole server at <code>/</code>, every site has a page of its own at <code>/sites/&lt;id&gt;/</code>. It shows that site and nothing else: its project, approvals, activity, backups and live updates. It can't name another site, add or remove sites, change where its controller is or how it's reached, or use what belongs to the whole server: the certificate, the MCP and assistant settings, the server's files, its network scan, its relay and driver projects. Hand someone one site's page and that is all they can reach.</p>
+      <p>Every address the page uses is relative, so it works in a frame on another page and behind a proxy that serves it under a path of its own. A proxy can also add the token itself (<code>Authorization: Bearer …</code>, on the page's WebSocket too): the page then never asks for it, and the token never reaches the browser.</p>
 
       <h2>Dealer automation</h2>
       <p>A typical setup: your ticketing or email system starts an agent when a ticket comes in, with the ticket text and the client's site id. The agent connects to the server, looks at the project and the controller (System page data, logs, driver output), and makes the fix on a <code>bypass</code> site. Then it replies on the ticket with what it changed.</p>
@@ -173,7 +177,7 @@ const claude = `claude mcp add --transport http opencomposer http://opencomposer
         <li><code>OC_LISTEN</code>: <code>all</code> (default in the image) or <code>loopback</code>.</li>
         <li><code>OC_UI_PORT</code>: the browser UI's port; off when unset.</li>
         <li><code>OC_UI_LISTEN</code>: <code>loopback</code> (default) or <code>all</code>.</li>
-        <li><code>OC_UI_DIR</code>: the built UI to serve at <code>/</code>.</li>
+        <li><code>OC_UI_DIR</code>: the built UI to serve at <code>/</code> and at each site's page. The image sets it.</li>
         <li><code>OC_DRIVER_UPDATES</code>: hours between scheduled driver update checks, such as <code>24</code>. Updates are applied on <code>bypass</code> and <code>auto</code> sites and proposed on <code>approve</code> ones; <code>read_only</code> sites are skipped. <code>off</code> (the default) turns them off.</li>
         <li><code>OPENCOMPOSER_LOG</code>: log filter, such as <code>info</code> or <code>debug</code>.</li>
       </ul>
