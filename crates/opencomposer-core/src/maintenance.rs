@@ -50,27 +50,43 @@ fn mac(uuid: &str) -> Option<&str> {
     (value.len() == 12 && value.bytes().all(|x| x.is_ascii_hexdigit())).then_some(value)
 }
 
+// Immediately after a Director restart the handshake can return device ID zero.
+// Only a unique loopback binding is strong enough to substitute for the missing ID.
+fn primary_id(p: &Project, device: u32) -> u32 {
+    if device != 0 {
+        return device;
+    }
+    let mut local = p.network_bindings.iter().filter(|b| {
+        b.address_type == 1 && b.address == "127.0.0.1" && c4_migrate::is_controller(p, b.device)
+    });
+    match (local.next(), local.next()) {
+        (Some(b), None) => b.device,
+        _ => 0,
+    }
+}
+
 pub async fn inventory(s: &Session) -> AppResult<Value> {
     let snapshot = s.snapshot(true).await?;
     let p = &snapshot.project;
     let info = &s.director.info;
+    let primary = primary_id(p, info.device_id);
     let mut rows = Vec::new();
     for &id in p
         .items
         .keys()
-        .filter(|&&id| id != info.device_id && c4_migrate::is_controller(p, id))
+        .filter(|&&id| id != primary && c4_migrate::is_controller(p, id))
     {
         let b = p
             .network_bindings
             .iter()
             .find(|b| b.device == id && b.address_type == 1);
-        let reboot = b
-            .filter(|b| eligible(p, b, info.device_id, &info.uuid))
-            .map(|b| Op::RebootSecondary {
-                device: id,
-                address: b.address.clone(),
-                uuid: b.uuid.clone(),
-            });
+        let reboot =
+            b.filter(|b| eligible(p, b, primary, &info.uuid))
+                .map(|b| Op::RebootSecondary {
+                    device: id,
+                    address: b.address.clone(),
+                    uuid: b.uuid.clone(),
+                });
         rows.push(json!({ "device": id, "name": p.path(id), "address": b.map(|b| &b.address).cloned().unwrap_or_default(), "reboot": reboot }));
     }
     Ok(json!({ "controllers": rows }))
@@ -99,7 +115,7 @@ pub async fn secondary(
         b.device == device
             && b.address == address
             && b.uuid == uuid
-            && eligible(p, b, info.device_id, &info.uuid)
+            && eligible(p, b, primary_id(p, info.device_id), &info.uuid)
     }) {
         return Err(
             "This is no longer a uniquely identified secondary controller. Refresh Maintenance."
@@ -189,8 +205,17 @@ pub(crate) async fn restart(
             if !up && !down && secondary.is_none() {
                 // A reboot can leave the old TCP socket half-open for minutes.
                 if let Some(session) = app.existing_session(&key.0).await {
-                    if session.director.info.server_fingerprint.eq_ignore_ascii_case(&pin) {
-                        let _ = tokio::time::timeout(Duration::from_secs(2), session.director.conn.close()).await;
+                    if session
+                        .director
+                        .info
+                        .server_fingerprint
+                        .eq_ignore_ascii_case(&pin)
+                    {
+                        let _ = tokio::time::timeout(
+                            Duration::from_secs(2),
+                            session.director.conn.close(),
+                        )
+                        .await;
                     }
                 }
             }
@@ -232,4 +257,47 @@ fn secondary_identity_and_recovery() {
     assert!(progress(false, true, false).1);
     assert_ne!(progress(false, true, true), progress(true, true, true));
     assert!(!progress(true, false, true).1);
+}
+
+#[test]
+fn missing_handshake_id_requires_one_loopback_controller() {
+    use c4_project::{Item, ItemKind};
+    let mut p = Project::default();
+    for id in [20, 30] {
+        p.items.insert(
+            id,
+            Item {
+                id,
+                name: "CORE".into(),
+                kind: ItemKind::Device,
+                parent: None,
+                children: vec![id + 1],
+                driver: None,
+                properties: Default::default(),
+            },
+        );
+        p.items.insert(
+            id + 1,
+            Item {
+                id: id + 1,
+                name: "Control".into(),
+                kind: ItemKind::Proxy,
+                parent: Some(id),
+                children: vec![],
+                driver: Some("controller.c4i".into()),
+                properties: Default::default(),
+            },
+        );
+        p.network_bindings.push(NetworkBinding {
+            device: id,
+            binding: 6001,
+            address_type: 1,
+            address: "127.0.0.1".into(),
+            search_type: String::new(),
+            uuid: String::new(),
+            status: String::new(),
+        });
+        assert_eq!(primary_id(&p, 0), if id == 20 { 20 } else { 0 });
+    }
+    assert_eq!(primary_id(&p, 30), 30);
 }
