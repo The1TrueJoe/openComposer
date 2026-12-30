@@ -556,7 +556,7 @@ impl OpenComposerMcp {
 
     #[tool(description = "How the controller itself is doing, from its system manager: `overview` (default: model, \
         OS version, clock, load, memory, disks, services and the busiest processes), `live` (load, memory, every \
-        process with its memory and CPU), `about`, `services` (each service and whether it starts at boot), \
+        process with its memory and CPU), `about`, `services` (boot state, possible symptom and restart impact for each installed service), \
         `system` (disks, interfaces, sockets, process details, installed packages, kernel log), `timezones`, or \
         `logs` (loggers and log files). Reads only.",
         annotations(read_only_hint = true))]

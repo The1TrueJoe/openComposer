@@ -52,7 +52,7 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
         "services" => {
             let services = sysman::services(&host, &identity, pin).await.map_err(sys_err)?;
             seen(services.as_slice());
-            json!({ "services": services })
+            json!({ "services": services.iter().map(service_guide).collect::<Vec<_>>() })
         }
         "system" => json!(sysman::sysinfo(&host, &identity, pin).await.map_err(sys_err)?),
         "timezones" => json!({ "timezones": sysman::timezones(&host, &identity, pin).await.map_err(sys_err)? }),
@@ -217,4 +217,29 @@ pub fn stop_tail(id: u64) {
     if let Some(h) = tails().lock().unwrap().remove(&id) {
         h.abort();
     }
+}
+
+fn service_guide(s: &sysman::sysinfo::Service) -> Value {
+    let symptom = match s.name.as_str() {
+        "navigator" => "TV menus frozen or missing",
+        "director" => "Automation, scenes or keypads unresponsive",
+        "zap" | "zserver2" => "Zigbee devices offline",
+        "zwaved" => "Z-Wave devices offline",
+        "broker" | "nginx" => "Apps or backups cannot connect",
+        "sddpd" => "New devices missing from discovery",
+        "ntpd" => "Controller clock incorrect",
+        "spotifyd" => "Spotify Connect unavailable",
+        "shaird" => "AirPlay unavailable",
+        _ => "",
+    };
+    json!({ "name": s.name, "enabled": s.enabled, "state": s.state, "symptom": symptom,
+        "restart_impact": sysman::impact(&s.name, false) })
+}
+
+#[test]
+fn service_guide_distinguishes_tv_and_project_interruptions() {
+    let guide = |name: &str| service_guide(&sysman::sysinfo::Service { name: name.into(), enabled: true, state: "enabled".into() });
+    assert!(guide("navigator")["symptom"].as_str().unwrap().contains("TV"));
+    assert_ne!(guide("director")["restart_impact"], guide("navigator")["restart_impact"]);
+    assert_eq!(guide("other")["symptom"], "");
 }

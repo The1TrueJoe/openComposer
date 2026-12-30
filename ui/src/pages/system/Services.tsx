@@ -88,8 +88,10 @@ export function Services({ shell, live, initial }: { shell: Shell; live: Live; i
     }
     return by;
   }, [live.now]);
+  const [issue, setIssue] = useState("");
+  const issues = [...new Set(services.flatMap(s => s.symptom ? [s.symptom] : []))];
   const needle = q.trim().toLowerCase();
-  const shown = services.filter((s) => !needle || s.name.toLowerCase().includes(needle) || (ABOUT[s.name] ?? "").toLowerCase().includes(needle));
+  const shown = services.filter(s => (!issue || s.symptom === issue) && [s.name, ABOUT[s.name], s.symptom].some(t => t?.toLowerCase().includes(needle)));
 
   const run = async (s: SysService, kind: Kind) => {
     setBusy(`${s.name}:${kind}`);
@@ -113,11 +115,16 @@ export function Services({ shell, live, initial }: { shell: Shell; live: Live; i
         <span className="search-box inline"><Search size={12} strokeWidth={1.8} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a service" aria-label="Find a service" />
         </span>
+        {issues.length > 0 && <select aria-label="Troubleshoot a symptom" className="act small" value={issue} onChange={e => { setIssue(e.target.value); setQ(""); }}>
+          <option value="">All services</option>
+          {issues.map(text => <option key={text}>{text}</option>)}
+        </select>}
         {list.loading && <Spinner />}
         <span className="grow" />
         <span className="dim small">{services.filter((s) => s.enabled).length} of {services.length} on</span>
       </div>
       {list.error && <p className="warn small">{list.error}</p>}
+      {issue && <p className="hint">Check the running state and logs first. These services may explain the symptom. Restarting one interrupts its clients.</p>}
       <div className="sys-svc-grid">
         {shown.map((s) => {
           const p = procs.get(s.name);
@@ -133,6 +140,7 @@ export function Services({ shell, live, initial }: { shell: Shell; live: Live; i
                 </Tip>
               </div>
               <div className="sys-svc-about">{ABOUT[s.name] ?? <span className="dim">{s.state}</span>}</div>
+              {issue && s.restart_impact && <div className="small warn">{s.restart_impact}</div>}
               <div className="sys-svc-foot">
                 {p ? <span className="sys-run"><i />Running · pid {p.pid} · {kb(p.rss)}</span> : <span className="dim small">{s.enabled ? "No process by this name" : "Stopped"}</span>}
                 <span className="grow" />
