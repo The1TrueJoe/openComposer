@@ -51,13 +51,15 @@ function ProjectNetwork({ shell, onScan }: { shell: Shell; onScan: () => void })
   const fixes = findings.filter(x => x.repair);
   const name = (id: number) => n.identified.find(x => x.device.id === id)?.device.name ?? "#" + id;
   const repair = async (rows: typeof findings) => {
+    const site = shell.director;
+    if (!site) return;
     if (!await dialog.confirm({ title: "Refresh network identities?", description: rows.map(x => name(x.device) + " · " + x.previous + " → " + x.detected).join(", "), confirmLabel: "Re-identify" })) return;
     setBusy(true);
     try {
       const fresh = await api.network();
       const ops = rows.flatMap(x => fresh.diagnostics?.find(y => JSON.stringify(y) === JSON.stringify(x))?.repair ?? []);
       if (ops.length !== rows.length) toast.error("Discovery changed. Review the new addresses first.");
-      else await shell.propose(ops, "Refresh network identities using matching discovery IDs.");
+      else await shell.settle(api.repairBindings(site.id, ops));
     } catch (e) { toast.error(errText(e)); }
     finally { setBusy(false); res.reload(); }
   };

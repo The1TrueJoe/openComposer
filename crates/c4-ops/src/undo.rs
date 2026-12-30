@@ -163,6 +163,7 @@ fn inverse(
                 None => skip(format!("a {class} connection on “{}” that wasn't in the project before", name(*consumer_device))),
             }
         }
+        Op::RepairNetworkBinding { .. } => skip("refresh a discovered IP address".into()),
         Op::AddNetworkBinding { device, binding, .. } => {
             // device 0 is the device added in the same change, which the undo removes anyway.
             if *device != 0 && !gone(*device) {

@@ -414,7 +414,7 @@ pub async fn variables(app: &Arc<App>, a: VariablesArgs) -> AppResult<Value> {
 /// discovered, with discovered-but-unidentified devices called out.
 pub async fn network(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
-    let snap = s.snapshot(false).await?;
+    let snap = s.snapshot(true).await?;
     let p = &snap.project;
     let found = s.director.physical_devices().await?;
     let identified: Vec<Value> = p
@@ -438,14 +438,31 @@ pub async fn network(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
         .filter(|d| !d.device_type.starts_with("c4:director"))
         .collect();
     let ignored = c4_ops::diagnostics_ignored(p).1;
-    Ok(json!({ "diagnostics": network_findings(&p.network_bindings, &found), "identified": identified, "discovered": found, "discovered_not_in_project": unidentified, "diagnostics_ignored": ignored }))
+    Ok(json!({ "diagnostics": project_findings(p, &found), "identified": identified, "discovered": found, "discovered_not_in_project": unidentified, "diagnostics_ignored": ignored }))
 }
 
-pub(crate) fn network_findings(bindings: &[c4_project::NetworkBinding], found: &[c4_director::PhysicalDevice]) -> Vec<Value> {
+pub(crate) fn project_findings(p: &Project, found: &[c4_director::PhysicalDevice]) -> Vec<Value> {
+    let ignored = c4_ops::diagnostics_ignored(p).1;
+    let mut results = network_findings(&p.network_bindings, found);
+    results.retain(|row| !ignored.contains(&(row["device"].as_u64().unwrap_or_default() as u32)));
+    for row in &mut results {
+        if c4_migrate::is_controller(p, row["device"].as_u64().unwrap_or_default() as u32) {
+            row["repair"] = Value::Null;
+        }
+    }
+    results
+}
+
+fn network_findings(bindings: &[c4_project::NetworkBinding], found: &[c4_director::PhysicalDevice]) -> Vec<Value> {
     use std::net::Ipv4Addr;
     let mut findings = Vec::new();
     for b in bindings.iter().filter(|b| b.address_type == 1) {
-        let Ok(old) = b.address.parse::<Ipv4Addr>() else { continue };
+        let Ok(old) = b.address.parse::<Ipv4Addr>() else {
+            if b.status == "offline" {
+                findings.push(json!({ "device": b.device, "binding": b.binding, "previous": b.address, "detected": null, "issue": "Director reports offline", "repair": null }));
+            }
+            continue;
+        };
         if old.is_loopback() || old.is_unspecified() { continue; }
         let same: Vec<_> = found.iter().filter(|d| !b.uuid.is_empty() && d.uuid.eq_ignore_ascii_case(&b.uuid)).collect();
         let occupied = found.iter().any(|d| d.address == b.address && !d.uuid.eq_ignore_ascii_case(&b.uuid));
@@ -460,8 +477,8 @@ pub(crate) fn network_findings(bindings: &[c4_project::NetworkBinding], found: &
                 if b.device != 0 && d.address_type == 1 && !occupied && unique && d.address.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_private())
                     && b.search_type.contains(':') && b.search_type.eq_ignore_ascii_case(&d.device_type)
                     && d.uuid.to_ascii_lowercase().starts_with(&format!("{}-", d.device_type.to_ascii_lowercase()))
-                    && !d.device_type.starts_with("c4:director") && b.binding != 0 {
-                    repair = Some(Op::AddNetworkBinding { device: b.device, binding: b.binding, address_type: 1,
+                    && !d.device_type.to_ascii_lowercase().starts_with("c4:director") && !d.device_type.to_ascii_lowercase().starts_with("c4:control4_") && b.binding != 0 {
+                    repair = Some(Op::RepairNetworkBinding { device: b.device, binding: b.binding, previous: b.address.clone(), detected: d.address.clone(),
                         address: d.uuid.clone(), search_type: b.search_type.clone() });
                 }
                 if occupied { "Address changed and old IP occupied" } else { "Address changed" }

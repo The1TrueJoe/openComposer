@@ -349,7 +349,7 @@ pub async fn checks(app: &Arc<App>, a: &DoctorArgs) -> AppResult<(Vec<Check>, Op
                             let p = &snap.project;
                             let mut check = devices(p, &cat);
                             if let Ok(found) = s.director.physical_devices().await {
-                                let issues = crate::actions::network_findings(&p.network_bindings, &found);
+                                let issues = crate::actions::project_findings(p, &found);
                                 let mut lines = Vec::new();
                                 for row in issues.iter().filter(|x| x["issue"] != "Director reports offline") {
                                     let id = row["device"].as_u64().unwrap_or_default() as u32;

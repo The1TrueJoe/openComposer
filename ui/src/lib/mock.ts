@@ -594,6 +594,7 @@ function describe(op: Op): string {
     case "modify_schedule_entry":
     case "remove_schedule_entry": return describeSchedule(op, item(op.agent).name);
     // The browser preview keeps no project variables; these are only described.
+    case "repair_network_binding": return `Refresh ${n(op.device)} at ${op.detected}`;
     case "add_variable": return `Add ${op.type} variable “${op.name.trim()}”`;
     case "remove_variable": return `Remove variable #${op.id}`;
     case "controller_file": return describeFile(op.change);
