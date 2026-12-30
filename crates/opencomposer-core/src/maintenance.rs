@@ -183,14 +183,14 @@ pub(crate) async fn restart(
         rows.insert(key.clone(), (start, "Sending reboot", true));
     }
     let result = SysmanAction::Reboot.run(&to, &identity, Some(&pin)).await;
-    if let Err(e) = result {
+    let mut notes = result.map_err(|e| {
         app.restarts
             .0
             .lock()
             .unwrap()
             .insert(key, (start, "Reboot request failed", false));
-        return Err(e.to_string());
-    }
+        e.to_string()
+    })?;
     let app = app.clone();
     tokio::spawn(async move {
         let mut down = false;
@@ -231,9 +231,8 @@ pub(crate) async fn restart(
             }
         }
     });
-    Ok(vec![
-        "Reboot requested. Follow the system manager in Maintenance.".into(),
-    ])
+    notes.push("Follow the system manager in Maintenance.".into());
+    Ok(notes)
 }
 
 fn progress(down: bool, up: bool, expired: bool) -> (&'static str, bool) {

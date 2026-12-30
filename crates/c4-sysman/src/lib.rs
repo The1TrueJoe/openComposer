@@ -177,20 +177,25 @@ pub async fn fingerprint(to: &Target, identity: &Identity) -> Result<String> {
 
 /// Send one command on a connection of its own and return the answer's lines before `OK`.
 pub async fn command(host: &Target, identity: &Identity, pin: Option<&str>, line: &str) -> Result<Vec<String>> {
-    let run = async {
-        let mut tls = open(host, identity, pin).await?;
-        let read_err = |source| SysmanError::Read { command: line.into(), source };
-        tls.write_all(format!("{line}\n").as_bytes()).await.map_err(read_err)?;
-        match read_answer(tls).await {
-            // A reboot may close its socket after accepting the complete command.
-            Err(e) if line == "reboot" && e.kind() == std::io::ErrorKind::UnexpectedEof =>
-                Ok(Ok(vec!["Reboot sent. The connection closed before acknowledgement.".into()])),
-            other => other.map_err(read_err),
-        }
-    };
-    match tokio::time::timeout(TIMEOUT, run).await {
-        Err(_) => Err(SysmanError::Timeout { command: line.into() }),
-        Ok(Err(e)) => Err(e),
+    let end = tokio::time::Instant::now() + TIMEOUT;
+    let tls = tokio::time::timeout_at(end, open(host, identity, pin)).await
+        .map_err(|_| SysmanError::Timeout { command: line.into() })??;
+    exchange(tls, line, end).await
+}
+
+async fn exchange<S: AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    mut stream: S, line: &str, end: tokio::time::Instant,
+) -> Result<Vec<String>> {
+    let timeout = || SysmanError::Timeout { command: line.into() };
+    let io = |source| SysmanError::Read { command: line.into(), source };
+    tokio::time::timeout_at(end, stream.write_all(format!("{line}\n").as_bytes())).await
+        .map_err(|_| timeout())?.map_err(io)?;
+    // Shutdown can interrupt the reply. Follow recovery without sending a second reboot.
+    match tokio::time::timeout_at(end, read_answer(stream)).await {
+        Err(_) | Ok(Err(_)) if line == "reboot" =>
+            Ok(vec!["Reboot sent without acknowledgement. Check recovery before retrying.".into()]),
+        Err(_) => Err(timeout()),
+        Ok(Err(e)) => Err(io(e)),
         Ok(Ok(Ok(lines))) => Ok(lines),
         Ok(Ok(Err(lines))) => {
             let reason: Vec<&str> = lines.iter().map(|l| l.strip_prefix("ERROR:").unwrap_or(l).trim()).filter(|l| !l.is_empty()).collect();
@@ -552,6 +557,28 @@ async fn read_answer<R: AsyncRead + Unpin>(r: R) -> std::io::Result<std::result:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn reboot_timeout_depends_on_completed_write() {
+        let deadline = || tokio::time::Instant::now() + Duration::from_millis(25);
+        let (client, _peer) = tokio::io::duplex(1);
+        assert!(matches!(exchange(client, "reboot", deadline()).await, Err(SysmanError::Timeout { .. })));
+        let (client, _peer) = tokio::io::duplex(64);
+        assert!(exchange(client, "reboot", deadline()).await.unwrap()[0].contains("without acknowledgement"));
+        let (client, _peer) = tokio::io::duplex(64);
+        assert!(matches!(exchange(client, "status", deadline()).await, Err(SysmanError::Timeout { .. })));
+    }
+
+    #[tokio::test]
+    async fn reboot_refusal_is_distinct_from_disconnect() {
+        let deadline = || tokio::time::Instant::now() + Duration::from_secs(1);
+        let (client, mut peer) = tokio::io::duplex(64);
+        peer.write_all(b"ERROR: denied\nERROR\n").await.unwrap();
+        assert!(matches!(exchange(client, "reboot", deadline()).await, Err(SysmanError::Refused { .. })));
+        let (client, mut peer) = tokio::io::duplex(64);
+        peer.shutdown().await.unwrap();
+        assert!(exchange(client, "reboot", deadline()).await.unwrap()[0].contains("without acknowledgement"));
+    }
 
     fn lines(s: &str) -> Vec<String> {
         s.lines().map(String::from).collect()
