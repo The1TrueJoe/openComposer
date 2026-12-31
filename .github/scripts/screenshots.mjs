@@ -17,6 +17,20 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  // Typing in an endpoint filter marks the free endpoint Enter would connect.
+  { name: "connections-filter", go: async (p) => {
+    await connections(p, "Table");
+    await p.locator(".conn-top tr.pick").first().click();
+    const f = p.getByLabel("Filter endpoints");
+    await f.waitFor({ timeout: 10_000 });
+    await f.fill("e");
+  } },
+  // A new scheduled event starts switched off.
+  { name: "scheduler-new", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Scheduler/ }).first().click();
+    await p.getByRole("button", { name: /Add event/ }).first().click({ timeout: 20_000 });
+  } },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
