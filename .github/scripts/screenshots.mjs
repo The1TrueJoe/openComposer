@@ -17,6 +17,14 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  // Rename many: the Theater's devices with the room's name taken off, old and new side by side.
+  { name: "rename-many", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /^Theater/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /Rename its devices/ }).click();
+    await p.getByRole("radio", { name: /Remove the room's name/ }).click();
+    await p.locator(".dlg.rn tbody tr").first().waitFor({ timeout: 20_000 });
+  } },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
