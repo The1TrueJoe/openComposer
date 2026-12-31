@@ -87,8 +87,9 @@ pub struct Ssh {
 /// The algorithms to offer, modern first then the legacy ones old controllers still run.
 /// russh's own default drops `diffie-hellman-group14-sha1` (and older), which some of
 /// these boxes only speak, so the kex/cipher/mac lists are widened here. The default host
-/// keys already include `ssh-rsa`, so they are reused as-is.
-fn preferred() -> Preferred {
+/// keys already include `ssh-rsa`, so they are reused as-is. Public for other SSH clients that
+/// reach the same kinds of old LAN gear.
+pub fn preferred() -> Preferred {
     Preferred {
         kex: Cow::Owned(vec![
             kex::CURVE25519,
