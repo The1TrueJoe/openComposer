@@ -1205,6 +1205,33 @@ impl OpenComposerMcp {
         self.run("apply_driver_swap", s, actions::apply_driver_swap(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "Read an installer's proposal or quote PDF (an equipment list by room) into a draft \
+        project plan: rooms, each item's maker, model, quantity, kind and keypad buttons, the driver matched to it \
+        from the controller, the driver library, Control4's database and Open C4 Drivers with a confidence (high, \
+        medium, low, none; items with no driver are `unmatched`), and suggested connections (sources to the \
+        receiver or TV, the receiver to the TV, amplifier outputs to rooms), none accepted. Speakers, mounts, \
+        cable, labour and the controller are skipped. agent=true has the in-app agent read the text instead of \
+        the built-in reader. Reads only. Edit the plan (driver, name, quantity, skip, room names, accepted) and \
+        pass it to load_plan.",
+        annotations(read_only_hint = true))]
+    async fn plan_from_proposal(&self, Parameters(a): Parameters<opencomposer_core::proposal::PlanFromProposalArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.path.clone();
+        self.run("plan_from_proposal", s, Box::pin(opencomposer_core::proposal::plan_from_proposal(&self.app, a))).await
+    }
+
+    #[tool(description = "Propose loading a plan from plan_from_proposal: one approval card for its rooms and \
+        devices (and any driver files the controller lacks), then, once they exist, one for the connections whose \
+        `accepted` is true, wired to the drivers' real ports. Items that are skipped or have no driver aren't \
+        added. mode `add` (default) adds to the current project and reuses rooms that exist by name; mode `new` \
+        takes a full backup, clears the project on a card of its own (confirm = the project's name, when it has \
+        rooms) and builds the plan in it. Answers with each card's outcome and the connections that couldn't be \
+        matched to ports.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn load_plan(&self, Parameters(a): Parameters<opencomposer_core::proposal::LoadPlanArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} from {}", if a.mode == opencomposer_core::proposal::LoadMode::New { "new project" } else { "add" }, a.plan.source);
+        self.run("load_plan", s, Box::pin(opencomposer_core::proposal::load_plan(&self.app, a, self.source))).await
+    }
+
     #[tool(description = "Empty the whole project, as Composer's Clear Project does: every room, device, connection \
         and line of programming goes. One approval; a restore point is taken first, and load_backup with it puts \
         everything back. Take a backup_project first.",

@@ -248,6 +248,11 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Not done: renaming a macro (no command found), what the tracking codes mean, Media Scenes /
   Access / Identity writes, announcement audio file list (SMB only), notification variable
   encoding (`[Device:Var]`).
+- Plan from a proposal (`opencomposer-core/src/proposal.rs`, parser in `crates/c4-proposal`):
+  PDF text by position (pdf-extract) → table or "Room: item" reading → driver matching. Loading
+  is reviewed cards: clear (new project only, after a backup), then rooms and devices in one
+  batch, then ticked connections from the real ports. `approvals::apply_all` maps predicted
+  item ids to the ids Director gave (proxies shift them), so one batch can add a room and its devices.
 - The light colour wheel sends `SET_COLOR_TARGET` with light_v2's `LIGHT_COLOR_TARGET_*`
   params; not yet sent to a real light.
 - The project lives in memory per session (`Session::snapshot`): writes re-read it (`snapshot(true)`).

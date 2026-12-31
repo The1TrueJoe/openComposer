@@ -449,6 +449,11 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "undo_change" => actions::undo_change(app, req(a)?, UI_SOURCE).await,
         "export_scenes" => actions::export_scenes(app, self::args(a)?).await,
         "import_scenes" => actions::import_scenes(app, req(a)?, UI_SOURCE).await,
+        // Boxed: these futures are large, and the match holds the largest arm inline.
+        "plan_from_proposal" => Box::pin(crate::proposal::plan_from_proposal(app, req(a)?)).await,
+        "match_plan" => Box::pin(crate::proposal::match_plan(app, req(a)?)).await,
+        "load_plan" => Box::pin(crate::proposal::load_plan(app, req(a)?, UI_SOURCE)).await,
+        "export_plan" => crate::proposal::export_plan(req(a)?),
         "plan_driver_swap" => actions::plan_driver_swap(app, req(a)?).await,
         "apply_driver_swap" => actions::apply_driver_swap(app, req(a)?, UI_SOURCE).await,
         "clear_project" => actions::clear_project(app, self::args(a)?, UI_SOURCE).await,
@@ -597,6 +602,8 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
             | "import_scenes"
             | "export_scenes"
             | "apply_driver_swap"
+            | "load_plan"
+            | "export_plan"
             | "clear_project"
             | "apply_migration"
             | "backup_project"

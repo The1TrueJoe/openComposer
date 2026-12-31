@@ -91,6 +91,8 @@ const SITE_ACTIONS: &[&str] = &[
     "import_scenes",
     "plan_driver_swap",
     "apply_driver_swap",
+    "match_plan",
+    "load_plan",
     "clear_project",
     "plan_migration",
     "apply_migration",
@@ -190,6 +192,9 @@ const SERVER_ACTIONS: &[&str] = &[
     "driver_downloads",
     "doctor_export",
     "download_controller_file",
+    // A proposal PDF on the server, and a plan written next to it.
+    "plan_from_proposal",
+    "export_plan",
     "driver_projects",
     "driver_dev_tools",
     "new_driver_project",

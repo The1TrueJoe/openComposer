@@ -6,7 +6,7 @@
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
 import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
-  AccessMode, Activity, Announcement, Approval, BackupInfo, BatchReportRow, BatchRow, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
+  AccessMode, Activity, Announcement, Approval, ProposalPlan, LoadPlanOutcome, BackupInfo, BatchReportRow, BatchRow, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
@@ -18,6 +18,7 @@ import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
+import { mockProposalPlan, summarize } from "./mockProposal.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { mockLibrary } from "./mockLibrary.ts";
 import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
@@ -2339,6 +2340,51 @@ async function act(name: string, a: Args): Promise<unknown> {
     }
     case "director_read":
       return { [`${a.method}Response`]: { note: "mock Director: reads return this placeholder" } };
+    case "plan_from_proposal": {
+      await sleep(a.agent ? 2400 : 900);
+      const path = String(a.path ?? "");
+      if (!path.toLowerCase().endsWith(".pdf")) throw `${path} isn't a PDF. Save the proposal as a PDF and try again.`;
+      return mockProposalPlan(path.split(/[\\/]/).pop() ?? path);
+    }
+    case "match_plan": {
+      await sleep(600);
+      return summarize(a.plan as ProposalPlan);
+    }
+    case "export_plan":
+      return { path: String(a.path) };
+    case "load_plan": {
+      const plan = a.plan as ProposalPlan;
+      const steps: Outcome[] = [];
+      if (a.mode === "new" && [...project.items.values()].some((i) => i.kind === "room")) {
+        if (String(a.confirm ?? "").trim() !== project.name) throw `loading as a new project clears “${project.name}” first; pass confirm with the project's name to go ahead`;
+        const cleared = await propose([{ op: "clear_project" }], `Step 1 of the plan from ${plan.source}: clear “${project.name}”. It was backed up first.`, "You (openComposer)", undefined, undefined, true);
+        steps.push(cleared);
+        if (cleared.status !== "applied") return { status: cleared.status, message: "The project wasn't cleared, so nothing was added.", steps, not_wired: [] } satisfies LoadPlanOutcome;
+      }
+      const floor = [...project.items.values()].find((i) => i.kind === "floor")?.id;
+      if (floor == null) throw "this project has no floor to put rooms on";
+      // Ids as the mock hands them out, in order, so devices can name rooms added in the same card.
+      const ops: Op[] = [];
+      const rooms = new Map<string, number>();
+      let id = nextId;
+      for (const r of plan.rooms) {
+        if (!r.items.some((i) => !i.skip && i.driver)) continue;
+        const have = [...project.items.values()].find((i) => i.kind === "room" && i.name.toLowerCase() === r.name.toLowerCase());
+        if (have) rooms.set(r.name, have.id);
+        else { ops.push({ op: "add_room", floor, name: r.name }); rooms.set(r.name, id++); }
+        for (const i of r.items.filter((x) => !x.skip && x.driver)) {
+          for (let u = 1; u <= Math.max(1, i.quantity); u++) {
+            ops.push({ op: "add_device", room: rooms.get(r.name)!, name: i.quantity > 1 ? `${i.name} ${u}` : i.name, driver: i.driver!.filename });
+            id++;
+          }
+        }
+      }
+      const built = await propose(ops, `Load the plan from ${plan.source}.`, "You (openComposer)", undefined, undefined, true);
+      steps.push(built);
+      const ticked = plan.connections.filter((c) => c.accepted);
+      return { status: built.status, message: built.status === "applied" ? "Loaded." : "The rooms and devices weren't added.", steps,
+        not_wired: built.status === "applied" ? ticked.map((c) => `${c.label}: the preview has no ports to wire`) : [] } satisfies LoadPlanOutcome;
+    }
     case "plan_driver_swap":
       return mockSwapPlan(Number(a.old), Number(a.new), (a.overrides as SwapOverride[]) ?? []);
     case "apply_driver_swap": {

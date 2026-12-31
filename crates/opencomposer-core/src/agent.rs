@@ -169,6 +169,11 @@ fn cli_path(app: &App, p: Provider) -> Option<PathBuf> {
     })
 }
 
+/// The user's Claude Code, for a one-off read with no tools (plan from a proposal).
+pub(crate) fn claude_cli(app: &App) -> Option<PathBuf> {
+    cli_path(app, Provider::Claude)
+}
+
 pub async fn providers(app: &App) -> Vec<ProviderStatus> {
     let mut out = Vec::new();
     for p in [Provider::Claude, Provider::Codex] {
