@@ -38,8 +38,6 @@ import { pickable, sourceIn, useSourceContent, wiredTo } from "../../lib/sources
 import { cx, time, useLiveVariables, useLoad } from "../../lib/ui";
 import { NavigatorScreen, screenMenus, useLiveMenus, useWallpaper, type ScreenItem, type ScreenMenu } from "./RoomNavigator";
 
-/** How often the state is read while the panel is open. */
-export const POLL_MS = 3000;
 /** While a slider or the colour wheel is dragged, at most one command this often. */
 const THROTTLE_MS = 300;
 /** How long a value just sent is shown before the device's own report takes over again
@@ -165,7 +163,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
       setReading(false);
     }
   }, [ids]);
-  useLiveVariables(ids, () => void read(), POLL_MS);
+  useLiveVariables(ids, () => void read());
 
   const proxyNames = useMemo(() => (d ? [...(d.device?.proxies ?? []), ...(items ?? []).slice(1).map((x) => x.driver), d.kind === "proxy" ? d.driver : null] : []), [d, items]);
   const family: Family = useMemo(() => familyOf(proxyNames), [proxyNames]);
@@ -191,7 +189,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
   const ampUsed = useMemo(() => (layout === "amp" ? ampStateOf(vars, amp).used : null), [layout, vars, amp]);
   const stateVars = ampUsed ? vars.filter((v) => !ampUsed.has(`${v.owner}:${v.id}`)) : vars;
 
-  const { log, setLog, send } = useSender(read);
+  const { log, setLog, send } = useSender();
 
   if (!d || !items) {
     return (
@@ -268,7 +266,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
               <section className="control-card">
                 <div className="control-card-head">
                   <span>{ampUsed ? "Current state" : "Live state"}</span>
-                  <span className="spread dim small">{stateError ? "" : `every ${POLL_MS / 1000}s`}</span>
+                  <span className="spread dim small">{stateError ? "" : "live"}</span>
                 </div>
                 {stateError && <p className="err small flush-p">{stateError}</p>}
                 {!stateError && !vars.length && <p className="dim small flush-p">{reading ? "Reading…" : "This device reports no variables."}</p>}
@@ -307,14 +305,11 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
   );
 }
 
-/** Sends a command now and logs it with Director's reply. Devices report back a moment later,
- *  so `read` runs soon after and once more; a held key sends often, so the reads are pushed
- *  back, not piled up. */
-export function useSender(read: () => unknown) {
+/** Sends a command now and logs it with Director's reply. What the device reports back
+ *  arrives as a `variables` push, which the panel follows. */
+export function useSender() {
   const [log, setLog] = useState<Sent[]>([]);
   const seq = useRef(0);
-  const later = useRef<number[]>([]);
-  useEffect(() => () => later.current.forEach(clearTimeout), []);
   const send: Send = useCallback(async (a, params = []) => {
     const n = ++seq.current;
     const entry: Sent = { n, at: new Date().toISOString(), target: a.targetName, command: a.def.name, params, state: "sending", reply: "", count: 1 };
@@ -332,9 +327,7 @@ export function useSender(read: () => unknown) {
     } catch (e) {
       done({ state: "error", reply: errText(e) });
     }
-    later.current.forEach(clearTimeout);
-    later.current = [window.setTimeout(() => void read(), 150), window.setTimeout(() => void read(), 1000)];
-  }, [read]);
+  }, []);
   return { log, setLog, send };
 }
 

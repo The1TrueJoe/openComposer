@@ -7,7 +7,9 @@ What changed in each openComposer release. Every release gets a section here bef
 ## Unreleased
 
 ### Speed
-- A device's control panel and a room's remote show a change the moment the device makes it, instead of on their next check a few seconds later, and they stop asking the controller every few seconds.
+- Everything that shows live state now updates the moment it changes instead of checking every few seconds: device control panels, remotes, a room's touch screen, a driver's Lua output, the test bench, a driver build's output, the MQTT page, an OS update in progress and a controller restart in Maintenance.
+- The System page's live readings come from one reader per controller that every open window shares, rather than one per window.
+- In a web browser, when the connection to the server drops, the status bar says "Reconnecting". Once it is back, the window catches up on what changed in between.
 
 ### Server and remote controllers
 - opencomposer-server can now serve the whole openComposer window to a web browser: set `OC_UI_PORT` (and `OC_UI_DIR` for the built UI) and open it from any computer on your network. It signs in with the server's MCP token and stays on this machine only unless you set `OC_UI_LISTEN=all`. File pickers ask for a path on the server, and dropping files isn't available there. Servers without these settings work exactly as before.

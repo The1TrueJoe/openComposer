@@ -4,28 +4,35 @@
 import { Plus, Radio, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, devApi, errText, type BenchRead, type CommandDef, type DriverProject, type TestParam } from "../../api";
+import { api, devApi, errText, type BenchRead, type Events, type CommandDef, type DriverProject, type TestParam } from "../../api";
 import { Select, Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { useDialog } from "../../components/Dialogs";
-import { useLoad } from "../../lib/ui";
+import { useFollow, useLoad } from "../../lib/ui";
 
 const KEEP = 500;
 
-/** What the bench has seen since it opened, read once a second. */
+/** What the bench has seen since it opened: read when the device prints (its events come as
+ *  printed lines) or a variable of it changes. */
 function useBench(device: number | null) {
   const [seen, setSeen] = useState<Pick<BenchRead, "lua" | "events" | "variables"> & { tap: boolean }>({ lua: [], events: [], variables: [], tap: false });
   const marks = useRef<{ lua?: number; variable?: number }>({});
-  useEffect(() => {
-    setSeen({ lua: [], events: [], variables: [], tap: false });
-    marks.current = {};
+  const reading = useRef({ of: -1 as number | null, busy: false, again: false });
+  const read = async () => {
+    if (reading.current.of !== device) {
+      reading.current = { of: device, busy: false, again: false };
+      marks.current = {};
+      setSeen({ lua: [], events: [], variables: [], tap: false });
+    }
+    const me = reading.current;
     if (device == null) return;
-    let gone = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = async () => {
-      try {
+    if (me.busy) { me.again = true; return; }
+    me.busy = true;
+    try {
+      do {
+        me.again = false;
         const r = await devApi.bench(device, marks.current.lua, marks.current.variable);
-        if (gone) return;
+        if (reading.current !== me) return;
         marks.current = { lua: r.last_lua, variable: r.last_variable };
         setSeen((s) => ({
           lua: [...s.lua, ...r.lua].slice(-KEEP),
@@ -33,14 +40,17 @@ function useBench(device: number | null) {
           variables: [...s.variables, ...r.variables].slice(-KEEP),
           tap: s.tap || r.tap_seen,
         }));
-      } catch {
-        // Not connected right now; try again on the next tick.
-      }
-      if (!gone) timer = setTimeout(read, 1000);
-    };
-    void read();
-    return () => { gone = true; clearTimeout(timer); };
-  }, [device]);
+      } while (me.again);
+    } catch {
+      // Not connected right now; the next push or reconnect reads again.
+    } finally {
+      me.busy = false;
+    }
+  };
+  useFollow(() => void read(), String(device), [
+    ["pushed", (e: Events["pushed"]) => device != null && (e.lagged || e.lua.includes(device))],
+    ["variables", (e: Events["variables"]) => device != null && (e.lagged || e.changes.some((c) => c.device === device))],
+  ]);
   return seen;
 }
 

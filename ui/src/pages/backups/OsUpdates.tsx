@@ -7,13 +7,13 @@
 import { Download, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type OsDeviceKind, type OsUpdateCheck, type OsUpdateDevice, type OsUpdates, type OsUpdateStatus } from "../../api";
+import { api, errText, type Events, type OsDeviceKind, type OsUpdateCheck, type OsUpdateDevice, type OsUpdates, type OsUpdateStatus } from "../../api";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Select, Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { ServiceNote } from "../../components/ServiceStatus";
 import type { Shell } from "../../lib/shell";
-import { bytes, cx } from "../../lib/ui";
+import { bytes, cx, useFollow } from "../../lib/ui";
 
 const KIND: Record<OsDeviceKind, string> = { controller: "Controller", touch_screen: "Touch screen", remote: "Remote", other: "Other" };
 const ORDER: OsDeviceKind[] = ["controller", "touch_screen", "remote", "other"];
@@ -53,13 +53,14 @@ export function OsUpdates({ shell }: { shell: Shell }) {
   };
   useEffect(() => { setRelease(""); setCheck(null); void load(); }, [shell.director?.id]);
 
-  // While an update runs, read what the agent pushed every 5 s (nothing is sent to it).
+  // While an update runs, read what the agent pushed each time it pushes (nothing is sent to it).
   const running = status?.state === "updating" || status?.state === "pending" || (status?.devices ?? []).some((d) => BUSY.has(d.state));
-  useEffect(() => {
-    if (!running) return;
-    const t = window.setInterval(() => { void api.osUpdateStatus(false).then(setStatus, () => undefined); }, 5000);
-    return () => window.clearInterval(t);
-  }, [running]);
+  const agent = status?.agent ?? null;
+  useFollow(
+    () => { if (running) void api.osUpdateStatus(false).then(setStatus, () => undefined); },
+    running ? `${shell.director?.id}:${agent}` : "",
+    [["pushed", (e: Events["pushed"]) => running && (e.lagged || (agent != null && e.ui.includes(agent)))]],
+  );
 
   const devices = useMemo(() => [...(status?.devices ?? [])].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.name.localeCompare(b.name)), [status]);
   const chosen = offer?.available.find((r) => r.release === release);

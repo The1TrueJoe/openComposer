@@ -35,39 +35,49 @@ export function useBackendEvent<K extends keyof Events>(event: K, handler: (payl
   }, [event]);
 }
 
-// Polling stays the fallback until a `variables` push shows the backend sends them (a desktop
-// app or server of this version, connected); then it is a slow safety net.
-let pushSeen = false;
-const SAFETY_POLL_MS = 30_000;
+/** One event a pane follows, and which of its payloads matter to it (all, without one). */
+export type Follow = { [K in keyof Events]: readonly [K, ((e: Events[K]) => boolean)?] }[keyof Events];
 
-/** Keep some items' live state fresh: `read` runs when Director says one of their variables
- *  changed (soon after, once per burst), and every `pollMs` until pushes are seen. */
-export function useLiveVariables(ids: readonly number[], read: () => void, pollMs: number) {
+/** Keep what a pane shows fresh from pushes, never on a timer: `read` runs now, soon after
+ *  any of `follow`'s events that matter (once per burst), and once after the event socket
+ *  reconnects. `key` says when it is a different thing to follow. */
+export function useFollow(read: () => void, key: string, follow: readonly Follow[]) {
   const readRef = useRef(read);
   readRef.current = read;
-  const key = ids.join(",");
-  const soon = useRef<number | undefined>(undefined);
-  useBackendEvent("variables", (e) => {
-    pushSeen = true;
-    if (!key) return;
-    const mine = new Set(key.split(",").map(Number));
-    if (!e.lagged && !e.changes.some((c) => mine.has(c.device))) return;
-    window.clearTimeout(soon.current);
-    soon.current = window.setTimeout(() => readRef.current(), 100);
-  });
+  const followRef = useRef(follow);
+  followRef.current = follow;
   useEffect(() => {
-    if (!key) return;
-    readRef.current();
-    let t: number | undefined;
-    const next = () => {
-      t = window.setTimeout(() => {
-        if (!document.hidden) readRef.current();
-        next();
-      }, pushSeen ? SAFETY_POLL_MS : pollMs);
+    let gone = false;
+    let soon: number | undefined;
+    const nudge = () => {
+      window.clearTimeout(soon);
+      soon = window.setTimeout(() => { if (!gone) readRef.current(); }, 100);
     };
-    next();
-    return () => { window.clearTimeout(t); window.clearTimeout(soon.current); };
-  }, [key, pollMs]);
+    readRef.current();
+    const offs = [
+      on("resync", nudge),
+      ...followRef.current.map(([event], i) => on(event as keyof Events, ((e: unknown) => {
+        const when = followRef.current[i]?.[1] as ((e: unknown) => boolean) | undefined;
+        if (!when || when(e)) nudge();
+      }) as never)),
+    ];
+    return () => {
+      gone = true;
+      window.clearTimeout(soon);
+      offs.forEach((p) => void p.then((off) => off()));
+    };
+  }, [key]);
+}
+
+/** Keep some items' live state fresh: `read` runs now and when Director says one of their
+ *  variables changed. */
+export function useLiveVariables(ids: readonly number[], read: () => void) {
+  const key = ids.join(",");
+  useFollow(() => { if (key) read(); }, key, [["variables", (e: Events["variables"]) => {
+    if (!key || e.lagged) return !!key;
+    const mine = new Set(ids);
+    return e.changes.some((c) => mine.has(c.device));
+  }]]);
 }
 
 /** Load something, keep showing the last answer while reloading (a project refresh after

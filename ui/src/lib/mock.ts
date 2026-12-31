@@ -1235,12 +1235,27 @@ function runMockLua(device: number, code: string) {
 const owner = (id: number) => (item(id).kind === "proxy" ? item(id).parent ?? id : id);
 
 function setVar(device: number, name: string, value: string) {
-  const v = project.variables.find((x) => x.device === device && x.name === name);
+  let v = project.variables.find((x) => x.device === device && x.name === name);
   if (v) v.value = value;
   else {
     const id = 1000 + project.variables.filter((x) => x.device === device).length;
-    project.variables.push({ device, id, name, var_type: 1, readonly: true, hidden: false, description: "", value });
+    v = { device, id, name, var_type: 1, readonly: true, hidden: false, description: "", value };
+    project.variables.push(v);
   }
+  pushVariable(device, v.id, value);
+}
+
+// Director pushes variable changes; so does the fixture, a moment later, once per burst.
+let pushedVars: { device: number; variable: number; value: string }[] = [];
+function pushVariable(device: number, variable: number, value: string) {
+  if (!pushedVars.length) {
+    setTimeout(() => {
+      const changes = pushedVars;
+      pushedVars = [];
+      emit("variables", { director: config.active_director ?? "", changes, lagged: false });
+    }, 50);
+  }
+  pushedVars.push({ device, variable, value });
 }
 const getVar = (device: number, name: string) => project.variables.find((x) => x.device === device && x.name === name)?.value;
 

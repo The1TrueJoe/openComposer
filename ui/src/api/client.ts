@@ -155,6 +155,8 @@ export const api = {
   driverMemory: () => action<DriverMemoryReport>("controller_system", { part: "driver_memory" }),
   systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
   systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
+  /** The live reading, and the backend's shared reader kept going a minute (`system-live`). */
+  systemLiveWatch: () => action<ProcPoll>("controller_system", { part: "live_watch" }),
   systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),
   maintenance: () => action<{ controllers: { device: number; name: string; address: string; reboot: Op | null }[] }>("controller_system", { part: "maintenance" }),
   recovery: () => action<{ device: number; status: string; active: boolean }[]>("controller_system", { part: "recovery" }),

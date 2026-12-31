@@ -3,13 +3,13 @@ import { marked } from "marked";
 import { ArrowDownToLine, BookOpen, Bug, CircleDot, Eraser, ExternalLink, GitFork, GitPullRequest, Pause, Play, RefreshCw, Search, Tag, Terminal } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, devApi, errText, type DriverDocs, type ItemDetail, type LuaLine, type PropertyView } from "../../api";
+import { api, devApi, errText, type DriverDocs, type Events, type ItemDetail, type LuaLine, type PropertyView } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { CopyButton, Select, Spinner, Switch } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { pickDir } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
-import { cx, useLoad } from "../../lib/ui";
+import { cx, useFollow, useLoad } from "../../lib/ui";
 
 // ---- documentation -------------------------------------------------------------------------
 
@@ -136,7 +136,6 @@ function WorkOn({ id }: { id: string }) {
 
 /** Lines kept in the window; the backend keeps 500 per device. */
 const KEEP = 2000;
-const POLL_MS = 1500;
 
 /** The driver's debug property: Debug Mode, or Debug Level, or the like. */
 export function debugProperty(d: ItemDetail): PropertyView | null {
@@ -170,34 +169,40 @@ export function LuaTab({ d, shell }: { d: ItemDetail; shell: Shell }) {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
-  useEffect(() => {
-    let gone = false, busy = false;
-    after.current = undefined;
-    held.current = [];
-    setLines([]);
-    setError(null);
-    const poll = async () => {
-      if (busy || gone) return;
-      busy = true;
-      try {
+  // New lines are read when Director says this driver printed (`pushed`), not on a timer.
+  const luaKey = `${shell.director?.id}:${d.id}`;
+  const reading = useRef({ busy: false, again: false, of: "" });
+  const read = async () => {
+    const st = reading.current;
+    if (st.of !== luaKey) {
+      reading.current = { busy: false, again: false, of: luaKey };
+      after.current = undefined;
+      held.current = [];
+      setLines([]);
+      setError(null);
+    }
+    const me = reading.current;
+    if (me.busy) { me.again = true; return; }
+    me.busy = true;
+    try {
+      do {
+        me.again = false;
         const r = await api.luaOutput(d.id, after.current);
-        if (gone) return;
+        if (reading.current !== me) return;
         after.current = r.last_seq;
         setError(null);
         if (r.lines.length) {
           if (pausedRef.current) held.current.push(...r.lines);
           else setLines((l) => trim([...l, ...r.lines]));
         }
-      } catch (e) {
-        if (!gone) setError(errText(e));
-      } finally {
-        busy = false;
-      }
-    };
-    void poll();
-    const t = setInterval(poll, POLL_MS);
-    return () => { gone = true; clearInterval(t); };
-  }, [d.id, shell.director?.id]);
+      } while (me.again);
+    } catch (e) {
+      if (reading.current === me) setError(errText(e));
+    } finally {
+      me.busy = false;
+    }
+  };
+  useFollow(() => void read(), luaKey, [["pushed", (e: Events["pushed"]) => e.lagged || e.lua.includes(d.id)]]);
 
   useEffect(() => {
     if (!paused && held.current.length) {

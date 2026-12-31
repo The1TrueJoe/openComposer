@@ -19,7 +19,7 @@ import { commandsOf, isOn, numberOf, parseVariables, ROOM_COMMANDS, stateOf, tru
 import { commandFor, defaultModel, dimmedWhy, KEYS, keyOfEvent, MODELS, modelInfo, moveHighlight, rememberModel } from "../../lib/remotes";
 import type { Shell } from "../../lib/shell";
 import { cx, useLiveVariables, useLoad } from "../../lib/ui";
-import { Fit, POLL_MS, SentLog, useHeld, useRoomMenus, useSender } from "./DeviceControl";
+import { Fit, SentLog, useHeld, useRoomMenus, useSender } from "./DeviceControl";
 import { NavigatorScreen, useWallpaper, type ScreenItem, type ScreenMenu } from "./RoomNavigator";
 
 /** A handheld remote, for menus and buttons (lucide has none). */
@@ -147,8 +147,8 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
       setStateError(errText(e));
     }
   }, [room.id]);
-  useLiveVariables([room.id], () => void read(), POLL_MS);
-  const { log, setLog, send } = useSender(read);
+  useLiveVariables([room.id], () => void read());
+  const { log, setLog, send } = useSender();
 
   const v = (n: string) => stateOf(vars, n);
   const video = numberOf(v("CURRENT_VIDEO_DEVICE")) ?? 0, audio = numberOf(v("CURRENT_AUDIO_DEVICE")) ?? 0;
@@ -426,7 +426,7 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
           </div>
           <aside className="rc-side">
             <section className="control-card">
-              <div className="control-card-head"><span>{room.name}</span><span className="spread dim small">{stateError ? "" : `every ${POLL_MS / 1000} s`}</span></div>
+              <div className="control-card-head"><span>{room.name}</span><span className="spread dim small">{stateError ? "" : "live"}</span></div>
               {stateError ? <p className="err small flush-p">{stateError}</p> : (
                 <div className="rm-facts">
                   <span>Power</span><b>{on == null ? "not reported" : on ? "On" : "Off"}</b>
