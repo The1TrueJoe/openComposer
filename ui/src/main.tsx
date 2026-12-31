@@ -5,6 +5,7 @@ import App from "./App";
 import { AppBoundary } from "./components/CrashReport";
 import { api, errText } from "./api";
 import { startAppearance } from "./lib/appearance";
+import { startup } from "./lib/perf";
 
 // Base first — everything after it overrides. Each of the rest belongs to one area of the app.
 import "./styles/base.css";
@@ -49,6 +50,9 @@ document.addEventListener("click", (e) => {
     void api.openUrl(a.href).catch((err) => toast.error("Couldn't open the link", { description: errText(err) }));
   }
 });
+
+// Timed from the page's time origin until the first screen past the boot screen has its data.
+startup();
 
 // The saved mode, accent and density, before anything renders.
 startAppearance();

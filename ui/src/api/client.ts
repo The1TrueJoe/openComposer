@@ -8,10 +8,12 @@ import type {
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
-import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
+import type { ActionName } from "./actions.gen";
+import { track } from "../lib/perf";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 type Listen = <K extends keyof Events>(event: K, handler: (payload: Events[K]) => void) => Promise<() => void>;
@@ -58,8 +60,10 @@ export function localUrl(path: string, port: number): string {
 /** In a browser against openComposer's server: files and folders are the server's. */
 export const onServer = !!server;
 
-async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  return (await backend).invoke<T>(cmd, args);
+function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  // `action` is one command for every project tool; its timing is per tool.
+  const name = cmd === "action" && typeof args?.name === "string" ? `action:${args.name}` : cmd;
+  return track(name, backend.then((b) => b.invoke<T>(cmd, args)));
 }
 
 /** Subscribe to a backend event; resolves to the unsubscribe function. */
@@ -75,8 +79,9 @@ export function errText(e: unknown): string {
 }
 
 // Project reads and writes all go through the one `action` command, named after the MCP tool
-// they mirror. Arguments keep the Rust (snake_case) field names: serde reads them, not Tauri.
-export const action = <T>(name: string, args?: Record<string, unknown>) => call<T>("action", { name, args: args ?? null });
+// they mirror (the registry's names: `actions.gen.ts`). Arguments keep the Rust (snake_case)
+// field names: serde reads them, not Tauri.
+export const action = <T>(name: ActionName, args?: Record<string, unknown>) => call<T>("action", { name, args: args ?? null });
 
 export interface ConnectionsFilter {
   device?: number;
@@ -315,6 +320,8 @@ export const api = {
   driverDocs: (device: number) => action<DriverDocs>("driver_docs", { device, images: true }),
   /** What the driver printed since openComposer connected; with `after`, only newer lines. */
   luaOutput: (iddevice: number, after?: number) => action<LuaOutput>("lua_output", { iddevice, after }),
+  /** What Director has pushed since openComposer connected (the live event feed), newest last. */
+  eventFeed: (after?: number, limit?: number) => action<EventFeed>("event_feed", { after, limit }),
   /** Run Lua in the driver (LUA_COMMANDS). On an Approve Director it waits for its approval card,
    *  even from here; resolves with the outcome when it was declined or expired. The project
    *  isn't re-read afterwards: see `refreshProject`. */

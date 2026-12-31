@@ -21,6 +21,7 @@ import { cx, isMac, typing, useBackendEvent } from "./lib/ui";
 import { COMMAND, COMMANDS, commandFor, formatCombo, keysOf, type CommandId } from "./lib/keymap";
 import { redoTarget, undoTarget } from "./lib/history";
 import { useResolvedMode } from "./lib/appearance";
+import { begin, booted } from "./lib/perf";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
@@ -430,6 +431,17 @@ export default function App() {
   // connected yet, so updating loses nothing.
   const launch = useLaunchUpdate(status?.config ?? null);
   const whatsNew = useWhatsNew();
+
+  // Timings (lib/perf): the first real screen, opening a project, each page, each item shown.
+  const drawn = !!shell && launch.phase === "ready";
+  useEffect(() => { if (drawn) booted(); }, [drawn]);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!entered) { opened.current = false; return; }
+    begin(`${opened.current ? "route" : "open"}:${view}`);
+    opened.current = true;
+  }, [entered, view]);
+  useEffect(() => { if (entered && selected != null) begin("inspector"); }, [entered, selected]);
 
   if (!shell || launch.phase !== "ready") {
     return (
