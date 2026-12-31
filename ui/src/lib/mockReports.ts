@@ -12,8 +12,37 @@ export interface ReportCtx {
   events: { device: { id: number; name: string }; event: number; event_name: string | null; lines: { depth: number; text: string; enabled: boolean }[] }[];
   scenes: { name: string; members: { device: { id: number; name: string }; steps: { text: string }[] }[] }[];
   zigbee: ZigbeeOverview;
+  /** The Scheduler's entries people made, `when` already in words. */
+  schedules?: { id: number; name: string; when: string }[];
   branding: Report["branding"];
 }
+
+/** What a device is, in plain words, from its first proxy or its driver (reports/kinds.rs plain_kind). */
+const plainKind = (d: string): string => {
+  const k = d.toLowerCase().replace(/\.c4[iz]$/, "");
+  if (/controller/.test(k)) return "Home controller";
+  const known: [RegExp, string][] = [[/^light/, "Light"], [/^fan/, "Fan"], [/outlet/, "Outlet"], [/keypad/, "Keypad"], [/^tv$|television|webos|bravia/, "TV"],
+    [/receiver|anthem|denon/, "Receiver"], [/thermostat/, "Thermostat"], [/blind|shade/, "Shades"], [/lock/, "Door lock"], [/camera/, "Camera"],
+    [/projector|epson/, "Projector"], [/media|sonos|apple_tv/, "Music and video player"], [/contact/, "Sensor"], [/relay|garage/, "Relay"], [/touch|t3|t4/, "Touch screen"]];
+  return known.find(([re]) => re.test(k))?.[1] ?? "Device";
+};
+
+/** The commands of a script, without switched-off lines, as one line (reports/kinds.rs plain_steps). */
+const plainSteps = (lines: { depth: number; text: string; enabled: boolean }[]): string | null => {
+  const out: string[] = [];
+  let skip: number | null = null;
+  let cond = false;
+  for (const l of lines) {
+    if (skip != null && l.depth > skip) continue;
+    skip = null;
+    if (!l.enabled) { skip = l.depth; continue; }
+    if (/^(If|While|Else)\b/.test(l.text)) { cond = true; continue; }
+    if (l.text && !out.includes(l.text)) out.push(l.text);
+  }
+  if (!out.length) return null;
+  const more = out.length - 4;
+  return out.slice(0, 4).join("; ") + (more > 0 ? `; and ${more} more` : "") + (cond ? " (depending on how things are at the time)" : "");
+};
 
 const NO_ROOM = "No room";
 const fact = (label: string, value: string | number): ReportFact => ({ label, value: String(value) });
@@ -109,6 +138,55 @@ export function mockReport(kind: ReportKind, c: ReportCtx): Report {
     sections.push({ title: "Engraving list", intro: "The text for each keycap: the button's engraving, or its name where none is set. Export it as CSV to order keycaps.", blocks: [t(engraving)] });
     sections.push({ title: "Scenes", blocks: [t(scenes)] });
     return { ...base, title: "Lighting report", facts: [fact("Loads", loads.rows.length), fact("Keypads", keypad ? 1 : 0), fact("Scenes", c.scenes.length)], sections };
+  }
+
+  if (kind === "homeowner") {
+    const rooms = [...p.items.values()].filter((i) => i.kind === "room");
+    const prog = (id: number, ev: number) => { const e = c.events.find((x) => x.device.id === id && x.event === ev); return e ? plainSteps(e.lines) : null; };
+    const keypad = [...p.items.values()].find((i) => /keypad/i.test(i.driver ?? ""));
+    let things = 0, buttonCount = 0;
+    for (const r of rooms) {
+      const here = [...p.items.values()].filter((i) => i.kind === "device" && c.roomOf(i.id)?.id === r.id).sort((a, b) => a.name.localeCompare(b.name));
+      if (!here.length) continue;
+      const tb = widths(table(`room_${r.id}_things`, "In this room", ["Name", "What it is"], "Nothing is set up in this room."), [60, 40]);
+      for (const d of here) tb.rows.push([d.name, plainKind(p.catalog.get(d.id)?.proxies[0] ?? d.driver ?? "")]);
+      things += here.length;
+      const blocks = [t(tb)];
+      if (keypad && c.roomOf(keypad.id)?.id === r.id) {
+        // The fixture keypad's layout (as in the lighting report); its programmed events are 1 and 3.
+        const bt = widths(table(`room_${r.id}_buttons`, "Keypad buttons", ["Keypad", "Button", "What it does"], "", 0), [0, 28, 72]);
+        const layout: [string, string, string | null][] = [
+          ["WELCOME", "", prog(keypad.id, 1)], ["Cooking", "Controls Kitchen Lights", null], ["Dinner", "", null], ["ISLAND", "", null], ["ALL OFF", "", prog(keypad.id, 3)],
+        ];
+        for (const [label, link, press] of layout) {
+          const what = [link, press && `Press: ${press}`].filter(Boolean).join(". ");
+          bt.rows.push([keypad.name, label, what || "Not set up yet"]);
+        }
+        buttonCount += layout.length;
+        blocks.push(t(bt));
+      }
+      const auto = widths(table(`room_${r.id}_automatic`, "Things that happen by themselves", ["Device", "When", "What happens"], ""), [22, 28, 50]);
+      for (const e of c.events) {
+        if (e.device.id === keypad?.id || e.device.id === 90 || c.roomOf(e.device.id)?.id !== r.id) continue;
+        const s = plainSteps(e.lines);
+        if (s) auto.rows.push([e.device.name, e.event_name ?? `Event ${e.event}`, s]);
+      }
+      if (auto.rows.length) blocks.push(t(auto));
+      sections.push({ title: r.name, room: true, blocks });
+    }
+    const st = widths(table("scenes", "Lighting scenes", ["Scene", "What it sets"], "No lighting scenes are set up."), [28, 72]);
+    for (const s of [...c.scenes].sort((a, b) => a.name.localeCompare(b.name))) {
+      const level = (m: (typeof s.members)[number]) => { const x = /(\d+)%/.exec(m.steps[m.steps.length - 1]?.text ?? ""); return x ? (x[1] === "0" ? "off" : `${x[1]}%`) : "off"; };
+      const byRoom = new Map<string, string[]>();
+      for (const m of s.members) byRoom.set(room(m.device.id), [...(byRoom.get(room(m.device.id)) ?? []), `${m.device.name} ${level(m)}`]);
+      st.rows.push([s.name, [...byRoom].map(([r, l]) => `${r}: ${l.join(", ")}`).join("; ") || "No lights yet"]);
+    }
+    sections.push({ title: "Lighting scenes", intro: "A scene sets several lights at once, from a keypad button, a touch screen or the app.", blocks: [t(st)] });
+    const sch = widths(table("schedules", "Schedules", ["Name", "When", "What happens"], "Nothing runs on a schedule."), [24, 34, 42]);
+    for (const e of [...(c.schedules ?? [])].sort((a, b) => a.name.localeCompare(b.name))) sch.rows.push([e.name, e.when, prog(90, e.id) ?? "Nothing yet"]);
+    sections.push({ title: "Schedules", intro: "What the house does on its own at set times. Sunrise and sunset follow the house's location.", blocks: [t(sch)] });
+    return { ...base, title: "Your home guide", facts: [fact("Rooms", sections.filter((s) => s.room).length), fact("Things set up", things), fact("Keypad buttons", buttonCount),
+      fact("Lighting scenes", c.scenes.length), fact("Schedules", sch.rows.length)], sections };
   }
 
   // System

@@ -13,7 +13,7 @@ export interface ReportViewProps {
   lead?: { title?: string; intro?: string; node: ReactNode };
   /** A CSV button beside each table title; absent in print. */
   onCsv?: (table: ReportTable) => void;
-  /** Start each room (each group of a grouped table) on a new page. */
+  /** Start each room (each group of a grouped table, each room section) on a new page. */
   roomPages?: boolean;
 }
 
@@ -45,7 +45,7 @@ export function ReportView({ report, lead, onCsv, roomPages }: ReportViewProps) 
         </section>
       )}
       {report.sections.map((s, i) => (
-        <section key={`${i}-${s.title}`} className={cx("r-section", !lead && i === 0 && "first")}>
+        <section key={`${i}-${s.title}`} className={cx("r-section", !lead && i === 0 && "first", s.room && "room")}>
           <h2>{s.title}</h2>
           {s.intro && <p className="r-intro">{s.intro}</p>}
           {s.blocks.map((blk, j) => <Block key={j} block={blk} onCsv={onCsv} />)}

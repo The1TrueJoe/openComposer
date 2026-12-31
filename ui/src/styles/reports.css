@@ -122,6 +122,7 @@
   .report tr, .r-script li, .r-facts div { break-inside: avoid; }
   .r-group.grouped { break-inside: avoid-page; }
   .room-pages .r-group.grouped + .r-group.grouped { break-before: page; }
+  .room-pages .r-section.room + .r-section { break-before: page; }
   .r-script { break-inside: avoid-page; }
   /* Each chart on a page of its own, landscape when wider than tall, at the size paginate()
      picked so no type prints under 7 pt. */

@@ -13,7 +13,7 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
-import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
+import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, peopleSchedules, predictAgentOp, predictSchedule, repeatText, timeText, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
@@ -2222,6 +2222,7 @@ async function act(name: string, a: Args): Promise<unknown> {
         events: ((await act("get_programming", {})) as { events: ReportCtx["events"] }).events,
         scenes: (view as unknown as { data?: { scenes?: ReportCtx["scenes"] } } | null)?.data?.scenes ?? [],
         zigbee: zigbeeOverview(),
+        schedules: peopleSchedules().map((e) => ({ id: e.id, name: e.spec.name, when: `${repeatText(e.spec)}, ${timeText(e.spec)}${e.spec.enabled ? "" : " (switched off for now)"}` })),
         branding: { dealer: config.reports?.dealer || null, contact: config.reports?.contact || null, logo: config.reports?.logo ?? null },
       });
       if (a.format === "json") return { report: r };

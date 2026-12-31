@@ -1,8 +1,8 @@
 /** Reports (Composer Pro's Reports): connections, programming, lighting with the keycap
- *  engraving list, and the system, each laid out to print or save as PDF, with CSV for every
- *  table. Reads only; the header's dealer name and logo are kept in openComposer's settings. */
+ *  engraving list, the system, and a home guide for the people who live there, each laid out to
+ *  print or save as PDF, with CSV for every table. Reads only; the header's dealer name and logo are kept in openComposer's settings. */
 
-import { Cable, Code2, FileDown, FileText, Lightbulb, Printer, RefreshCw, Server } from "lucide-react";
+import { Cable, Code2, FileDown, FileText, House, Lightbulb, Printer, RefreshCw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type ReportKind, type ReportTable } from "../../api";
@@ -22,6 +22,7 @@ const KINDS: { id: ReportKind; label: string; about: string; icon: typeof Cable 
   { id: "programming", label: "Programming", about: "Every programmed event with its script.", icon: Code2 },
   { id: "lighting", label: "Lighting", about: "Loads, keypads with button names and LED colours, the keycap engraving list and scenes.", icon: Lightbulb },
   { id: "system", label: "System", about: "Controllers, OS version, devices and drivers with versions, Zigbee and agents.", icon: Server },
+  { id: "homeowner", label: "Home guide", about: "For the homeowner, in plain words: each room, what its keypad buttons do, scenes and schedules.", icon: House },
 ];
 
 const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "_").trim();
