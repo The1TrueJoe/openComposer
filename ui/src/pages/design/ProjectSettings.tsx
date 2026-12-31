@@ -7,6 +7,7 @@ import { Select, Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+import { LightingDefaultsPanel } from "./LightingDefaults";
 
 /** The form, as text. */
 interface Draft {
@@ -51,7 +52,12 @@ function problems(d: Draft): Partial<Record<keyof Draft, string>> {
 export function ProjectSettings({ shell }: { shell: Shell }) {
   const s = useLoad(() => api.projectSettings(), [shell.rev]);
   if (!s.data) return s.error ? <Failure error={s.error} retry={s.reload} /> : <Loading what="Reading the project's settings" />;
-  return <Form key={JSON.stringify(s.data)} s={s.data} shell={shell} reload={s.reload} />;
+  return (
+    <>
+      <Form key={JSON.stringify(s.data)} s={s.data} shell={shell} reload={s.reload} />
+      <div className="proj proj-more"><LightingDefaultsPanel shell={shell} /></div>
+    </>
+  );
 }
 
 function Form({ s, shell, reload }: { s: Settings; shell: Shell; reload: () => void }) {

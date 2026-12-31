@@ -2173,7 +2173,23 @@ export interface ProjectLocation {
 export interface ProjectOwner { name: string; phone: string; email: string; address: string }
 
 /** What openComposer keeps about a project that Director doesn't. */
-export interface ProjectNotes { owner: ProjectOwner; notes: string; town: string }
+export interface ProjectNotes { owner: ProjectOwner; notes: string; town: string; lighting?: LightingDefaults }
+
+/** What new dimmers and keypads get (lighting_defaults.rs). Colours are six hex digits; rates ms. */
+export interface LightingDefaults {
+  offer_on_add: boolean;
+  paddle: { top_on: string; top_off: string; bottom_on: string; bottom_off: string } | null;
+  keypad: { on: string; off: string } | null;
+  rates: { click_up: number; click_down: number; hold_up: number; hold_down: number } | null;
+}
+
+export interface LightingDefaultsView {
+  defaults: LightingDefaults;
+  /** The colours Director keeps in the project (no call changes them). */
+  director: Record<"top_on" | "top_off" | "bottom_on" | "bottom_off" | "toggle_on" | "toggle_off" | "backlight", string>;
+  /** Dimmers, switches and keypads in the project. */
+  devices: number;
+}
 
 export interface ProjectSettings {
   project: string;

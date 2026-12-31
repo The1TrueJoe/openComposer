@@ -1065,6 +1065,30 @@ impl OpenComposerMcp {
         self.run("set_project_settings", String::new(), opencomposer_core::project_settings::set_project_settings(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "The project's lighting defaults: the LED colours (legacy dimmers' paddles, keypad buttons) \
+        and ramp rates new dimmers and keypads get, kept by openComposer per project, beside the colours Director keeps \
+        in the project (which it gives newer dimmers itself), and whether they are offered after add_driver.",
+        annotations(read_only_hint = true))]
+    async fn lighting_defaults(&self, Parameters(a): Parameters<opencomposer_core::lighting_defaults::LightingDefaultsArgs>) -> Result<CallToolResult, McpError> {
+        self.run("lighting_defaults", String::new(), opencomposer_core::lighting_defaults::lighting_defaults(&self.app, a)).await
+    }
+
+    #[tool(description = "Keep new lighting defaults for the project (the whole set; saved on this computer, nothing is \
+        sent). Colours are six hex digits; rates are milliseconds, at most 65535, a click rate no longer than the hold \
+        rate. offer_on_add puts them on an approval card right after add_driver adds a dimmer or keypad.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_lighting_defaults(&self, Parameters(a): Parameters<opencomposer_core::lighting_defaults::SetLightingDefaultsArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_lighting_defaults", String::new(), opencomposer_core::lighting_defaults::set_lighting_defaults(&self.app, a)).await
+    }
+
+    #[tool(description = "Bring dimmers, switches and keypads to the project's lighting defaults: one approval card with \
+        the LED and rate commands for those that differ. Omit devices for every one in the project. Newer dimmers \
+        (light_v2) take only the rates; Director gives them its own project colours.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn apply_lighting_defaults(&self, Parameters(a): Parameters<opencomposer_core::lighting_defaults::ApplyLightingDefaultsArgs>) -> Result<CallToolResult, McpError> {
+        self.run("apply_lighting_defaults", String::new(), opencomposer_core::lighting_defaults::apply_lighting_defaults(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Add a wallpaper image (a .jpg or .png on this computer, best 1920×1080) to the controller, \
         as Composer's Add Dealer Image does, so any room can use it; with `room`, that room shows it at once. Needs approval.",
         annotations(read_only_hint = false, destructive_hint = false))]

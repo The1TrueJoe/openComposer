@@ -587,6 +587,18 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
             apart(move || crate::project_settings::project_settings(app, a)).await
         }
         "find_postcode" => crate::project_settings::find_postcode_action(req(a)?).await,
+        "lighting_defaults" => {
+            let a = self::args(a)?;
+            apart(move || crate::lighting_defaults::lighting_defaults(app, a)).await
+        }
+        "set_lighting_defaults" => {
+            let a = req(a)?;
+            apart(move || crate::lighting_defaults::set_lighting_defaults(app, a)).await
+        }
+        "apply_lighting_defaults" => {
+            let a = self::args(a)?;
+            apart(move || crate::lighting_defaults::apply_lighting_defaults(app, a, UI_SOURCE)).await
+        }
         "set_project_settings" => {
             let a = req(a)?;
             apart(move || crate::project_settings::set_project_settings(app, a, UI_SOURCE)).await

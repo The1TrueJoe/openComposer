@@ -2,11 +2,11 @@
  *  postcodes from the built-in table, and the owner and notes openComposer keeps. The owner
  *  and notes are invented. */
 
-import type { LocationField, Op, PostcodePlace, ProjectLocation, ProjectNotes, ProjectSettings } from "../api/types";
+import type { LightingDefaults, LightingDefaultsView, LocationField, Op, PostcodePlace, ProjectLocation, ProjectNotes, ProjectSettings } from "../api/types";
 
 type Sleep = (ms: number) => Promise<unknown>;
 
-export const PROJECT_ACTIONS = new Set(["project_settings", "find_postcode"]);
+export const PROJECT_ACTIONS = new Set(["project_settings", "find_postcode", "lighting_defaults", "set_lighting_defaults"]);
 
 const COUNTRIES: [string, string][] = [
   ["US", "United States"], ["CA", "Canada"], ["GB", "United Kingdom"], ["AU", "Australia"], ["NZ", "New Zealand"], ["IE", "Ireland"],
@@ -23,6 +23,31 @@ let kept: ProjectNotes = {
   notes: "Call ahead: the owners work from home on weekdays.\nRack is in the garage closet; the UPS was replaced in 2026.",
   town: "",
 };
+
+let lighting: LightingDefaults = {
+  offer_on_add: true,
+  paddle: { top_on: "0000ff", top_off: "000000", bottom_on: "000000", bottom_off: "0000ff" },
+  keypad: { on: "0000ff", off: "000000" },
+  rates: { click_up: 500, click_down: 750, hold_up: 4000, hold_down: 4000 },
+};
+
+/** The fixture's one dimmer (Gen 3, light_v2 proxy #31) as its proxy reports its rates. */
+const DIMMER_RATES = { click_up: 250, click_down: 750, hold_up: 5000, hold_down: 5000 };
+
+/** What apply_lighting_defaults sends the fixture's dimmer: its rates, hold first where needed. */
+export function lightingOps(): Op[] {
+  const r = lighting.rates;
+  if (!r) return [];
+  const ops: Op[] = [];
+  for (const dir of ["up", "down"] as const) {
+    const click = r[`click_${dir}`], hold = r[`hold_${dir}`];
+    const c: Op = { op: "send_command", device: 31, command: `SET_CLICK_RATE_${dir.toUpperCase()}`, params: [{ name: "RATE", type: "STRING", value: String(click) }] };
+    const h: Op = { op: "send_command", device: 31, command: `SET_HOLD_RATE_${dir.toUpperCase()}`, params: [{ name: "RATE", type: "STRING", value: String(hold) }] };
+    const pair = click <= DIMMER_RATES[`hold_${dir}`] ? [c, h] : [h, c];
+    ops.push(...pair.filter((o) => o === c ? click !== DIMMER_RATES[`click_${dir}`] : hold !== DIMMER_RATES[`hold_${dir}`]));
+  }
+  return ops;
+}
 
 const TABLE: PostcodePlace[] = [
   { country: "US", country_name: "United States", postcode: "29577", place: "Myrtle Beach", region: "SC", latitude: 33.70, longitude: -78.91, time_zone: "America/New_York" },
@@ -109,6 +134,21 @@ export function applyLocation(op: Extract<Op, { op: "set_project_location" }>) {
 
 export async function projectAct(name: string, a: Record<string, unknown>, sleep: Sleep, projectName: string): Promise<unknown> {
   await sleep(120);
+  if (name === "lighting_defaults") {
+    const v: LightingDefaultsView = {
+      defaults: structuredClone(lighting),
+      director: { top_on: "0000ff", top_off: "000000", bottom_on: "000000", bottom_off: "0000ff", toggle_on: "0000ff", toggle_off: "000000", backlight: "000000" },
+      devices: 2,
+    };
+    return v;
+  }
+  if (name === "set_lighting_defaults") {
+    const d = a.defaults as LightingDefaults;
+    const r = d.rates;
+    if (r && (r.click_up > r.hold_up || r.click_down > r.hold_down)) throw "a click rate can't be longer than the hold rate in the same direction: dimmers cut it to the hold rate";
+    lighting = structuredClone(d);
+    return { saved: true, defaults: lighting };
+  }
   if (name === "find_postcode") {
     const places = find(String(a.postcode ?? ""), a.country as string | undefined);
     return { places, note: places.length ? "The time zone is the nearest town's: near a zone's edge, check it." : `No place for “${String(a.postcode).trim()}” in openComposer's postcode table (US, CA, GB, AU, NZ); enter the coordinates and time zone yourself.` };
