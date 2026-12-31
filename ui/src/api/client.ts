@@ -1,5 +1,5 @@
 import type {
-  BugReport, CrashRecord, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  BugReport, CrashRecord, LightLedChanges, RenameManyArgs, RenamePreview, Activity, Announcement, SwapOverride, SwapPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
@@ -143,6 +143,10 @@ export const api = {
     action<CameraSnapshot>("camera_snapshot", { id, stream: "snapshot", width, height }),
   setLightLeds: (id: number, changes: LightLedChanges) =>
     action<Outcome>("set_light_leds", { id, ...changes }),
+  /** What `renameMany` would make each name, proposing nothing. */
+  renamePreview: (a: RenameManyArgs) => action<RenamePreview>("rename_many", { ...a, preview: true }),
+  /** Rename many items as one approval. */
+  renameMany: (a: RenameManyArgs) => action<Outcome & Partial<RenamePreview>>("rename_many", a),
   /** Every camera in the project, for the Cameras page. */
   cameras: () => action<{ cameras: CameraEntry[] }>("cameras"),
   /** Start a live view of one stream; stop it with `cameraLiveStop`. */
