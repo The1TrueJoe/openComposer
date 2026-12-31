@@ -18,7 +18,7 @@ import { ReadOnlyLock } from "../../components/shell";
 import { commandsOf, isOn, numberOf, parseVariables, ROOM_COMMANDS, stateOf, truthy, type Available, type LiveVar } from "../../lib/control";
 import { commandFor, defaultModel, dimmedWhy, KEYS, keyOfEvent, MODELS, modelInfo, moveHighlight, rememberModel } from "../../lib/remotes";
 import type { Shell } from "../../lib/shell";
-import { cx, useLoad } from "../../lib/ui";
+import { cx, useLiveVariables, useLoad } from "../../lib/ui";
 import { Fit, POLL_MS, SentLog, useHeld, useRoomMenus, useSender } from "./DeviceControl";
 import { NavigatorScreen, useWallpaper, type ScreenItem, type ScreenMenu } from "./RoomNavigator";
 
@@ -147,11 +147,7 @@ function Stage({ room, info, shell, onClose }: { room: ItemDetail; info: RoomRem
       setStateError(errText(e));
     }
   }, [room.id]);
-  useEffect(() => {
-    void read();
-    const t = setInterval(() => { if (!document.hidden) void read(); }, POLL_MS);
-    return () => clearInterval(t);
-  }, [read]);
+  useLiveVariables([room.id], () => void read(), POLL_MS);
   const { log, setLog, send } = useSender(read);
 
   const v = (n: string) => stateOf(vars, n);

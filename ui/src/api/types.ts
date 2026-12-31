@@ -1750,6 +1750,14 @@ export interface Events {
   "terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
   "driver-downloads": DownloadJob;
+  /** Director's variable changes, a few times a second at most. `lagged`: some were missed. */
+  variables: VariablesEvent;
+}
+
+export interface VariablesEvent {
+  director: string;
+  changes: { device: number; variable: number; value: string }[];
+  lagged: boolean;
 }
 
 // ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------

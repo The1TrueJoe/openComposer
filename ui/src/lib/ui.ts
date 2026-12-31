@@ -35,6 +35,41 @@ export function useBackendEvent<K extends keyof Events>(event: K, handler: (payl
   }, [event]);
 }
 
+// Polling stays the fallback until a `variables` push shows the backend sends them (a desktop
+// app or server of this version, connected); then it is a slow safety net.
+let pushSeen = false;
+const SAFETY_POLL_MS = 30_000;
+
+/** Keep some items' live state fresh: `read` runs when Director says one of their variables
+ *  changed (soon after, once per burst), and every `pollMs` until pushes are seen. */
+export function useLiveVariables(ids: readonly number[], read: () => void, pollMs: number) {
+  const readRef = useRef(read);
+  readRef.current = read;
+  const key = ids.join(",");
+  const soon = useRef<number | undefined>(undefined);
+  useBackendEvent("variables", (e) => {
+    pushSeen = true;
+    if (!key) return;
+    const mine = new Set(key.split(",").map(Number));
+    if (!e.lagged && !e.changes.some((c) => mine.has(c.device))) return;
+    window.clearTimeout(soon.current);
+    soon.current = window.setTimeout(() => readRef.current(), 100);
+  });
+  useEffect(() => {
+    if (!key) return;
+    readRef.current();
+    let t: number | undefined;
+    const next = () => {
+      t = window.setTimeout(() => {
+        if (!document.hidden) readRef.current();
+        next();
+      }, pushSeen ? SAFETY_POLL_MS : pollMs);
+    };
+    next();
+    return () => { window.clearTimeout(t); window.clearTimeout(soon.current); };
+  }, [key, pollMs]);
+}
+
 /** Load something, keep showing the last answer while reloading (a project refresh after
  *  every approved change should not blank the pane), and drop answers that arrive out of order. */
 export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]) {

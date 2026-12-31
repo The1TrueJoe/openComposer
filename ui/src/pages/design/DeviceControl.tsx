@@ -35,7 +35,7 @@ import {
 } from "../../lib/control";
 import type { Shell } from "../../lib/shell";
 import { pickable, sourceIn, useSourceContent, wiredTo } from "../../lib/sources";
-import { cx, time, useLoad } from "../../lib/ui";
+import { cx, time, useLiveVariables, useLoad } from "../../lib/ui";
 import { NavigatorScreen, screenMenus, useLiveMenus, useWallpaper, type ScreenItem, type ScreenMenu } from "./RoomNavigator";
 
 /** How often the state is read while the panel is open. */
@@ -165,12 +165,7 @@ function Panel({ id, shell, onClose }: { id: number; shell: Shell; onClose: () =
       setReading(false);
     }
   }, [ids]);
-  useEffect(() => {
-    if (!ids.length) return;
-    void read();
-    const t = setInterval(() => { if (!document.hidden) void read(); }, POLL_MS);
-    return () => clearInterval(t);
-  }, [ids, read]);
+  useLiveVariables(ids, () => void read(), POLL_MS);
 
   const proxyNames = useMemo(() => (d ? [...(d.device?.proxies ?? []), ...(items ?? []).slice(1).map((x) => x.driver), d.kind === "proxy" ? d.driver : null] : []), [d, items]);
   const family: Family = useMemo(() => familyOf(proxyNames), [proxyNames]);

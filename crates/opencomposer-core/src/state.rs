@@ -28,6 +28,10 @@ const LIVE_EVENTS_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// A session nobody has read from for this long isn't watched: no Uploads while idle.
 const WATCH_IDLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+/// How often Director's variable changes go to the window, at most (`variables` events).
+const VARIABLES_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+/// Changes in one `variables` event; past this the event says `lagged` and the window re-reads.
+const VARIABLES_MAX: usize = 2000;
 
 pub struct App {
     pub paths: Paths,
@@ -315,6 +319,7 @@ impl App {
         });
         if let Some(emit) = emit {
             tokio::spawn(Session::watch(Arc::downgrade(&s), emit.clone()));
+            tokio::spawn(push_variables(saved.id.clone(), s.director.conn.events(), emit.clone()));
         }
         sessions.insert(saved.id.clone(), s.clone());
         drop(sessions);
@@ -428,6 +433,43 @@ impl App {
 
     pub fn activity(&self) -> Vec<Activity> {
         self.activity.lock().unwrap().iter().cloned().collect()
+    }
+}
+
+/// Director's `OnVariableChanged` events, passed on to the window as `variables`
+/// ({director, changes: [{device, variable, value}], lagged}) a few times a second at most, so a
+/// control panel shows a device's change when it happens instead of polling for it. `lagged`:
+/// some were missed, read again.
+async fn push_variables(director: String, mut rx: tokio::sync::broadcast::Receiver<c4_soap::soap::Event>, emit: SharedEmitter) {
+    use tokio::sync::broadcast::error::RecvError;
+    let mut pending: Vec<serde_json::Value> = Vec::new();
+    let mut lagged = false;
+    let mut tick = tokio::time::interval(VARIABLES_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            e = rx.recv() => match e {
+                Ok(e) if e.name == "Disconnected" => break,
+                Ok(e) if e.name == "OnVariableChanged" => {
+                    let Some((device, variable, value)) = c4_director::variable_events::parse_variable_changed(&e.raw) else { continue };
+                    if pending.len() < VARIABLES_MAX {
+                        pending.push(serde_json::json!({ "device": device, "variable": variable, "value": value }));
+                    } else {
+                        lagged = true;
+                    }
+                }
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => lagged = true,
+                Err(RecvError::Closed) => break,
+            },
+            _ = tick.tick() => {
+                if pending.is_empty() && !lagged {
+                    continue;
+                }
+                let changes = std::mem::take(&mut pending);
+                emit("variables", serde_json::json!({ "director": director, "changes": changes, "lagged": std::mem::take(&mut lagged) }));
+            }
+        }
     }
 }
 
