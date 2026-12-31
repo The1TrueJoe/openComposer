@@ -11,6 +11,8 @@ What changed in each openComposer release. Every release gets a section here bef
 - Buttons answer a press at once, and numbers in tables line up.
 - Going back to a page keeps where you'd scrolled to, Design reopens on the item you had selected for each controller, and the app window reopens at its last size and place.
 - The project tree takes Home, End, Page Up and Page Down; Right steps into an open room and Left goes up to its parent. Right-click menus work from the keyboard: arrows move, Enter picks, Esc or Tab closes.
+- Pages and items you've already opened show at once when you go back to them, and refresh behind the scenes.
+- Switches and choices in Settings › Directors and Driver updates change as soon as you click them, and go back if the save fails.
 
 ### Server and remote controllers
 - opencomposer-server can now serve the whole openComposer window to a web browser: set `OC_UI_PORT` (and `OC_UI_DIR` for the built UI) and open it from any computer on your network. It signs in with the server's MCP token and stays on this machine only unless you set `OC_UI_LISTEN=all`. File pickers ask for a path on the server, and dropping files isn't available there. Servers without these settings work exactly as before.
