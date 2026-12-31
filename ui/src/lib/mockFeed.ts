@@ -7,7 +7,7 @@ import type { MProject } from "./fixtures.ts";
 
 type Raw = { type: FeedType; device: number; variable?: number; value?: string; text?: string; command?: string; params?: Record<string, string>; binding?: number; status?: string };
 
-const NOTE = "Director doesn't say when a programming event fires, so a button press shows up as what it changes: variables, driver output and data, and devices going online or offline.";
+const NOTE = "Director doesn't say when a programming event fires, so a button press shows up as what it changes: variables, driver output and data, and devices going online or offline. A driver with the event tap on (Drivers › Test bench) also shows each event it fires.";
 
 const SCRIPT: Raw[] = [
   { type: "network", device: 50, binding: 6001, status: "offline" },
@@ -22,6 +22,8 @@ const SCRIPT: Raw[] = [
   { type: "data", device: 31, command: "light_level", params: { value: "65" } },
   { type: "variable", device: 22, variable: 1001, value: "40" },
   { type: "variable", device: 100001, variable: 1100, value: "1" },
+  { type: "output", device: 20, text: "[openComposer event] On" },
+  { type: "variable", device: 20, variable: 1000, value: "On" },
   { type: "variable", device: 20, variable: 1001, value: "HDMI 2" },
   { type: "data", device: 24, command: "PLAY_STATE", params: { STATE: "Playing", TITLE: "Morning News" } },
   { type: "variable", device: 24, variable: 1001, value: "Playing" },
@@ -42,7 +44,10 @@ function label(p: MProject, r: Raw, at: Date): FeedEntry {
     if (up?.kind === "room") { room = { id: up.id, name: up.name }; break; }
   }
   const vname = r.type === "variable" ? p.variables.find((v) => v.device === r.device && v.id === r.variable)?.name : undefined;
-  const summary = r.type === "variable" ? `${name} ${vname ?? `variable ${r.variable}`} = ${r.value}`
+  const said = r.type === "output" ? /^\[openComposer event\]\s*(.+)$/.exec(r.text ?? "")?.[1] : undefined;
+  const evId = said ? Number(Object.entries(p.catalog.get(r.device)?.events ?? {}).find(([, n]) => n.toLowerCase() === said.toLowerCase())?.[0]) : NaN;
+  const fired = said ? { name: said, device: Number.isFinite(evId) ? r.device : undefined, event: Number.isFinite(evId) ? evId : undefined } : undefined;
+  const summary = fired ? `${name} fired ${fired.name}` : r.type === "variable" ? `${name} ${vname ?? `variable ${r.variable}`} = ${r.value}`
     : r.type === "output" ? `${name} printed: ${r.text}`
     : r.type === "data" ? `${name} sent ${r.command} ${Object.entries(r.params ?? {}).map(([k, v]) => (k === "value" ? v : `${k}=${v}`)).join(" ")}`
     : r.type === "network" ? `${name} went ${r.status} (network binding ${r.binding})` : name;
@@ -63,7 +68,7 @@ function label(p: MProject, r: Raw, at: Date): FeedEntry {
   seq++;
   return {
     seq, at: at.toISOString(), type: r.type, device: r.device, variable: r.variable, value: r.value, command: r.command, params: r.params,
-    binding: r.binding, status: r.status, name: undefined, device_name: name, room: room?.id, room_name: room?.name, variable_name: vname, summary, text: r.text,
+    binding: r.binding, status: r.status, name: undefined, device_name: name, room: room?.id, room_name: room?.name, variable_name: vname, fired, summary, text: r.text,
     programming: links.sort((a, b) => b.lines - a.lines),
   };
 }

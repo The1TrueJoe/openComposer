@@ -409,6 +409,8 @@ export interface LuaOutput {
 
 /** One thing Director pushed (crates/opencomposer-core/src/event_feed.rs). */
 export type FeedType = "variable" | "output" | "data" | "network" | "other";
+/** What the feed's filters see: a tapped line is a fired event. */
+export type FeedKind = FeedType | "event";
 export interface FeedLink {
   device: number;
   event: number;
@@ -437,6 +439,8 @@ export interface FeedEntry {
   room?: number;
   room_name?: string;
   variable_name?: string;
+  /** A driver's event, printed by the event tap (driver_event_tap): this entry is that event. */
+  fired?: { name: string; device?: number; event?: number };
   /** One line saying what happened. */
   summary: string;
   programming?: FeedLink[];

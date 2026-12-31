@@ -7,7 +7,7 @@
 
 import { Activity, Braces, ChevronRight, Network, Pause, Pin, PinOff, Play, Terminal, Trash2, Variable, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errText, type FeedEntry, type FeedType } from "../../api";
+import { api, errText, type FeedEntry, type FeedKind } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { Select } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
@@ -20,14 +20,17 @@ const KEEP = 2000;
 /** Rows drawn at once, newest first. */
 const SHOWN = 400;
 
-const TYPES: { id: FeedType; label: string; icon: React.ReactNode }[] = [
+const TYPES: { id: FeedKind; label: string; icon: React.ReactNode }[] = [
+  { id: "event", label: "Fired events", icon: <Zap size={12} strokeWidth={1.9} /> },
   { id: "variable", label: "Variables", icon: <Variable size={12} strokeWidth={1.9} /> },
   { id: "output", label: "Driver output", icon: <Terminal size={12} strokeWidth={1.9} /> },
   { id: "data", label: "Driver data", icon: <Braces size={12} strokeWidth={1.9} /> },
   { id: "network", label: "Online / offline", icon: <Network size={12} strokeWidth={1.9} /> },
   { id: "other", label: "Other", icon: <Activity size={12} strokeWidth={1.9} /> },
 ];
-const ICON = Object.fromEntries(TYPES.map((t) => [t.id, t.icon])) as Record<FeedType, React.ReactNode>;
+const ICON = Object.fromEntries(TYPES.map((t) => [t.id, t.icon])) as Record<FeedKind, React.ReactNode>;
+/** A tapped line is the event it names, not driver output. */
+export const kindOf = (e: FeedEntry): FeedKind => (e.fired ? "event" : e.type);
 
 type PinKey = { device: number; variable: number; name: string };
 const pinId = (p: { device?: number | null; variable?: number }) => `${p.device}:${p.variable}`;
@@ -43,8 +46,8 @@ function stamp(iso: string): string {
 }
 
 /** Filters the window's copy the way `capture_events` filters the backend's. */
-export function feedMatches(e: FeedEntry, f: { room: string; device: string; types: Set<FeedType>; text: string }): boolean {
-  if (f.types.size && !f.types.has(e.type)) return false;
+export function feedMatches(e: FeedEntry, f: { room: string; device: string; types: Set<FeedKind>; text: string }): boolean {
+  if (f.types.size && !f.types.has(kindOf(e))) return false;
   if (f.room && String(e.room ?? "") !== f.room) return false;
   if (f.device && String(e.device ?? "") !== f.device) return false;
   const q = f.text.trim().toLowerCase();
@@ -67,7 +70,7 @@ export function LiveEvents({ shell, onProgram }: { shell: Shell; onProgram: (f: 
   const [sel, setSel] = useState<number | null>(null);
   const [room, setRoom] = useState("");
   const [device, setDevice] = useState("");
-  const [types, setTypes] = useState<Set<FeedType>>(new Set());
+  const [types, setTypes] = useState<Set<FeedKind>>(new Set());
   const [text, setText] = useState("");
   // Mounted per controller (keyed by it), so these are always this controller's pins.
   const [pins, setPins] = useState<PinKey[]>(() => readPins(dir));
@@ -168,10 +171,10 @@ export function LiveEvents({ shell, onProgram }: { shell: Shell; onProgram: (f: 
             <p className="lf-empty dim">{entries.length ? "Nothing matches these filters." : "Nothing yet. Press a button or change something in the house: what Director pushes shows here as it arrives."}</p>
           )}
           {shown.map((e) => (
-            <div key={e.seq} className={cx("lf-row", sel === e.seq && "sel", `t-${e.type}`)}>
+            <div key={e.seq} className={cx("lf-row", sel === e.seq && "sel", `t-${kindOf(e)}`)}>
               <button className="lf-main" onClick={() => setSel(sel === e.seq ? null : e.seq)} aria-expanded={sel === e.seq}>
                 <span className="lf-time">{stamp(e.at)}</span>
-                <span className="lf-ic" title={TYPES.find((t) => t.id === e.type)?.label}>{ICON[e.type]}</span>
+                <span className="lf-ic" title={TYPES.find((t) => t.id === kindOf(e))?.label}>{ICON[kindOf(e)]}</span>
                 <span className="lf-room">{e.room_name ?? ""}</span>
                 <span className="lf-text">{e.summary}</span>
                 {!!e.programming?.length && <span className="lf-prog" title="Has programming"><Zap size={11} strokeWidth={2} />{e.programming.length}</span>}
@@ -206,10 +209,11 @@ function Detail({ e, onProgram }: { e: FeedEntry; onProgram: (f: ProgramFocus) =
   if (e.type === "data") { fields.push(["Sent", e.command ?? ""]); for (const [k, v] of Object.entries(e.params ?? {})) fields.push([k, v]); }
   if (e.type === "network") fields.push(["Network binding", String(e.binding)], ["Status", e.status ?? ""]);
   if (e.type === "other") fields.push(["Event", e.name ?? ""]);
+  if (e.fired) fields.push(["Fired", e.fired.event != null ? `${e.fired.name} #${e.fired.event}` : e.fired.name]);
   return (
     <div className="lf-detail">
       <dl>{fields.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {e.type === "output" && <pre className="lf-out">{e.text}</pre>}
+      {e.type === "output" && !e.fired && <pre className="lf-out">{e.text}</pre>}
       {e.programming?.length ? (
         <div className="lf-links">
           <span className="dim small">Programming</span>

@@ -4,8 +4,9 @@
 //! names its device and room and the programming it may set off.
 //!
 //! Director doesn't report programming events firing, so a button press shows up as what it
-//! changes. Nothing here polls or sends anything to Director: it reads the event stream the
-//! connection already has.
+//! changes. A driver with the event tap on (`driver_event_tap`) prints each event it fires; the
+//! feed shows those lines as fired events. Nothing here polls or sends anything to Director: it
+//! reads the event stream the connection already has.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
@@ -32,7 +33,8 @@ const LINKS: usize = 8;
 
 /// What the feed can't show, said wherever it is shown.
 pub const NOTE: &str = "Director doesn't say when a programming event fires, so a button press shows up as what it \
-    changes: variables, driver output and data, and devices going online or offline.";
+    changes: variables, driver output and data, and devices going online or offline. A driver with the event tap on \
+    (Drivers › Test bench) also shows each event it fires.";
 
 /// One pushed event as the feed keeps it.
 #[derive(Clone, Debug, Serialize)]
@@ -56,11 +58,24 @@ pub struct Labels {
     pub room_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variable_name: Option<String>,
+    /// A driver's event, printed by the event tap.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fired: Option<Fired>,
     /// One line saying what happened.
     pub summary: String,
     /// Programming this may set off or that uses this variable, most lines first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub programming: Vec<Link>,
+}
+
+/// An event a driver fired: its name or id as the tap printed it, and the event it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Fired {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<u32>,
 }
 
 /// An event that has programming, to open in Programming.
@@ -113,7 +128,20 @@ pub fn label(mut e: Entry, p: Option<&Project>, names: Option<&Names>) -> Entry 
         _ => None,
     };
     let who = device_name.clone().or_else(|| device.map(|d| format!("#{d}")));
+    let fired = match (&e.push, device) {
+        (Push::Output { text, .. }, Some(d)) => tapped(text).map(|said| resolve(p, names, d, said)),
+        _ => None,
+    };
     let summary = match &e.push {
+        Push::Output { .. } if fired.is_some() => {
+            let f = fired.as_ref().unwrap();
+            // Where the event lives, when that isn't the name already said.
+            let on = f.device.filter(|x| Some(*x) != device).and_then(|x| Some(p?.name_of(x))).filter(|on| Some(on) != who.as_ref());
+            match on {
+                Some(on) => format!("{} fired {} ({on})", who.as_deref().unwrap_or("?"), f.name),
+                None => format!("{} fired {}", who.as_deref().unwrap_or("?"), f.name),
+            }
+        }
         Push::Variable { variable, value, .. } => {
             format!("{} {} = {}", who.as_deref().unwrap_or("?"), variable_name.clone().unwrap_or_else(|| format!("variable {variable}")), shown(value))
         }
@@ -133,15 +161,58 @@ pub fn label(mut e: Entry, p: Option<&Project>, names: Option<&Names>) -> Entry 
             None => name.clone(),
         },
     };
-    let programming = match (p, device) {
+    let mut programming = match (p, device) {
         (Some(p), Some(d)) => links(p, names, d, match &e.push {
             Push::Variable { variable, .. } => Some(*variable),
             _ => None,
         }),
         _ => Vec::new(),
     };
-    e.labels = Labels { device_name, room: room.map(|r| r.id), room_name: room.map(|r| r.name.clone()), variable_name, summary, programming };
+    // The event that fired goes first; its programming is what ran.
+    if let Some(Fired { device: Some(d), event: Some(ev), .. }) = &fired {
+        if let Some(i) = programming.iter().position(|l| l.device == *d && l.event == *ev) {
+            let l = programming.remove(i);
+            programming.insert(0, l);
+        }
+    }
+    e.labels = Labels { device_name, room: room.map(|r| r.id), room_name: room.map(|r| r.name.clone()), variable_name, fired, summary, programming };
     e
+}
+
+/// What the event tap printed, if this line is one of its: the event's name or id.
+fn tapped(text: &str) -> Option<&str> {
+    let said = text.trim().strip_prefix(c4_driver_dev::tests::EVENT_MARK.trim_end())?.trim();
+    (!said.is_empty()).then_some(said)
+}
+
+/// The event a tapped line names, on the driver's device or one of its proxies: by id when the
+/// driver fired it by id, else by name (any case).
+fn resolve(p: Option<&Project>, names: Option<&Names>, device: u32, said: &str) -> Fired {
+    let mut owners = vec![device];
+    if let Some(i) = p.and_then(|p| p.item(device)) {
+        owners.extend(i.children.iter().copied());
+    }
+    let named = |d: u32, e: u32| names.and_then(|n| n.event(d, e)).map(str::to_string);
+    if let Ok(id) = said.parse::<u32>() {
+        let d = owners.iter().copied().find(|d| named(*d, id).is_some()).unwrap_or(device);
+        return Fired { name: named(d, id).unwrap_or_else(|| format!("event {id}")), device: Some(d), event: Some(id) };
+    }
+    let found = names.and_then(|n| {
+        n.events.iter().find_map(|(k, v)| {
+            let (d, e) = k.split_once(':')?;
+            let (d, e) = (d.parse::<u32>().ok()?, e.parse::<u32>().ok()?);
+            (owners.contains(&d) && v.eq_ignore_ascii_case(said)).then_some((d, e, v.clone()))
+        })
+    });
+    match found {
+        Some((d, e, name)) => Fired { name, device: Some(d), event: Some(e) },
+        None => Fired { name: said.to_string(), device: None, event: None },
+    }
+}
+
+/// The kind a filter sees: a tapped line is a fired `event`, not driver output.
+pub fn kind(e: &Entry) -> &'static str {
+    if e.labels.fired.is_some() { "event" } else { e.push.kind() }
 }
 
 /// A value as one short line.
@@ -197,7 +268,7 @@ pub struct Filter {
     /// Room ids.
     #[serde(default)]
     pub rooms: Vec<u32>,
-    /// variable, output, data, network or other.
+    /// event (fired, seen by the event tap), variable, output, data, network or other.
     #[serde(default)]
     pub types: Vec<String>,
     /// Only entries whose summary contains this text (any case).
@@ -207,7 +278,7 @@ pub struct Filter {
 
 /// Whether a labelled entry passes the filter.
 pub fn matches(e: &Entry, f: &Filter, p: Option<&Project>) -> bool {
-    if !f.types.is_empty() && !f.types.iter().any(|t| t.eq_ignore_ascii_case(e.push.kind())) {
+    if !f.types.is_empty() && !f.types.iter().any(|t| t.eq_ignore_ascii_case(kind(e))) {
         return false;
     }
     if !f.rooms.is_empty() && !e.labels.room.is_some_and(|r| f.rooms.contains(&r)) {
@@ -395,6 +466,15 @@ mod tests {
         // The driver's own output links to its proxy's programming.
         let o = label(entry(Push::Output { device: 10, text: "hi".into() }), Some(&p), Some(&names));
         assert_eq!(o.labels.programming[0].name, "Pendants › On");
+        // The event tap's line is the event itself, its programming first.
+        names.events.insert(c4_project::event_key(10, 7), "Button Pressed".into());
+        let t = label(entry(Push::Output { device: 10, text: "[openComposer event] button pressed".into() }), Some(&p), Some(&names));
+        assert_eq!(t.labels.fired, Some(Fired { name: "Button Pressed".into(), device: Some(10), event: Some(7) }));
+        assert_eq!((t.labels.summary.as_str(), kind(&t)), ("Pendants fired Button Pressed", "event"));
+        let by_id = label(entry(Push::Output { device: 10, text: "[openComposer event] 3".into() }), Some(&p), Some(&names));
+        assert_eq!(by_id.labels.fired.as_ref().map(|f| (f.device, f.event)), Some((Some(11), Some(3))));
+        assert_eq!(by_id.labels.summary, "Pendants fired On");
+        assert_eq!(by_id.labels.programming[0].event, 3);
         let n = label(entry(Push::Network { device: 99, binding: 6001, status: "online".into() }), Some(&p), None);
         assert_eq!(n.labels.summary, "#99 went online (network binding 6001)");
     }
