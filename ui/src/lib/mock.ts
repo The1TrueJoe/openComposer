@@ -1997,10 +1997,6 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "download_controller_file":
     case "change_controller_file":
       return filesAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
-    case "mqtt_watch":
-    case "mqtt_snapshot":
-    case "mqtt_subscribe":
-    case "mqtt_publish":
     case "lan_terminal_open":
     case "lan_terminal_input":
     case "lan_terminal_resize":
@@ -2009,6 +2005,10 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "forget_lan_login":
     case "forget_host_key":
       return lanAct(name, a, (e) => emit("lan-terminal-output", e), (e) => emit("lan-terminal-exit", e));
+    case "mqtt_watch":
+    case "mqtt_snapshot":
+    case "mqtt_subscribe":
+    case "mqtt_publish":
     case "network_scan":
     case "network_scan_stop":
     case "doctor":
