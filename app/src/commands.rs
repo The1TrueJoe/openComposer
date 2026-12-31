@@ -95,6 +95,21 @@ pub async fn disconnect_director(app: S<'_>, id: String) -> R<()> {
 }
 
 #[tauri::command]
+pub async fn open_demo(app: S<'_>) -> R<Site> {
+    c::open_demo(app.inner()).await
+}
+
+#[tauri::command]
+pub async fn leave_demo(app: S<'_>) -> R<()> {
+    c::leave_demo(app.inner()).await
+}
+
+#[tauri::command]
+pub async fn finish_setup(app: S<'_>, done: bool) -> R<()> {
+    c::finish_setup(app.inner(), c::SetupDone { done }).await
+}
+
+#[tauri::command]
 pub async fn discover_controllers() -> R<Value> {
     c::discover_controllers().await
 }
