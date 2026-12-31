@@ -8,7 +8,7 @@ import type {
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
-import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, MediaGrid, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
@@ -60,10 +60,37 @@ export function localUrl(path: string, port: number): string {
 /** In a browser against openComposer's server: files and folders are the server's. */
 export const onServer = !!server;
 
+// Reads that change nothing: the same one asked while it is already on its way (the app and a
+// pane both reading the status, three panes reading the tree) shares that call. Never a write:
+// two of those are two writes.
+const SHARED = new Set([
+  "app_status", "update_status", "approvals", "agent_providers", "agent_list", "whats_new",
+  "action:project_tree", "action:get_item", "action:list_connections", "action:controller_drivers",
+  "action:library_drivers", "action:network_status", "action:driver_tabs", "action:get_programming",
+  "action:get_variables", "action:controller_system", "action:service_status", "action:takeover_health",
+]);
+const inFlight = new Map<string, Promise<unknown>>();
+
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // `action` is one command for every project tool; its timing is per tool.
   const name = cmd === "action" && typeof args?.name === "string" ? `action:${args.name}` : cmd;
-  return track(name, backend.then((b) => b.invoke<T>(cmd, args)));
+  if (!SHARED.has(name)) {
+    // Anything else may be a write: a read asked after it starts (or ends) must not get an
+    // answer that set out before it.
+    const writes = name !== "set_ui_context";
+    if (writes) inFlight.clear();
+    const p = track(name, backend.then((b) => b.invoke<T>(cmd, args)));
+    if (writes) p.then(() => inFlight.clear(), () => inFlight.clear());
+    return p;
+  }
+  const key = `${name}|${JSON.stringify(args ?? null)}`;
+  const had = inFlight.get(key);
+  if (had) return had as Promise<T>;
+  const p = track(name, backend.then((b) => b.invoke<T>(cmd, args)));
+  inFlight.set(key, p);
+  const done = () => { if (inFlight.get(key) === p) inFlight.delete(key); };
+  p.then(done, done);
+  return p;
 }
 
 /** Subscribe to a backend event; resolves to the unsubscribe function. */
@@ -397,6 +424,8 @@ export const api = {
   setServiceStatus: (enabled: boolean) => call<void>("set_service_status", { enabled }),
   /** A report as data, to render and print. */
   report: (kind: ReportKind) => action<{ report: Report }>("project_report", { kind, format: "json" }).then((r) => r.report),
+  /** Every room against every Watch and Listen source, with why each can't play. */
+  mediaGrid: () => action<MediaGrid>("media_grid", { format: "json" }),
   /** Save one of a report's tables as CSV at `path`. */
   saveReportCsv: (kind: ReportKind, table: string, path: string) =>
     action<{ rows: number; path: string }>("project_report", { kind, format: "csv", table, path }),

@@ -115,6 +115,24 @@ export type ReportKind = "connections" | "programming" | "lighting" | "system";
 
 export interface ReportFact { label: string; value: string }
 
+// ---- the media grid (crates/opencomposer-core/src/media_grid.rs) ------------------------------------------------
+
+export type MediaMenu = "watch" | "listen";
+/** plays; hidden: a path, but the room hides it; no_path: a source in this room that can't play
+ *  here; controller_missing: a path, but the controller doesn't offer it; none: no path. */
+export type MediaCellStatus = "plays" | "hidden" | "no_path" | "controller_missing" | "none";
+export interface MediaCell { source: number; status: MediaCellStatus; reason: string; silent?: boolean }
+export interface MediaGridSource { id: number; name: string; room: string | null; driver: string | null; connected: boolean; rooms: number }
+export interface MediaGridRoom {
+  id: number; name: string; floor: string; hidden: boolean;
+  endpoints: { id: number; name: string }[];
+  /** "No video end-point", "Nothing reaches …". */
+  note: string | null;
+  cells: MediaCell[];
+}
+export interface MediaGridMenu { sources: MediaGridSource[]; rooms: MediaGridRoom[]; counts: { plays: number; hidden: number; gaps: number } }
+export interface MediaGrid { project: string; from: "project" | "project and controller"; watch: MediaGridMenu; listen: MediaGridMenu }
+
 export interface ReportTable {
   id: string;
   title: string;

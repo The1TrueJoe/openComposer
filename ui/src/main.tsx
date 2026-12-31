@@ -33,6 +33,7 @@ import "./styles/reports.css";
 import "./styles/tools.css";
 import "./styles/palette.css";
 import "./styles/home.css";
+import "./styles/agentbar.css";
 
 // Suppress the webview's built-in context menu (Reload, Inspect Element, Back/Forward…) so the
 // app feels native. The app's own right-click menus (components/ContextMenu) open from their own

@@ -5,6 +5,7 @@ import { api, errText, inTauri, type AddDriverArgs, type AppStatus, type Approva
 import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
 import { Rail, TopBar, resolveMenus, useRailCompact, type CommandState } from "./components/AppShell";
 import { BugButton, BugReportDialog } from "./components/BugReport";
+import type { AgentBarHandle } from "./components/AgentBar";
 import type { PaletteEntry, PaletteMode } from "./components/CommandPalette";
 import { CrashOffer } from "./components/CrashReport";
 import { ShortcutsSheet } from "./components/Shortcuts";
@@ -13,7 +14,7 @@ import { ConnectScreen } from "./components/connect";
 import { McpAuthPrompt } from "./components/McpAuth";
 import { UpdateToasts, useLaunchUpdate, useWhatsNew } from "./components/updates";
 import { DirectorPicker, Failure, Loading, Logo, StatusBar } from "./components/shell";
-import { resolvePlace, samePlace, type Place } from "./lib/nav";
+import { placeLabel, resolvePlace, samePlace, type Place } from "./lib/nav";
 import { trackJob, useJobs } from "./lib/jobs";
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
@@ -22,10 +23,13 @@ import { COMMAND, COMMANDS, commandFor, formatCombo, keysOf, type CommandId } fr
 import { redoTarget, undoTarget } from "./lib/history";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
+import { setScope } from "./lib/query";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
 const HomePage = lazy(() => import("./pages/home/HomePage").then((m) => ({ default: m.HomePage })));
+// The agent bar shows only inside a project, never on the connect screen.
+const AgentBar = lazy(() => import("./components/AgentBar").then((m) => ({ default: m.AgentBar })));
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
 const CamerasPage = lazy(() => import("./pages/cameras/CamerasPage").then((m) => ({ default: m.CamerasPage })));
 const NetworkPage = lazy(() => import("./pages/network/NetworkPage").then((m) => ({ default: m.NetworkPage })));
@@ -87,6 +91,7 @@ export default function App() {
   const [chat, setChat] = useState<string | null>(null);
   const [palette, setPalette] = useState<{ open: boolean; mode: PaletteMode }>({ open: false, mode: "all" });
   const [sheet, setSheet] = useState(false);
+  const bar = useRef<AgentBarHandle>(null);
 
   const refreshStatus = useCallback(() => {
     api.status().then((s) => { setStatus(s); setError(null); }, (e) => setError(errText(e)));
@@ -104,6 +109,8 @@ export default function App() {
   }, [refreshStatus]);
 
   const activeId = status?.config.active_director ?? null;
+  // Before any page asks: answers kept for another controller's project must not be reused.
+  setScope(activeId);
 
   useBackendEvent("config", (config) => {
     setStatus((s) => s && { ...s, config });
@@ -254,6 +261,8 @@ export default function App() {
     const open = (url: string) => () => void api.openUrl(url).catch((e) => toast.error(errText(e)));
     const h: Partial<Record<CommandId, CommandState>> = {
       palette: { enabled: true, run: () => setPalette((p) => ({ open: !(p.open && p.mode === "all"), mode: "all" })) },
+      // The Agent page is the conversation itself, with its own box: the bar steps aside there.
+      ask: { enabled: entered && view !== "agent", run: () => bar.current?.toggle() },
       find: { enabled: entered, run: () => setPalette((p) => ({ open: !(p.open && p.mode === "project"), mode: "project" })) },
       shortcuts: { enabled: true, run: () => setSheet((o) => !o) },
       settings: { enabled: entered, run: () => go("settings") },
@@ -316,7 +325,7 @@ export default function App() {
       }
     }
     return h as Record<CommandId, CommandState>;
-  }, [entered, connected, undoT, redoT, shell, settle, go, step, trail, toggleRail, editing]);
+  }, [entered, view, connected, undoT, redoT, shell, settle, go, step, trail, toggleRail, editing]);
 
   // A command from a key or a menu. The Mac's menu bar takes its accelerators before the page
   // sees them, but a key may still reach both: whichever comes second within a moment is dropped.
@@ -335,6 +344,11 @@ export default function App() {
     const h = handlersRef.current[id];
     if (h?.enabled) h.run();
   }, []);
+
+  // The palette's last row: the bar opens with the question sent, and takes focus once the
+  // palette has closed (before that, the palette keeps focus inside itself).
+  const askAgent = useCallback((t: string) => bar.current?.ask(t), []);
+  const focusBar = useCallback(() => bar.current?.focus(), []);
 
   // One listener for every shortcut. The browser's own meaning of a key we use (Cmd+R reloads,
   // Cmd+S saves the page) is always suppressed, even when the command can't run right now.
@@ -492,7 +506,8 @@ export default function App() {
                 </PageBoundary>
               )}
             </div>
-            {/* AgentBar */}
+            {entered && <Suspense fallback={null}><AgentBar ref={bar} shell={shell} page={placeLabel(place)}
+              focus={view === "design" ? focus : null} actions={actions} hidden={view === "agent"} /></Suspense>}
           </div>
         </div>
 
@@ -506,6 +521,7 @@ export default function App() {
           <BugReportDialog open={bug} onOpenChange={setBug} />
           <Suspense fallback={null}>
             <CommandPalette open={palette.open} mode={palette.mode} onOpenChange={(open) => setPalette((p) => ({ ...p, open }))}
+              onAsk={entered ? askAgent : undefined} onAskClosed={focusBar}
               actions={actions} shell={entered ? shell : null} project={entered} />
           </Suspense>
           <ShortcutsSheet open={sheet} onOpenChange={setSheet} />

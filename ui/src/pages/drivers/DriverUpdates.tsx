@@ -11,7 +11,7 @@ import { Select, Spinner, Switch } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { ServiceNote } from "../../components/ServiceStatus";
 import type { Shell } from "../../lib/shell";
-import { ago, cx } from "../../lib/ui";
+import { ago, cx, useAsked } from "../../lib/ui";
 import { toast } from "sonner";
 import { BatchUpdate } from "./BatchUpdate";
 
@@ -130,9 +130,15 @@ const EVERY = [
  *  Open C4 Drivers registry, proposed in one approval (applied at once on a Director set to
  *  apply writes). */
 function Schedule({ shell }: { shell: Shell }) {
-  const cfg = shell.status.config.driver_updates ?? { auto: false, every_hours: 24 };
-  const set = (auto: boolean, hours = cfg.every_hours) =>
-    void api.setDriverAutoUpdate(auto, hours).catch((e) => toast.error(errText(e)));
+  const saved = shell.status.config.driver_updates ?? { auto: false, every_hours: 24 };
+  const [auto, askAuto] = useAsked(saved.auto);
+  const [hours, askHours] = useAsked(saved.every_hours);
+  const cfg = { ...saved, auto, every_hours: hours };
+  const set = (a: boolean, h = hours) => {
+    const save = () => api.setDriverAutoUpdate(a, h);
+    const p = a !== auto ? askAuto(a, save) : askHours(h, save);
+    void p.catch((e) => toast.error(errText(e)));
+  };
   const every = EVERY.some((e) => e.value === String(cfg.every_hours)) ? EVERY : [...EVERY, { value: String(cfg.every_hours), label: `every ${cfg.every_hours} hours` }];
   return (
     <div className="filters du-schedule">

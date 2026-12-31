@@ -75,16 +75,56 @@ const SHOTS = [
     await p.locator(".pp-rooms .pp-room").first().waitFor({ timeout: 20_000 });
   }, optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
+  // The agent bar grown into a conversation about the selected TV, then running a command.
+  { name: "agent-bar", go: async (p) => {
+    await SHOTS.find((s) => s.name === "design").go(p);
+    const box = p.getByRole("textbox", { name: /^Ask the agent/ });
+    await box.waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no agent bar"); });
+    await box.click();
+    await box.fill("Why does the Living TV have no sound?");
+    await box.press("Enter");
+    await p.locator(".ab-scroll .msg.assistant").first().waitFor({ timeout: 20_000 });
+    await p.waitForTimeout(600);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
+  { name: "agent-bar-commands", go: async (p) => {
+    await tab(p, "Network");
+    const box = p.getByRole("textbox", { name: /^Ask the agent/ });
+    await box.waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no agent bar"); });
+    await box.click();
+    await box.fill(">back");
+    await p.locator(".ab-cmd").first().waitFor({ timeout: 10_000 });
+    await p.waitForTimeout(400);
+  }, after: async (p) => { await p.getByRole("textbox", { name: /^Ask the agent/ }).fill(""); await p.keyboard.press("Escape"); }, optional: true },
+  // The palette: a search across the project, and the last row that hands a question to the bar.
+  { name: "palette", go: async (p) => {
+    await tab(p, "Design");
+    const open = p.getByRole("button", { name: /^Search and commands$/ });
+    if (!(await open.count())) throw new Skip("no command palette");
+    await open.click();
+    await p.keyboard.type("living");
+    await p.locator(".palette-item").nth(2).waitFor({ timeout: 20_000 });
+    await p.waitForTimeout(500);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
+  { name: "palette-ask", go: async (p) => {
+    await tab(p, "Design");
+    const open = p.getByRole("button", { name: /^Search and commands$/ });
+    if (!(await open.count())) throw new Skip("no command palette");
+    await open.click();
+    await p.keyboard.type("why is the den dark at night");
+    await p.locator(".palette-ask").waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no Ask row"); });
+    await p.waitForTimeout(500);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "history", go: (p) => pageTab(p, "History", "Changes"), optional: true },
   { name: "history-calls", go: (p) => pageTab(p, "History", "Tool calls"), optional: true },
   { name: "backups", go: (p) => tab(p, "Backups"), optional: true },
+  { name: "reports-media-grid", go: async (p) => { await tab(p, "Reports"); await p.getByRole("option", { name: /^Media grid/ }).click(); await p.locator(".mg td .mg-mark").first().waitFor({ timeout: 20_000 }); await p.locator(".mg td .mg-mark.plays").first().hover(); }, optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
   { name: "settings-appearance", go: async (p) => { await settingsSection(p, "Appearance"); }, optional: true },
   { name: "settings-service-status", go: async (p) => { await settingsSection(p, "Snap One status"); await p.locator("#service-status .service-summary").waitFor({ timeout: 10_000 }); }, optional: true },
   { name: "settings-takeover", go: async (p) => { await settingsSection(p, "Takeover"); await p.locator("#takeover").getByRole("button", { name: /^Fix$/ }).waitFor({ timeout: 20_000 }); }, optional: true },
   // The design shot again with another accent, then back to the built-in blue.
-  { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
+  { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS.find((s) => s.name === "design").go(p); }, after: (p) => accent(p, "Blue"), optional: true },
   // A multi-zone amplifier's control panel: routes, output levels and input gains.
   { name: "control-amp", go: (p) => control(p, "Whole House Audio", ".amp-grid .rc-cell.on") },
   // Source content: the living room's streamer with its apps, its cable box with channel logos,

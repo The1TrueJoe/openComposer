@@ -15,7 +15,7 @@ import { useProviders } from "../../lib/providers";
 import type { Shell } from "../../lib/shell";
 import { TABS } from "../../lib/nav";
 import { usePageTab } from "../../lib/pageTab";
-import { ago, cx, dateTime, useLoad } from "../../lib/ui";
+import { ago, cx, dateTime, useAsked, useLoad } from "../../lib/ui";
 
 const SECTIONS = TABS.settings!;
 type Section = string;
@@ -184,6 +184,8 @@ function DirectorRow({ d, active, connected }: { d: SavedDirector; active: boole
   };
   const save = (patch: Parameters<typeof api.updateDirector>[1]) =>
     run(() => api.updateDirector(d.id, patch));
+  const [webApi, askWebApi] = useAsked(d.web_api);
+  const [mode, askMode] = useAsked(d.mode);
 
   return (
     <div className={cx("dir", active && "active")}>
@@ -201,7 +203,7 @@ function DirectorRow({ d, active, connected }: { d: SavedDirector; active: boole
                    void save({ host: host.trim() });
                  } else setHost(d.host);
                }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
-        <Select value={d.mode} onValueChange={(mode) => save({ mode })} options={MODES} label="Access" />
+        <Select value={mode} onValueChange={(v) => void askMode(v, () => api.updateDirector(d.id, { mode: v })).catch((e) => toast.error(errText(e)))} options={MODES} label="Access" />
         {busy && <Spinner />}
       </div>
       <div className="dir-bottom">
@@ -230,11 +232,11 @@ function DirectorRow({ d, active, connected }: { d: SavedDirector; active: boole
       </div>
       <div className="dir-web">
         <label className="inline-switch">
-          <Switch checked={d.web_api} onCheckedChange={(webApi) => save({ webApi })} label="Use controller web API" />
+          <Switch checked={webApi} onCheckedChange={(v) => void askWebApi(v, () => api.updateDirector(d.id, { webApi: v })).catch((e) => toast.error(errText(e)))} label="Use controller web API" />
           Use controller web API (driver files)
         </label>
         {d.sysman_fingerprint && <span className="dim small mono" title={d.sysman_fingerprint}>System Manager {d.sysman_fingerprint.slice(0, 16)}…</span>}
-        {d.web_api && (
+        {webApi && (
           <>
             <input className="mono" value={webAddr} placeholder={`${d.host}:443`} aria-label="Web API address"
                    onChange={(e) => setWebAddr(e.target.value)}

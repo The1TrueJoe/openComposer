@@ -8,7 +8,7 @@ import { TABS, VIEWS, type View } from "./nav.ts";
 export type PlaceId = `place:${View}/${string}`;
 
 export type CommandId =
-  | "palette" | "find" | "shortcuts"
+  | "palette" | "find" | "shortcuts" | "ask"
   | "undo" | "redo" | "backup" | "refresh" | "approvals"
   | "settings" | "bug" | "switch" | "setup"
   | "back" | "forward" | "rail" | "fullscreen"
@@ -63,6 +63,7 @@ const places = (): CommandSpec[] => Object.entries(TABS).flatMap(([view, tabs]) 
 export const COMMANDS: CommandSpec[] = [
   { id: "palette", title: "Command palette", group: "General", keys: ["Mod+K"], inFields: true, keywords: "search run" },
   { id: "find", title: "Find in project", menu: "Find…", group: "General", keys: ["Mod+F"], inFields: true, keywords: "search rooms devices drivers agents events variables" },
+  { id: "ask", title: "Ask the agent", menu: "Ask the agent…", group: "General", keys: ["Mod+J"], inFields: true, keywords: "assistant chat question ai" },
   { id: "shortcuts", title: "Keyboard shortcuts", group: "General", keys: ["F1", "Mod+/"], inFields: true, keywords: "keys help" },
   { id: "settings", title: "Open settings", menu: "Settings…", group: "General", keys: ["Mod+,"], inFields: true, keywords: "preferences options" },
   { id: "back", title: "Back", group: "General", keys: [], macKeys: ["Mod+["], pcKeys: ["Alt+ArrowLeft"], keywords: "previous page history" },
@@ -212,7 +213,7 @@ export const MENUS: MenuSpec[] = [
   {
     id: "tools", title: "Tools", items: [
       "place:drivers/library", "place:drivers/updates", "place:drivers/develop", "-",
-      "place:network/scan", "place:network/speed", "place:network/zigbee", "-", "page:agent", "place:settings/mcp",
+      "place:network/scan", "place:network/speed", "place:network/zigbee", "-", "ask", "page:agent", "place:settings/mcp",
     ],
   },
   { id: "window", title: "Window", items: [{ native: "minimize" }, { native: "zoom" }, "-", { list: "directors" }] },
