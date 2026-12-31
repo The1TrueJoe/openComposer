@@ -572,7 +572,7 @@ mod tests {
             .unwrap();
         let r = router(app, None);
         let call = |body: &str| {
-            Request::post("/api/batch")
+            axum::http::Request::post("/api/batch")
                 .header("content-type", "application/json")
                 .header("authorization", "Bearer batch-token")
                 .body(axum::body::Body::from(body.to_string()))
