@@ -542,7 +542,7 @@ mod tests {
         assert_eq!(code[3].device, program::VARIABLES_AGENT);
         assert!(code[3].cmdcond.contains(r#"<param name="deviceid" type="int">21</param><param name="variableid" type="int">1005</param>"#), "{}", code[3].cmdcond);
         assert!(code[3].display.contains("SRC_VNAME=\"VNAME:21,1005\"") && code[3].display.contains("VNAME:100001,7"));
-        assert!(plan(&p, &cat, 11, 21).unwrap().lines.is_empty(), "nothing left on the old device");
+        assert!(super::plan(&p, &cat, 11, 21).unwrap().lines.is_empty(), "nothing left on the old device");
     }
 
     #[test]
