@@ -416,6 +416,8 @@ const ROOM_WORDS: &[&str] = &[
     "hallway", "entry", "foyer", "loft", "bonus", "kids", "nursery", "study", "library", "bar", "lounge", "outdoor", "outdoors", "yard",
     "exterior", "whole", "house", "system", "wine", "laundry", "mudroom", "attic", "suite", "game", "playroom", "sunroom", "lanai",
     "courtyard", "infrastructure", "network", "upstairs", "downstairs", "stairs", "terrace", "balcony", "cabana", "barn", "shop", "studio",
+    // Outside and entries: "Front Door", "Driveway", "Back Yard".
+    "door", "front", "back", "rear", "driveway", "entrance", "gate", "landscape", "walkway",
 ];
 
 /// The room a heading line names, if it is one: short, no prices, and either ending in a colon,
@@ -524,6 +526,8 @@ mod tests {
         assert_eq!(room_heading("Living Room").as_deref(), Some("Living Room"));
         assert_eq!(room_heading("PRIMARY SUITE:").as_deref(), Some("Primary Suite"));
         assert_eq!(room_heading("2. Theater").as_deref(), Some("Theater"));
+        assert_eq!(room_heading("Front Door").as_deref(), Some("Front Door"));
+        assert_eq!(room_heading("Video doorbell"), None);
         assert_eq!(room_heading("Date:"), None);
         assert_eq!(room_heading("Sony XBR-65X900H"), None);
         assert_eq!(room_heading("Subtotal"), None);
