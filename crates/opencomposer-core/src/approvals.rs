@@ -474,6 +474,9 @@ async fn propose_with(
     // The id each new lighting scene is predicted to get, so later changes to it in the same
     // batch can be pointed at the id the agent really gives it.
     let mut new_scenes: Vec<Option<u32>> = Vec::new();
+    // The id each new room, location, device or agent is predicted to get, so later changes in
+    // the batch that name it can be pointed at the id Director really gives it.
+    let mut new_items: Vec<Option<u32>> = Vec::new();
     for (i, op) in ops.iter_mut().enumerate() {
         // Against the project as the earlier changes leave it, as they will be applied.
         op.prepare(&predicted, &predicted_agents);
@@ -484,6 +487,8 @@ async fn propose_with(
         };
         new_scenes.push(free);
         op.predict(&mut predicted, &mut predicted_agents).map_err(|e| AppError::Other(format!("change {} of {n} can't be applied: {e}", i + 1)))?;
+        // `predict` numbers a new item as the project's next id and leaves it there.
+        new_items.push(op.creates_item().then_some(predicted.next_item_id));
     }
     let predicted_diff = redact(diff(&base, &predicted, &before.agents, &predicted_agents, &names, DiffOptions { runtime: true }));
     // An undo puts things back as they were before the change; anything edited since then is
@@ -543,7 +548,7 @@ async fn propose_with(
         a.note = note.clone();
     });
 
-    let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes).await;
+    let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes, &new_items).await;
     let ok = error.is_none();
     if !applied.is_empty() || ok {
         session.invalidate().await;
@@ -953,7 +958,7 @@ fn check_connections(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_proj
 }
 
 /// Apply the ops in order. Returns the ops as sent (a new scene's id corrected to the agent's).
-async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scenes: &[Option<u32>]) -> (Vec<Applied>, Option<String>, Vec<Op>) {
+async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scenes: &[Option<u32>], new_items: &[Option<u32>]) -> (Vec<Applied>, Option<String>, Vec<Op>) {
     let catalog = if ops.iter().any(|o| matches!(o, Op::AddRoom { .. } | Op::AddLocation { .. })) {
         session.catalog(false).await.ok()
     } else {
@@ -966,7 +971,11 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
     let mut retargeted = vec![false; total];
     // Driver files uploaded and waiting for the agent call that applies them together.
     let mut pending_updates: Vec<(String, bool)> = Vec::new();
+    // Predicted id → the id Director gave, for items created so far. Applied to each change
+    // just before it is sent, never ahead, so a real id equal to a later prediction is safe.
+    let mut made: HashMap<u32, u32> = HashMap::new();
     for i in 0..total {
+        ops[i].retarget_items(&made);
         // Resolve "the device added earlier in this batch" now that Director has its id.
         if let Op::AddNetworkBinding { device, .. } = &mut ops[i] {
             if *device == 0 {
@@ -1141,6 +1150,11 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 }
                 if matches!(op, Op::AddDevice { .. }) {
                     last_device = a.created.first().copied();
+                }
+                if let (Some(Some(predicted)), Some(real)) = (new_items.get(i), a.created.first()) {
+                    if predicted != real {
+                        made.insert(*predicted, *real);
+                    }
                 }
                 if let (Op::AddLightingScene { agent, name }, Some(Some(predicted))) = (op, new_scenes.get(i)) {
                     let (agent, predicted) = (*agent, *predicted);
