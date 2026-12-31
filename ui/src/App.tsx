@@ -20,6 +20,7 @@ import { redoTarget, undoTarget } from "./lib/history";
 import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
+import { prefetchPages } from "./lib/prefetch";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
@@ -326,6 +327,8 @@ export default function App() {
     opened.current = true;
   }, [entered, view]);
   useEffect(() => { if (entered && selected != null) begin("inspector"); }, [entered, selected]);
+  // The other pages' code, while idle, so their first visit doesn't wait on a download.
+  useEffect(() => { if (entered) prefetchPages(); }, [entered]);
 
   if (!shell || launch.phase !== "ready") {
     return (
