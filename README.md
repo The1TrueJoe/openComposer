@@ -34,7 +34,7 @@ On Mac, Windows and Linux. Nothing reaches the controller until you approve it.
   </tr>
   <tr>
     <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/system-doctor-dark.webp"><img alt="Doctor: health checks with pass, warning and problem results" src="site/public/screens/system-doctor-light.webp"></picture><p align="center"><b>Doctor</b></p></td>
-    <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/doctor-memory-dark.webp"><img alt="Driver memory by category over 14 days" src="site/public/screens/doctor-memory-light.webp"></picture><p align="center"><b>Driver memory</b></p></td>
+    <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/touch-screen-dark.webp"><img alt="A room's touch screen, worked by tapping it" src="site/public/screens/touch-screen-light.webp"></picture><p align="center"><b>A room's touch screen</b></p></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/drivers-bench-dark.webp"><img alt="The driver test bench with events and Lua output" src="site/public/screens/drivers-bench-light.webp"></picture><p align="center"><b>Driver test bench</b></p></td>
