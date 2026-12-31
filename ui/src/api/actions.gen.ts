@@ -314,6 +314,7 @@ export const ACTION_INFO: Record<ActionName, ActionInfo> = {
   room_wallpaper: { scope: "site", logged: false, effect: "read", tool: false },
   run_driver_tests: { scope: "server", logged: true, effect: "write", tool: true },
   save_driver_tests: { scope: "server", logged: false, effect: "destructive", tool: true },
+  scene_from_room: { scope: "site", logged: true, effect: "write", tool: true },
   search_drivers: { scope: "site", logged: false, effect: "read", tool: true },
   send_command: { scope: "site", logged: true, effect: "destructive", tool: true },
   service_status: { scope: "site", logged: false, effect: "read", tool: true },
