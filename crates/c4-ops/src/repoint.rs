@@ -546,6 +546,17 @@ mod tests {
     }
 
     #[test]
+    fn the_card_names_each_line_alone() {
+        let (p, cat) = house();
+        let ops = ops(&plan(&p, &cat, 11, 21).unwrap());
+        let said: Vec<String> = ops.iter().map(|o| o.describe(&p, &crate::agents::AgentState::default())).collect();
+        assert!(said.iter().any(|s| s.starts_with("Change “If Island is on” to “If Pendant is on”")), "{said:?}");
+        assert!(said.iter().any(|s| s.starts_with("Change “Island is on” to “Pendant is on”")), "the AND part by its own text: {said:?}");
+        // The prediction reads the new device's variables, as Director's project will name them.
+        assert!(ops.iter().any(|o| program::variable_devices(o) == [21]));
+    }
+
+    #[test]
     fn undo_puts_every_line_back() {
         let (p, cat) = house();
         let plan = plan(&p, &cat, 10, 20).unwrap();
