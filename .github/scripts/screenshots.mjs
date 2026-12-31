@@ -29,7 +29,8 @@ const SHOTS = [
   // Typing in an endpoint filter marks the free endpoint Enter would connect.
   { name: "connections-filter", go: async (p) => {
     await connections(p, "Table");
-    await p.locator(".conn-top tr.pick").first().click();
+    // One with nothing connected yet, so Enter has a free endpoint to join.
+    await p.locator(".conn-top tr.pick", { hasNotText: "›" }).first().click();
     const f = p.getByLabel("Filter endpoints");
     await f.waitFor({ timeout: 10_000 });
     await f.fill("e");
