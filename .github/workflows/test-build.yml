@@ -1,0 +1,48 @@
+name: test build
+
+# opencomposer-server and the built UI for macOS (Apple silicon), to run a pull request's code
+# against a test controller from a Mac that can't build it.
+#   pull request labelled test-build -> an artifact on every push while the label is on
+#   Run workflow                     -> the same for the branch you pick
+# Run it: OC_UI_DIR=ui-dist OC_UI_PORT=7711 OC_SITES=sites.json C4_CERT=... C4_KEY=... ./opencomposer-server
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'test-build')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test-build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: UI
+        run: |
+          npm ci --prefix ui
+          npm --prefix ui run build
+      - name: Server
+        run: cargo build --locked --release -p opencomposer-server
+      - name: Bundle
+        run: |
+          mkdir -p out
+          cp target/release/opencomposer-server out/
+          cp -R ui/dist out/ui-dist
+          git rev-parse HEAD > out/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencomposer-server-macos
+          path: out
+          retention-days: 5
