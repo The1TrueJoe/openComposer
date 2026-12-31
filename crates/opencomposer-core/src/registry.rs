@@ -778,6 +778,23 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, _via| actions::watch_variables(&app, a).await),
     );
     r.add(
+        Def::<crate::event_feed::EventFeedArgs>::new("event_feed").ui_defaults(Site),
+        run!(|app, a, _via| crate::event_feed::event_feed(&app, a).await),
+    );
+    r.add(
+        Def::<crate::event_feed::CaptureEventsArgs>::new("capture_events")
+            .ui_defaults(Site)
+            .tool(ReadOnly, "Listen to the house for `seconds` (default 10, max 60) and return what Director pushed: variable \
+        changes, driver output, driver and proxy data, and devices going online or offline, each with its device, room, a \
+        one-line `summary` and the programmed events it may set off or that use the variable. Director doesn't report \
+        programming events firing, so press a button or run a scene during the capture to see what it changes; a driver \
+        with driver_event_tap on also shows each event it fires (`fired`). Filters: `devices` (a device matches its \
+        proxies, a room everything in it), `rooms`, `types` (event, variable, output, data, network, other), `contains`. Stops at `max` matches (default 200, max 1000); pass `after` = an earlier \
+        answer's `last_seq` to include what came since then.")
+            .summary(|a| format!("{}s", a.seconds.unwrap_or(10).min(60))),
+        run!(|app, a, _via| crate::event_feed::capture_events(&app, a).await),
+    );
+    r.add(
         Def::<DirectorArg>::new("controller_drivers")
             .ui_defaults(Site)
             .tool(ReadOnly, "Driver files installed on the controller (manufacturer, model, version, SDDP search types)."),

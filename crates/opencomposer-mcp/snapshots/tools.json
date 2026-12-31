@@ -912,6 +912,92 @@
     }
   },
   {
+    "name": "capture_events",
+    "description": "Listen to the house for `seconds` (default 10, max 60) and return what Director pushed: variable changes, driver output, driver and proxy data, and devices going online or offline, each with its device, room, a one-line `summary` and the programmed events it may set off or that use the variable. Director doesn't report programming events firing, so press a button or run a scene during the capture to see what it changes; a driver with driver_event_tap on also shows each event it fires (`fired`). Filters: `devices` (a device matches its proxies, a room everything in it), `rooms`, `types` (event, variable, output, data, network, other), `contains`. Stops at `max` matches (default 200, max 1000); pass `after` = an earlier answer's `last_seq` to include what came since then.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "after": {
+          "default": null,
+          "description": "Start with what arrived since this `seq` (an earlier answer's `last_seq`) instead of now.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "contains": {
+          "default": null,
+          "description": "Only entries whose summary contains this text (any case).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "devices": {
+          "default": [],
+          "description": "Device, proxy or room ids. A device also matches its proxies; a room, everything in it.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max": {
+          "default": null,
+          "description": "Stop once this many have matched (default 200, at most 1000).",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rooms": {
+          "default": [],
+          "description": "Room ids.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "seconds": {
+          "default": null,
+          "description": "How long to listen (default 10, at most 60).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "types": {
+          "default": [],
+          "description": "event (fired, seen by the event tap), variable, output, data, network or other.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "change_controller_file",
     "description": "Change a file on the controller (needs approval like any change): `write` text to a file (new or replacing), `upload` a file from this computer into a folder, `delete` a file or folder, `rename` (or move), or `new_folder`. openComposer keeps a copy of whatever is replaced or deleted, so undo_change puts it back. /dev, /proc, /sys, /boot, the SSH keys and top-level system folders are refused.",
     "inputSchema": {
