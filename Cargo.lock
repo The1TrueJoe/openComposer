@@ -820,6 +820,7 @@ dependencies = [
  "mdns-sd",
  "oui-data",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

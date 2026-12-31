@@ -108,7 +108,7 @@ impl RegistryDriver {
         GithubLinks::of(&self.repo)
     }
 
-    fn matches(&self, needle: &str) -> bool {
+    pub(crate) fn matches(&self, needle: &str) -> bool {
         let hay = [
             self.id.as_str(),
             &self.filename,
@@ -187,6 +187,7 @@ pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> Re
             from: format!("registry:{}@{}", d.id, v.tag),
             release: (!v.tag.is_empty()).then(|| v.tag.clone()),
             notes_url: (!v.release_url.is_empty()).then(|| v.release_url.clone()),
+            min_os: None,
         });
     }
     Ok((offers, ambiguous))
@@ -306,16 +307,23 @@ pub async fn download(http: &reqwest::Client, id: &str, tag: Option<&str>) -> Re
     }
     .ok_or_else(|| RegistryError::NoVersion(id.into()))?
     .clone();
+    let bytes = download_release(http, &det.filename, &ver).await?;
+    Ok((bytes, ver))
+}
+
+/// Download one release whose record is already read (from [`detail`]), checked against its
+/// sha256, so a caller that looked at the versions first doesn't ask for the record again.
+pub async fn download_release(http: &reqwest::Client, filename: &str, ver: &RegistryVersion) -> Result<Vec<u8>, RegistryError> {
     let bytes = http.get(&ver.url).send().await?.error_for_status()?.bytes().await?.to_vec();
     let want = ver.sha256.to_ascii_lowercase();
     if !want.is_empty() {
         use sha2::Digest;
         let got = hex::encode(sha2::Sha256::digest(&bytes));
         if got != want {
-            return Err(RegistryError::Checksum { name: det.filename.clone(), got, want });
+            return Err(RegistryError::Checksum { name: filename.to_string(), got, want });
         }
     }
-    Ok((bytes, ver))
+    Ok(bytes)
 }
 
 #[cfg(test)]
