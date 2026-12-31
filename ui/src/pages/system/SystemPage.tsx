@@ -1,5 +1,5 @@
 import { Activity, Clock, Cpu, HardDrive, Pause, Play, Power, RefreshCw, Server } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useSysAction } from "./act";
 import { api, type SysInfo } from "../../api";
 import { Tip, useDialog } from "../../components/Dialogs";
@@ -16,7 +16,8 @@ import { Processes } from "./Processes";
 import { Services } from "./Services";
 import { Kernel, Software } from "./Software";
 import { FilesTab } from "./Files";
-import { TerminalTab } from "./Terminal";
+// xterm is only needed once the Terminal tab is opened.
+const TerminalTab = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalTab })));
 
 type Tab = "maintenance" | "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "doctor" | "files" | "terminal";
 
@@ -130,7 +131,7 @@ function SiteSystem({ shell }: { shell: Shell }) {
         {tab === "kernel" && info.data && <Kernel text={info.data.kernel} />}
         {tab === "doctor" && <Doctor shell={shell} />}
         {tab === "files" && <FilesTab shell={shell} />}
-        {termSeen && <div className="sys-tab-fill" hidden={tab !== "terminal"}><TerminalTab key={key} shell={shell} /></div>}
+        {termSeen && <div className="sys-tab-fill" hidden={tab !== "terminal"}><Suspense fallback={<Loading />}><TerminalTab key={key} shell={shell} /></Suspense></div>}
       </div>
     </div>
   );
