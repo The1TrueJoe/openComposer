@@ -13,3 +13,4 @@ app/gen/
 
 # Local Control4 management-package samples for mgmt_package tests (never commit Control4 files)
 mgmt-sample/
+ui/perf-mock/

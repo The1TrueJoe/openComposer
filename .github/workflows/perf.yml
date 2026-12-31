@@ -1,0 +1,91 @@
+name: perf
+
+# How fast the UI feels in server mode (a browser against opencomposer-server) over a real
+# network, and what it downloads. On a pull request, base and head are built and traced in the
+# same job, runs interleaved, so the numbers compare; the table goes to the job summary.
+#   .github/scripts/perf-server.mjs  the server's HTTP + WebSocket protocol on fixture data
+#   .github/scripts/perf.mjs         Playwright over an emulated 75 ms round trip, cold starts
+#   .github/scripts/bundle-budget.mjs  first-load and total JS/CSS against ui/perf-budget.json
+on:
+  pull_request:
+    paths: ["ui/**", ".github/scripts/perf*.mjs", ".github/scripts/bundle-budget.mjs", ".github/workflows/perf.yml", "crates/opencomposer-server/**"]
+  push:
+    branches: [main]
+    paths: ["ui/**", ".github/scripts/perf*.mjs", ".github/scripts/bundle-budget.mjs", ".github/workflows/perf.yml", "crates/opencomposer-server/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    env:
+      PERF_RTT_MS: 75
+      PERF_ROUNDS: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: head/ui/package-lock.json
+      - name: Build head (UI, and the fixtures for node)
+        working-directory: head/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build
+          npx vite build --ssr src/lib/mock.ts --outDir perf-mock
+      - name: Build base
+        if: github.event_name == 'pull_request'
+        working-directory: base/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build
+          # Traced only once it has the app's own timings (ui/src/lib/perf.ts).
+          if [ -f src/lib/perf.ts ]; then npx vite build --ssr src/lib/mock.ts --outDir perf-mock; fi
+      - name: Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null
+          npm i --no-audit --no-fund playwright@^1.49 ws@^8
+          npx playwright install --with-deps chromium
+          cp "$GITHUB_WORKSPACE"/head/.github/scripts/perf*.mjs "$GITHUB_WORKSPACE"/head/.github/scripts/bundle-budget.mjs .
+      - name: Trace
+        run: |
+          cd "$RUNNER_TEMP/pw"
+          node perf-server.mjs "$GITHUB_WORKSPACE/head/ui/dist" "$GITHUB_WORKSPACE/head/ui/perf-mock/mock.js" 4801 &
+          targets="head=http://127.0.0.1:4801/"
+          if [ -f "$GITHUB_WORKSPACE/base/ui/perf-mock/mock.js" ]; then
+            node perf-server.mjs "$GITHUB_WORKSPACE/base/ui/dist" "$GITHUB_WORKSPACE/base/ui/perf-mock/mock.js" 4802 &
+            targets="$targets base=http://127.0.0.1:4802/"
+          fi
+          for t in $targets; do for i in $(seq 30); do curl -sf "${t#*=}" >/dev/null && break; sleep 1; done; done
+          node perf.mjs "$GITHUB_WORKSPACE/perf" $targets
+      - name: Report
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/pw"
+          node perf-report.mjs "$GITHUB_WORKSPACE/perf" | tee "$GITHUB_WORKSPACE/perf/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Bundle budget
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/pw"
+          base=""; [ -d "$GITHUB_WORKSPACE/base/ui/dist" ] && base="$GITHUB_WORKSPACE/base/ui/dist"
+          node bundle-budget.mjs "$GITHUB_WORKSPACE/head/ui/dist" "$GITHUB_WORKSPACE/head/ui/perf-budget.json" $base | tee "$GITHUB_WORKSPACE/perf/bundle.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf
+          path: perf/

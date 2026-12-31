@@ -3245,7 +3245,9 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
 let mockCrashAsks = true;
 
 export async function invoke<T>(cmd: string, args?: Args): Promise<T> {
-  await sleep(40 + Math.random() * 80);
+  // A local backend's own delay. Under node (the CI perf trace serves these fixtures over HTTP)
+  // the network adds a fixed round trip instead, so runs compare.
+  if (typeof window !== "undefined") await sleep(40 + Math.random() * 80);
   // Cloned both ways, like a real IPC boundary: nothing the UI does to a result reaches this state.
   return structuredClone(await handle(cmd, structuredClone(args ?? {}))) as T;
 }
