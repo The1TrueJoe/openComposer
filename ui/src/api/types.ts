@@ -1996,7 +1996,7 @@ export interface SysMemory {
 export interface SysLoad { one: number; five: number; fifteen: number; running: number; tasks: number }
 export interface SysProcess { pid: number; name: string; rss_kb: number; cpu: number; kernel: boolean }
 export interface ProcPoll { load: SysLoad | null; memory: SysMemory; processes: SysProcess[] }
-export interface SysService { name: string; enabled: boolean; state: string }
+export interface SysService { symptom?: string; restart_impact?: string; name: string; enabled: boolean; state: string }
 export interface SysDisk { filesystem: string; mount: string; size_kb: number; used_kb: number; available_kb: number; network: boolean }
 export interface SysInterface {
   name: string; mac: string | null; ipv4: string | null; netmask: string | null; ipv6: string[];
