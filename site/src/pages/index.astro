@@ -121,9 +121,17 @@ const jsonld = [
       <h2>Getting started</h2>
       <ol class="start">
         <li><a href={`${base}/download/`}>Download</a> the installer for your computer. After that it keeps itself up to date.</li>
-        <li>Open it. It looks for controllers on your network. Pick yours and give it a certificate the controller trusts.</li>
-        <li>Take a backup from the Backups page before you change anything.</li>
+        <li>Open it. The first time, a short setup looks for controllers on your network and uses the certificate Composer already keeps on this computer, if there is one. Pick your controller.</li>
+        <li>The setup then takes a first backup, before you change anything. Backups › Load puts it back.</li>
       </ol>
+      <p>
+        No controller handy? Choose <b>Try the demo house</b> instead. It opens Juniper House, a made-up
+        house with six rooms, lights, keypads, a living room AV system, a thermostat, a lock, a touch
+        screen, some programming and two problems for the Doctor to find. Every page works on it, and so
+        do the agent and MCP clients, so you can ask an assistant to change something and approve it. The
+        changes stay in the demo: nothing reaches a controller, and <b>Leave demo</b> in the banner drops
+        them. Settings › Setup runs the setup again.
+      </p>
     </div>
   </section>
 

@@ -13,7 +13,7 @@ onto its copy).
 
 ```rust,no_run
 # async fn demo() {
-let stream = c4_demo::open();
+let stream = c4_demo::Demo::new().open();
 // Hand `stream` to c4_soap::soap::Connection::connect_over with any client identity,
 // e.g. c4_demo::client_identity().
 # }
