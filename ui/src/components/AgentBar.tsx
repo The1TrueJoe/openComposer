@@ -108,7 +108,8 @@ export function AgentBar({ shell, page, focus, actions, hidden, ref }: {
 
   const entries = conv?.entries ?? [];
   const lastUser = entries.map((e) => e.role).lastIndexOf("user");
-  const started = lastUser >= 0 ? entries[lastUser].at : null;
+  const asked = lastUser >= 0 ? entries[lastUser] : null;
+  const started = asked?.role === "user" ? asked.at : null;
   const turn = useMemo(() => (lastUser < 0 ? entries : entries.slice(lastUser)), [entries, lastUser]);
 
   // Cards this turn is waiting on that no tool call in it accounts for (a tool this UI doesn't
