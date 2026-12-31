@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import App from "./App";
+import { AppBoundary } from "./components/CrashReport";
 import { api, errText } from "./api";
 import { startAppearance } from "./lib/appearance";
 
@@ -26,6 +27,7 @@ import "./styles/sources.css";
 import "./styles/remote.css";
 import "./styles/reports.css";
 import "./styles/tools.css";
+import "./styles/palette.css";
 
 // Suppress the webview's built-in context menu (Reload, Inspect Element, Back/Forward…) so the
 // app feels native. The app's own right-click menus (components/ContextMenu) open from their own
@@ -49,6 +51,8 @@ startAppearance();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <AppBoundary>
+      <App />
+    </AppBoundary>
   </StrictMode>,
 );

@@ -55,6 +55,8 @@ export interface Config {
   driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
   /** The header on reports (absent in configs from before reports). */
   reports?: ReportBranding;
+  /** Where Network › Speed test measures the internet (absent before it existed: Cloudflare). */
+  speed_test?: SpeedTestConfig;
   /** Snap One service status beside cloud-backed actions; absent in older configs: on. */
   service_status?: boolean;
 }
@@ -88,6 +90,15 @@ export interface ServiceStatus {
   /** With an area: one sentence per thing that affects it. */
   notes?: string[];
 }
+
+/** crates/opencomposer-core/src/config.rs `SpeedTestConfig`. */
+export interface SpeedTestConfig {
+  endpoint: SpeedTestEndpoint;
+  download_url: string;
+  upload_url: string;
+}
+
+export type SpeedTestEndpoint = "cloudflare" | "ovh" | "custom";
 
 // ---- reports (crates/opencomposer-core/src/reports) --------------------------------------------------------------
 
@@ -936,6 +947,10 @@ export interface DriverDoc {
   connection_classes: string[];
   date_modified: string;
   md5: string;
+  /** The database's categories (Audio/Video, Lights…). */
+  categories?: string[];
+  /** The oldest controller OS it runs on, e.g. 2.9.0; "" if unsaid. */
+  min_os?: string;
 }
 
 export interface BackupInfo {
@@ -983,6 +998,8 @@ export interface DriverUpdate {
   devices: number[];
   /** A .c4z: its devices move to the new version in place. */
   in_place: boolean;
+  /** The oldest controller OS the new version runs on, when its source says. */
+  min_os?: string | null;
 }
 
 export interface DriverUpdateCheck {
@@ -996,11 +1013,120 @@ export interface DriverUpdateCheck {
   sources: Record<DriverSource, { ok?: boolean; error?: string }>;
 }
 
+/** Something about one driver in a batch update to look at before approving. */
+export interface BatchFlag {
+  kind: "restart" | "newer_os" | "forced" | "unknown_version";
+  message: string;
+  /** Could leave devices not working; the preview leaves these unticked. */
+  risky: boolean;
+}
+
+/** One driver in a batch update, as `update_drivers` lists it (with `preview`, before anything changes). */
+export interface BatchRow {
+  filename: string;
+  name: string;
+  current: number | null;
+  new_version: string;
+  from: string;
+  /** Where the file came from, in words. */
+  source: string;
+  devices: { id: number; name: string; room: string | null }[];
+  restart: boolean;
+  flags: BatchFlag[];
+}
+
+/** Per driver, what went and what didn't after a batch update. */
+export interface BatchReportRow {
+  filename: string;
+  name?: string;
+  from_version?: number | null;
+  to_version?: string;
+  status: "updated" | "waiting" | "failed" | "not_sent" | "skipped";
+  message: string;
+  devices?: number;
+  devices_updated?: number;
+  skipped_because?: string;
+}
+
+export interface UpdateDriversPreview {
+  status: "preview" | "nothing_to_update";
+  message: string;
+  controller_os?: string;
+  drivers: BatchRow[];
+  restart?: boolean;
+  risky?: number;
+  skipped: { filename: string; status: string; message: string }[];
+}
+
 export type UpdateDriversOutcome = Omit<Partial<Outcome>, "status" | "message"> & {
   status: Outcome["status"] | "nothing_to_update";
   message: string;
   skipped: { filename: string; status: string; message: string }[];
+  drivers?: BatchRow[];
+  report?: BatchReportRow[];
+  note?: string;
 };
+
+// ---- the driver library's online sources (crates/opencomposer-core/src/driver_library.rs) ----
+
+/** A browse result: a Control4 database entry or a registry listing, with what the library has. */
+export interface BrowsedDriver {
+  source: DriverSource;
+  filename: string;
+  name: string;
+  manufacturer?: string | null;
+  model?: string | null;
+  /** Control4's version (registry listings don't carry one). */
+  version?: number | null;
+  md5?: string;
+  /** Registry id. */
+  id?: string;
+  tag?: string;
+  categories?: string[];
+  install_from: string;
+  in_library: boolean;
+  library_version: number | null;
+  /** The library's copy is at the listed version or newer. */
+  current: boolean;
+}
+
+export interface FacetRow { name: string; control4: number; openc4drivers: number }
+
+export interface BrowseFilter { text?: string; manufacturer?: string; category?: string; model?: string; source?: DriverSource | "all" }
+
+export interface BrowseResult {
+  total: number;
+  page: number;
+  rows: number;
+  max_per_run: number;
+  sources: Partial<Record<DriverSource, { total?: number; shown?: number; error?: string }>>;
+  drivers: BrowsedDriver[];
+  facets?: { manufacturers: FacetRow[]; categories: FacetRow[] };
+}
+
+export interface DownloadItem {
+  source: DriverSource;
+  filename: string;
+  name: string;
+  id: string;
+  version: number | null;
+  state: "pending" | "done" | "skipped" | "failed";
+  message: string | null;
+}
+
+export interface DownloadJob {
+  id: string;
+  label: string;
+  started: string;
+  finished: string | null;
+  running: boolean;
+  cancelled: boolean;
+  /** Cut short (the app quit, say): Resume carries on. */
+  interrupted: boolean;
+  counts: { total: number; pending: number; done: number; skipped: number; failed: number };
+  failed: DownloadItem[];
+  items?: DownloadItem[];
+}
 
 /** A controller snapshot (its logs) saved by `download_logs`. */
 export interface LogsResult {
@@ -1558,6 +1684,7 @@ export interface Events {
   "terminal-output": TerminalOutputEvent;
   "terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
+  "driver-downloads": DownloadJob;
 }
 
 // ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------
@@ -2029,6 +2156,24 @@ export interface SysMemory {
 }
 export interface SysLoad { one: number; five: number; fifteen: number; running: number; tasks: number }
 export interface SysProcess { pid: number; name: string; rss_kb: number; cpu: number; kernel: boolean }
+/** Doctor's driver memory (crates/opencomposer-core/src/driver_memory.rs). */
+export interface DriverMemoryGroup {
+  name: string; drivers: number[]; bytes: number;
+  /** Summed daily lows, one per `days` entry; null when none of its drivers has that day. */
+  history: (number | null)[];
+  share_of_drivers: number; share_of_controller: number | null;
+}
+export interface DriverMemoryReport {
+  drivers: {
+    id: number; name: string; bytes: number; daily: number | null; baseline: number[]; growing: boolean; last: number;
+    lows: (number | null)[]; category: string; room: { id: number; name: string } | null;
+  }[];
+  /** End of each day's window (Unix seconds), oldest first. */
+  days: number[];
+  categories?: DriverMemoryGroup[];
+  rooms?: DriverMemoryGroup[];
+  controller_memory_bytes: number | null;
+}
 export interface ProcPoll { load: SysLoad | null; memory: SysMemory; processes: SysProcess[] }
 export interface SysService { symptom?: string; restart_impact?: string; name: string; enabled: boolean; state: string }
 export interface SysDisk { filesystem: string; mount: string; size_kb: number; used_kb: number; available_kb: number; network: boolean }
@@ -2064,6 +2209,22 @@ export type SysmanAction =
   | { action: "reboot" };
 /** "Report a bug": the anonymized diagnostics and what goes in the issue's fields. */
 export interface BugReport { text: string; version: string; os: string; controller: string | null; removed: [string, number][] }
+
+/** A panic or window error from an earlier run, already anonymized (crates/opencomposer-core/src/crash.rs). */
+export interface CrashRecord {
+  id: string;
+  at: string;
+  source: "backend" | "ui";
+  message: string;
+  location: string | null;
+  thread: string | null;
+  version: string;
+  os: string;
+  /** Seen this many times before it was offered. */
+  count: number;
+  text: string;
+  offered: boolean;
+}
 
 export interface ControllerLogEvent { id: number; lines: string[]; ended?: boolean; error?: string | null }
 

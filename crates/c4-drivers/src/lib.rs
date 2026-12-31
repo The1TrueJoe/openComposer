@@ -8,8 +8,10 @@
 //! and the index's `md5sum` lets a download be checked before it is installed.
 //!
 //! Beside it: the Open C4 Drivers registry ([`registry`]), a driver's own documentation
-//! ([`docs`]) and which installed drivers have a newer version in either source ([`updates`]).
+//! ([`docs`]), which installed drivers have a newer version in either source ([`updates`]) and
+//! browsing both by manufacturer, category and model ([`browse`]).
 
+pub mod browse;
 pub mod docs;
 pub mod registry;
 pub mod updates;
@@ -46,7 +48,14 @@ pub async fn download(http: &reqwest::Client, filename: &str) -> Result<Vec<u8>,
         .as_array()
         .and_then(|d| d.iter().find(|d| s(d, "filename").eq_ignore_ascii_case(filename)))
         .ok_or_else(|| DownloadError::NotListed(filename.into()))?;
-    let want = s(doc, "md5sum").to_ascii_lowercase();
+    download_checked(http, filename, &s(doc, "md5sum")).await
+}
+
+/// Download a driver file whose md5 is already known (from a search result), so the index isn't
+/// asked again: a bulk download asks it once per page, not once per file. An empty `md5` skips
+/// the check, as [`download`] does for a listing without one.
+pub async fn download_checked(http: &reqwest::Client, filename: &str, md5: &str) -> Result<Vec<u8>, DownloadError> {
+    let want = md5.trim().to_ascii_lowercase();
     let bytes = http
         .get(format!("{FILES}/{}", url_path(filename)))
         .send()
@@ -91,6 +100,12 @@ pub struct DriverDoc {
     pub connection_classes: Vec<String>,
     pub date_modified: String,
     pub md5: String,
+    /// The database's categories for it (`Audio/Video`, `Lights`…).
+    #[serde(default)]
+    pub categories: Vec<String>,
+    /// The oldest controller OS it runs on, as the database gives it (`2.9.0`); empty if unsaid.
+    #[serde(default)]
+    pub min_os: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -133,6 +148,8 @@ impl DriverDoc {
             connection_classes: list(d, "connectionClasses"),
             date_modified: s(d, "dateLastModified"),
             md5: s(d, "md5sum"),
+            categories: list(d, "composerCategory"),
+            min_os: s(d, "minimumOSVersion"),
         }
     }
 }
@@ -160,13 +177,13 @@ pub async fn search(http: &reqwest::Client, text: &str, search_type: Option<&str
 /// The database's newest version of each of `filenames` it lists, as update offers. Asked
 /// 20 names at a time (`filename:"a" OR filename:"b"…`).
 pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> reqwest::Result<Vec<crate::updates::Offer>> {
-    let mut best: std::collections::BTreeMap<String, (String, i64)> = Default::default();
+    let mut best: std::collections::BTreeMap<String, (String, i64, String)> = Default::default();
     for chunk in filenames.chunks(20) {
         let q = chunk.iter().map(|f| format!("filename:\"{}\"", f.replace('"', ""))).collect::<Vec<_>>().join(" OR ");
         let rows = (chunk.len() * 4).to_string();
         let v: serde_json::Value = http
             .get(SOLR)
-            .query(&[("q", q.as_str()), ("wt", "json"), ("rows", rows.as_str()), ("fl", "filename,version")])
+            .query(&[("q", q.as_str()), ("wt", "json"), ("rows", rows.as_str()), ("fl", "filename,version,minimumOSVersion")])
             .send()
             .await?
             .error_for_status()?
@@ -178,19 +195,24 @@ pub async fn latest_versions(http: &reqwest::Client, filenames: &[String]) -> re
             if !chunk.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
                 continue;
             }
-            let e = best.entry(name.to_ascii_lowercase()).or_insert((name, version));
-            e.1 = e.1.max(version);
+            let min_os = s(d, "minimumOSVersion");
+            let e = best.entry(name.to_ascii_lowercase()).or_insert((name, version, min_os.clone()));
+            if version > e.1 {
+                e.1 = version;
+                e.2 = min_os;
+            }
         }
     }
     Ok(best
         .into_values()
-        .map(|(filename, version)| crate::updates::Offer {
+        .map(|(filename, version, min_os)| crate::updates::Offer {
             filename,
             version,
             source: crate::updates::Source::Control4,
             from: "online".into(),
             release: None,
             notes_url: None,
+            min_os: (!min_os.trim().is_empty()).then(|| min_os.trim().to_string()),
         })
         .collect())
 }
@@ -211,6 +233,9 @@ mod tests {
         assert_eq!(d.filename, "receiver_Denon_DenonHomeAmp_ip.c4i");
         assert_eq!(d.search_types, ["Denon:DenonHomeAmp"]);
         assert_eq!(d.version, Some(105));
+        assert!(d.categories.is_empty() && d.min_os.is_empty());
+        let d = DriverDoc::from_solr(&serde_json::json!({ "filename": "x.c4z", "composerCategory": ["Motorization"], "minimumOSVersion": "2.9.0" }));
+        assert_eq!((d.categories, d.min_os.as_str()), (vec!["Motorization".to_string()], "2.9.0"));
     }
 }
 

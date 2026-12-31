@@ -10,12 +10,14 @@ pub mod approvals;
 pub mod backups;
 pub mod bridge;
 pub mod bugreport;
+pub mod crash;
 pub mod cameras;
 pub mod certs;
 pub mod commands;
 pub mod config;
 pub mod doctor;
 pub mod driver_dev;
+pub mod driver_library;
 pub mod driver_updates;
 pub mod events;
 pub mod files;
@@ -34,6 +36,7 @@ pub mod relay;
 pub mod remotes;
 pub mod shell;
 pub mod sources;
+pub mod speedtest;
 pub mod reports;
 pub mod scope;
 pub mod service_status;
@@ -44,6 +47,7 @@ pub mod takeover;
 pub mod terminal;
 pub mod views;
 pub mod webui;
+pub mod wifi;
 pub mod zigbee_status;
 
 use tracing_subscriber::prelude::*;
@@ -73,5 +77,7 @@ pub fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::Wo
         tracing::error!(thread = thread.name().unwrap_or("unnamed"), "panic: {info}");
         default_hook(info);
     }));
+    // And into a crash record the next launch offers to report.
+    crash::install(paths);
     guard
 }

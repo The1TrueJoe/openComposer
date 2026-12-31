@@ -2,7 +2,7 @@
  *  host, address and number here is invented. */
 
 import type { Outcome } from "../api/types";
-import type { DoctorCheck, DoctorResult, MqttMessage, MqttTopic, NetScan, ScanHost } from "../api/toolTypes";
+import type { DoctorCheck, DoctorResult, MqttMessage, MqttTopic, NetScan, ScanHost, SpeedRun, WifiChannels, WifiFinding, WifiNetwork } from "../api/toolTypes";
 
 type Sleep = (ms: number) => Promise<unknown>;
 type Log = (what: string, summary: string) => void;
@@ -181,4 +181,97 @@ export async function toolsAct(name: string, a: Record<string, unknown>, sleep: 
     default:
       return undefined;
   }
+}
+
+// ---- Speed test ------------------------------------------------------------------------------
+
+const ENDPOINT_HOST: Record<string, string> = { cloudflare: "speed.cloudflare.com", ovh: "proof.ovh.net", custom: "files.example.net" };
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+let speedHistory: SpeedRun[] = [
+  { at: ago(60 * 26), kind: "internet", against: "speed.cloudflare.com", over: "HTTPS", latency: { sent: 8, answered: 8, min_ms: 11.2, median_ms: 12.8, max_ms: 19.4, jitter_ms: 1.9 },
+    download: { bytes: 352_000_000, seconds: 9, mbps: 312.9 }, upload: { bytes: 46_000_000, seconds: 10, mbps: 36.8 }, notes: [] },
+  { at: ago(60 * 26 + 1), kind: "controller", against: "Main House (192.168.1.50)", over: "TCP connects to port 5021, SSH with openComposer's key", latency: { sent: 10, answered: 10, min_ms: 0.9, median_ms: 1.4, max_ms: 3.1, jitter_ms: 0.4 },
+    download: { bytes: 16_777_216, seconds: 1.86, mbps: 72.2 }, upload: { bytes: 8_388_608, seconds: 1.41, mbps: 47.6 }, notes: [] },
+];
+
+function jiggle(v: number, spread = 0.12) {
+  return Math.round(v * (1 - spread + Math.random() * spread * 2) * 10) / 10;
+}
+
+/** The speed test against the fixture house: plausible numbers, a moment's wait. */
+export async function speedAct(name: string, a: Record<string, unknown>, sleep: Sleep, endpoint: string, director: string | null): Promise<unknown> {
+  const host = ENDPOINT_HOST[endpoint] ?? ENDPOINT_HOST.cloudflare;
+  if (name === "speed_test_history") return { history: speedHistory, endpoint: host, endpoint_error: null };
+  const target = String(a.target ?? "both");
+  const runs: SpeedRun[] = [];
+  if (target !== "internet") {
+    await sleep(1800);
+    const down = jiggle(72);
+    const up = jiggle(48);
+    runs.push({ at: new Date().toISOString(), kind: "controller", against: `${director ?? "Main House"} (192.168.1.50)`, over: "TCP connects to port 5021, SSH with openComposer's key",
+      latency: { sent: 10, answered: 10, min_ms: jiggle(0.9), median_ms: jiggle(1.4), max_ms: jiggle(3.2), jitter_ms: jiggle(0.4) },
+      download: { bytes: 16_777_216, seconds: Math.round(16_777_216 * 8 / down / 1e4) / 100, mbps: down },
+      upload: { bytes: 8_388_608, seconds: Math.round(8_388_608 * 8 / up / 1e4) / 100, mbps: up }, notes: [] });
+  }
+  if (target !== "controller") {
+    await sleep(2400);
+    const downOnly = endpoint === "ovh";
+    runs.push({ at: new Date().toISOString(), kind: "internet", against: host, over: "HTTPS",
+      latency: { sent: 8, answered: 8, min_ms: jiggle(11), median_ms: jiggle(13), max_ms: jiggle(20), jitter_ms: jiggle(2) },
+      download: { bytes: 350_000_000, seconds: 9, mbps: jiggle(310) },
+      upload: downOnly ? null : { bytes: 46_000_000, seconds: 10, mbps: jiggle(37) },
+      notes: downOnly ? [`${host} takes downloads only, so upload wasn't measured.`] : [] });
+  }
+  speedHistory = [...[...runs].reverse(), ...speedHistory].slice(0, 30);
+  return { runs, history: speedHistory };
+}
+
+// ---- Wi-Fi against Zigbee --------------------------------------------------------------------
+
+const AIR: WifiNetwork[] = [
+  { ssid: "Northline-Guest", bssid: null, channel: 1, band: "2.4", width_mhz: 20, signal_dbm: -71, signal_estimated: false, connected: false },
+  { ssid: null, bssid: null, channel: 1, band: "2.4", width_mhz: 20, signal_dbm: -83, signal_estimated: false, connected: false },
+  { ssid: "Main House", bssid: null, channel: 6, band: "2.4", width_mhz: 20, signal_dbm: -52, signal_estimated: false, connected: false },
+  { ssid: "Garage", bssid: null, channel: 11, band: "2.4", width_mhz: 20, signal_dbm: -44, signal_estimated: false, connected: false },
+  { ssid: null, bssid: null, channel: 11, band: "2.4", width_mhz: 40, signal_dbm: -67, signal_estimated: false, connected: false },
+  { ssid: null, bssid: null, channel: 9, band: "2.4", width_mhz: 20, signal_dbm: -91, signal_estimated: false, connected: false },
+  { ssid: "Main House", bssid: null, channel: 149, band: "5", width_mhz: 80, signal_dbm: -48, signal_estimated: false, connected: true },
+  { ssid: null, bssid: null, channel: 37, band: "6", width_mhz: 160, signal_dbm: -72, signal_estimated: false, connected: false },
+];
+
+/** The same rules as crates/c4-netscan/src/wifi.rs, on invented air. */
+export async function wifiAct(sleep: Sleep, zigbee: { server: number; name: string; channel: number }[]): Promise<WifiChannels> {
+  await sleep(1200);
+  const wifi = (c: number) => (c === 14 ? 2484 : 2407 + 5 * c);
+  const span = (mhz: number, c: number, width: number): [number, number] =>
+    width < 40 ? [mhz - 11, mhz + 11] : c <= 4 ? [mhz - 11, mhz + 31] : c >= 10 ? [mhz - 31, mhz + 11] : [mhz - 31, mhz + 31];
+  const zb = (c: number) => 2405 + 5 * (c - 11);
+  const loud = AIR.filter((n) => n.band === "2.4" && (n.signal_dbm ?? 0) >= -85);
+  const groups = new Map<number, { width: number; n: number; best: number }>();
+  for (const n of loud) {
+    const g = groups.get(n.channel) ?? { width: 20, n: 0, best: -100 };
+    groups.set(n.channel, { width: Math.max(g.width, n.width_mhz ?? 20), n: g.n + 1, best: Math.max(g.best, n.signal_dbm ?? -100) });
+  }
+  const rel = (wc: number, width: number, z: number) => {
+    const [lo, hi] = span(wifi(wc), wc, width);
+    const f = zb(z);
+    return f >= lo && f <= hi ? "overlaps" : f >= lo - 3 && f <= hi + 3 ? "next_to" : null;
+  };
+  const findings: WifiFinding[] = [];
+  for (const [wc, g] of groups) {
+    for (const z of zigbee) {
+      const r = rel(wc, g.width, z.channel);
+      const counts = g.n === 1 ? `1 network at ${g.best} dBm` : `${g.n} networks, the strongest at ${g.best} dBm`;
+      const wide = g.width >= 40 ? ", 40 MHz wide" : "";
+      if (r === "overlaps") findings.push({ relation: r, wifi_channel: wc, zigbee_channel: z.channel, networks: g.n, strongest_dbm: g.best, sentence: `Wi-Fi on channel ${wc} overlaps Zigbee channel ${z.channel} (${z.name}): ${counts}${wide}.` });
+      else if (r === "next_to" && g.best >= -60) findings.push({ relation: r, wifi_channel: wc, zigbee_channel: z.channel, networks: g.n, strongest_dbm: g.best, sentence: `Strong Wi-Fi on channel ${wc} sits next to Zigbee channel ${z.channel} (${z.name}) and can still crowd it: ${counts}${wide}.` });
+    }
+  }
+  findings.sort((a, b) => Number(a.relation !== "overlaps") - Number(b.relation !== "overlaps") || (b.strongest_dbm ?? -100) - (a.strongest_dbm ?? -100));
+  const clear = Array.from({ length: 16 }, (_, i) => i + 11).filter((z) => [...groups].every(([wc, g]) => {
+    const r = rel(wc, g.width, z);
+    return r === null || (r === "next_to" && g.best < -60);
+  }));
+  return { networks: AIR, source: "system_profiler", scan_error: null, zigbee, findings, clear_zigbee_channels: clear, faint_dbm: -85, strong_dbm: -60,
+    notes: ["macOS hides network names from apps without Location access; channels and signal, which are what matter here, are shown."] };
 }

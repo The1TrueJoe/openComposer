@@ -110,7 +110,19 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `<version>`, compared with Control4's Solr (`filename:"a" OR …`, checked live) and the registry's
   `driver_version`. A registry file name several drivers share (forks) is skipped. Several
   `UpdateDriver` ops for one agent in a row upload one by one, then go to the agent as one
-  `UPDATE_DRIVERS` listing every file (`approvals::apply_all`).
+  `UPDATE_DRIVERS` listing every file (`approvals::apply_all`). A file in that run that won't
+  upload is left out with a note (`not_updated_note`) and the rest still go. "Update all" /
+  "Update selected" (`BatchUpdate.tsx`) call `update_drivers` with `preview` first (fetch +
+  `EVALUATE_DRIVER`, no change: versions, devices, flags `restart`/`newer_os`/`forced`), then
+  without it; the reply's `report` reads each driver's devices back (`wait_secs`). `newer_os`
+  compares the file's `<minimum_os_version>` (else Control4's `minimumOSVersion`) with the
+  controller's version; unverified that every driver.xml carries that tag.
+- Driver library downloads (`crates/c4-drivers/src/browse.rs`, `opencomposer-core/src/driver_library.rs`,
+  tools `browse_drivers`/`download_drivers`/`driver_downloads`, Drivers › Library): Control4's Solr
+  takes `fq`, `sort` and `facet.field` but not local params (`{!tag}` is a 400), so each filter
+  list is its own `rows=0` query; `category` and `manufacturer` match in any case, `model:*x*`
+  wildcards need the query syntax escaped. One job at a time, saved to `driver-downloads.json`;
+  2 downloads at once per source, 400 ms apart, backoff on 429/5xx, at most 5000 per run.
 - Programming (`crates/c4-ops/src/program.rs`): commands, If/While on a device conditional or a
   variable, Else, Delay/Stop/Break, comments, variable set/toggle/math, `move_code` and
   `set_code_enabled`. Checked on the Virtual Director (stored as predicted): If/While on
@@ -473,3 +485,18 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   folders and network mounts; links are resolved first. `controller_shell` is `Op::ControllerShell`
   via `approvals::propose_run` (`Ask::EvenFromUi`, like Lua); `c4_files::command::read_only` is the
   no-card allowlist and `refusal` blocks flash tools and block devices.
+- Speed test (`crates/opencomposer-core/src/speedtest.rs`, `speed_test` tool, Network › Speed test, Settings ›
+  Speed test): to the controller, latency is 10 timed TCP connects to Director's port over the site's route;
+  throughput is `head -c 16M /dev/zero` down and `wc -c` up over the takeover key login (both pass
+  `c4_files::command::read_only`), 10 s cap each way, latency only without the key. The internet: 4 parallel
+  HTTP streams for 10 s each way (first second left out of the download) against `config.speed_test`
+  (Cloudflare `__down`/`__up` by default, OVH download-only, or the person's own URLs). The last 30 runs per
+  site are kept in `speedtests/<director id>.json` in the data folder. Not yet run against a real controller.
+- Wi-Fi against Zigbee (`crates/c4-netscan/src/wifi.rs`, core `wifi.rs`, `wifi_channels` tool, Network › Wi-Fi):
+  macOS `system_profiler SPAirPortDataType -json` (names come back `<redacted>` without Location access;
+  channel, width and dBm are always there; checked on macOS 26), Windows `netsh wlan show networks
+  mode=bssid` (parsed by shape, not labels; Windows 11 wants Location on), Linux `nmcli -t`, else `iw dev <if>
+  scan dump`. Percentages become dBm as `p/2 - 100`. A 20 MHz network fills ±11 MHz; a 40 MHz one adds 20 MHz
+  above (primaries 1-4), below (10-14) or both (5-9, the OS doesn't say which); Zigbee channel k is 2405+5(k-11) ±1. "Overlaps" is inside that span, "next to"
+  within 3 MHz past it and only said for networks at -60 dBm or stronger; under -85 dBm doesn't count.
+  Zigbee channels come from `zigbee_overview_of`. Only the macOS path has been run on real air.

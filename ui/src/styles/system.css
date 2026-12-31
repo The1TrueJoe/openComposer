@@ -299,3 +299,25 @@ button.icon-btn:disabled { opacity: .4; cursor: not-allowed; }
 .sys-term-screen { flex: 1; min-height: 0; padding: 6px 4px 4px 10px; overflow: hidden; }
 .sys-term-screen .xterm { height: 100%; }
 .sys-term-screen .xterm-viewport { scrollbar-color: var(--scroll-thumb) transparent; }
+
+/* ---- Doctor's driver memory (pages/system/DriverMemory.tsx) -------------------------------- */
+.dm { --dm-0: #2563eb; --dm-1: #d97706; --dm-2: #059669; --dm-3: #db2777; --dm-4: #7c3aed; --dm-5: #0891b2; --dm-6: #65a30d; --dm-7: #94a3b8; }
+:root[data-theme="dark"] .dm { --dm-0: #6ea8ff; --dm-1: #fbbf24; --dm-2: #34d399; --dm-3: #f472b6; --dm-4: #a78bfa; --dm-5: #22d3ee; --dm-6: #a3e635; --dm-7: #64748b; }
+.dm-head { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; }
+.dm-chart { margin: 6px 0 10px; max-width: 720px; }
+.dm-chart svg { width: 100%; height: auto; display: block; }
+.dm-chart rect { cursor: pointer; }
+.dm-chart rect.dim { opacity: .3; }
+.dm-axis { stroke: var(--line); }
+.dm-label { fill: var(--dim); font-size: 10px; }
+.dm-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); margin-top: 4px; }
+.dm-legend span, .dm-name { display: inline-flex; align-items: center; gap: 6px; }
+.dm-name { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.dm-name:hover { text-decoration: underline; }
+.dm-key { width: 10px; height: 10px; border-radius: 2px; flex: none; display: inline-block; }
+.dm-groups .sys-meter { width: 80px; margin-right: 6px; }
+.dm-groups tr.sel td { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.dm-s0 { fill: var(--dm-0); background: var(--dm-0); } .dm-s1 { fill: var(--dm-1); background: var(--dm-1); }
+.dm-s2 { fill: var(--dm-2); background: var(--dm-2); } .dm-s3 { fill: var(--dm-3); background: var(--dm-3); }
+.dm-s4 { fill: var(--dm-4); background: var(--dm-4); } .dm-s5 { fill: var(--dm-5); background: var(--dm-5); }
+.dm-s6 { fill: var(--dm-6); background: var(--dm-6); } .dm-s7 { fill: var(--dm-7); background: var(--dm-7); }

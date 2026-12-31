@@ -11,28 +11,32 @@ import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { Mqtt } from "./Mqtt";
 import { NetScan } from "./NetScan";
+import { SpeedTest } from "./SpeedTest";
+import { WifiChannels } from "./WifiChannels";
 import { Zigbee } from "./Zigbee";
 import { ZWave } from "./ZWave";
 
-type Tab = "project" | "sddp" | "scan" | "mqtt" | "zigbee" | "zwave";
+type Tab = "project" | "sddp" | "scan" | "speed" | "wifi" | "mqtt" | "zigbee" | "zwave";
 
 /** Network bindings a device's driver usually declares for its IP identity. Used when the
  *  driver doesn't show one we can read. */
 const DEFAULT_BINDING = 6001;
 
-/** What Director knows about the network, what is out there that it doesn't, and Zigbee. */
+/** What Director knows about the network, what is out there that it doesn't, how fast it is, and Zigbee. */
 export function NetworkPage({ shell }: { shell: Shell }) {
   const [tab, setTab] = useState<Tab>("project");
   return (
     <div className="page">
       <Tabs className="page-tabs" value={tab} onChange={setTab}
-            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }]} />
+            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "speed", label: "Speed test" }, { id: "wifi", label: "Wi-Fi" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }]} />
       {/* Zigbee is panes, like Design; the other tabs are a scrolling page. */}
       {tab === "zigbee" ? <div className="page-fill"><Zigbee shell={shell} /></div> : (
         <div className="page-body">
           {tab === "project" && <ProjectNetwork shell={shell} onScan={() => setTab("sddp")} />}
           {tab === "sddp" && <Scan shell={shell} />}
           {tab === "scan" && <NetScan shell={shell} />}
+          {tab === "speed" && <SpeedTest shell={shell} />}
+          {tab === "wifi" && <WifiChannels shell={shell} />}
           {tab === "mqtt" && <Mqtt shell={shell} />}
           {tab === "zwave" && <ZWave shell={shell} />}
         </div>

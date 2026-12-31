@@ -1,16 +1,16 @@
 import type {
-  BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  BugReport, CrashRecord, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
   FileEdit, FileListing, FileText, TerminalOpened,
-  Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
+  DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
-import type { Appearance, ServiceArea, ServiceStatus } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
+import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -144,7 +144,7 @@ export const api = {
   zigbeeOverview: (server?: number) => action<ZigbeeOverview>("zigbee_overview", { server }),
 
   /** The controller itself, from its system manager (the System page). */
-  driverMemory: () => action<{ drivers: { id: number; name: string; bytes: number; daily: number | null; baseline: number[]; growing: boolean; last: number }[] }>("controller_system", { part: "driver_memory" }),
+  driverMemory: () => action<DriverMemoryReport>("controller_system", { part: "driver_memory" }),
   systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
   systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
   systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),
@@ -164,6 +164,12 @@ export const api = {
   mqttPublish: (topic: string, payload: string, retain: boolean, reason?: string) => action<Outcome>("mqtt_publish", { topic, payload, retain, reason: reason ?? null }),
   networkScan: (a: NetScanArgs) => action<NetScan>("network_scan", { ...a }),
   networkScanStop: () => action<{ stopped: boolean }>("network_scan_stop"),
+  /** This computer to the controller, the internet from here, or both; kept in the site's history. */
+  speedTest: (target: "controller" | "internet" | "both") => action<{ runs: SpeedRun[]; history: SpeedRun[] }>("speed_test", { target }),
+  speedTestHistory: () => action<SpeedHistory>("speed_test_history"),
+  setSpeedTestEndpoint: (c: SpeedTestConfig) => action<{ speed_test: SpeedTestConfig }>("speed_test_settings", { ...c }),
+  /** Nearby Wi-Fi from this computer against the site's Zigbee channels. */
+  wifiChannels: () => action<WifiChannels>("wifi_channels"),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
@@ -189,9 +195,22 @@ export const api = {
       "search_drivers", { ...q, text: q.text ?? "" }),
   /** Every driver the project's devices run, checked against both databases (read-only). */
   checkDriverUpdates: () => action<DriverUpdateCheck>("check_driver_updates"),
-  /** Update these drivers (all found when empty) in one approval; resolves once it is decided. */
-  updateDrivers: (drivers: { filename: string; from: string }[], reason?: string) =>
-    action<UpdateDriversOutcome>("update_drivers", { drivers, reason }),
+  /** Update these drivers (all found when empty) in one approval; resolves once it is decided,
+   *  then waits up to `wait_secs` for devices to report the new versions. */
+  updateDrivers: (drivers: { filename: string; from: string }[], reason?: string, wait_secs = 0) =>
+    action<UpdateDriversOutcome>("update_drivers", { drivers, reason, wait_secs }),
+  /** The batch those drivers would make: versions, devices and flags. Fetches and checks the files; changes nothing. */
+  previewDriverUpdates: (drivers: { filename: string; from: string }[]) =>
+    action<UpdateDriversPreview>("update_drivers", { drivers, preview: true }),
+  /** A page of both online driver sources for a filter, marked with what the library holds. */
+  browseDrivers: (f: BrowseFilter, page = 0, facets = false) =>
+    action<BrowseResult>("browse_drivers", { ...f, source: f.source ?? "all", page, rows: 50, facets }),
+  /** Start downloading picked drivers, or every result of a filter, into the library. */
+  downloadDrivers: (a: { drivers?: Pick<BrowsedDriver, "source" | "filename" | "id" | "name" | "version" | "md5">[]; all?: boolean } & BrowseFilter) =>
+    action<DownloadJob>("download_drivers", { ...a, source: a.source ?? "all" }),
+  /** The download job's progress; or cancel / resume it. */
+  driverDownloads: (act: "status" | "cancel" | "resume" = "status") =>
+    action<{ job?: DownloadJob | null; message?: string } & Partial<DownloadJob>>("driver_downloads", { action: act }),
   listBackups: () => action<{ backups: BackupInfo[] }>("list_backups"),
   backupNow: (zwave_memory = false) => action<BackupResult>("backup_project", { zwave_memory }),
   /** The Z-Wave agent's controllers, bound nodes and recent pushes (untested). */
@@ -353,6 +372,14 @@ export const api = {
   bugReport: (includeLog: boolean) => call<BugReport>("bug_report", { includeLog }),
   /** Save a bug report where the person picks; the path, or null if they cancelled. */
   saveBugReport: (text: string) => call<string | null>("save_bug_report", { text }),
+  /** Crashes from earlier runs not yet offered, newest first. */
+  crashReports: () => call<CrashRecord[]>("crash_reports"),
+  /** Shown once; `never` stops asking at later launches. */
+  crashDismiss: (ids: string[], never = false) => call<void>("crash_dismiss", { ids, never }),
+  crashAsks: () => call<boolean>("crash_asks"),
+  setCrashAsks: (ask: boolean) => call<void>("set_crash_asks", { ask }),
+  recordUiCrash: (message: string, stack: string | null, componentStack: string | null) =>
+    call<CrashRecord | null>("record_ui_crash", { message, stack, componentStack }),
   exportIdentity: () => call<string | null>("export_identity"),
 
   /** Tell the backend what the window shows (for the agent's `ui_context`). */

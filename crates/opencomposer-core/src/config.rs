@@ -76,6 +76,28 @@ pub struct Config {
     /// Show Snap One service status beside cloud-backed actions and in Settings.
     #[serde(default = "default_true")]
     pub service_status: bool,
+    /// Where Network › Speed test measures the internet.
+    #[serde(default, deserialize_with = "lenient")]
+    pub speed_test: SpeedTestConfig,
+}
+
+/// The public endpoint the internet speed test uses: a preset (`cloudflare`, `ovh`) or
+/// `custom` with the person's own URLs. See `speedtest.rs`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpeedTestConfig {
+    pub endpoint: String,
+    /// For `custom`: a file to download, `{bytes}` standing for the size when the server takes one.
+    #[serde(default)]
+    pub download_url: String,
+    /// For `custom`: where to POST data, if anywhere.
+    #[serde(default)]
+    pub upload_url: String,
+}
+
+impl Default for SpeedTestConfig {
+    fn default() -> Self {
+        Self { endpoint: "cloudflare".into(), download_url: String::new(), upload_url: String::new() }
+    }
 }
 
 /// A driver folder on this computer that openComposer builds, installs and tests.
@@ -273,6 +295,7 @@ impl Default for Config {
             driver_updates: DriverUpdatesConfig::default(),
             driver_projects: vec![],
             service_status: true,
+            speed_test: SpeedTestConfig::default(),
         }
     }
 }
