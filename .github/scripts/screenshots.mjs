@@ -17,6 +17,15 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  // An event's script as a flowchart, one with an If when there is one.
+  { name: "programming-chart", go: async (p) => {
+    await tab(p, "Programming");
+    await p.locator(".prog-open").first().waitFor({ timeout: 20_000 });
+    const withIf = p.locator(".prog-open", { hasText: /\bIf\b/ });
+    await ((await withIf.count()) ? withIf : p.locator(".prog-open")).first().click();
+    await p.getByRole("radio", { name: /Chart/ }).click();
+    await p.locator(".sc-step").first().waitFor({ timeout: 20_000 });
+  } },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
