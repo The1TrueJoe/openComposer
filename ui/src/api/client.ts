@@ -8,7 +8,7 @@ import type {
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
-import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, MediaGrid, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
@@ -397,6 +397,8 @@ export const api = {
   setServiceStatus: (enabled: boolean) => call<void>("set_service_status", { enabled }),
   /** A report as data, to render and print. */
   report: (kind: ReportKind) => action<{ report: Report }>("project_report", { kind, format: "json" }).then((r) => r.report),
+  /** Every room against every Watch and Listen source, with why each can't play. */
+  mediaGrid: () => action<MediaGrid>("media_grid", { format: "json" }),
   /** Save one of a report's tables as CSV at `path`. */
   saveReportCsv: (kind: ReportKind, table: string, path: string) =>
     action<{ rows: number; path: string }>("project_report", { kind, format: "csv", table, path }),
