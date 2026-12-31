@@ -22,7 +22,7 @@ export interface PaletteEntry {
   run: () => void;
 }
 
-export type Group = "Recent" | "Actions" | "Pages" | "Rooms" | "Devices" | "Agents" | "Drivers" | "Programming" | "Variables";
+export type Group = "Recent" | "Actions" | "Pages" | "Rooms" | "Devices" | "Agents" | "Drivers" | "Programming" | "Variables" | "Ask";
 const ORDER: Group[] = ["Recent", "Actions", "Pages", "Rooms", "Devices", "Agents", "Drivers", "Programming", "Variables"];
 const PROJECT: Group[] = ["Rooms", "Devices", "Agents", "Drivers", "Programming", "Variables"];
 /** Per group, with a query: past that the person types more, rather than scrolls. */
@@ -42,7 +42,8 @@ function readRecent(): string[] {
   }
 }
 
-function remember(key: string) {
+/** Put a pick first in "recent", for the palette and the agent bar's `>` commands. */
+export function remember(key: string) {
   const next = [key, ...readRecent().filter((k) => k !== key)].slice(0, RECENT_MAX);
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* private mode: no memory, still works */ }
 }
@@ -134,7 +135,7 @@ export type PaletteMode = "all" | "project";
 /** Ctrl+K / Cmd+K: find anything in the project, go to any page, run a command. Filtering is
  *  ours (`lib/fuzzy`), so recent picks can come first and results stay grouped by kind; cmdk
  *  keeps the list keyboard-driven. */
-export function CommandPalette({ open, mode, onOpenChange, actions, shell, project }: {
+export function CommandPalette({ open, mode, onOpenChange, actions, shell, project, onAsk, onAskClosed }: {
   open: boolean;
   mode: PaletteMode;
   onOpenChange: (o: boolean) => void;
@@ -143,7 +144,12 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
   shell: Shell | null;
   /** A project is open (past the connect screen), so there is something to find. */
   project: boolean;
+  /** Hand what was typed to the agent bar: the last row, whatever else matched. */
+  onAsk?: (text: string) => void;
+  /** Called instead of giving focus back to where it was, after a question was handed on. */
+  onAskClosed?: () => void;
 }) {
+  const asked = useRef(false);
   const [query, setQuery] = useState("");
   const [value, setValue] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
@@ -173,19 +179,25 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
       if (s <= 0) continue;
       add(r != null ? "Recent" : e.group, e, r != null ? s + 1 - r * 0.02 : s);
     }
-    return ORDER.filter((g) => by.has(g)).map((g) => {
+    const out = ORDER.filter((g) => by.has(g)).map((g) => {
       const rows = by.get(g)!;
       if (q || g === "Recent") rows.sort((a, b) => b.s - a.s);
       return { group: g, rows: (q ? rows.slice(0, PER_GROUP) : rows).map((r) => r.e), more: Math.max(0, rows.length - PER_GROUP) };
     });
-  }, [actions, index.entries, recent, query, mode]);
+    // A question rather than a name: the last row passes it on, so typing here is never a dead end.
+    if (q && onAsk) {
+      out.push({ group: "Ask", more: 0, rows: [{ key: "ask:", group: "Ask", title: `Ask the agent: ${q}`, run: () => onAsk(q) }] });
+    }
+    return out;
+  }, [actions, index.entries, recent, query, mode, onAsk]);
 
   // The best match is the one Enter picks, as the list changes under the typing.
   const first = groups[0]?.rows[0]?.key ?? "";
   useEffect(() => setValue(first), [first]);
 
   const pick = (e: PaletteEntry) => {
-    remember(e.key);
+    asked.current = e.key.startsWith("ask:");
+    if (!asked.current) remember(e.key);
     onOpenChange(false);
     e.run();
   };
@@ -201,8 +213,9 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg-overlay" />
-        <Dialog.Content className="dlg palette" aria-describedby={undefined}>
+        <Dialog.Overlay className="dlg-overlay palette-overlay" />
+        <Dialog.Content className="dlg palette" aria-describedby={undefined}
+          onCloseAutoFocus={(e) => { if (asked.current) { asked.current = false; e.preventDefault(); onAskClosed?.(); } }}>
           <Dialog.Title className="sr-only">{mode === "project" ? "Find in project" : "Command palette"}</Dialog.Title>
           <Command label={mode === "project" ? "Find in project" : "Command palette"} shouldFilter={false} loop value={value} onValueChange={setValue}>
             <div className="palette-input">
@@ -220,7 +233,7 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
               {groups.map(({ group, rows, more }) => (
                 <Command.Group key={group} heading={group} className="palette-group">
                   {rows.map((e) => (
-                    <Command.Item key={e.key} value={e.key} onSelect={() => pick(e)} className="palette-item">
+                    <Command.Item key={e.key} value={e.key} onSelect={() => pick(e)} className={e.group === "Ask" ? "palette-item palette-ask" : "palette-item"}>
                       <span className="palette-title">{e.title}</span>
                       {e.sub && <span className="palette-sub">{e.sub}</span>}
                       {e.shortcut && <kbd className="kbd">{e.shortcut}</kbd>}

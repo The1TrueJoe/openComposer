@@ -42,3 +42,16 @@ kbd.kbd + kbd.kbd { margin-left: 3px; }
 /* ---- crashes ------------------------------------------------------------------------------ */
 .crash-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .page-error p.dim { font-family: inherit; }
+
+/* ---- motion: the palette rises into place like the agent bar's panel (agentbar.css tokens) -- */
+.dlg.palette[data-state="open"] { animation: palette-in var(--motion-open) var(--ease-settle); }
+.dlg.palette[data-state="closed"] { animation: palette-out var(--motion-close) var(--ease-leave) forwards; }
+.palette-overlay[data-state="closed"] { animation: palette-fade var(--motion-close) var(--ease-leave) forwards; }
+@keyframes palette-in { from { opacity: 0; transform: translate(-50%, 10px) scale(.985); } }
+@keyframes palette-out { to { opacity: 0; transform: translate(-50%, 6px) scale(.99); } }
+@keyframes palette-fade { to { opacity: 0; } }
+.palette-ask .palette-title { color: var(--accent-text); }
+.palette-item.palette-ask[data-selected="true"] .palette-title { color: var(--sel-fg); }
+@media (prefers-reduced-motion: reduce) {
+  .dlg.palette[data-state], .palette-overlay[data-state] { animation: none; }
+}
