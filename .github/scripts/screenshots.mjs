@@ -23,6 +23,15 @@ const SHOTS = [
     await p.getByRole("menuitem", { name: /^Re-point programming/ }).click();
     await p.locator(".repoint-table .repoint-row:not(.head)").first().waitFor({ timeout: 20_000 });
   }, optional: true },
+  // Programming › Live events: what the house pushed, a pinned volume and an opened light change.
+  { name: "programming-live", go: async (p) => {
+    await tab(p, "Programming");
+    await p.getByRole("tab", { name: /^Live events$/ }).click();
+    await p.locator(".lf-row").first().waitFor({ timeout: 20_000 });
+    const pin = p.locator(".lf-row", { hasText: "VOLUME_LEVEL" }).first().getByRole("button", { name: "Pin", exact: true });
+    if (await pin.count()) await pin.click();
+    await p.locator(".lf-row", { hasText: "LIGHT_LEVEL = 65" }).first().locator(".lf-main").click();
+  }, after: (p) => p.getByRole("tab", { name: /^Editor$/ }).click(), optional: true },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },

@@ -114,7 +114,7 @@ npx @tauri-apps/cli@2.12.3 dev --config app/tauri.conf.json
 | `ui/` | The React interface |
 | `site/` | The website (Astro) |
 
-Read [CLAUDE.md](CLAUDE.md) for how the code fits together and the rules it follows. Please [open an issue](https://github.com/The1TrueJoe/openComposer/issues/new/choose) first for anything big.
+Read [CLAUDE.md](CLAUDE.md) for how the code fits together and the rules it follows. Please [open an issue](https://github.com/The1TrueJoe/openComposer/issues/new/choose) first for anything big. [CONTRIBUTING.md](CONTRIBUTING.md) says how to add an action.
 
 </details>
 

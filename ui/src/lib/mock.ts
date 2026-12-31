@@ -10,6 +10,7 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
+import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
@@ -26,6 +27,7 @@ import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
 import { repointCandidates, repointOps, repointPlan } from "./mockRepoint.ts";
+import { feedAct } from "./mockFeed.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -1994,7 +1996,7 @@ function ensureSession(): string {
   return id;
 }
 
-async function act(name: string, a: Args): Promise<unknown> {
+async function act(name: ActionName, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
   if (CAMERA_ACTIONS.has(name)) return camerasAct(name, a, sleep);
   switch (name) {
@@ -2450,6 +2452,11 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "driver_docs":
       await sleep(250);
       return driverDocs(Number(a.device));
+    case "event_feed": {
+      await sleep(80);
+      const dir = config.active_director ?? "";
+      return feedAct(project, dir, a, (events) => emit("event-feed", { director: dir, events, lagged: false }));
+    }
     case "lua_output":
       await sleep(60);
       return luaOutput(Number(a.iddevice), a.after == null ? undefined : Number(a.after));
@@ -2927,7 +2934,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
         director: s.address === "192.168.1.11" ? "disabled" : "connected",
       }));
     case "action":
-      return act(String(a.name), (a.args as Args | null) ?? {});
+      return act(String(a.name) as ActionName, (a.args as Args | null) ?? {});
     case "bug_report": {
       const text = [
         "openComposer 0.3.13", "macOS 15.2 (aarch64)", "", "## Controllers",
