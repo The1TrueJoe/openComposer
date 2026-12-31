@@ -111,6 +111,7 @@ pub async fn room_remote(app: &Arc<App>, a: RoomRemoteArgs, source: &str) -> App
         device: room_id,
         command: command.into(),
         params,
+        mute_seconds: None,
         watch_seconds: None,
         watch_devices: vec![],
     };

@@ -179,6 +179,7 @@ function DirectorRow({ d, active, connected }: { d: SavedDirector; active: boole
           <Switch checked={d.web_api} onCheckedChange={(webApi) => save({ webApi })} label="Use controller web API" />
           Use controller web API (driver files)
         </label>
+        {d.sysman_fingerprint && <span className="dim small mono" title={d.sysman_fingerprint}>System Manager {d.sysman_fingerprint.slice(0, 16)}…</span>}
         {d.web_api && (
           <>
             <input className="mono" value={webAddr} placeholder={`${d.host}:443`} aria-label="Web API address"

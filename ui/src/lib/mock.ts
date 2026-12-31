@@ -589,11 +589,13 @@ function describe(op: Op): string {
       return op.change.experiences.length
         ? `Add experience favorites (${op.change.experiences.join(", ").replace(/_/g, " ")}) to the rooms they apply to`
         : "Add every experience favorite to the rooms they apply to";
+    case "reboot_secondary": return `Reboot secondary controller ${n(op.device)}`;
     case "set_touch_screen_ui": return `Change a UI setting of ${n(op.device)}: ${op.setting.setting.replace(/_/g, " ")} (untested, needs a touch screen)`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
     case "remove_schedule_entry": return describeSchedule(op, item(op.agent).name);
     // The browser preview keeps no project variables; these are only described.
+    case "repair_network_binding": return `Refresh ${n(op.device)} at ${op.detected}`;
     case "add_variable": return `Add ${op.type} variable “${op.name.trim()}”`;
     case "remove_variable": return `Remove variable #${op.id}`;
     case "controller_file": return describeFile(op.change);
@@ -2546,6 +2548,12 @@ async function act(name: string, a: Args): Promise<unknown> {
         return { status: "sent", reply: [], approval_id: r.approval_id, note: "The project wasn't re-read. If this Lua changed it (C4:Set… and the like), call refresh_project." };
       }
       await sleep(160);
+      if (a.mute_seconds && a.command === "MUTE_ON") {
+        command(id, "MUTE_ON", params);
+        await sleep(Number(a.mute_seconds) * 1000);
+        command(id, "MUTE_OFF", params);
+        return { status: "sent", restored: true, reply: [] };
+      }
       const reply = command(id, String(a.command), params);
       log("You (openComposer)", "send_command", `${a.command} → #${id}`);
       return { status: "sent", reply };
