@@ -15,7 +15,8 @@
 //! - room sources: a room whose navigators list no Watch and no Listen source.
 //! - removed devices: a programming line (or a device it names) that is no longer in the project.
 //! - empty programming: an event where no line runs (no lines, or only comments and turned-off
-//!   lines), and If, While or Else lines with nothing inside.
+//!   lines), and If, While or Else lines with nothing inside. Events an agent made for its own
+//!   use (the Scheduler's update events) are left out: they are empty by design.
 //! - unused driver files: `.c4z` files on the controller that no device runs. Firmware's `.c4i`
 //!   files are always there and are left out.
 //! - keypad buttons: a button with no programming on any of its events and no button link.
@@ -115,6 +116,13 @@ pub struct Inputs<'a> {
     pub keypads: BTreeMap<u32, KeypadRead>,
     /// Devices the installer told Doctor to ignore.
     pub ignored: BTreeSet<u32>,
+    /// Events another agent made for itself (device, event), left out of empty programming.
+    pub system_events: BTreeSet<(u32, u32)>,
+}
+
+/// The Scheduler entries an agent made (Update Manager's update events), as (agent, event).
+pub fn system_events(agents: &crate::agents::AgentState) -> BTreeSet<(u32, u32)> {
+    agents.schedules.iter().flat_map(|(a, entries)| entries.iter().filter(|e| e.creator != 0 || e.hidden).map(move |e| (*a, e.id))).collect()
 }
 
 pub fn title(id: &str) -> String {
@@ -159,7 +167,7 @@ pub fn run(i: &Inputs, only: &[String]) -> Vec<ProjectCheck> {
             "control_inputs" => control_inputs(i),
             "room_sources" => room_sources(i.project),
             "removed_devices" => removed_devices(i.project, &events),
-            "empty_programming" => empty_programming(i.project, &events),
+            "empty_programming" => empty_programming(i.project, &events, &i.system_events),
             "unused_drivers" => unused_drivers(i),
             _ => keypad_buttons(i),
         });
@@ -420,10 +428,10 @@ fn runs(l: &CodeItem) -> bool {
     }
 }
 
-fn empty_programming(p: &Project, names: &BTreeMap<(u32, u32), String>) -> ProjectCheck {
+fn empty_programming(p: &Project, names: &BTreeMap<(u32, u32), String>, system: &BTreeSet<(u32, u32)>) -> ProjectCheck {
     let mut findings = Vec::new();
     for (d, e, code) in events(p) {
-        if gone(p, d) {
+        if gone(p, d) || system.contains(&(d, e)) {
             continue;
         }
         let label = event_label(p, names, d, e);
@@ -615,6 +623,7 @@ mod tests {
             driver_files: Ok(vec!["sony_tv.c4z".into(), "old_thing.c4z".into(), "Light.C4Z".into(), "tv.c4i".into()]),
             keypads: BTreeMap::from([(51u32, Ok::<_, String>(vec![(button(1, "All Off"), Some(303)), (button(2, "Movie"), Some(306)), (button(3, "Spare"), Some(309))]))]),
             ignored: BTreeSet::new(),
+            system_events: BTreeSet::new(),
         }
     }
 
@@ -688,6 +697,15 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert!(all.iter().all(|c| c.check.status == Status::Skip));
         assert_eq!(overall(&all), Status::Pass);
+    }
+
+    #[test]
+    fn leaves_out_events_an_agent_made_for_itself() {
+        let (p, cat) = house();
+        let mut i = inputs(&p, &cat);
+        i.system_events = BTreeSet::from([(21u32, 7u32)]);
+        let all = run(&i, &["empty_programming".into()]);
+        assert_eq!(all[0].findings.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), vec!["empty_programming:31:1:2"]);
     }
 
     #[test]

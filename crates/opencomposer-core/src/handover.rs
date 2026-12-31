@@ -104,6 +104,7 @@ pub async fn checks(app: &Arc<App>, a: &HandoverArgs) -> AppResult<(Vec<ProjectC
         driver_files: files,
         keypads: keys,
         ignored: c4_ops::diagnostics_ignored(p).1.into_iter().collect::<BTreeSet<u32>>(),
+        system_events: rules::system_events(&snap.agents),
     };
     let out = rules::run(&inputs, &a.checks);
     Ok((out, s.director.info.name.clone(), p.name.clone()))
