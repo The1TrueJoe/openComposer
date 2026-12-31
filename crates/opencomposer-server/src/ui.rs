@@ -73,7 +73,10 @@ pub fn router(app: Arc<App>, dir: Option<PathBuf>) -> Router {
             opencomposer_mcp::require_token,
         ));
     // Camera live views: the token in the path is the gate (an <img> sends no bearer token).
-    let mut r = api.with_state(ui.clone()).merge(opencomposer_core::camera_live::router());
+    let mut r = api
+        .with_state(ui.clone())
+        .merge(opencomposer_core::camera_live::router())
+        .merge(opencomposer_core::camera_live::site_router());
     if let Some(dir) = dir {
         r = r.merge(
             Router::new()

@@ -321,14 +321,17 @@ pub fn camera_live_stop(a: LiveStopArgs) -> Value {
     json!({ "status": "ok" })
 }
 
-/// `/cam/<token>/snapshot|mjpeg|video`, also under `/sites/<id>/` for the browser UI's site
-/// pages. The token is the gate (an `<img>` can't send a bearer token).
+/// `/cam/<token>/snapshot|mjpeg|video`. The token is the gate (an `<img>` can't send a bearer
+/// token).
 pub fn router() -> Router {
-    Router::new()
-        .route("/cam/{token}/video", get(video))
-        .route("/sites/{site}/cam/{token}/video", get(video_site))
-        .route("/cam/{token}/{kind}", get(serve))
-        .route("/sites/{site}/cam/{token}/{kind}", get(serve_site))
+    Router::new().route("/cam/{token}/video", get(video)).route("/cam/{token}/{kind}", get(serve))
+}
+
+/// The same under `/sites/<site>/`, for the browser UI's site pages, whose URLs are relative.
+/// Only for that server: the MCP port names its sites `/sites/{id}`, and one path segment can't
+/// have two parameter names.
+pub fn site_router() -> Router {
+    Router::new().route("/sites/{site}/cam/{token}/video", get(video_site)).route("/sites/{site}/cam/{token}/{kind}", get(serve_site))
 }
 
 async fn serve_site(Path((_site, token, kind)): Path<(String, String, String)>) -> Response {
@@ -1061,7 +1064,7 @@ mod fake_camera {
     #[tokio::test]
     async fn the_live_routes_pass_the_picture_through_without_the_login() {
         let cam = camera().await;
-        let oc = serve(router()).await;
+        let oc = serve(router().merge(site_router())).await;
         let http = reqwest::Client::new();
 
         let t = open(format!("{cam}/video.mjpg"), Stream::Mjpeg, Some(viewer(false)));
