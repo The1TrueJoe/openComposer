@@ -17,6 +17,7 @@ import "./styles/design.css";
 import "./styles/programming.css";
 import "./styles/tables.css";
 import "./styles/network.css";
+import "./styles/cameras.css";
 import "./styles/system.css";
 import "./styles/drivers.css";
 import "./styles/agent.css";

@@ -117,7 +117,7 @@ function SetupCard({ shell }: { shell: Shell }) {
       <h3>Setup</h3>
       <p className="hint flush">
         The first-run setup: find controllers on this network, use the certificate Composer keeps on this
-        computer, connect and take a first backup, or open the demo house.
+        computer, connect and take a first backup.
       </p>
       <div className="row" style={{ gap: 8 }}>
         <button className="act" onClick={shell.runSetup}>Run setup again</button>
