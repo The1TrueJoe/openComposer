@@ -3,7 +3,7 @@
  *  a line now and then. Every name and number here is invented. */
 
 import type {
-  ControllerLogEvent, Outcome, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysProcess, SysService, SysmanAction,
+  ControllerLogEvent, DriverMemoryGroup, DriverMemoryReport, Outcome, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysProcess, SysService, SysmanAction,
 } from "../api/types";
 
 const PROGRAMS: [string, number][] = [
@@ -151,7 +151,7 @@ export async function systemAct(name: string, a: Record<string, unknown>, sleep:
     case "services": return { services: SERVICES };
     case "system": return sysinfo();
     case "timezones": return { timezones: ["America/Chicago", "America/Denver", "America/Los_Angeles", "America/New_York", "Europe/London", "Europe/Paris", "UTC"] };
-    case "driver_memory": return { drivers: [] };
+    case "driver_memory": return driverMemory();
     case "logs": {
       const out: SysLogs = { files: LOG_FILES, loggers: LOGGERS, levels: LEVELS };
       return out;
@@ -218,4 +218,33 @@ export function logStop(id: number) {
   const t = tails.get(id);
   if (t) clearInterval(t);
   tails.delete(id);
+}
+
+/** Four made-up drivers over 14 days; the pool controller grows. */
+function driverMemory(): DriverMemoryReport {
+  const now = Math.floor(Date.now() / 1000);
+  const days = Array.from({ length: 14 }, (_, i) => now - 86400 * (13 - i));
+  const made: [number, string, string, string, number, number][] = [
+    [101, "Living Room Lights", "Lighting", "Living Room", 900_000, 0],
+    [102, "Pool Controller", "Comfort", "Back Yard", 1_400_000, 160_000],
+    [103, "Den Receiver", "Media and AV", "Den", 2_100_000, 0],
+    [104, "Scheduler", "Agents", "", 600_000, 0],
+  ];
+  const drivers = made.map(([id, name, category, room, start, grow]) => {
+    const lows = days.map((_, i) => start + grow * i + (i % 3) * 9000);
+    return { id, name, category, room: room ? { id: id + 1000, name: room } : null, bytes: lows[13] + 40_000, last: now,
+      lows, baseline: lows.slice(-7), daily: grow || 3000, growing: grow > 0 };
+  });
+  const ram = 2 * 1024 * 1024 * 1024;
+  const total = drivers.reduce((n, d) => n + d.bytes, 0);
+  const by = (key: (d: (typeof drivers)[number]) => string): DriverMemoryGroup[] => {
+    const groups = new Map<string, typeof drivers>();
+    for (const d of drivers) groups.set(key(d), [...(groups.get(key(d)) ?? []), d]);
+    return [...groups].map(([name, ds]) => {
+      const bytes = ds.reduce((n, d) => n + d.bytes, 0);
+      return { name, drivers: ds.map((d) => d.id), bytes, share_of_drivers: bytes / total, share_of_controller: bytes / ram,
+        history: days.map((_, i) => ds.reduce((n, d) => n + (d.lows[i] ?? 0), 0)) };
+    }).sort((a, b) => b.bytes - a.bytes);
+  };
+  return { drivers, days, categories: by((d) => d.category), rooms: by((d) => d.room?.name ?? "No room"), controller_memory_bytes: ram };
 }

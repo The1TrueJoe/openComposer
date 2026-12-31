@@ -31,13 +31,17 @@ pub struct SystemArgs {
     /// Director id, name or host. Omit for the active Director.
     #[serde(default)]
     pub director: Option<String>,
-    /// Use `driver_memory` for an on-demand history from the log archive.
     /// What to read: `overview` (the default: identity, load, memory, disks, services and the
     /// busiest processes), `live` (load, memory and every process; cheap, fine to repeat),
     /// `about`, `services`, `system` (disks, interfaces, sockets, process details, packages,
-    /// kernel log), `timezones`, or `logs` (loggers and the log files the page can follow).
+    /// kernel log), `timezones`, `logs` (loggers and the log files the page can follow),
+    /// `maintenance` (controllers that can be restarted), `recovery` (restarts being followed), or
+    /// `driver_memory` (each driver's memory history from the log archive, by category and room).
     #[serde(default)]
     pub part: Option<String>,
+    /// For `driver_memory`: `category` or `room` totals only. Omit for both.
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 /// How the controller is doing, read from its system manager.
@@ -48,9 +52,21 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
     }
     let s = app.session(a.director.as_deref()).await?;
     if a.part.as_deref() == Some("driver_memory") {
+        let by = a.group.as_deref();
+        if by.is_some_and(|g| g != "category" && g != "room") {
+            return Err(AppError::Other("group is `category` or `room`; omit it for both.".into()));
+        }
         let (_, bytes) = app.broker(&s).await?.bounded_snapshot(128 * 1024 * 1024).await.map_err(|e| AppError::Other(e.to_string()))?;
-        return tokio::task::spawn_blocking(move || crate::driver_memory::report(bytes))
-            .await.map_err(|e| AppError::Other(e.to_string()))?.map_err(AppError::Other);
+        let mut report = tokio::task::spawn_blocking(move || crate::driver_memory::report(bytes))
+            .await.map_err(|e| AppError::Other(e.to_string()))?.map_err(AppError::Other)?;
+        let (snap, catalog) = (s.snapshot(false).await?, s.catalog(false).await?);
+        // Shares of the controller's RAM are left out when its system manager can't be read.
+        let ram = match app.sysman_target(&s).await {
+            Ok((host, identity, pin)) => sysman::procpoll(&host, &identity, pin.as_deref()).await.ok().map(|p| p.memory.total_kb * 1024),
+            Err(_) => None,
+        };
+        crate::driver_memory::group(&mut report, &snap.project, &catalog, ram, by);
+        return Ok(report);
     }
     let (host, identity, pin) = app.sysman_target(&s).await?;
     let pin = pin.as_deref();
@@ -103,7 +119,7 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
                 "interfaces": info.as_ref().map(|i| i.interfaces.iter().filter(|x| !x.loopback && x.ipv4.is_some()).cloned().collect::<Vec<_>>()),
             })
         }
-        other => return Err(AppError::Other(format!("“{other}” isn't a part; use overview, live, about, services, system, timezones, logs, maintenance or recovery"))),
+        other => return Err(AppError::Other(format!("“{other}” isn't a part; use overview, live, about, services, system, timezones, logs, maintenance, recovery or driver_memory"))),
     })
 }
 

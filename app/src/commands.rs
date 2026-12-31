@@ -413,6 +413,38 @@ pub async fn save_bug_report(handle: tauri::AppHandle, text: String) -> R<Option
     Ok(Some(path.display().to_string()))
 }
 
+/// Crashes from earlier runs not yet put to the person, newest first.
+#[tauri::command]
+pub async fn crash_reports(app: S<'_>) -> R<Vec<opencomposer_core::crash::CrashRecord>> {
+    Ok(opencomposer_core::crash::pending(&app.paths))
+}
+
+/// They were shown; `never` also stops the question at later launches.
+#[tauri::command]
+pub async fn crash_dismiss(app: S<'_>, ids: Vec<String>, never: bool) -> R<()> {
+    opencomposer_core::crash::mark_offered(&app.paths, &ids).map_err(err)?;
+    if never {
+        opencomposer_core::crash::set_asks(&app.paths, false).map_err(err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn crash_asks(app: S<'_>) -> R<bool> {
+    Ok(opencomposer_core::crash::asks(&app.paths))
+}
+
+#[tauri::command]
+pub async fn set_crash_asks(app: S<'_>, ask: bool) -> R<()> {
+    opencomposer_core::crash::set_asks(&app.paths, ask).map_err(err)
+}
+
+/// An error the window's error boundary caught, recorded like a panic.
+#[tauri::command]
+pub async fn record_ui_crash(message: String, stack: Option<String>, component_stack: Option<String>) -> R<Option<opencomposer_core::crash::CrashRecord>> {
+    Ok(opencomposer_core::crash::record_ui(&message, stack.as_deref(), component_stack.as_deref()))
+}
+
 /// Write the certificate and key as `client.pem` and `client.key` into a folder the person
 /// picks, for the container server. The key file is owner-only.
 #[tauri::command]

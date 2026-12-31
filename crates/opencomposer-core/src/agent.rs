@@ -82,7 +82,8 @@ macro_rules! diagnostics_guidance {
 storage, memory, driver updates, offline or unidentified devices, Zigbee, backup age, pending approvals, the MCP port, \
 the app version), all or the named ones, each pass/warn/fail with a fix; doctor_export saves its report to a file. \
 network_scan finds what is on the local network beyond SDDP (open ports, MAC vendor, mDNS services, likely Control4 \
-gear, which project device sits at each address). mqtt_snapshot and mqtt_subscribe read the controller's MQTT broker; \
+gear, which project device sits at each address). speed_test measures latency and throughput to the controller \
+and the internet speed from this computer. mqtt_snapshot and mqtt_subscribe read the controller's MQTT broker; \
 mqtt_publish sends one message after the user approves it and can't be undone."
     };
 }

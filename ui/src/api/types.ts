@@ -55,7 +55,18 @@ export interface Config {
   driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
   /** The header on reports (absent in configs from before reports). */
   reports?: ReportBranding;
+  /** Where Network › Speed test measures the internet (absent before it existed: Cloudflare). */
+  speed_test?: SpeedTestConfig;
 }
+
+/** crates/opencomposer-core/src/config.rs `SpeedTestConfig`. */
+export interface SpeedTestConfig {
+  endpoint: SpeedTestEndpoint;
+  download_url: string;
+  upload_url: string;
+}
+
+export type SpeedTestEndpoint = "cloudflare" | "ovh" | "custom";
 
 // ---- reports (crates/opencomposer-core/src/reports) --------------------------------------------------------------
 
@@ -2062,6 +2073,24 @@ export interface SysMemory {
 }
 export interface SysLoad { one: number; five: number; fifteen: number; running: number; tasks: number }
 export interface SysProcess { pid: number; name: string; rss_kb: number; cpu: number; kernel: boolean }
+/** Doctor's driver memory (crates/opencomposer-core/src/driver_memory.rs). */
+export interface DriverMemoryGroup {
+  name: string; drivers: number[]; bytes: number;
+  /** Summed daily lows, one per `days` entry; null when none of its drivers has that day. */
+  history: (number | null)[];
+  share_of_drivers: number; share_of_controller: number | null;
+}
+export interface DriverMemoryReport {
+  drivers: {
+    id: number; name: string; bytes: number; daily: number | null; baseline: number[]; growing: boolean; last: number;
+    lows: (number | null)[]; category: string; room: { id: number; name: string } | null;
+  }[];
+  /** End of each day's window (Unix seconds), oldest first. */
+  days: number[];
+  categories?: DriverMemoryGroup[];
+  rooms?: DriverMemoryGroup[];
+  controller_memory_bytes: number | null;
+}
 export interface ProcPoll { load: SysLoad | null; memory: SysMemory; processes: SysProcess[] }
 export interface SysService { symptom?: string; restart_impact?: string; name: string; enabled: boolean; state: string }
 export interface SysDisk { filesystem: string; mount: string; size_kb: number; used_kb: number; available_kb: number; network: boolean }
@@ -2097,6 +2126,22 @@ export type SysmanAction =
   | { action: "reboot" };
 /** "Report a bug": the anonymized diagnostics and what goes in the issue's fields. */
 export interface BugReport { text: string; version: string; os: string; controller: string | null; removed: [string, number][] }
+
+/** A panic or window error from an earlier run, already anonymized (crates/opencomposer-core/src/crash.rs). */
+export interface CrashRecord {
+  id: string;
+  at: string;
+  source: "backend" | "ui";
+  message: string;
+  location: string | null;
+  thread: string | null;
+  version: string;
+  os: string;
+  /** Seen this many times before it was offered. */
+  count: number;
+  text: string;
+  offered: boolean;
+}
 
 export interface ControllerLogEvent { id: number; lines: string[]; ended?: boolean; error?: string | null }
 
