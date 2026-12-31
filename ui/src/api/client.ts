@@ -5,7 +5,7 @@ import type {
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
   FileEdit, FileListing, FileText, TerminalOpened,
-  Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
+  DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
 import type { Appearance } from "./types";
@@ -144,7 +144,7 @@ export const api = {
   zigbeeOverview: (server?: number) => action<ZigbeeOverview>("zigbee_overview", { server }),
 
   /** The controller itself, from its system manager (the System page). */
-  driverMemory: () => action<{ drivers: { id: number; name: string; bytes: number; daily: number | null; baseline: number[]; growing: boolean; last: number }[] }>("controller_system", { part: "driver_memory" }),
+  driverMemory: () => action<DriverMemoryReport>("controller_system", { part: "driver_memory" }),
   systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
   systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
   systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),
