@@ -107,7 +107,7 @@ fn wanted(country: &str, code: &str) -> Vec<String> {
                 None => squashed.clone(),
             };
             out.push(outward.clone());
-            // Central London's districts split by a letter (SW1A); the table has SW1.
+            // Central London's districts split by a letter (SW1X); the table may have only SW1.
             if outward.ends_with(|c: char| c.is_ascii_alphabetic()) {
                 out.push(outward[..outward.len() - 1].to_string());
             }
@@ -463,9 +463,10 @@ mod tests {
         assert_eq!((us[0].place.as_str(), us[0].region.as_str(), us[0].time_zone.as_str()), ("Myrtle Beach", "SC", "America/New_York"));
         assert!((us[0].latitude - 33.70).abs() < 0.01 && (us[0].longitude + 78.91).abs() < 0.01);
         assert_eq!(find_postcode(Some("US"), "79936")[0].time_zone, "America/Denver", "El Paso keeps mountain time");
-        for code in ["SW1A 1AA", "sw1a1aa", "SW1"] {
+        // The table has SW1A itself as well as SW1; the longer district wins.
+        for (code, district) in [("SW1A 1AA", "SW1A"), ("sw1a1aa", "SW1A"), ("SW1", "SW1"), ("SW1X 7LY", "SW1")] {
             let gb = find_postcode(Some("GB"), code);
-            assert_eq!(gb.first().map(|p| p.postcode.as_str()), Some("SW1"), "{code}");
+            assert_eq!(gb.first().map(|p| p.postcode.as_str()), Some(district), "{code}");
             assert_eq!(gb[0].time_zone, "Europe/London");
         }
         let ca = find_postcode(Some("CA"), "M5V 3L9");
