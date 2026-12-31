@@ -247,6 +247,7 @@ export default function App() {
       },
       approvals: { enabled: true, run: () => setDrawer(true) },
       "page:design": { enabled: entered, run: () => setView("design") },
+      "page:cameras": { enabled: entered, run: () => setView("cameras") },
       "page:network": { enabled: entered, run: () => setView("network") },
       "page:system": { enabled: entered, run: () => setView("system") },
       "page:programming": { enabled: entered, run: () => setView("programming") },

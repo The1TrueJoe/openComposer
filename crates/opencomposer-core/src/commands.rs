@@ -397,6 +397,24 @@ pub async fn action(app: &Arc<App>, a: Action) -> R<Value> {
     Box::pin(run_action(app, a)).await
 }
 
+type Pending<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, AppError>> + Send + 'a>>;
+
+/// The camera commands, built in their own frame and boxed: in a debug build every arm's
+/// future takes its own slot in `run_action`'s poll frame, and these hold HTTP and RTSP
+/// state (the Windows test thread overflowed, #120).
+#[inline(never)]
+fn camera_command<'a>(app: &'a Arc<App>, name: &str, a: Value) -> R<Pending<'a>> {
+    Ok(match name {
+        "camera_snapshot" => Box::pin(crate::cameras::camera_snapshot(app, req(a)?)),
+        "cameras" => Box::pin(crate::camera_live::cameras(app, self::args(a)?)),
+        "camera_live" => Box::pin(crate::camera_live::camera_live(app, req(a)?)),
+        "camera_check" => Box::pin(crate::camera_live::camera_check(app, req(a)?)),
+        "camera_login" => Box::pin(crate::camera_live::camera_login(app, req(a)?)),
+        "camera_forget_login" => Box::pin(crate::camera_live::camera_forget_login(app, req(a)?)),
+        other => return Err(format!("{other} is not a camera command")),
+    })
+}
+
 async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
     let Action { name, args: a } = a;
     let a = a.unwrap_or(Value::Null);
@@ -533,15 +551,10 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "history" => actions::history(app, req(a)?).await,
         "camera" => crate::cameras::camera(app, req(a)?).await,
         "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
-        // Boxed: these hold HTTP and RTSP futures, and in a debug build every arm's
-        // temporaries sit in this one poll frame (#120).
-        "camera_snapshot" => Box::pin(crate::cameras::camera_snapshot(app, req(a)?)).await,
-        "cameras" => Box::pin(crate::camera_live::cameras(app, self::args(a)?)).await,
-        "camera_live" => Box::pin(crate::camera_live::camera_live(app, req(a)?)).await,
+        "camera_snapshot" | "cameras" | "camera_live" | "camera_check" | "camera_login" | "camera_forget_login" => {
+            camera_command(app, &name, a)?.await
+        }
         "camera_live_stop" => Ok(crate::camera_live::camera_live_stop(req(a)?)),
-        "camera_check" => Box::pin(crate::camera_live::camera_check(app, req(a)?)).await,
-        "camera_login" => Box::pin(crate::camera_live::camera_login(app, req(a)?)).await,
-        "camera_forget_login" => Box::pin(crate::camera_live::camera_forget_login(app, req(a)?)).await,
         "set_keypad_leds" => crate::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
         "set_light_leds" => crate::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
         "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
