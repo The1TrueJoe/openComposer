@@ -193,7 +193,7 @@ function Video({ id, w, h, fps, rev, onInfo, onState }: {
       {state.kind === "connecting" && <Empty busy text="Connecting to the camera's RTSP stream" />}
       {state.kind === "error" && <Empty error={state.error} />}
       {state.kind === "unsupported" && (
-        <Empty error={`This window can't play ${state.name} (${state.codec}).${state.name === "H.265" ? ` ${h265Hint()}` : ""} Try MJPEG or Snapshot.`} />
+        <Empty error={`${state.stalled ? `This window accepted ${state.name} (${state.codec}) but showed no picture, so it can't decode it.` : `This window can't play ${state.name} (${state.codec}).`}${state.name === "H.265" ? ` ${h265Hint()}` : ""} Try MJPEG or Snapshot.`} />
       )}
     </>
   );
@@ -317,7 +317,7 @@ function CheckPanel({ id, rev }: { id: number; rev: number }) {
                   <span>
                     {s.detail}
                     {plays === false && <span className="cams-warn"> This window can't decode it.{/hvc|hev/.test(s.codec ?? "") ? ` ${h265Hint()}` : ""}</span>}
-                    {plays === true && <span className="dim"> This window can play it.</span>}
+                    {plays === true && <span className="dim"> This window says it can play it.</span>}
                   </span>
                 </li>
               );

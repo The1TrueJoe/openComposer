@@ -32,7 +32,8 @@ export function h265Hint(): string {
 export type PlayerState =
   | { kind: "connecting" }
   | { kind: "playing"; codec: string; name: string; width: number; height: number }
-  | { kind: "unsupported"; codec: string; name: string }
+  /** `stalled`: the window took the codec but drew nothing (WebKitGTK without a decoder does). */
+  | { kind: "unsupported"; codec: string; name: string; stalled?: boolean }
   | { kind: "error"; error: string };
 
 interface Init { type: "init"; codec: string; name: string; mime: string; width: number; height: number }
@@ -45,6 +46,7 @@ export function playLive(video: HTMLVideoElement, wsUrl: string, onState: (s: Pl
   let sb: SourceBuffer | null = null;
   let mime = "";
   const queue: ArrayBuffer[] = [];
+  let watch = 0;
   const ws = new WebSocket(wsUrl);
   ws.binaryType = "arraybuffer";
 
@@ -110,6 +112,18 @@ export function playLive(video: HTMLVideoElement, wsUrl: string, onState: (s: Pl
     sb.addEventListener("error", () => fail("The window couldn't decode the video."));
     onState({ kind: "playing", codec: init.codec, name: init.name, width: init.width, height: init.height });
     pump();
+    // A webview can say yes to a codec and then never draw it: seconds of video buffered and
+    // no frame shown means it can't. Checked until the first frame shows.
+    const since = Date.now();
+    watch = window.setInterval(() => {
+      const shown = video.getVideoPlaybackQuality?.().totalVideoFrames ?? (video.currentTime > 0 ? 1 : 0);
+      if (stopped || shown > 0) { clearInterval(watch); return; }
+      const have = sb?.buffered.length ? sb.buffered.end(sb.buffered.length - 1) - sb.buffered.start(0) : 0;
+      if (Date.now() - since >= 8000 && have > 2) {
+        onState({ kind: "unsupported", codec: init.codec, name: init.name, stalled: true });
+        stop();
+      }
+    }, 2000);
   };
 
   let pending: Promise<void> = Promise.resolve();
@@ -133,6 +147,7 @@ export function playLive(video: HTMLVideoElement, wsUrl: string, onState: (s: Pl
   function stop() {
     if (stopped) return;
     stopped = true;
+    clearInterval(watch);
     ws.onclose = null;
     try { ws.close(); } catch { /* already closed */ }
     try { if (ms?.readyState === "open") ms.endOfStream(); } catch { /* ignore */ }
