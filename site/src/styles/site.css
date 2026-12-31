@@ -39,13 +39,17 @@ h1, h2, h3 { letter-spacing: -.02em; font-weight: 700; }
 .hero h1 { font-size: clamp(44px, 7vw, 76px); line-height: 1; letter-spacing: -.045em; margin: 0 0 22px; }
 .lede { font-size: clamp(18px, 2vw, 21px); color: var(--dim); margin: 0; max-width: 680px; }
 .ctas { display: flex; gap: 10px; flex-wrap: wrap; margin: 30px 0 16px; }
+#start .ctas { margin-top: 28px; }
 .btn { display: inline-flex; align-items: center; font-weight: 600; font-size: 16px; padding: 11px 20px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); text-decoration: none; }
 .btn:hover { border-color: var(--faint); }
 .btn.primary { background: var(--text); border-color: var(--text); color: var(--bg); }
 .btn.primary:hover { opacity: .88; }
 .sub { font-size: 14.5px; color: var(--faint); margin: 0; }
 .sub.left { margin-top: 22px; }
-.hero-shot { max-width: 1260px; margin: 40px auto -1px; padding: 0 8px; }
+.hero-icon { display: block; margin: 0 0 22px -4px; }
+.hero-shot { max-width: 1260px; margin: 40px auto -1px; padding: 0 8px; position: relative; isolation: isolate; }
+.hero-shot::before { content: ""; position: absolute; inset: 8% 6% 18%; z-index: -1; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 22%, transparent), transparent); filter: blur(30px); }
 .shot { display: block; }
 .shot img { display: block; width: 100%; }
 
@@ -65,6 +69,13 @@ section.band h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.15; margin
   .feature.flip .copy { order: 0; }
   .feature .shot { margin: -20px -36px -48px; }
 }
+
+.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 28px; margin-top: 20px; }
+.gallery figure { margin: 0; }
+.gallery .shot { margin: -10px -20px -30px; }
+.gallery figcaption { text-align: center; font-weight: 600; font-size: 15px; color: var(--dim); }
+@media (max-width: 900px) { .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .gallery { grid-template-columns: 1fr; } }
 
 .more { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 48px; margin: 28px 0 0; }
 .more > div { padding: 18px 0; border-top: 1px solid var(--line); }

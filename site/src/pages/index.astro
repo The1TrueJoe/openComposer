@@ -53,16 +53,15 @@ const tour = [
     title: "Plan a project from a proposal PDF",
     text: "Open a proposal or quote and openComposer reads it into a draft: rooms, equipment with maker, model and count, a driver matched to each item, and suggested connections. Check it, fix what it got wrong, and load it through approvals. No AI is needed for this.",
   },
-  {
-    shot: "programming", alt: "Programming: events on the left, the code under the selected event on the right",
-    title: "Programming you can follow",
-    text: "Every event in the project and the code under it. Add commands, if/else and while on devices and variables, delays and variable math. Move lines around and switch them off while you test. Keypad taps and timers are in there too.",
-  },
-  {
-    shot: "remote", alt: "A room's SR-260 remote with the Watch list on its screen",
-    title: "Every room's remote, on screen",
-    text: "Open a room and pick its SR-250, SR-260, Halo or Neeo Remote. Watch, Listen, volume and the d-pad work the room just as the real remote does, and the Halo and Neeo screens show the room's own menus and favorites.",
-  },
+];
+
+const gallery = [
+  ["programming", "Programming: events and the code under them", "Programming"],
+  ["connections-graph", "The Connections graph: a receiver wired to its sources and displays", "Connections"],
+  ["touch-screen", "A room's touch screen, worked by tapping it", "Touch screens"],
+  ["remote", "A room's SR-260 remote with the Watch list on its screen", "Room remotes"],
+  ["network-speed", "A speed test from this computer to the controller", "Speed test"],
+  ["system", "The System page with memory, load, storage and processes", "Controller health"],
 ];
 
 const more = [
@@ -108,6 +107,7 @@ const jsonld = [
 <Base jsonld={jsonld}>
   <section class="hero">
     <div class="wrap hero-in">
+      <img class="hero-icon" src={`${base}/favicon.svg`} alt="" width="72" height="72" />
       <h1>openComposer</h1>
       <p class="lede">Everything Composer Pro does with a project, and more, on Mac, Windows and Linux. Program the house, check the controller's health, build and test drivers, and work with an assistant. Nothing reaches the controller until you approve it.</p>
       <div class="ctas">
@@ -130,7 +130,16 @@ const jsonld = [
     </div>
   </section>
 
-  <section class="band alt" id="features">
+  <section class="band alt" id="gallery">
+    <div class="wrap">
+      <h2>And the everyday things</h2>
+      <div class="gallery">
+        {gallery.map(([shot, alt, cap]) => <figure><Shot name={shot} alt={alt} /><figcaption>{cap}</figcaption></figure>)}
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="features">
     <div class="wrap">
       <h2>Also in there</h2>
       <dl class="more">
@@ -139,7 +148,7 @@ const jsonld = [
     </div>
   </section>
 
-  <section class="band" id="start">
+  <section class="band alt" id="start">
     <div class="wrap narrow">
       <h2>Getting started</h2>
       <ol class="start">
@@ -149,10 +158,12 @@ const jsonld = [
         <li>Run Doctor under System to see how the controller is doing.</li>
         <li>Make a change, or ask the agent to, and approve it.</li>
       </ol>
+      <div class="ctas"><a class="btn primary" href={`${base}/download/`}>Download openComposer</a></div>
+      <p class="sub">The installers aren't signed. On a Mac, right-click the app and choose Open the first time; on Windows, choose More info, then Run anyway.</p>
     </div>
   </section>
 
-  <section class="band alt" id="license">
+  <section class="band" id="license">
     <div class="wrap narrow">
       <h2>Clean-room code, and a clear license</h2>
       <p class="plain">Everything openComposer knows about controllers was learned clean-room, from what controllers send and store. It ships no Control4 software, certificates, keys or drivers, and the source is all on GitHub to read.</p>
@@ -160,7 +171,7 @@ const jsonld = [
     </div>
   </section>
 
-  <section class="band" id="faq">
+  <section class="band alt" id="faq">
     <div class="wrap narrow">
       <h2>Questions</h2>
       <div class="faq">
