@@ -495,7 +495,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "media_scan_settings" => actions::media_scan_settings(app, self::args(a)?).await,
         "log_level" => actions::log_level(app, self::args(a)?, UI_SOURCE).await,
         "project_report" => crate::reports::project_report(app, req(a)?).await,
-        "media_grid" => crate::media_grid::media_grid(app, self::args(a)?).await,
+        "media_grid" => Box::pin(crate::media_grid::media_grid(app, self::args(a)?)).await,
         "controller_system" => crate::system::controller_system(app, self::args(a)?).await,
         "controller_action" => crate::system::controller_action(app, req(a)?, UI_SOURCE).await,
         "controller_net_test" => crate::system::controller_net_test(app, self::args(a)?).await,
