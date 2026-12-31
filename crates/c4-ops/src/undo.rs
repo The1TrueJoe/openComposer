@@ -638,6 +638,7 @@ fn inverse(
             Err(why) => skip(why),
         },
         Op::ControllerShell { command, .. } => skip(format!("the shell command “{command}”")),
+        Op::RunScript { device, .. } => skip(format!("running “{}” programming (it acted on the devices)", name(*device))),
         Op::LoadProject { label, .. } => skip(format!("loading {label} (load the restore point instead)")),
         Op::ClearProject => skip("clearing the project (load the restore point instead)".to_string()),
         Op::ZwaveControl { action, .. } => skip(action.describe().to_lowercase()),

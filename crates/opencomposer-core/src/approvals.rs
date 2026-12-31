@@ -365,6 +365,25 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<Applied, String>>,
 {
+    run_after_card(app, director, op, reason, source, run, Ask::EvenFromUi).await
+}
+
+/// [`propose_run`] for a run the window has already asked the user to confirm (running
+/// programming now): no second card for the user's own click; an assistant still gets one on
+/// an Approve Director.
+pub async fn propose_confirmed_run<F, Fut>(app: &Arc<App>, director: Option<&str>, op: Op, reason: Option<String>, source: &str, run: F) -> AppResult<Approval>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Applied, String>>,
+{
+    run_after_card(app, director, op, reason, source, run, Ask::Normal).await
+}
+
+async fn run_after_card<F, Fut>(app: &Arc<App>, director: Option<&str>, op: Op, reason: Option<String>, source: &str, run: F, ask: Ask) -> AppResult<Approval>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Applied, String>>,
+{
     if op.changes_project() {
         return Err(AppError::Other("only commands to equipment can skip the project check".into()));
     }
@@ -404,7 +423,7 @@ where
         files: vec![],
     };
     app.approvals.all.lock().unwrap().push(approval.clone());
-    if let Err(done) = decide(app, &saved, &approval, source, if maintenance { Ask::Normal } else { Ask::EvenFromUi }).await {
+    if let Err(done) = decide(app, &saved, &approval, source, if maintenance { Ask::Normal } else { ask }).await {
         return Ok(done);
     }
     let result = run().await;
@@ -1155,6 +1174,7 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 Err(e) => Err(e),
             },
             Op::ControllerShell { .. } => Err("a shell command runs through controller_shell, not a batch of changes".into()),
+            Op::RunScript { .. } => Err("programming runs through run_programming, not a batch of changes".into()),
             Op::MqttPublish { topic, payload, retain } => crate::mqtt::send(app, session, topic, payload, *retain)
                 .await
                 .map(|note| Applied { created: vec![], notes: vec![note] })

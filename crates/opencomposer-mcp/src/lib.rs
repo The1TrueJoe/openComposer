@@ -1180,6 +1180,22 @@ impl OpenComposerMcp {
         self.run("send_command", s, actions::send_command(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "Run programming now, as if its event had fired: one line (`line`, a command) or the whole \
+        script of an event (device + event, from get_programming). It really moves the devices the script names, so \
+        say so before running it. openComposer runs it itself, one command after another (Director has no call that \
+        runs a script): Delays wait, comments and switched-off lines are skipped, Stop ends the run. A script with \
+        If/While, a variable being set, a parameter taken from a variable, or more than 120 s of delays is refused \
+        with the line named and nothing is sent; run its lines one at a time instead. On an Approve controller it \
+        waits for the user's approval card. Returns each step and whether it was sent; the run stops at the first \
+        command a driver refuses.", annotations(read_only_hint = false, destructive_hint = true))]
+    async fn run_programming(&self, Parameters(a): Parameters<opencomposer_core::run_programming::RunProgrammingArgs>) -> Result<CallToolResult, McpError> {
+        let s = match a.line {
+            Some(l) => format!("#{} event {} line {l}", a.device, a.event),
+            None => format!("#{} event {}", a.device, a.event),
+        };
+        self.run("run_programming", s, opencomposer_core::run_programming::run_programming(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Replace the Director's whole project with a backup from the library (Composer's Load Project). \
         Custom wallpapers in the backup that the controller lacks go back in the same approval. The media and identity \
         databases, images and announcements are not put back (listed in `not_restored`). Needs approval; a restore \

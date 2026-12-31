@@ -1,4 +1,4 @@
-import type {
+import type { RunOutcome,
   BugReport, CrashRecord, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
@@ -374,6 +374,8 @@ export const api = {
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */
   sendCommand: (device: number, command: string, params: CommandParam[] = []) =>
     action<{ status: "sent"; reply: string[] }>("send_command", { device, command, params }),
+  /** Run an event's programming now (or only its line `line`), one command after another. Confirm first: it moves devices. */
+  runProgramming: (device: number, event: number, line?: number) => action<RunOutcome>("run_programming", { device, event, line }),
   /** Mute one amplifier output for four seconds; the backend unmutes it again. */
   isolateOutput: (device: number, params: CommandParam[]) =>
     action<{ restored: boolean }>("send_command", { device, command: "MUTE_ON", params, mute_seconds: 4 }),

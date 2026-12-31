@@ -1467,6 +1467,8 @@ export type Op =
   | { op: "controller_file"; change: FileChange }
   /** Only ever produced by `controller_shell`. */
   | { op: "controller_shell"; command: string; cwd?: string }
+  /** Only ever produced by `run_programming`. */
+  | { op: "run_script"; device: number; event: number; line?: number }
   /** Only ever produced by Settings › Takeover's fix (and its undo). */
   | { op: "broker_trust"; trust: boolean };
 
@@ -1686,6 +1688,13 @@ export interface LoadPlanOutcome {
   steps: Outcome[];
   /** Ticked connections no free port was found for. */
   not_wired: string[];
+}
+
+/** `run_programming`: the approval's outcome, plus each step the runner took. */
+export interface RunOutcome extends Outcome {
+  steps: { text: string; status: "sent" | "waited" | "failed"; error?: string }[];
+  planned: number;
+  note: string;
 }
 
 export interface Outcome {

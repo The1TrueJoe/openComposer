@@ -140,6 +140,7 @@ const SITE_ACTIONS: &[&str] = &[
     "browse_drivers",
     "driver_icons",
     "send_command",
+    "run_programming",
     "device_state",
     "driver_tabs",
     "driver_docs",

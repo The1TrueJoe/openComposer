@@ -42,6 +42,7 @@ pub mod shell;
 pub mod sources;
 pub mod speedtest;
 pub mod reports;
+pub mod run_programming;
 pub mod scope;
 pub mod service_status;
 pub mod state;
