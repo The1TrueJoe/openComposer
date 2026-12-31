@@ -582,9 +582,15 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "wallpapers" => actions::wallpapers(app, req(a)?).await,
         "wallpaper_image" => actions::wallpaper_image(app, req(a)?).await,
         "set_room_wallpaper" => actions::set_room_wallpaper(app, req(a)?, UI_SOURCE).await,
-        "project_settings" => crate::project_settings::project_settings(app, self::args(a)?).await,
+        "project_settings" => {
+            let a = self::args(a)?;
+            apart(move || crate::project_settings::project_settings(app, a)).await
+        }
         "find_postcode" => crate::project_settings::find_postcode_action(req(a)?).await,
-        "set_project_settings" => crate::project_settings::set_project_settings(app, req(a)?, UI_SOURCE).await,
+        "set_project_settings" => {
+            let a = req(a)?;
+            apart(move || crate::project_settings::set_project_settings(app, a, UI_SOURCE)).await
+        }
         "add_wallpaper" => actions::add_wallpaper(app, req(a)?, UI_SOURCE).await,
         "remove_wallpaper" => actions::remove_wallpaper(app, req(a)?, UI_SOURCE).await,
         "history" => actions::history(app, req(a)?).await,
