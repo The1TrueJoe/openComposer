@@ -19,6 +19,7 @@ export function SettingsPage({ shell }: { shell: Shell }) {
   return (
     <div className="pane settings">
       <Directors shell={shell} />
+      <SetupCard shell={shell} />
       <TakeoverHealthCard shell={shell} />
       <Mcp shell={shell} />
       <Agent shell={shell} />
@@ -103,6 +104,21 @@ function SpeedTestCard({ shell }: { shell: Shell }) {
 }
 
 // ---- Help ----------------------------------------------------------------------------------
+
+function SetupCard({ shell }: { shell: Shell }) {
+  return (
+    <section className="card" id="setup">
+      <h3>Setup</h3>
+      <p className="hint flush">
+        The first-run setup: find controllers on this network, use the certificate Composer keeps on this
+        computer, connect and take a first backup.
+      </p>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="act" onClick={shell.runSetup}>Run setup again</button>
+      </div>
+    </section>
+  );
+}
 
 function Help() {
   const [bug, setBug] = useState(false);

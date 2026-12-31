@@ -50,7 +50,7 @@ On Mac, Windows and Linux. Nothing reaches the controller until you approve it.
 - **Doctor** checks the whole controller in one click and charts each driver's memory over time.
 - **A full driver toolchain.** Build, install, test and bench your own drivers, and update the rest in bulk on one approval.
 - **Several controllers** in one app, each read only or approve each write.
-- **Cameras, touch screens and network tools:** a room's touch screen on your desk, a network scan, a speed test, Wi-Fi against Zigbee channels, and SSH or telnet to the LAN.
+- **Cameras, touch screens and network tools:** a live view of every camera, a room's touch screen on your desk, a network scan, a speed test, Wi-Fi against Zigbee channels, and SSH or telnet to the LAN.
 - **Plan a project from a proposal PDF,** with a driver matched to each item.
 
 More on the [website](https://telaak.dev/openComposer/).
@@ -58,8 +58,8 @@ More on the [website](https://telaak.dev/openComposer/).
 ## Getting started
 
 1. **[Download](https://github.com/The1TrueJoe/openComposer/releases/latest)** the installer for macOS, Windows or Linux (x86_64 and ARM64).
-2. **Connect.** openComposer finds controllers on your network; pick yours and give it a certificate the controller trusts.
-3. **Back up** the project from the Backups page.
+2. **Open it.** A short first-run setup finds controllers on your network and uses the certificate Composer already keeps on this computer, if there is one.
+3. **Back up.** The setup takes a first backup before you change anything.
 4. **Run Doctor** under System to see how the controller is doing.
 5. **Make a change,** or ask the agent to, and approve it.
 

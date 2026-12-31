@@ -60,7 +60,9 @@ rand = "0.10.3"
 regex = "1.13.1"
 # The Network page's terminal to LAN devices (lan_terminal.rs); the same version c4-takeover uses.
 russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
+# RTSP from cameras for the live view (camera_live.rs): H.264 and H.265 frames, no ffmpeg.
+retina = "0.4.23"
 # The ring provider for the driver web tab socket (webui.rs).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 schemars = "1.2.3"

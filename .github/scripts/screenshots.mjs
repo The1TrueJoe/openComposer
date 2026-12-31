@@ -31,6 +31,7 @@ const SHOTS = [
     await d.getByRole("button", { name: /^Next$/ }).click();
     await d.locator(".snippet").waitFor({ timeout: 10_000 });
   }, optional: true },
+  { name: "cameras", go: async (p) => { await tab(p, "Cameras"); await p.locator(".cams-tile").first().click(); await p.locator(".cams-check li").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-library", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Library$/ }).click(); await p.locator(".dl-lib tbody tr").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
@@ -304,6 +305,27 @@ for (const scheme of ["light", "dark"]) {
       console.error(`[${scheme}] report PDFs: ${e.message}`);
       failed.push(`report-pdfs-${scheme}`);
     }
+  }
+  await ctx.close();
+}
+// A first launch (`?fresh`): the setup's welcome.
+for (const scheme of ["light", "dark"]) {
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, colorScheme: scheme, reducedMotion: "reduce", locale: "en-US", timezoneId: "America/Denver" });
+  const page = await ctx.newPage();
+  const save = async (name) => {
+    await writeFile(join(out, `${name}-${scheme}.png`), await frame(browser, await page.screenshot({ type: "png" }), scheme === "dark"));
+    made.push(`${name}-${scheme}.png`);
+  };
+  try {
+    await page.goto(new URL("?fresh", base).href);
+    await page.addStyleTag({ content: CALM });
+    await page.getByRole("heading", { name: /^Welcome to openComposer$/ }).waitFor({ timeout: 30_000 });
+    await settle(page);
+    await save("first-run");
+  } catch (e) {
+    console.error(`[${scheme}] first run: ${e.message}`);
+    await page.screenshot({ path: join(out, `stuck-first-run-${scheme}.png`) }).catch(() => {});
+    failed.push(`first-run-${scheme}`);
   }
   await ctx.close();
 }

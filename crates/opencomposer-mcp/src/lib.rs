@@ -20,7 +20,7 @@ use axum::response::sse::{self, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
+use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData as McpError, ServerHandler, tool, tool_handler, tool_router};
@@ -931,6 +931,29 @@ impl OpenComposerMcp {
         self.run("camera_url", s, f).await
     }
 
+    #[tool(description = "A camera's current snapshot, as an image: what its snapshot URL serves right now, fetched \
+        from this computer with the camera's login (the one saved in openComposer, else the one in its settings). Use it \
+        to see what a camera shows or whether it works. `id` is the camera device or its camera proxy. Read-only.",
+        annotations(read_only_hint = true))]
+    async fn camera_snapshot(&self, Parameters(a): Parameters<opencomposer_core::cameras::CameraSnapshotArgs>) -> Result<CallToolResult, McpError> {
+        let summary = format!("snapshot of camera #{}", a.id);
+        let t = Instant::now();
+        let r = opencomposer_core::cameras::snapshot_image(&self.app, a).await;
+        let detail = match &r {
+            Ok(_) => summary,
+            Err(e) => format!("{summary}: {e}"),
+        };
+        self.app.log(self.source, "camera_snapshot", detail, r.is_ok(), t.elapsed().as_millis() as u64);
+        Ok(match r {
+            Ok((img, info)) => {
+                use base64::Engine as _;
+                let data = base64::engine::general_purpose::STANDARD.encode(&img.bytes);
+                CallToolResult::success(vec![ContentBlock::image(data, img.kind), ContentBlock::text(info.to_string())])
+            }
+            Err(e) => CallToolResult::structured_error(json!({ "error": e.to_string() })),
+        })
+    }
+
     #[tool(description = "The History agent's records, newest first: what Composer's History Agent › History Data and \
         the app's History list show (lock and door changes with who did them, sign-ins, driver updates). Filter by \
         device, category or start time. Read-only.",
@@ -1570,6 +1593,8 @@ pub async fn restart(app: Arc<App>) {
         .layer(middleware::from_fn_with_state(app.clone(), require_token))
         // Driver web tabs: guarded by a per-launch key in the path, not the bearer token.
         .merge(opencomposer_core::webui::router(app.clone()))
+        // Camera live views: guarded by a per-view token in the path.
+        .merge(opencomposer_core::camera_live::router())
         // Sign-in for MCP clients; approval happens in the app window.
         .merge(crate::oauth::router(app.clone()));
     mcp_status::set(&app, McpStatus { listening: true, url, lan: cfg.lan, error: fallback, port });

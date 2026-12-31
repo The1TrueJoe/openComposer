@@ -310,6 +310,16 @@ pub async fn disconnect_director(app: &Arc<App>, a: Id) -> R<()> {
     Ok(())
 }
 
+#[derive(Deserialize)]
+pub struct SetupDone {
+    pub done: bool,
+}
+
+/// The first-run setup was finished or skipped (`done`), or is to run again.
+pub async fn finish_setup(app: &Arc<App>, a: SetupDone) -> R<()> {
+    app.update_config(|c| c.setup_done = a.done).map(|_| ()).map_err(err)
+}
+
 /// Find controllers on the LAN by SDDP. Controllers answer `*` or their exact type, not a
 /// prefix wildcard, so search for everything and keep the controllers.
 pub async fn discover_controllers() -> R<Value> {
@@ -577,7 +587,31 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "history" => actions::history(app, req(a)?).await,
         "camera" => crate::cameras::camera(app, req(a)?).await,
         "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
-        "camera_snapshot" => crate::cameras::camera_snapshot(app, req(a)?).await,
+        "camera_snapshot" => {
+            let a = req(a)?;
+            apart(move || crate::cameras::camera_snapshot(app, a)).await
+        }
+        "cameras" => {
+            let a = self::args(a)?;
+            apart(move || crate::camera_live::cameras(app, a)).await
+        }
+        "camera_live" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_live(app, a)).await
+        }
+        "camera_check" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_check(app, a)).await
+        }
+        "camera_login" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_login(app, a)).await
+        }
+        "camera_forget_login" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_forget_login(app, a)).await
+        }
+        "camera_live_stop" => Ok(crate::camera_live::camera_live_stop(req(a)?)),
         "set_keypad_leds" => crate::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
         "set_light_leds" => crate::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
         "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
@@ -1135,6 +1169,7 @@ pub async fn invoke(app: &Arc<App>, cmd: &str, a: Value) -> R<Value> {
         "forget_fingerprint" => out(forget_fingerprint(app, req(a)?).await),
         "connect_director" => connect_director(app, req(a)?).await,
         "disconnect_director" => out(disconnect_director(app, req(a)?).await),
+        "finish_setup" => out(finish_setup(app, req(a)?).await),
         "discover_controllers" => discover_controllers().await,
         "action" => action(app, req(a)?).await,
         "controller_log_start" => out(controller_log_start(app, req(a)?).await),

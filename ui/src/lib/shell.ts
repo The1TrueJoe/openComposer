@@ -2,7 +2,7 @@
 
 import type { AddDriverArgs, AppStatus, Approval, DirectorInfo, KindLabel, Op, Outcome, SavedDirector } from "../api";
 
-export type View = "design" | "network" | "system" | "programming" | "drivers" | "agent" | "backups" | "reports" | "activity" | "settings";
+export type View = "design" | "cameras" | "network" | "system" | "programming" | "drivers" | "agent" | "backups" | "reports" | "activity" | "settings";
 
 export const INSPECTOR_TABS = ["properties", "navigator", "channels", "connections", "network", "variables", "events", "documentation", "lua"] as const;
 export type InspectorTab = (typeof INSPECTOR_TABS)[number];
@@ -37,6 +37,8 @@ export interface Shell {
   settle: (pending: Promise<Outcome>) => Promise<Outcome | null>;
   openApprovals: () => void;
   refreshStatus: () => void;
+  /** Back to the first-run setup (Settings › Setup). */
+  runSetup: () => void;
   go: (view: View) => void;
 
   /** Design's selection and inspector tab. Held by the app, not the page, so an assistant can

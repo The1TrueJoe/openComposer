@@ -79,6 +79,9 @@ pub struct Config {
     /// Where Network › Speed test measures the internet.
     #[serde(default, deserialize_with = "lenient")]
     pub speed_test: SpeedTestConfig,
+    /// The first-run setup was finished or skipped (Settings › Run setup again clears it).
+    #[serde(default)]
+    pub setup_done: bool,
 }
 
 /// The public endpoint the internet speed test uses: a preset (`cloudflare`, `ovh`) or
@@ -296,6 +299,7 @@ impl Default for Config {
             driver_projects: vec![],
             service_status: true,
             speed_test: SpeedTestConfig::default(),
+            setup_done: false,
         }
     }
 }
