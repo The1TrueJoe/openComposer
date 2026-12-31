@@ -80,7 +80,7 @@ Looking after your own Control4 system usually means waiting on a dealer for sma
 3. **Back up** the project before you change anything.
 4. **Explore.** Browse, program, watch the controller, or ask the agent.
 
-openComposer updates itself (Settings → Updates). Builds of every commit to `main` are on the [dev release](https://github.com/The1TrueJoe/openComposer/releases/tag/dev).
+openComposer updates itself (Settings → App updates). Builds of every commit to `main` are on the [dev release](https://github.com/The1TrueJoe/openComposer/releases/tag/dev).
 
 <details>
 <summary>Platform notes</summary>
@@ -93,7 +93,7 @@ openComposer updates itself (Settings → Updates). Builds of every commit to `m
 
 ## Use it from an AI assistant
 
-openComposer runs an MCP server while it's open. Settings → MCP server shows its address and the clients you've allowed, like Claude Code or Codex. Assistants get the same tools the UI uses: read the project, devices, programming, logs and the controller's health, and propose changes. Proposals land in the approvals drawer like any other change, and every call shows up on the Activity page.
+openComposer runs an MCP server while it's open. Settings → MCP server shows its address and the clients you've allowed, like Claude Code or Codex. Assistants get the same tools the UI uses: read the project, devices, programming, logs and the controller's health, and propose changes. Proposals land in the approvals drawer like any other change, and every call shows up in History → Tool calls.
 
 ## Run it as a server
 

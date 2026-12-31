@@ -7,6 +7,9 @@ import { Spinner, Tabs } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+import { TABS as NAV_TABS } from "../../lib/nav";
+import { usePageTab } from "../../lib/pageTab";
+import { OsUpdates } from "./OsUpdates";
 import { LIVE_EVERY_MS, useLive } from "./live";
 import { Doctor } from "./Doctor";
 import { Logs } from "./Logs";
@@ -18,21 +21,10 @@ import { Kernel, Software } from "./Software";
 import { FilesTab } from "./Files";
 import { TerminalTab } from "./Terminal";
 
-type Tab = "maintenance" | "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "doctor" | "files" | "terminal";
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "processes", label: "Processes" },
-  { id: "maintenance", label: "Maintenance" },
-  { id: "services", label: "Services" },
-  { id: "logs", label: "Logs" },
-  { id: "network", label: "Network" },
-  { id: "software", label: "Software" },
-  { id: "kernel", label: "Kernel" },
-  { id: "doctor", label: "Doctor" },
-  { id: "files", label: "Files" },
-  { id: "terminal", label: "Terminal" },
-];
+const IDS = ["overview", "processes", "maintenance", "services", "logs", "network", "software", "kernel", "doctor", "update", "files", "terminal"] as const;
+type Tab = (typeof IDS)[number];
+// The order and names are lib/nav's, which the menus and the palette also read.
+const TABS: { id: Tab; label: string }[] = NAV_TABS.system!.filter((t) => (IDS as readonly string[]).includes(t.id)).map((t) => ({ id: t.id as Tab, label: t.label }));
 
 /** The controller itself: how it's doing (memory, load, disks, processes), its services, its
  *  logs as they're written, its network and software. Read from the controller's system
@@ -43,7 +35,7 @@ export function SystemPage({ shell }: { shell: Shell }) {
 }
 
 function SiteSystem({ shell }: { shell: Shell }) {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = usePageTab<Tab>(shell, "system", IDS, "overview");
   const key = shell.director?.id;
   const overview = useLoad(() => api.systemOverview(), [key, shell.rev]);
   const live = useLive(key);
@@ -66,7 +58,7 @@ function SiteSystem({ shell }: { shell: Shell }) {
 
   if (!overview.data) {
     return <div className="page sys"><Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS} />
-      <div className="sys-body">{tab === "maintenance" ? <Maintenance key={key} shell={shell} /> :
+      <div className="sys-body">{tab === "maintenance" ? <Maintenance key={key} shell={shell} /> : tab === "update" ? <OsUpdates shell={shell} /> :
         overview.error ? <Failure error={overview.error} retry={overview.reload} /> : <Loading what="Reading controller" />}</div></div>;
   }
   const o = overview.data;
@@ -129,6 +121,7 @@ function SiteSystem({ shell }: { shell: Shell }) {
         {tab === "software" && info.data && <Software info={info.data} />}
         {tab === "kernel" && info.data && <Kernel text={info.data.kernel} />}
         {tab === "doctor" && <Doctor shell={shell} />}
+        {tab === "update" && <OsUpdates shell={shell} />}
         {tab === "files" && <FilesTab shell={shell} />}
         {termSeen && <div className="sys-tab-fill" hidden={tab !== "terminal"}><TerminalTab key={key} shell={shell} /></div>}
       </div>

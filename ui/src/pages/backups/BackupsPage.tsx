@@ -7,14 +7,12 @@ import { tally } from "../../lib/diff";
 import { DiffView } from "../../components/DiffView";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
-import { Select, Spinner, Switch, Tabs } from "../../components/controls";
+import { Select, Spinner, Switch } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { pickSavePath } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
 import { bytes, cx, useBackendEvent, useLoad } from "../../lib/ui";
-import { DriverUpdates } from "./DriverUpdates";
 import { MigrationWizard } from "./MigrationWizard";
-import { OsUpdates } from "./OsUpdates";
 
 /** What a backup holds beyond the project and drivers, in a few words. */
 function extrasLabel(x: BackupInfo["extras"] | undefined): string[] {
@@ -28,13 +26,10 @@ function extrasLabel(x: BackupInfo["extras"] | undefined): string[] {
   ].filter((v): v is string => !!v);
 }
 
-const MAIN_TABS = [{ id: "compare", label: "Compare" }, { id: "drivers", label: "Driver updates" }, { id: "system", label: "System update" }] as const;
-
-/** The .c4p library — backups you took and the restore points taken before every approved
- *  change — a semantic compare between any two projects, live or saved, driver updates and the
- *  system (OS) update. */
+/** The .c4p library (backups you took and the restore points taken before every approved
+ *  change) and a semantic compare between any two projects, live or saved. Driver updates are
+ *  on Drivers › Updates and the system update on System › System update. */
 export function BackupsPage({ shell }: { shell: Shell }) {
-  const [mainTab, setMainTab] = useState<(typeof MAIN_TABS)[number]["id"]>("compare");
   const lib = useLoad(() => api.listBackups().then((r) => r.backups), []);
   const [list, setList] = useState<BackupInfo[] | null>(null);
   const backups = list ?? lib.data ?? [];
@@ -211,9 +206,9 @@ export function BackupsPage({ shell }: { shell: Shell }) {
       <Grip />
       <MainPane id="compare">
         <div className="page">
-        <Tabs className="page-tabs" value={mainTab} onChange={setMainTab} tabs={MAIN_TABS} />
         <div className="page-fill">
-        {mainTab === "drivers" ? <DriverUpdates shell={shell} /> : mainTab === "system" ? <OsUpdates shell={shell} /> : <div className="panel">
+        <div className="panel">
+          <div className="panel-head"><span className="panel-title">Compare</span></div>
           <div className="filters">
             <Select value={from} onValueChange={setFrom} options={sources} label="From" placeholder="From…" />
             <ArrowRight size={14} strokeWidth={1.8} className="dim" />
@@ -236,7 +231,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
               </>
             )}
           </div>
-        </div>}
+        </div>
         </div>
         </div>
       </MainPane>

@@ -9,6 +9,8 @@ import { identityFor } from "../../lib/network";
 import { indexTree, ofKind } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+import { TABS as NAV_TABS } from "../../lib/nav";
+import { usePageTab } from "../../lib/pageTab";
 import { Mqtt } from "./Mqtt";
 import { LanTerminal } from "./LanTerminal";
 import { NetScan } from "./NetScan";
@@ -17,7 +19,8 @@ import { WifiChannels } from "./WifiChannels";
 import { Zigbee } from "./Zigbee";
 import { ZWave } from "./ZWave";
 
-type Tab = "project" | "sddp" | "scan" | "speed" | "wifi" | "mqtt" | "zigbee" | "zwave" | "terminal";
+const IDS = ["project", "sddp", "scan", "speed", "wifi", "mqtt", "zigbee", "zwave", "terminal"] as const;
+type Tab = (typeof IDS)[number];
 
 /** Network bindings a device's driver usually declares for its IP identity. Used when the
  *  driver doesn't show one we can read. */
@@ -25,11 +28,11 @@ const DEFAULT_BINDING = 6001;
 
 /** What Director knows about the network, what is out there that it doesn't, how fast it is, and Zigbee. */
 export function NetworkPage({ shell }: { shell: Shell }) {
-  const [tab, setTab] = useState<Tab>("project");
+  const [tab, setTab] = usePageTab<Tab>(shell, "network", IDS, "project");
   return (
     <div className="page">
       <Tabs className="page-tabs" value={tab} onChange={setTab}
-            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "speed", label: "Speed test" }, { id: "wifi", label: "Wi-Fi" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }, { id: "terminal", label: "Terminal" }]} />
+            tabs={NAV_TABS.network!.filter((t) => (IDS as readonly string[]).includes(t.id)).map((t) => ({ id: t.id as Tab, label: t.label }))} />
       {/* Zigbee is panes, like Design, and the terminal fills the page; the other tabs scroll. */}
       {tab === "zigbee" ? <div className="page-fill"><Zigbee shell={shell} /></div> : tab === "terminal" ? <div className="page-fill"><LanTerminal shell={shell} /></div> : (
         <div className="page-body">

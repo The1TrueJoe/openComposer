@@ -4,7 +4,7 @@
  *  approvals sheet) but should still be dragged wider. It is layout only: what goes in a pane is
  *  the page's business. */
 
-import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Tip } from "./Dialogs";
@@ -14,6 +14,35 @@ const storage = {
   getItem: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
   setItem: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* not remembered */ } },
 };
+
+/** A pane opened over the whole work area, and back: double-click its title (or its button)
+ *  and it covers the page, Esc or the same again puts it back. It stays the same element, so
+ *  nothing in it loses its place. */
+export function useFillWork<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [box, setBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+  const measure = useCallback(() => {
+    const w = ref.current?.closest(".work");
+    if (!w) return null;
+    const r = w.getBoundingClientRect();
+    return { top: r.top, left: r.left, width: r.width, height: r.height };
+  }, []);
+  const toggle = useCallback(() => setBox((b) => (b ? null : measure())), [measure]);
+  useEffect(() => {
+    if (!box) return;
+    const resize = () => setBox(measure());
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) setBox(null); };
+    window.addEventListener("resize", resize);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("resize", resize); window.removeEventListener("keydown", key); };
+  }, [box, measure]);
+  const onTitleDoubleClick = useCallback((e: React.MouseEvent) => {
+    // A double-click on a control in the head is that control's.
+    if ((e.target as HTMLElement).closest("button, input, select, textarea, a, [role=tab]")) return;
+    toggle();
+  }, [toggle]);
+  return { ref, on: !!box, style: box ?? undefined, toggle, onTitleDoubleClick };
+}
 
 /** A row (or column) of resizable panes whose sizes are remembered under `id`. Give `panelIds`
  *  when a pane comes and goes (a detail shown only while something is picked), so each set of
@@ -58,6 +87,7 @@ export function SidePane({ id, side, title, actions, defaultSize = 290, minSize 
 }) {
   const ref = usePanelRef();
   const [shut, setShut] = useState(false);
+  const max = useFillWork<HTMLDivElement>();
   const Open = side === "left" ? PanelLeftOpen : PanelRightOpen;
   const Close = side === "left" ? PanelLeftClose : PanelRightClose;
   const hide = (
@@ -75,13 +105,18 @@ export function SidePane({ id, side, title, actions, defaultSize = 290, minSize 
           <Open size={14} strokeWidth={1.8} /><span>{title}</span>
         </button>
       ) : (
-        <div className={`panel side-${side}`}>
-          <div className="panel-head">
-            {side === "right" && hide}
+        <div ref={max.ref} className={`panel side-${side}${max.on ? " pane-max" : ""}`} style={max.style}>
+          <div className="panel-head" onDoubleClick={max.onTitleDoubleClick}>
+            {side === "right" && !max.on && hide}
             <span className="panel-title">{title}</span>
             <span className="grow" />
             {actions}
-            {side === "left" && hide}
+            <Tip text={max.on ? "Back to its place (Esc)" : "Fill the page (or double-click the title)"}>
+              <button className="icon-btn" aria-label={max.on ? `Restore ${title}` : `Fill the page with ${title}`} aria-pressed={max.on} onClick={max.toggle}>
+                {max.on ? <Minimize2 size={13} strokeWidth={1.8} /> : <Maximize2 size={13} strokeWidth={1.8} />}
+              </button>
+            </Tip>
+            {side === "left" && !max.on && hide}
           </div>
           {children}
         </div>

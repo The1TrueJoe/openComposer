@@ -8,8 +8,8 @@ import { cx, time, useBackendEvent } from "../../lib/ui";
 /** Matches the backend's ring buffer, so the table never holds more than it would. */
 const KEEP = 500;
 
-/** Every tool call — from MCP clients, the in-app agent and this app's own writes — as it happens. */
-export function ActivityPage() {
+/** History › Tool calls: every tool call, from MCP clients, the in-app agent and this app's own writes, as it happens. */
+export function ToolCalls() {
   const [rows, setRows] = useState<Activity[]>([]);
   const [source, setSource] = useState("");
   const [text, setText] = useState("");

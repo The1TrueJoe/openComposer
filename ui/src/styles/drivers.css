@@ -109,3 +109,8 @@
 .batch-status.updated { color: var(--on); }
 .batch-status.failed { color: var(--bad); }
 .batch-status.waiting, .batch-status.not_sent, .batch-status.skipped { color: var(--dim); }
+
+/* Drivers › My drivers and Search: Design's Items lists on a whole page. */
+.drivers-at-hand { display: flex; flex-direction: column; height: 100%; }
+.drivers-at-hand .add-pane { flex: 1; min-height: 0; }
+.du-schedule { border-bottom: 1px solid var(--line); }

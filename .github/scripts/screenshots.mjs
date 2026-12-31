@@ -13,15 +13,18 @@ const W = 1440, H = 900;
 /** Each page to capture: how to get there from the open project. A shot whose page isn't in
  *  this build (a tab that doesn't exist yet) is skipped, not failed. */
 const SHOTS = [
+  { name: "home", go: async (p) => { await tab(p, "Home"); await p.locator(".home-head").waitFor({ timeout: 20_000 }); await p.locator(".home-wait").waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {}); } },
   { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
-  { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
-  { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers", go: async (p) => { await pageTab(p, "Drivers", "My drivers"); await p.waitForTimeout(1500); }, optional: true },
+  { name: "drivers-updates", go: (p) => pageTab(p, "Drivers", "Updates"), optional: true },
+  { name: "drivers-build", go: async (p) => { await pageTab(p, "Drivers", "Develop"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers-bench", go: async (p) => { await pageTab(p, "Drivers", "Develop"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-new", go: async (p) => {
-    await tab(p, "Drivers");
+    await pageTab(p, "Drivers", "Develop");
     await p.getByRole("button", { name: /^New driver/ }).first().click();
     const d = p.locator(".dd-new");
     await d.getByPlaceholder("Where the project folder goes").fill("/Users/you/Drivers");
@@ -32,9 +35,10 @@ const SHOTS = [
     await d.locator(".snippet").waitFor({ timeout: 10_000 });
   }, optional: true },
   { name: "cameras", go: async (p) => { await tab(p, "Cameras"); await p.locator(".cams-tile").first().click(); await p.locator(".cams-check li").first().waitFor({ timeout: 20_000 }); }, optional: true },
-  { name: "drivers-library", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Library$/ }).click(); await p.locator(".dl-lib tbody tr").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers-library", go: async (p) => { await pageTab(p, "Drivers", "Library"); await p.locator(".dl-lib tbody tr").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
+  { name: "system-update", go: (p) => systemTab(p, "System update"), optional: true },
   { name: "system-services", go: async (p) => { await systemTab(p, "Services"); await p.locator(".sys-svc").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-files", go: (p) => systemFiles(p), optional: true },
   { name: "system-terminal", go: (p) => systemTerminal(p), optional: true },
@@ -46,10 +50,13 @@ const SHOTS = [
   { name: "system-doctor", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Doctor$/ }).click(); await p.locator(".doc-list").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
+  { name: "history", go: (p) => pageTab(p, "History", "Changes"), optional: true },
+  { name: "history-calls", go: (p) => pageTab(p, "History", "Tool calls"), optional: true },
+  { name: "backups", go: (p) => tab(p, "Backups"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
-  { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
-  { name: "settings-service-status", go: async (p) => { await tab(p, "Settings"); const c = p.locator("#service-status"); await c.locator(".service-summary").waitFor({ timeout: 10_000 }); await c.evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
-  { name: "settings-takeover", go: async (p) => { await tab(p, "Settings"); const c = p.locator("#takeover"); await c.getByRole("button", { name: /^Fix$/ }).waitFor({ timeout: 20_000 }); await c.evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
+  { name: "settings-appearance", go: async (p) => { await settingsSection(p, "Appearance"); }, optional: true },
+  { name: "settings-service-status", go: async (p) => { await settingsSection(p, "Snap One status"); await p.locator("#service-status .service-summary").waitFor({ timeout: 10_000 }); }, optional: true },
+  { name: "settings-takeover", go: async (p) => { await settingsSection(p, "Takeover"); await p.locator("#takeover").getByRole("button", { name: /^Fix$/ }).waitFor({ timeout: 20_000 }); }, optional: true },
   // The design shot again with another accent, then back to the built-in blue.
   { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
   // A multi-zone amplifier's control panel: routes, output levels and input gains.
@@ -135,7 +142,7 @@ async function systemTerminal(p) {
 
 /** Pick an accent preset in Settings > Appearance. */
 async function accent(p, name) {
-  await tab(p, "Settings");
+  await settingsSection(p, "Appearance");
   const swatch = p.getByRole("radio", { name });
   if (!(await swatch.count())) throw new Skip("no Appearance settings");
   await swatch.click();
@@ -149,9 +156,30 @@ async function connections(p, view) {
   await p.getByRole("tab", { name: new RegExp(`^${view}$`) }).first().click();
 }
 
+/** A page's button in the rail on the left. */
+function railButton(p, label) {
+  return p.locator(`.side-nav-item[aria-label="${label}"]`);
+}
+
 async function tab(p, label) {
-  const b = p.locator(".tabs > button", { hasText: new RegExp(`^${label}$`) });
-  if (!(await b.count())) throw new Skip(`no ${label} tab`);
+  const b = railButton(p, label);
+  if (!(await b.count())) throw new Skip(`no ${label} page`);
+  await b.click();
+}
+
+/** One of a page's tabs, after opening the page. */
+async function pageTab(p, page, label) {
+  await tab(p, page);
+  const b = p.getByRole("tab", { name: new RegExp(`^${label}$`) }).first();
+  await b.waitFor({ timeout: 20_000 }).catch(() => { throw new Skip(`no ${page} ${label} tab`); });
+  await b.click();
+}
+
+/** A section of Settings, from its list on the left. */
+async function settingsSection(p, label) {
+  await tab(p, "Settings");
+  const b = p.locator(".settings-nav-item", { hasText: new RegExp(`^${label}$`) }).first();
+  await b.waitFor({ timeout: 10_000 }).catch(() => { throw new Skip(`no Settings ${label} section`); });
   await b.click();
 }
 class Skip extends Error {}
@@ -238,7 +266,7 @@ for (const scheme of ["light", "dark"]) {
   await settle(page);
   await save("connect");
   await page.getByRole("button", { name: /^Open$/ }).first().click();
-  await page.locator(".tabs > button", { hasText: /^Design$/ }).waitFor();
+  await railButton(page, "Design").waitFor();
   for (const s of SHOTS) {
     if (s.only && s.only !== scheme) continue;
     try {
@@ -254,7 +282,7 @@ for (const scheme of ["light", "dark"]) {
     }
   }
   // Each report as it prints (Chromium's print path), to check the print layout before merging.
-  if (scheme === "light" && (await page.locator(".tabs > button", { hasText: /^Reports$/ }).count())) {
+  if (scheme === "light" && (await railButton(page, "Reports").count())) {
     try {
       // The approvals drawer from the last shot would take the click.
       await page.keyboard.press("Escape");

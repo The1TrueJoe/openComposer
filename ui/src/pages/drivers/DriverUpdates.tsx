@@ -1,4 +1,4 @@
-/** Backups › Driver updates: every driver the project's devices run, checked against Control4's
+/** Drivers › Updates: every driver the project's devices run, checked against Control4's
  *  database and the Open C4 Drivers registry. Update all, or the ticked ones: the batch is shown
  *  first (versions, devices, what is flagged), then goes on one approval card, and each driver's
  *  result is reported (the controller's Driver Update agent applies them). */
@@ -7,11 +7,12 @@ import { CheckCheck, ExternalLink, RefreshCw, Download } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, errText, type DriverUpdate, type DriverUpdateCheck } from "../../api";
 import { Tip } from "../../components/Dialogs";
-import { Spinner } from "../../components/controls";
+import { Select, Spinner, Switch } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { ServiceNote } from "../../components/ServiceStatus";
 import type { Shell } from "../../lib/shell";
-import { cx } from "../../lib/ui";
+import { ago, cx } from "../../lib/ui";
+import { toast } from "sonner";
 import { BatchUpdate } from "./BatchUpdate";
 
 const SOURCE = { control4: "Control4", openc4drivers: "Open C4 Drivers" } as const;
@@ -56,6 +57,7 @@ export function DriverUpdates({ shell }: { shell: Shell }) {
 
   return (
     <div className="panel">
+      <Schedule shell={shell} />
       <div className="filters">
         <span className="dim small grow">
           {check ? `${check.checked} drivers checked: ${check.updates.length} with a newer version, ${check.up_to_date.length} up to date${check.unknown ? `, ${check.unknown} not in either database` : ""}.` : "Looks in Control4's driver database and the Open C4 Drivers registry."}
@@ -111,9 +113,33 @@ export function DriverUpdates({ shell }: { shell: Shell }) {
         {check && check.ambiguous.length > 0 && (
           <p className="hint pad dim small">Not checked in the registry, where more than one driver uses the name: <span className="mono">{check.ambiguous.join(", ")}</span>.</p>
         )}
-        <p className="hint pad dim small">Updates go through the controller's Driver Update agent, as Composer's Update Driver does: it checks each file first, the whole batch is shown before it goes for approval, and a restore point is saved before anything changes. Settings can check on a schedule.</p>
+        <p className="hint pad dim small">Updates go through the controller's Driver Update agent, as Composer's Update Driver does: it checks each file first, the whole batch is shown before it goes for approval, and a restore point is saved before anything changes.</p>
       </div>
       {batch && <BatchUpdate picks={batch} onClose={() => setBatch(null)} onDone={() => void run()} />}
+    </div>
+  );
+}
+
+const EVERY = [
+  { value: "24", label: "every day" },
+  { value: "168", label: "every week" },
+  { value: "720", label: "every 30 days" },
+];
+
+/** Checking on a schedule: each connected Director's drivers, in Control4's database and the
+ *  Open C4 Drivers registry, proposed in one approval (applied at once on a Director set to
+ *  apply writes). */
+function Schedule({ shell }: { shell: Shell }) {
+  const cfg = shell.status.config.driver_updates ?? { auto: false, every_hours: 24 };
+  const set = (auto: boolean, hours = cfg.every_hours) =>
+    void api.setDriverAutoUpdate(auto, hours).catch((e) => toast.error(errText(e)));
+  const every = EVERY.some((e) => e.value === String(cfg.every_hours)) ? EVERY : [...EVERY, { value: String(cfg.every_hours), label: `every ${cfg.every_hours} hours` }];
+  return (
+    <div className="filters du-schedule">
+      <label className="inline-switch"><Switch checked={cfg.auto} onCheckedChange={(v) => set(v)} label="Check for driver updates on a schedule" />Check every connected Director on a schedule</label>
+      <Select value={String(cfg.every_hours)} onValueChange={(v) => set(cfg.auto, Number(v))} options={every} label="How often" disabled={!cfg.auto} />
+      {cfg.last_run && <span className="dim small">Last checked {ago(cfg.last_run)}</span>}
+      <span className="dim small spread">Found updates go into one approval; a Director set to apply writes at once applies them.</span>
     </div>
   );
 }

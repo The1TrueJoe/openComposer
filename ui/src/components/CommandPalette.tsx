@@ -22,8 +22,10 @@ export interface PaletteEntry {
   run: () => void;
 }
 
-export type Group = "Recent" | "Actions" | "Pages" | "Rooms" | "Devices" | "Agents" | "Drivers" | "Programming" | "Variables";
-const ORDER: Group[] = ["Recent", "Actions", "Pages", "Rooms", "Devices", "Agents", "Drivers", "Programming", "Variables"];
+export type Group = "Recent" | "Actions" | "Pages" | "Places" | "Settings" | "Rooms" | "Devices" | "Agents" | "Drivers" | "Programming" | "Variables";
+const ORDER: Group[] = ["Recent", "Actions", "Pages", "Places", "Settings", "Rooms", "Devices", "Agents", "Drivers", "Programming", "Variables"];
+/** Every tab of every page: shown once something is typed, so the empty palette stays short. */
+const ON_QUERY: Group[] = ["Places", "Settings"];
 const PROJECT: Group[] = ["Rooms", "Devices", "Agents", "Drivers", "Programming", "Variables"];
 /** Per group, with a query: past that the person types more, rather than scrolls. */
 const PER_GROUP = 40;
@@ -101,7 +103,7 @@ function indexOf(dir: string, tree: TreeNode | null, events: ProgrammingEvent[],
   if (tree) walk(tree, []);
 
   for (const [file, n] of [...drivers].sort((a, b) => a[0].localeCompare(b[0]))) {
-    out.push({ key: `driver:${dir}:${file}`, group: "Drivers", title: file, sub: `used by ${plural(n, "device")}`, run: () => nav()?.go("drivers") });
+    out.push({ key: `driver:${dir}:${file}`, group: "Drivers", title: file, sub: `used by ${plural(n, "device")}`, run: () => nav()?.go("drivers", "mine") });
   }
   for (const e of events) {
     out.push({
@@ -166,7 +168,7 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
       if (!q) {
         // Nothing typed: recent picks, then every command and page. Project items wait for a query.
         if (r != null) add("Recent", e, -r);
-        else if (!PROJECT.includes(e.group)) add(e.group, e, 0);
+        else if (!PROJECT.includes(e.group) && !ON_QUERY.includes(e.group)) add(e.group, e, 0);
         continue;
       }
       const s = scoreEntry(q, e.title, [e.sub, e.words].filter(Boolean).join(" "));

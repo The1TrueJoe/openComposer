@@ -1795,6 +1795,8 @@ export interface Events {
   "lan-terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
   "driver-downloads": DownloadJob;
+  /** An item of the Mac's menu bar was chosen: its id (app/src/menu.rs). */
+  menu: string;
 }
 
 // ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------

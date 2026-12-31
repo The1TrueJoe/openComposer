@@ -1,36 +1,91 @@
-/** The Drivers page: the driver library (browse the online sources, download into the library;
- *  `LibraryTab`) and driver development: the user's driver projects (folders on this computer), each built,
- *  pushed to the controller, tested on a device and, for an Open C4 Drivers driver, sent back
- *  as a pull request. New projects come from Finite Labs' template, run with the user's own
- *  copier. Every call is the MCP tool of the same name, so an assistant can do all of it too. */
+/** The Drivers page: everything about drivers in one place. My drivers (installed on the
+ *  controller and in the library on this computer), Search (across those, Control4's database
+ *  and the Open C4 Drivers registry, with "Add to room…", the same as Design's Items), the
+ *  Library (browse the online sources, download into the library; `LibraryTab`), Updates
+ *  (`DriverUpdates`, with the schedule), and Develop: the user's driver projects (folders on
+ *  this computer), each built, pushed to the controller, tested on a device and, for an Open
+ *  C4 Drivers driver, sent back as a pull request. New projects come from Finite Labs'
+ *  template, run with the user's own copier. Every call is the MCP tool of the same name, so an
+ *  assistant can do all of it too. */
 
-import { FolderOpen, FolderPlus, Hammer, Plus, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { FileUp, FolderOpen, FolderPlus, Hammer, Plus, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { devApi, errText, type DevTools, type DriverProject } from "../../api";
+import { api, devApi, errText, type DevTools, type DriverProject } from "../../api";
+import { Tip } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Switch, Tabs } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { pickDir } from "../../lib/files";
+import { TABS } from "../../lib/nav";
+import { usePageTab } from "../../lib/pageTab";
+import { indexTree, ofKind } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+import { DriverSearch, type Query } from "../design/DriverSearch";
+import { importDriverFiles, pickDriverFiles, useAddDriver, useDriverSources } from "../design/driverSources";
+import { MyDrivers } from "../design/MyDrivers";
 import { BuildTab, planText } from "./BuildTab";
 import { BenchTab } from "./BenchTab";
+import { DriverUpdates } from "./DriverUpdates";
 import { LibraryTab } from "./LibraryTab";
 import { NewDriverDialog } from "./NewDriverDialog";
 import { SourceTab } from "./SourceTab";
 import { TestsTab } from "./TestsTab";
 
 type Tab = "build" | "bench" | "tests" | "source";
-type PageTab = "projects" | "library";
+const PAGE_TABS = ["mine", "search", "library", "updates", "develop"] as const;
+type PageTab = (typeof PAGE_TABS)[number];
 
 export function DriversPage({ shell }: { shell: Shell }) {
-  const [tab, setTab] = useState<PageTab>("projects");
+  const [tab, setTab] = usePageTab<PageTab>(shell, "drivers", PAGE_TABS, "mine");
   return (
     <div className="page">
       <Tabs className="page-tabs" value={tab} onChange={setTab}
-            tabs={[{ id: "projects", label: "Driver projects" }, { id: "library", label: "Library" }]} />
-      <div className="page-fill">{tab === "library" ? <LibraryTab /> : <Projects shell={shell} />}</div>
+            tabs={TABS.drivers!.map((t) => ({ id: t.id as PageTab, label: t.label }))} />
+      <div className="page-fill">
+        {tab === "library" ? <LibraryTab />
+          : tab === "updates" ? <DriverUpdates shell={shell} />
+          : tab === "develop" ? <Projects shell={shell} />
+          : <AtHand key={tab} shell={shell} search={tab === "search"} />}
+      </div>
+    </div>
+  );
+}
+
+/** My drivers and Search: the same lists Design's Items pane shows, on a whole page. Adding
+ *  asks for the room, then shows the new device in Design. */
+function AtHand({ shell, search }: { shell: Shell; search: boolean }) {
+  const [libRev, setLibRev] = useState(0);
+  const { controller, local } = useDriverSources(shell, libRev);
+  const tree = useLoad(() => api.tree(), [shell.rev, shell.director?.id]);
+  const rooms = useMemo(() => ofKind(indexTree(tree.data?.tree ?? null), "room").map((r) => ({ id: r.node.id, name: r.node.name, location: r.location })), [tree.data]);
+  const onAdded = useCallback((id: number) => { shell.select(id); shell.go("design"); }, [shell]);
+  const { add, element } = useAddDriver(shell, rooms, null, onAdded);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [query, setQuery] = useState<Query>({ text: "", type: null });
+  const importFiles = async (expect?: string) => {
+    const done = await importDriverFiles(await pickDriverFiles(expect));
+    if (done.length) { setLibRev((n) => n + 1); setPicked(done[0]); }
+  };
+  return (
+    <div className="panel drivers-at-hand">
+      <div className="filters">
+        <span className="dim small grow">{search
+          ? "Search the controller's drivers, the library on this computer, Control4's online database and the Open C4 Drivers registry."
+          : "The drivers on the controller and in the library on this computer, by category. Double-click one to add it to a room."}</span>
+        <Tip text="Copy driver files (.c4z, .c4i) into the library on this computer">
+          <button className="act" onClick={() => void importFiles()}><FileUp size={14} strokeWidth={1.8} />Import driver files…</button>
+        </Tip>
+      </div>
+      <div className="add-pane">
+        {search
+          ? <DriverSearch shell={shell} local={local} controllerError={controller.error} query={query} onQuery={setQuery}
+                          picked={picked} onPick={setPicked} room={null} add={add} focus={0} onImport={(f) => importFiles(f)} />
+          : <MyDrivers shell={shell} local={local} controllerError={controller.error} loading={controller.loading && !controller.data}
+                       picked={picked} onPick={setPicked} room={null} add={add} />}
+      </div>
+      {element}
     </div>
   );
 }
