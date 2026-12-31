@@ -8,7 +8,7 @@
 //! feed shows those lines as fired events. Nothing here polls or sends anything to Director: it
 //! reads the event stream the connection already has.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -87,10 +87,15 @@ pub struct Link {
     pub lines: usize,
 }
 
+/// Variable names per device, from Director's live list: a proxy's variables (LIGHT_LEVEL…)
+/// aren't in the project file.
+pub type VarNames = HashMap<u32, BTreeMap<u32, String>>;
+
 #[derive(Default)]
 pub struct Feed {
     inner: Mutex<(u64, VecDeque<Entry>)>,
     arrived: Notify,
+    vars: Mutex<VarNames>,
 }
 
 impl Feed {
@@ -112,6 +117,24 @@ impl Feed {
         self.inner.lock().unwrap().0
     }
 
+    /// Read the variable names of devices in `entries` not asked about yet, once per device and
+    /// connection (one `GetVariablesByDevice` each).
+    pub async fn learn(&self, s: &Session, entries: &[Entry]) {
+        let new: BTreeSet<u32> = {
+            let known = self.vars.lock().unwrap();
+            entries.iter().filter_map(|e| match e.push { Push::Variable { device, .. } => Some(device), _ => None }).filter(|d| !known.contains_key(d)).collect()
+        };
+        for d in new {
+            let names = s.director.live_variables(d).await.map(|v| v.into_iter().map(|v| (v.id, v.name)).collect()).unwrap_or_default();
+            self.vars.lock().unwrap().insert(d, names);
+        }
+    }
+
+    /// The names learned so far.
+    pub fn var_names(&self) -> VarNames {
+        self.vars.lock().unwrap().clone()
+    }
+
     /// Entries after `after`, oldest first.
     pub fn since(&self, after: u64) -> Vec<Entry> {
         self.inner.lock().unwrap().1.iter().filter(|e| e.seq > after).cloned().collect()
@@ -119,12 +142,14 @@ impl Feed {
 }
 
 /// Add the project's names to an entry.
-pub fn label(mut e: Entry, p: Option<&Project>, names: Option<&Names>) -> Entry {
+pub fn label(mut e: Entry, p: Option<&Project>, names: Option<&Names>, vars: &VarNames) -> Entry {
     let device = e.push.device();
     let device_name = device.and_then(|d| p.filter(|p| p.item(d).is_some()).map(|p| p.name_of(d)));
     let room = device.and_then(|d| p?.room_of(d));
     let variable_name = match (&e.push, p) {
-        (Push::Variable { device, variable, .. }, Some(p)) => p.variables.iter().find(|v| v.device == *device && v.id == *variable).map(|v| v.name.clone()),
+        (Push::Variable { device, variable, .. }, p) => p
+            .and_then(|p| p.variables.iter().find(|v| v.device == *device && v.id == *variable).map(|v| v.name.clone()))
+            .or_else(|| vars.get(device)?.get(variable).cloned()),
         _ => None,
     };
     let who = device_name.clone().or_else(|| device.map(|d| format!("#{d}")));
@@ -335,7 +360,10 @@ pub(crate) async fn follow(me: Weak<Session>, mut rx: broadcast::Receiver<c4_soa
                 let (snap, cat) = s.cached().await;
                 let names = cat.map(|c| c.names());
                 let p = snap.as_ref().map(|s| &s.project);
-                let events: Vec<Entry> = std::mem::take(&mut pending).into_iter().map(|e| label(e, p, names.as_ref())).collect();
+                let batch = std::mem::take(&mut pending);
+                s.feed.learn(&s, &batch).await;
+                let vars = s.feed.var_names();
+                let events: Vec<Entry> = batch.into_iter().map(|e| label(e, p, names.as_ref(), &vars)).collect();
                 emit("event-feed", json!({ "director": s.id, "events": events, "lagged": std::mem::take(&mut lagged) }));
             }
         }
@@ -364,7 +392,9 @@ pub async fn event_feed(app: &Arc<App>, a: EventFeedArgs) -> AppResult<Value> {
     if events.len() > limit {
         events.drain(..events.len() - limit);
     }
-    let events: Vec<Entry> = events.into_iter().map(|e| label(e, p, names.as_ref())).collect();
+    s.feed.learn(&s, &events).await;
+    let vars = s.feed.var_names();
+    let events: Vec<Entry> = events.into_iter().map(|e| label(e, p, names.as_ref(), &vars)).collect();
     Ok(json!({ "director": s.id, "last_seq": s.feed.last_seq(), "kept": KEEP, "note": NOTE, "events": events }))
 }
 
@@ -400,9 +430,12 @@ pub async fn capture_events(app: &Arc<App>, a: CaptureEventsArgs) -> AppResult<V
     loop {
         // Registered before reading, so an entry landing in between still wakes us.
         let arrived = s.feed.arrived.notified();
-        for e in s.feed.since(seen) {
+        let batch = s.feed.since(seen);
+        s.feed.learn(&s, &batch).await;
+        let vars = s.feed.var_names();
+        for e in batch {
             seen = e.seq;
-            let e = label(e, p, names.as_ref());
+            let e = label(e, p, names.as_ref(), &vars);
             if matches(&e, &a.filter, p) {
                 got.push(e);
             }
@@ -459,30 +492,34 @@ mod tests {
         let p = project();
         let mut names = Names::default();
         names.events.insert(c4_project::event_key(11, 3), "On".into());
-        let e = label(entry(Push::Variable { device: 11, variable: 1001, value: "100".into() }), Some(&p), Some(&names));
+        let e = label(entry(Push::Variable { device: 11, variable: 1001, value: "100".into() }), Some(&p), Some(&names), &VarNames::default());
         assert_eq!(e.labels.summary, "Pendants LIGHT_LEVEL = 100");
         assert_eq!((e.labels.room, e.labels.room_name.as_deref()), (Some(1), Some("Lanai")));
         assert_eq!(e.labels.programming, vec![Link { device: 11, event: 3, name: "On".into(), lines: 2 }]);
         // The driver's own output links to its proxy's programming.
-        let o = label(entry(Push::Output { device: 10, text: "hi".into() }), Some(&p), Some(&names));
+        let o = label(entry(Push::Output { device: 10, text: "hi".into() }), Some(&p), Some(&names), &VarNames::default());
         assert_eq!(o.labels.programming[0].name, "Pendants › On");
         // The event tap's line is the event itself, its programming first.
         names.events.insert(c4_project::event_key(10, 7), "Button Pressed".into());
-        let t = label(entry(Push::Output { device: 10, text: "[openComposer event] button pressed".into() }), Some(&p), Some(&names));
+        let t = label(entry(Push::Output { device: 10, text: "[openComposer event] button pressed".into() }), Some(&p), Some(&names), &VarNames::default());
         assert_eq!(t.labels.fired, Some(Fired { name: "Button Pressed".into(), device: Some(10), event: Some(7) }));
         assert_eq!((t.labels.summary.as_str(), kind(&t)), ("Pendants fired Button Pressed", "event"));
-        let by_id = label(entry(Push::Output { device: 10, text: "[openComposer event] 3".into() }), Some(&p), Some(&names));
+        let by_id = label(entry(Push::Output { device: 10, text: "[openComposer event] 3".into() }), Some(&p), Some(&names), &VarNames::default());
         assert_eq!(by_id.labels.fired.as_ref().map(|f| (f.device, f.event)), Some((Some(11), Some(3))));
         assert_eq!(by_id.labels.summary, "Pendants fired On");
         assert_eq!(by_id.labels.programming[0].event, 3);
-        let n = label(entry(Push::Network { device: 99, binding: 6001, status: "online".into() }), Some(&p), None);
+        // A proxy variable the project file leaves out takes Director's live name.
+        let vars: VarNames = [(11, [(1000, "LIGHT_STATE".to_string())].into_iter().collect())].into_iter().collect();
+        let live = label(entry(Push::Variable { device: 11, variable: 1000, value: "1".into() }), Some(&p), None, &vars);
+        assert_eq!(live.labels.summary, "Pendants LIGHT_STATE = 1");
+        let n = label(entry(Push::Network { device: 99, binding: 6001, status: "online".into() }), Some(&p), None, &VarNames::default());
         assert_eq!(n.labels.summary, "#99 went online (network binding 6001)");
     }
 
     #[test]
     fn filters_by_room_device_type_and_text() {
         let p = project();
-        let v = label(entry(Push::Variable { device: 11, variable: 1001, value: "100".into() }), Some(&p), None);
+        let v = label(entry(Push::Variable { device: 11, variable: 1001, value: "100".into() }), Some(&p), None, &VarNames::default());
         let f = |devices: Vec<u32>, rooms: Vec<u32>, types: Vec<&str>, contains: Option<&str>| Filter {
             devices,
             rooms,
