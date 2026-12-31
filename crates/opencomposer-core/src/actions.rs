@@ -2847,6 +2847,10 @@ pub struct CommandArgs {
     pub command: String,
     #[serde(default)]
     pub params: Vec<c4_ops::CodeParam>,
+    /// For MUTE_ON with one OUTPUT binding (4000 = output 1), temporarily mute for
+    /// 1 to 15 seconds and restore. Requires OUTPUT_nn_MUTE feedback and discrete mute.
+    #[serde(default)]
+    pub mute_seconds: Option<u64>,
     /// Seconds to watch after sending (default 0: answer at once; at most 60). The answer then
     /// has a `timeline` of the variable changes and Lua output that followed, in order.
     #[serde(default)]
@@ -2855,6 +2859,41 @@ pub struct CommandArgs {
     /// A proxy's driver prints under the protocol device, so name both to see its Lua output.
     #[serde(default)]
     pub watch_devices: Vec<u32>,
+}
+
+fn supports_output_test(d: &c4_project::catalog::DeviceInfo, port: u32) -> bool {
+    let declared = ["MUTE_ON", "MUTE_OFF"].iter().all(|name|
+        d.commands.iter().any(|c| &c.name == name && c.params.len() == 1 && c.params[0].name == "OUTPUT"));
+    let capability = d.capabilities.get("has_discrete_mute_control").is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+    (declared || capability) && d.connections.iter().any(|c| c.id == port && !c.consumer)
+}
+
+#[test]
+fn capability_only_amplifier_checks_the_actual_output() {
+    let mut d = c4_project::catalog::DeviceInfo::default();
+    d.capabilities.insert("has_discrete_mute_control".into(), "True".into());
+    d.connections.push(c4_project::catalog::ConnectionDef { id: 4000, ..Default::default() });
+    assert!(supports_output_test(&d, 4000));
+    assert!(!supports_output_test(&d, 4001));
+    d.connections[0].consumer = true;
+    assert!(!supports_output_test(&d, 4000));
+}
+
+fn isolation_variable(command: &str, params: &[c4_ops::CodeParam], seconds: u64) -> Option<String> {
+    let [output] = params else { return None };
+    let port = output.value.parse::<u32>().ok()?;
+    (command == "MUTE_ON" && output.name == "OUTPUT" && output.r#type == "INTEGER"
+        && (4000..=4098).contains(&port) && (1..=15).contains(&seconds))
+        .then(|| format!("OUTPUT_{:02}_MUTE", port - 3999))
+}
+
+#[test]
+fn timed_mute_is_discrete_and_bounded() {
+    let p = [c4_ops::CodeParam { name: "OUTPUT".into(), value: "4001".into(), r#type: "INTEGER".into() }];
+    assert_eq!(isolation_variable("MUTE_ON", &p, 4).as_deref(), Some("OUTPUT_02_MUTE"));
+    assert!(isolation_variable("MUTE_TOGGLE", &p, 3).is_none());
+    assert!(isolation_variable("MUTE_ON", &[], 4).is_none());
+    assert!(isolation_variable("MUTE_ON", &p, 60).is_none());
 }
 
 /// Send a command to a device right now (Composer's device control). Commands operate
@@ -2866,6 +2905,53 @@ pub struct CommandArgs {
 pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppResult<Value> {
     let saved = app.resolve_director(a.director.as_deref())?;
     app.ensure_writable(&saved)?;
+    if let Some(seconds) = a.mute_seconds {
+        let variable = isolation_variable(&a.command, &a.params, seconds)
+            .ok_or_else(|| AppError::Other("Use MUTE_ON with one OUTPUT binding (4000 to 4098) and 1 to 15 seconds.".into()))?;
+        if a.watch_seconds.unwrap_or_default() > 0 {
+            return Err(AppError::Other("Run a timed mute separately from a command watch.".into()));
+        }
+        let s = app.session(Some(&saved.id)).await?;
+        let device = a.device;
+        // Keep the restore alive if the panel closes or the MCP request is cancelled.
+        return tokio::spawn(async move {
+            let _guard = s.zone_test.try_lock().map_err(|_| AppError::Other("Wait for the current zone test to finish.".into()))?;
+            let catalog = s.catalog(false).await?;
+            let port = a.params[0].value.parse::<u32>().unwrap_or_default();
+            let discrete = catalog.devices.get(&device).is_some_and(|d| supports_output_test(d, port));
+            if !discrete {
+                return Err(AppError::Other("The driver must declare separate mute and unmute commands for each output.".into()));
+            }
+            let read = || async {
+                let vars = s.director.live_variables(device).await?;
+                Ok::<_, AppError>(vars.iter().find(|v| v.name == variable).map(|v| v.value.clone()))
+            };
+            if read().await?.as_deref() != Some("0") {
+                return Err(AppError::Other(format!("Cannot confirm {variable} is unmuted. No command sent.")));
+            }
+            let send = |command: &str| Op::SendCommand { device, command: command.into(), params: a.params.clone() };
+            let sent = send("MUTE_ON").apply(&s.director, None).await;
+            // A missing reply can still mean the mute landed. Always try to restore.
+            let end = tokio::time::Instant::now() + Duration::from_secs(seconds);
+            let mut confirmed = false;
+            if sent.is_ok() {
+                tokio::time::sleep(Duration::from_millis(450)).await;
+                confirmed = matches!(tokio::time::timeout_at(end, read()).await, Ok(Ok(Some(v))) if v == "1");
+                tokio::time::sleep_until(end).await;
+            }
+            send("MUTE_OFF").apply(&s.director, None).await.map_err(|e| AppError::Other(format!("Check {variable} manually. Restore failed ({e}).")))?;
+            for _ in 0..5 {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                if read().await.ok().flatten().as_deref() == Some("0") {
+                    if sent.is_err() || !confirmed {
+                        return Err(AppError::Other("Output is unmuted. The temporary mute was not confirmed.".into()));
+                    }
+                    return Ok(json!({ "status": "sent", "reply": ["Output is unmuted"], "restored": true }));
+                }
+            }
+            Err(AppError::Other(format!("Check {variable} manually. The driver did not confirm unmute.")))
+        }).await.map_err(|e| AppError::Other(e.to_string()))?;
+    }
     let watch = std::time::Duration::from_secs(a.watch_seconds.unwrap_or(0).min(60));
     let mut devices = if a.watch_devices.is_empty() { vec![a.device] } else { a.watch_devices };
     devices.sort_unstable();

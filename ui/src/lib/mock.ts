@@ -2547,6 +2547,12 @@ async function act(name: string, a: Args): Promise<unknown> {
         return { status: "sent", reply: [], approval_id: r.approval_id, note: "The project wasn't re-read. If this Lua changed it (C4:Set… and the like), call refresh_project." };
       }
       await sleep(160);
+      if (a.mute_seconds && a.command === "MUTE_ON") {
+        command(id, "MUTE_ON", params);
+        await sleep(Number(a.mute_seconds) * 1000);
+        command(id, "MUTE_OFF", params);
+        return { status: "sent", restored: true, reply: [] };
+      }
       const reply = command(id, String(a.command), params);
       log("You (openComposer)", "send_command", `${a.command} → #${id}`);
       return { status: "sent", reply };
