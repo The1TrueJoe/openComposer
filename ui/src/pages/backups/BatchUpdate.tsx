@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type BatchReportRow, type BatchRow, type UpdateDriversOutcome, type UpdateDriversPreview } from "../../api";
 import { Spinner } from "../../components/controls";
+import { ServiceNote } from "../../components/ServiceStatus";
 import { cx } from "../../lib/ui";
 
 /** How long to wait, after the approval, for devices to report the new versions. */
@@ -74,6 +75,7 @@ export function BatchUpdate({ picks, onClose, onDone }: {
             <Dialog.Title className="dlg-title">{result ? "Driver update results" : `Update ${picks.length} driver${picks.length === 1 ? "" : "s"}`}</Dialog.Title>
             <Dialog.Close className="icon-btn" aria-label="Close"><X size={15} strokeWidth={1.8} /></Dialog.Close>
           </div>
+          <ServiceNote area="drivers" again={error} />
           {error && <p className="ac-error"><AlertTriangle size={14} strokeWidth={1.8} />{error}</p>}
           {!preview && !error && <p className="dlg-desc"><Spinner /> Fetching each new file and asking the controller's Driver Update agent about it. Nothing changes yet.</p>}
           {preview && !result && <Review preview={preview} on={on} toggle={toggle} />}

@@ -126,6 +126,7 @@ npx @tauri-apps/cli@2.12.3 dev --config app/tauri.conf.json
 | `crates/c4-ops/` | Changes to a project, built-in agents, programming, diffs and undo |
 | `crates/c4-project/` | The project model, `.c4p` backups and driver definitions |
 | `crates/c4-migrate/` | Planning a move to another controller |
+| `crates/c4-proposal/` | Reading a proposal PDF into a draft plan: rooms, equipment, driver matches, suggested connections |
 | `crates/c4-dialect/` | Director versions and what differs between them |
 | `crates/c4-relay/` | openComposer's own relay: server config and controller scripts |
 | `crates/c4-drivers/` | Finding drivers: Control4's database, the Open C4 Drivers registry, driver docs |

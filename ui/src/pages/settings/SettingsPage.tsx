@@ -6,6 +6,7 @@ import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
 import { UpdatesCard } from "../../components/UpdateWindows";
+import { ServiceStatusCard } from "../../components/ServiceStatus";
 import { BugReportDialog } from "../../components/BugReport";
 import { Appearance } from "./Appearance";
 import { CrashAskSwitch, ShortcutsCard } from "./Shortcuts";
@@ -25,6 +26,7 @@ export function SettingsPage({ shell }: { shell: Shell }) {
       <ShortcutsCard />
       <UpdatesCard shell={shell} />
       <DriverUpdatesCard shell={shell} />
+      <ServiceStatusCard shell={shell} />
       <SpeedTestCard shell={shell} />
       <Help />
       <Server />

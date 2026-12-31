@@ -57,6 +57,38 @@ export interface Config {
   reports?: ReportBranding;
   /** Where Network › Speed test measures the internet (absent before it existed: Cloudflare). */
   speed_test?: SpeedTestConfig;
+  /** Snap One service status beside cloud-backed actions; absent in older configs: on. */
+  service_status?: boolean;
+}
+
+// ---- Snap One service status (crates/opencomposer-core/src/service_status.rs) -----------------
+
+export type ServiceArea = "drivers" | "updates" | "remote" | "account";
+
+export interface ServiceComponent { name: string; group: string | null; status: string; status_text: string }
+
+export interface ServiceIncident { name: string; status: string; impact: string; url: string; since: string; until: string | null; components: string[] }
+
+export interface ServiceSummary {
+  /** none | minor | major | critical */
+  indicator: string;
+  description: string;
+  updated_at: string;
+  url: string;
+  /** Only components that aren't operational. */
+  components: ServiceComponent[];
+  incidents: ServiceIncident[];
+  maintenances: ServiceIncident[];
+}
+
+/** `available` false: the page couldn't be read, so nothing is shown. */
+export interface ServiceStatus {
+  enabled: boolean;
+  available?: boolean;
+  page: string;
+  summary?: ServiceSummary;
+  /** With an area: one sentence per thing that affects it. */
+  notes?: string[];
 }
 
 /** crates/opencomposer-core/src/config.rs `SpeedTestConfig`. */
@@ -1547,6 +1579,71 @@ export interface SwapPlan {
   changes: number;
 }
 export interface SwapOverride { from_owner: number; from_id: number; to_owner?: number; to_id?: number }
+
+/** A draft project read from a proposal PDF (crates/c4-proposal/src/model.rs `Plan`). */
+export type PlanKind =
+  | "tv" | "projector" | "receiver" | "amplifier" | "soundbar" | "matrix" | "video_source" | "audio_source"
+  | "speaker" | "keypad" | "lighting" | "thermostat" | "camera" | "doorbell" | "lock" | "controller"
+  | "touchscreen" | "remote" | "network" | "power" | "passive" | "other";
+export type PlanConfidence = "none" | "low" | "medium" | "high";
+export interface PlanDriver {
+  filename: string;
+  name: string;
+  manufacturer: string;
+  model: string;
+  source: string;
+  /** Where to get it when it isn't on the controller or in the library. */
+  install_from: string | null;
+  score: number;
+  reason: string;
+}
+export interface PlanItem {
+  id: string;
+  name: string;
+  manufacturer: string;
+  model: string;
+  description: string;
+  quantity: number;
+  kind: PlanKind;
+  buttons: number | null;
+  driver: PlanDriver | null;
+  candidates: PlanDriver[];
+  confidence: PlanConfidence;
+  skip: boolean;
+  page: number;
+  line: string;
+}
+export interface PlanRoom { name: string; items: PlanItem[] }
+export interface PlanLink {
+  id: string;
+  kind: "video" | "audio" | "zone";
+  from: string;
+  from_unit: number;
+  to: string | null;
+  to_unit: number;
+  room: string | null;
+  output: number | null;
+  label: string;
+  reason: string;
+  accepted: boolean;
+}
+export interface ProposalPlan {
+  source: string;
+  /** "tables", "lines" or "agent". */
+  read_by: string;
+  rooms: PlanRoom[];
+  connections: PlanLink[];
+  notes: string[];
+}
+export interface PlanSummary { plan: ProposalPlan; rooms: number; items: number; loadable: number; unmatched: number }
+export interface LoadPlanOutcome {
+  status: ApprovalStatus | "unchanged";
+  message: string;
+  /** One outcome per approval card: clear (new only), rooms and devices, connections. */
+  steps: Outcome[];
+  /** Ticked connections no free port was found for. */
+  not_wired: string[];
+}
 
 export interface Outcome {
   status: ApprovalStatus | "unchanged";

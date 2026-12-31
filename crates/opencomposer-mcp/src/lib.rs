@@ -67,7 +67,7 @@ impl OpenComposerMcp {
 
     async fn run(&self, tool: &str, summary: String, f: impl Future<Output = AppResult<Value>>) -> Result<CallToolResult, McpError> {
         let t = Instant::now();
-        let r = f.await;
+        let r = opencomposer_core::service_status::noted(&self.app, tool, f.await).await;
         let ms = t.elapsed().as_millis() as u64;
         let detail = match &r {
             Ok(_) => summary,
@@ -196,6 +196,15 @@ impl OpenComposerMcp {
     async fn search_drivers(&self, Parameters(a): Parameters<DriverSearchArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("“{}” {:?}", a.text, a.search_type);
         self.run("search_drivers", s, actions::search_drivers(&self.app, a)).await
+    }
+
+    #[tool(description = "Snap One service status: what Snap One's public status page reports about its cloud \
+        services. `summary` lists the components that aren't operational, open incidents and maintenance; with \
+        `area` (drivers, updates, remote, account), `notes` says in sentences what affects that area. Use it when the \
+        driver database, a driver download or an OS update fails. `available` false: the page couldn't be read; \
+        `enabled` false: turned off in Settings. Cached for five minutes.", annotations(read_only_hint = true))]
+    async fn service_status(&self, Parameters(a): Parameters<opencomposer_core::service_status::StatusArgs>) -> Result<CallToolResult, McpError> {
+        self.run("service_status", String::new(), opencomposer_core::service_status::status(&self.app, a)).await
     }
 
     #[tool(description = "Full record of one Open C4 Drivers registry driver, by its id (from a search_drivers \
@@ -1205,6 +1214,33 @@ impl OpenComposerMcp {
     async fn apply_driver_swap(&self, Parameters(a): Parameters<DriverSwapArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} -> {}", a.old, a.new);
         self.run("apply_driver_swap", s, actions::apply_driver_swap(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Read an installer's proposal or quote PDF (an equipment list by room) into a draft \
+        project plan: rooms, each item's maker, model, quantity, kind and keypad buttons, the driver matched to it \
+        from the controller, the driver library, Control4's database and Open C4 Drivers with a confidence (high, \
+        medium, low, none; items with no driver are `unmatched`), and suggested connections (sources to the \
+        receiver or TV, the receiver to the TV, amplifier outputs to rooms), none accepted. Speakers, mounts, \
+        cable, labour and the controller are skipped. agent=true has the in-app agent read the text instead of \
+        the built-in reader. Reads only. Edit the plan (driver, name, quantity, skip, room names, accepted) and \
+        pass it to load_plan.",
+        annotations(read_only_hint = true))]
+    async fn plan_from_proposal(&self, Parameters(a): Parameters<opencomposer_core::proposal::PlanFromProposalArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.path.clone();
+        self.run("plan_from_proposal", s, Box::pin(opencomposer_core::proposal::plan_from_proposal(&self.app, a))).await
+    }
+
+    #[tool(description = "Propose loading a plan from plan_from_proposal: one approval card for its rooms and \
+        devices (and any driver files the controller lacks), then, once they exist, one for the connections whose \
+        `accepted` is true, wired to the drivers' real ports. Items that are skipped or have no driver aren't \
+        added. mode `add` (default) adds to the current project and reuses rooms that exist by name; mode `new` \
+        takes a full backup, clears the project on a card of its own (confirm = the project's name, when it has \
+        rooms) and builds the plan in it. Answers with each card's outcome and the connections that couldn't be \
+        matched to ports.",
+        annotations(read_only_hint = false, destructive_hint = true))]
+    async fn load_plan(&self, Parameters(a): Parameters<opencomposer_core::proposal::LoadPlanArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} from {}", if a.mode == opencomposer_core::proposal::LoadMode::New { "new project" } else { "add" }, a.plan.source);
+        self.run("load_plan", s, Box::pin(opencomposer_core::proposal::load_plan(&self.app, a, self.source))).await
     }
 
     #[tool(description = "Empty the whole project, as Composer's Clear Project does: every room, device, connection \

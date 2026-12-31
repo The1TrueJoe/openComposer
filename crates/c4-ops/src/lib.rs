@@ -17,6 +17,7 @@ pub mod diff;
 pub mod intercom;
 pub mod keypad;
 pub mod program;
+pub mod retarget;
 pub mod scenes;
 pub mod snapshot;
 pub mod state_tree;
