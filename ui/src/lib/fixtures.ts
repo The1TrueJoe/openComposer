@@ -96,6 +96,8 @@ const ROWS: Row[] = [
   [51, "Bedroom Thermostat", "proxy", 50, "thermostatV2.c4i"],
   [52, "Bedroom TV", "device", 13, "lg_webos_tv.c4z"],
   [53, "Bedroom TV", "proxy", 52, "tv.c4i"],
+  [54, "Bedroom Lights", "device", 13, "control4_dimmer_gen3.c4i", { "Ramp Rate (ms)": "1000" }],
+  [55, "Bedroom Lights", "proxy", 54, "light_v2.c4i"],
   [90, "Scheduler", "agent", 1, "control4_agent_scheduler.c4i"],
   [91, "Announcements", "agent", 1, "control4_agent_announcements.c4i"],
   [92, "Advanced Lighting", "agent", 1, "control4_agent_adv_lighting.c4i"],
