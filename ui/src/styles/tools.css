@@ -44,3 +44,9 @@ label.tool-label { display: inline; margin: 0; text-transform: none; letter-spac
 .doc-word.warn { color: var(--warn); }
 .doc-word.fail { color: var(--bad); }
 .doc-detail { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--dim); line-height: 1.5; }
+
+/* Network › Terminal */
+.lt-connect { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 24px; }
+.lt-form { max-width: 720px; grid-template-columns: 110px 1fr; }
+.lt-form input:not(.lt-port) { width: 100%; max-width: 420px; }
+.lt-port { width: 72px; }

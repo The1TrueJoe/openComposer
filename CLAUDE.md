@@ -468,3 +468,11 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   folders and network mounts; links are resolved first. `controller_shell` is `Op::ControllerShell`
   via `approvals::propose_run` (`Ask::EvenFromUi`, like Lua); `c4_files::command::read_only` is the
   no-card allowlist and `refusal` blocks flash tools and block devices.
+- LAN terminal (`crates/opencomposer-core/src/lan_terminal.rs`, `telnet.rs`, `ui/src/pages/network/LanTerminal.tsx`,
+  actions `lan_terminal_*`, UI only): SSH with russh and `c4_takeover::ssh::preferred()`, host keys checked
+  against `known_hosts.json` (SHA256 fingerprints; `HOST_KEY_UNKNOWN:`/`HOST_KEY_CHANGED:` errors carry JSON
+  for the window's prompt), password then keyboard-interactive. Saved logins: password in the OS keyring
+  (`openComposer` / `lan-login:<user>@<host>:<port>`), host and user in `lan_logins.json`. Telnet answers
+  ECHO/SGA/BINARY/TTYPE/NAWS and echoes locally when the server doesn't. A host that is a saved site's
+  controller goes through `terminal::root_shell_gate` and the takeover key, never telnet. Not yet run
+  against a real device.

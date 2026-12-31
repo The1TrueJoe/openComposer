@@ -10,11 +10,12 @@ import { indexTree, ofKind } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { Mqtt } from "./Mqtt";
+import { LanTerminal } from "./LanTerminal";
 import { NetScan } from "./NetScan";
 import { Zigbee } from "./Zigbee";
 import { ZWave } from "./ZWave";
 
-type Tab = "project" | "sddp" | "scan" | "mqtt" | "zigbee" | "zwave";
+type Tab = "project" | "sddp" | "scan" | "mqtt" | "zigbee" | "zwave" | "terminal";
 
 /** Network bindings a device's driver usually declares for its IP identity. Used when the
  *  driver doesn't show one we can read. */
@@ -26,9 +27,9 @@ export function NetworkPage({ shell }: { shell: Shell }) {
   return (
     <div className="page">
       <Tabs className="page-tabs" value={tab} onChange={setTab}
-            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }]} />
-      {/* Zigbee is panes, like Design; the other tabs are a scrolling page. */}
-      {tab === "zigbee" ? <div className="page-fill"><Zigbee shell={shell} /></div> : (
+            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }, { id: "terminal", label: "Terminal" }]} />
+      {/* Zigbee is panes, like Design, and the terminal fills the page; the other tabs scroll. */}
+      {tab === "zigbee" ? <div className="page-fill"><Zigbee shell={shell} /></div> : tab === "terminal" ? <div className="page-fill"><LanTerminal shell={shell} /></div> : (
         <div className="page-body">
           {tab === "project" && <ProjectNetwork shell={shell} onScan={() => setTab("sddp")} />}
           {tab === "sddp" && <Scan shell={shell} />}

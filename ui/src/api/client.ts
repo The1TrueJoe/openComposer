@@ -4,7 +4,7 @@ import type {
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
-  FileEdit, FileListing, FileText, TerminalOpened,
+  FileEdit, FileListing, FileText, TerminalOpened, LanLogin, LanOpenArgs, LanOpened,
   Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
@@ -180,6 +180,16 @@ export const api = {
   terminalInput: (id: number, data: string) => call<void>("terminal_input", { id, data }),
   terminalResize: (id: number, cols: number, rows: number) => call<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: number) => call<void>("terminal_close", { id }),
+  /** A terminal to a LAN device; output arrives as `lan-terminal-output` events. Rejects with
+   *  "HOST_KEY_UNKNOWN:{json}", "HOST_KEY_CHANGED:{json}", "NEEDS_LOGIN: …" or
+   *  "CONFIRM_ROOT_SHELL: …" when the window has to ask first. */
+  lanOpen: (a: LanOpenArgs, cols: number, rows: number) => action<LanOpened>("lan_terminal_open", { ...a, cols, rows }),
+  lanInput: (id: number, data: string) => action<null>("lan_terminal_input", { id, data }),
+  lanResize: (id: number, cols: number, rows: number) => action<null>("lan_terminal_resize", { id, cols, rows }),
+  lanClose: (id: number) => action<null>("lan_terminal_close", { id }),
+  lanLogins: () => action<{ logins: LanLogin[] }>("lan_logins"),
+  forgetLanLogin: (l: LanLogin) => action<{ logins: LanLogin[] }>("forget_lan_login", { ...l }),
+  forgetHostKey: (host: string, port: number) => action<{ forgotten: boolean }>("forget_host_key", { host, port }),
   searchDrivers: (q: { text?: string; search_type?: string; rows?: number }) =>
     action<{ total: number; sources: Partial<Record<DriverSource, { total?: number; shown?: number; error?: string }>>; drivers: DriverDoc[] }>(
       "search_drivers", { ...q, text: q.text ?? "" }),
