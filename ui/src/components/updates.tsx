@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, on, type Config, type UpdateStatus, type WhatsNew } from "../api";
+import { api, errText, on, onServer, type Config, type UpdateStatus, type WhatsNew } from "../api";
 import { updateOffer } from "../lib/updateOffer";
 import { useBackendEvent } from "../lib/ui";
 import { useDialog } from "./Dialogs";
@@ -94,7 +94,8 @@ export function useLaunchUpdate(config: Config | null) {
   useEffect(() => {
     if (!config || started.current) return;
     started.current = true;
-    if (!config.updates.auto_check) { setPhase("ready"); return; }
+    // A server is updated by replacing it, never from here: no round trip to ask.
+    if (!config.updates.auto_check || onServer) { setPhase("ready"); return; }
     let settled = false;
     const settle = (s: UpdateStatus | null) => {
       if (settled) return;

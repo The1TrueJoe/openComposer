@@ -6,6 +6,10 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Speed
+- Pages and items you've already opened show at once when you go back to them, and refresh behind the scenes.
+- Switches and choices in Settings › Directors and Driver updates change as soon as you click them, and go back if the save fails.
+
 ### Server and remote controllers
 - opencomposer-server can now serve the whole openComposer window to a web browser: set `OC_UI_PORT` (and `OC_UI_DIR` for the built UI) and open it from any computer on your network. It signs in with the server's MCP token and stays on this machine only unless you set `OC_UI_LISTEN=all`. File pickers ask for a path on the server, and dropping files isn't available there. Servers without these settings work exactly as before.
 - Manage a controller that isn't on your network, such as the one at a second house: in Settings › Directors, give a site a SOCKS5 proxy (`socks5://user:password@host:port`), for example an SSH tunnel's. Everything openComposer does with that controller then goes through the proxy: Director, the system manager, MQTT, the terminal and files, backups, the web API, takeover and driver web pages.
