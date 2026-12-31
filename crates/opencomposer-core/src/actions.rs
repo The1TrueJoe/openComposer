@@ -176,6 +176,9 @@ pub struct CompareArgs {
     /// Include runtime churn (variable values, online status, discovered IPs).
     #[serde(default)]
     pub runtime: bool,
+    /// Return only the counts and possible matches across changed IDs.
+    #[serde(default)]
+    pub summary_only: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1607,7 +1610,56 @@ pub async fn compare(app: &Arc<App>, a: CompareArgs) -> AppResult<Value> {
     names.connections.extend(nb.connections);
     names.events.extend(nb.events);
     let d = approvals::redact(diff(&pa, &pb, &aga, &agb, &names, DiffOptions { runtime: a.runtime }));
-    Ok(json!({ "from": la, "to": lb, "diff": d }))
+    let mut result = json!({ "from": la, "to": lb, "investigation": investigation(&d, &pa, &pb) });
+    if !a.summary_only {
+        result["diff"] = json!(d);
+    }
+    Ok(result)
+}
+
+// Suggest rebuilt items only when the match is unique on both sides. Preserve the actual
+// additions/removals: sharing a room, name and driver does not prove physical identity.
+fn investigation(d: &c4_ops::diff::Diff, before: &Project, after: &Project) -> Value {
+    use std::collections::BTreeMap;
+    let mut counts = BTreeMap::new();
+    for change in &d.changes {
+        let kind = json!(change)["kind"].as_str().unwrap_or("other").to_owned();
+        *counts.entry(kind).or_insert(0usize) += 1;
+    }
+    // The diff collapses whole rooms. Match their children from the projects themselves.
+    let mut pairs = BTreeMap::new();
+    for (side, p) in [before, after].into_iter().enumerate() {
+        for item in p.items.values().filter(|i| i.kind == c4_project::ItemKind::Device) {
+            let location: Vec<_> = p.ancestors(item.id).iter().map(|i| &i.name).collect();
+            pairs.entry((location, &item.name, &item.driver)).or_insert_with(|| [Vec::new(), Vec::new()])[side].push(item.id);
+        }
+    }
+    let mut matches = Vec::new();
+    for ((location, name, _), [old, new]) in pairs {
+        if let ([from], [to]) = (old.as_slice(), new.as_slice()) {
+            if !after.items.contains_key(from) && !before.items.contains_key(to) {
+                matches.push(json!({ "location": location, "name": name, "from": from, "to": to }));
+            }
+        }
+    }
+    json!({ "counts": counts, "possible_matches": matches })
+}
+
+#[test]
+fn rebuilt_rooms_match_unique_devices_even_when_diff_collapses_children() {
+    use c4_project::{Item, ItemKind};
+    let item = |id, parent, kind, name: &str| Item { id, parent, kind, name: name.into(), driver: None, children: vec![], properties: Default::default() };
+    let house = |id| {
+        let mut p = Project::default();
+        p.items.insert(id, item(id, None, ItemKind::Room, "Den"));
+        p.items.insert(id+1, item(id+1, Some(id), ItemKind::Device, "TV"));
+        p
+    };
+    let d = c4_ops::diff::Diff::default();
+    let mut after = house(3);
+    assert_eq!(investigation(&d, &house(1), &after)["possible_matches"][0]["to"], 4);
+    after.items.insert(5, item(5, Some(3), ItemKind::Device, "TV"));
+    assert_eq!(investigation(&d, &house(1), &after)["possible_matches"], json!([]));
 }
 
 pub async fn director_read(app: &Arc<App>, a: ReadArgs) -> AppResult<Value> {
