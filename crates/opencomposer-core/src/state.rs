@@ -20,7 +20,7 @@ use crate::config::{Config, Paths};
 use c4_site::Site;
 
 type Emitter = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
-type SharedEmitter = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
+pub(crate) type SharedEmitter = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
 /// How often a session in use re-reads its project in the background, to notice changes made
 /// elsewhere (Composer, a touchscreen, another openComposer).
@@ -71,6 +71,8 @@ pub struct Session {
     /// Driver file → icon as a data URL (or None when it has none we can fetch).
     pub icons: tokio::sync::Mutex<HashMap<String, Option<String>>>,
     pub(crate) events: Arc<crate::events::Events>,
+    /// What Director has pushed since this connection opened (the live event feed).
+    pub feed: crate::event_feed::Feed,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -312,10 +314,12 @@ impl App {
             broker: Default::default(),
             icons: Default::default(),
             events: self.events.clone(),
+            feed: Default::default(),
         });
         if let Some(emit) = emit {
             tokio::spawn(Session::watch(Arc::downgrade(&s), emit.clone()));
         }
+        tokio::spawn(crate::event_feed::follow(Arc::downgrade(&s), s.director.conn.events(), emit.cloned()));
         sessions.insert(saved.id.clone(), s.clone());
         drop(sessions);
         let n = self.events.online(&saved.id, &s.director.info);
@@ -548,6 +552,12 @@ impl Session {
             }
         }
         cat
+    }
+
+    /// The project and catalog as last read, without reading them again.
+    pub(crate) async fn cached(&self) -> (Option<Arc<Snapshot>>, Option<Arc<Catalog>>) {
+        let snap = self.snapshot.read().await.as_ref().map(|(_, s)| s.clone());
+        (snap, self.catalog.read().await.clone())
     }
 
     pub async fn names(&self) -> AppResult<Names> {
