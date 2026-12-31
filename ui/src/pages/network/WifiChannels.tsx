@@ -17,8 +17,13 @@ const y = (dbm: number) => PAD.t + ((DBM[1] - Math.max(DBM[0], Math.min(DBM[1], 
 
 const wifiMhz = (c: number) => (c === 14 ? 2484 : 2407 + 5 * c);
 const zigbeeMhz = (c: number) => 2405 + 5 * (c - 11);
-/** Half the span a network fills: about 22 MHz for 20 MHz wide, either side for 40 MHz. */
-const half = (n: WifiNetwork) => ((n.width_mhz ?? 20) >= 40 ? 31 : 11);
+/** The MHz a network fills: about 22 around its channel; 40 MHz wide adds 20 above (channels 1-4),
+ *  below (10-14) or, on 5-9 where the OS doesn't say which, both. */
+function span(n: WifiNetwork): [number, number] {
+  const c = wifiMhz(n.channel);
+  if ((n.width_mhz ?? 20) < 40) return [c - 11, c + 11];
+  return n.channel <= 4 ? [c - 11, c + 31] : n.channel >= 10 ? [c - 31, c + 11] : [c - 31, c + 31];
+}
 
 /** Nearby Wi-Fi as this computer hears it, by 2.4 GHz channel and strength, against the Zigbee
  *  channel of each mesh Director runs. Read-only. */
@@ -109,10 +114,9 @@ function Chart({ networks, zigbee, hits, faint }: { networks: WifiNetwork[]; zig
       ))}
 
       {networks.map((n, i) => {
-        const c = wifiMhz(n.channel);
-        const h = half(n);
+        const [lo, hi] = span(n).map((m) => Math.max(MHZ[0], Math.min(MHZ[1], m)));
         const top = y(n.signal_dbm ?? -95);
-        const d = `M${x(c - h)},${bottom} L${x(c - h + 2)},${top} L${x(c + h - 2)},${top} L${x(c + h)},${bottom}`;
+        const d = `M${x(lo)},${bottom} L${x(lo + 2)},${top} L${x(hi - 2)},${top} L${x(hi)},${bottom}`;
         return (
           <path key={i} className={cx("wf-net", hits.has(n.channel) && "hit", (n.signal_dbm ?? 0) < faint && "faint")} d={d}>
             <title>{`${n.ssid ?? "Name hidden"}: channel ${n.channel}, ${n.signal_dbm ?? "?"} dBm`}</title>

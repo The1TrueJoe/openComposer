@@ -200,6 +200,8 @@ const AIR: WifiNetwork[] = [
 export async function wifiAct(sleep: Sleep, zigbee: { server: number; name: string; channel: number }[]): Promise<WifiChannels> {
   await sleep(1200);
   const wifi = (c: number) => (c === 14 ? 2484 : 2407 + 5 * c);
+  const span = (mhz: number, c: number, width: number): [number, number] =>
+    width < 40 ? [mhz - 11, mhz + 11] : c <= 4 ? [mhz - 11, mhz + 31] : c >= 10 ? [mhz - 31, mhz + 11] : [mhz - 31, mhz + 31];
   const zb = (c: number) => 2405 + 5 * (c - 11);
   const loud = AIR.filter((n) => n.band === "2.4" && (n.signal_dbm ?? 0) >= -85);
   const groups = new Map<number, { width: number; n: number; best: number }>();
@@ -208,9 +210,9 @@ export async function wifiAct(sleep: Sleep, zigbee: { server: number; name: stri
     groups.set(n.channel, { width: Math.max(g.width, n.width_mhz ?? 20), n: g.n + 1, best: Math.max(g.best, n.signal_dbm ?? -100) });
   }
   const rel = (wc: number, width: number, z: number) => {
-    const half = width >= 40 ? 31 : 11;
-    const d = Math.abs(wifi(wc) - zb(z));
-    return d <= half ? "overlaps" : d <= half + 3 ? "next_to" : null;
+    const [lo, hi] = span(wifi(wc), wc, width);
+    const f = zb(z);
+    return f >= lo && f <= hi ? "overlaps" : f >= lo - 3 && f <= hi + 3 ? "next_to" : null;
   };
   const findings: WifiFinding[] = [];
   for (const [wc, g] of groups) {

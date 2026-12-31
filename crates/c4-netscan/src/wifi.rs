@@ -353,16 +353,26 @@ pub enum Relation {
     NextTo,
 }
 
-/// How a Wi-Fi channel of `width` MHz sits against a Zigbee channel (2 MHz wide). A 20 MHz
-/// network fills about 22 MHz; a 40 MHz one may extend to either side of its primary channel,
-/// and the OS doesn't say which, so both are counted.
+/// The MHz a network fills, low and high edge. A 20 MHz network fills about 22 MHz around its
+/// channel. A 40 MHz one adds the 20 MHz above its primary channel (primaries 1 to 4) or below
+/// it (10 to 14); on 5 to 9 it may be either side and the OS doesn't say which, so both count.
+pub fn span(wifi_channel: u32, width: Option<u32>) -> Option<(u32, u32)> {
+    let w = wifi_mhz(wifi_channel)?;
+    Some(match (width.unwrap_or(20) >= 40, wifi_channel) {
+        (false, _) => (w - 11, w + 11),
+        (true, 1..=4) => (w - 11, w + 31),
+        (true, 10..) => (w - 31, w + 11),
+        (true, _) => (w - 31, w + 31),
+    })
+}
+
+/// How a Wi-Fi channel of `width` MHz sits against a Zigbee channel (2 MHz wide): inside the
+/// span it fills, or within 3 MHz of its edge.
 pub fn relation(wifi_channel: u32, width: Option<u32>, zigbee_channel: u32) -> Option<Relation> {
-    let (w, z) = (wifi_mhz(wifi_channel)?, zigbee_mhz(zigbee_channel)?);
-    let half = if width.unwrap_or(20) >= 40 { 31 } else { 11 };
-    let d = w.abs_diff(z);
-    if d <= half {
+    let ((lo, hi), z) = (span(wifi_channel, width)?, zigbee_mhz(zigbee_channel)?);
+    if (lo..=hi).contains(&z) {
         Some(Relation::Overlaps)
-    } else if d <= half + 3 {
+    } else if (lo - 3..=hi + 3).contains(&z) {
         Some(Relation::NextTo)
     } else {
         None
@@ -559,7 +569,13 @@ BSS 74:83:c2:11:22:35(on wlan0)
         assert_eq!(relation(11, None, 24), Some(Relation::Overlaps));
         assert_eq!(relation(11, None, 25), Some(Relation::NextTo));
         assert_eq!(relation(11, None, 26), None);
-        assert_eq!(relation(11, Some(40), 26), Some(Relation::Overlaps));
+        // 40 MHz on 11 bonds downward with 7; on 1 upward with 5; on 6 either way.
+        assert_eq!(span(11, Some(40)), Some((2431, 2473)));
+        assert_eq!(relation(11, Some(40), 20), Some(Relation::Overlaps));
+        assert_eq!(relation(11, Some(40), 26), None);
+        assert_eq!(relation(1, Some(40), 16), Some(Relation::Overlaps));
+        assert_eq!(relation(6, Some(40), 12), Some(Relation::Overlaps));
+        assert_eq!(relation(6, Some(40), 11), Some(Relation::NextTo));
         assert_eq!(relation(36, None, 15), None);
     }
 
