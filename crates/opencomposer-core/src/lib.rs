@@ -46,6 +46,7 @@ mod driver_memory;
 pub mod system;
 pub mod takeover;
 pub mod terminal;
+pub mod touch_screen;
 pub mod views;
 pub mod webui;
 pub mod wifi;
