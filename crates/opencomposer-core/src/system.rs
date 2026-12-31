@@ -31,6 +31,7 @@ pub struct SystemArgs {
     /// Director id, name or host. Omit for the active Director.
     #[serde(default)]
     pub director: Option<String>,
+    /// Use `driver_memory` for an on-demand history from the log archive.
     /// What to read: `overview` (the default: identity, load, memory, disks, services and the
     /// busiest processes), `live` (load, memory and every process; cheap, fine to repeat),
     /// `about`, `services`, `system` (disks, interfaces, sockets, process details, packages,
@@ -42,6 +43,11 @@ pub struct SystemArgs {
 /// How the controller is doing, read from its system manager.
 pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
+    if a.part.as_deref() == Some("driver_memory") {
+        let (_, bytes) = app.broker(&s).await?.bounded_snapshot(128 * 1024 * 1024).await.map_err(|e| AppError::Other(e.to_string()))?;
+        return tokio::task::spawn_blocking(move || crate::driver_memory::report(bytes))
+            .await.map_err(|e| AppError::Other(e.to_string()))?.map_err(AppError::Other);
+    }
     let (host, identity, pin) = app.sysman_target(&s).await?;
     let pin = pin.as_deref();
     let part = a.part.as_deref().unwrap_or("overview");
