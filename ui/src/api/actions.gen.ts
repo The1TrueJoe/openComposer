@@ -217,6 +217,7 @@ export const ACTION_INFO: Record<ActionName, ActionInfo> = {
   controller_shell_session: { scope: "site", logged: false, effect: "write", tool: true },
   controller_system: { scope: "site", logged: false, effect: "read", tool: true },
   copy_room_navigator: { scope: "site", logged: true, effect: "write", tool: true },
+  copy_settings: { scope: "site", logged: true, effect: "write", tool: true },
   custom_buttons: { scope: "site", logged: false, effect: "read", tool: true },
   detect_sidecar: { scope: "server", logged: false, effect: "read", tool: true },
   device_state: { scope: "site", logged: false, effect: "read", tool: true },
