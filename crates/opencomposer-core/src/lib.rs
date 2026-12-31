@@ -20,6 +20,7 @@ pub mod doctor;
 pub mod driver_dev;
 pub mod driver_library;
 pub mod driver_updates;
+pub mod event_feed;
 pub mod events;
 pub mod fmp4;
 pub mod files;

@@ -449,6 +449,18 @@ impl OpenComposerMcp {
         self.run("watch_variables", s, actions::watch_variables(&self.app, a)).await
     }
 
+    #[tool(description = "Listen to the house for `seconds` (default 10, max 60) and return what Director pushed: variable \
+        changes, driver output, driver and proxy data, and devices going online or offline, each with its device, room, a \
+        one-line `summary` and the programmed events it may set off or that use the variable. Director doesn't report \
+        programming events firing, so press a button or run a scene during the capture to see what it changes; a driver \
+        with driver_event_tap on also shows each event it fires (`fired`). Filters: `devices` (a device matches its \
+        proxies, a room everything in it), `rooms`, `types` (event, variable, output, data, network, other), `contains`. Stops at `max` matches (default 200, max 1000); pass `after` = an earlier \
+        answer's `last_seq` to include what came since then.", annotations(read_only_hint = true))]
+    async fn capture_events(&self, Parameters(a): Parameters<opencomposer_core::event_feed::CaptureEventsArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{}s", a.seconds.unwrap_or(10).min(60));
+        self.run("capture_events", s, opencomposer_core::event_feed::capture_events(&self.app, a)).await
+    }
+
     #[tool(description = "Driver files installed on the controller (manufacturer, model, version, SDDP search types).",
         annotations(read_only_hint = true))]
     async fn controller_drivers(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {

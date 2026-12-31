@@ -26,6 +26,7 @@ import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
 import { PROJECT_ACTIONS, applyLocation, describeLocation, projectAct, projectChanges } from "./mockProject.ts";
+import { feedAct } from "./mockFeed.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -2444,6 +2445,11 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "driver_docs":
       await sleep(250);
       return driverDocs(Number(a.device));
+    case "event_feed": {
+      await sleep(80);
+      const dir = config.active_director ?? "";
+      return feedAct(project, dir, a, (events) => emit("event-feed", { director: dir, events, lagged: false }));
+    }
     case "lua_output":
       await sleep(60);
       return luaOutput(Number(a.iddevice), a.after == null ? undefined : Number(a.after));
