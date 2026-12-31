@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PERF_RTT_MS: 75
-      PERF_ROUNDS: 5
+      PERF_ROUNDS: 4
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,10 +65,16 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/pw"
           node perf-server.mjs "$GITHUB_WORKSPACE/head/ui/dist" "$GITHUB_WORKSPACE/head/ui/perf-mock/mock.js" 4801 &
-          targets="head=http://127.0.0.1:4801/"
+          PERF_SCALE=25 node perf-server.mjs "$GITHUB_WORKSPACE/head/ui/dist" "$GITHUB_WORKSPACE/head/ui/perf-mock/mock.js" 4803 &
+          targets="head=http://127.0.0.1:4801/ head-big=http://127.0.0.1:4803/"
           if [ -f "$GITHUB_WORKSPACE/base/ui/perf-mock/mock.js" ]; then
             node perf-server.mjs "$GITHUB_WORKSPACE/base/ui/dist" "$GITHUB_WORKSPACE/base/ui/perf-mock/mock.js" 4802 &
             targets="$targets base=http://127.0.0.1:4802/"
+            # The large house only where base can build one, or the two wouldn't compare.
+            if grep -q __OC_FIXTURE_SCALE__ "$GITHUB_WORKSPACE/base/ui/src/lib/fixtures.ts"; then
+              PERF_SCALE=25 node perf-server.mjs "$GITHUB_WORKSPACE/base/ui/dist" "$GITHUB_WORKSPACE/base/ui/perf-mock/mock.js" 4804 &
+              targets="$targets base-big=http://127.0.0.1:4804/"
+            fi
           fi
           for t in $targets; do for i in $(seq 30); do curl -sf "${t#*=}" >/dev/null && break; sleep 1; done; done
           node perf.mjs "$GITHUB_WORKSPACE/perf" $targets
@@ -76,7 +82,7 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP/pw"
-          node perf-report.mjs "$GITHUB_WORKSPACE/perf" | tee "$GITHUB_WORKSPACE/perf/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          { node perf-report.mjs "$GITHUB_WORKSPACE/perf"; echo; node perf-report.mjs "$GITHUB_WORKSPACE/perf" big; } | tee "$GITHUB_WORKSPACE/perf/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Bundle budget
         if: always()
         run: |
