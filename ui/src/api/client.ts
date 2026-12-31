@@ -151,7 +151,7 @@ export const api = {
   /** What `renameMany` would make each name, proposing nothing. */
   renamePreview: (a: RenameManyArgs) => action<RenamePreview>("rename_many", { ...a, preview: true }),
   /** Rename many items as one approval. */
-  renameMany: (a: RenameManyArgs) => action<Outcome & Partial<RenamePreview>>("rename_many", a),
+  renameMany: (a: RenameManyArgs) => action<Outcome & Partial<RenamePreview>>("rename_many", { ...a }),
   /** Every camera in the project, for the Cameras page. */
   cameras: () => action<{ cameras: CameraEntry[] }>("cameras"),
   /** Start a live view of one stream; stop it with `cameraLiveStop`. */
