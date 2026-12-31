@@ -1688,6 +1688,22 @@ export interface LoadPlanOutcome {
   not_wired: string[];
 }
 
+/** `copy_settings` (crates/opencomposer-core/src/copy_settings.rs). */
+export type SettingGroup = "led_colors" | "button_colors" | "rates" | "levels" | "other";
+export interface CopySettingsArgs { from: number; to: number[]; groups?: SettingGroup[] }
+export interface CopyTarget {
+  device: number; name: string; room: string | null;
+  changes: { group: SettingGroup; name: string; from: string; to: string }[];
+  skipped?: string;
+}
+export interface CopyPreview {
+  from: { id: number; name: string };
+  /** What the source has to copy, group by group. */
+  groups: { group: SettingGroup; label: string; settings: string[] }[];
+  targets: CopyTarget[];
+  changing: number;
+}
+
 export interface Outcome {
   status: ApprovalStatus | "unchanged";
   message: string;

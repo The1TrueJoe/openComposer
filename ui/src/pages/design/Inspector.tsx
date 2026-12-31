@@ -1,4 +1,4 @@
-import { AppWindow, FolderInput, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, Plus, RefreshCw, Trash2, Wifi } from "lucide-react";
+import { AppWindow, Copy, FolderInput, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, Plus, RefreshCw, Trash2, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText, type AgentView, type ItemDetail, type KindLabel, type PropertyView } from "../../api";
 import { ContextMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
@@ -31,6 +31,8 @@ export interface ItemActions {
   remote: (room: number) => void;
   /** Open a room's touch screen. */
   touch: (room: number) => void;
+  /** Copy a device's settings to others of its kind. */
+  copySettings: (id: number) => void;
 }
 
 const TABS: { id: InspectorTab; label: string }[] = [
@@ -140,6 +142,8 @@ export function Inspector({ id, shell, onSelect, actions }: {
     if (d.kind !== "project") {
       if (items.length) items.push({ divider: true });
       items.push({ label: "Rename…", icon: <Pencil size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.rename(d.id, d.name) });
+      if (d.kind === "device")
+        items.push({ label: "Copy settings to…", icon: <Copy size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.copySettings(d.id) });
       if (d.kind !== "proxy" && d.kind !== "agent" && d.kind !== "site")
         items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(d.id, d.name, d.kind) });
       if (d.kind !== "proxy")
