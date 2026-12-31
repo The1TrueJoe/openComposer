@@ -144,6 +144,8 @@ export async function systemAct(name: string, a: Record<string, unknown>, sleep:
   }
   await sleep(name === "controller_system" && a.part === "system" ? 700 : 200);
   switch (a.part ?? "overview") {
+    case "maintenance": return { controllers: [] };
+    case "recovery": return [];
     case "live": return live();
     case "about": return about();
     case "services": return { services: SERVICES };
