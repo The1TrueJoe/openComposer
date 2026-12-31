@@ -59,6 +59,8 @@ export interface Config {
   speed_test?: SpeedTestConfig;
   /** Snap One service status beside cloud-backed actions; absent in older configs: on. */
   service_status?: boolean;
+  /** The first-run setup was finished or skipped; absent in older configs. */
+  setup_done?: boolean;
 }
 
 // ---- Snap One service status (crates/opencomposer-core/src/service_status.rs) -----------------

@@ -90,6 +90,11 @@ export const api = {
   connect: (id: string) => call<{ id: string; mode: AccessMode; info: DirectorInfo }>("connect_director", { id }),
   disconnect: (id: string) => call<void>("disconnect_director", { id }),
   discoverControllers: () => call<Announcement[]>("discover_controllers"),
+  /** Open the built-in demo house as the active site; `leaveDemo` drops its changes. */
+  openDemo: () => call<SavedDirector>("open_demo"),
+  leaveDemo: () => call<void>("leave_demo"),
+  /** The first-run setup was finished or skipped (`true`), or should run again (`false`). */
+  finishSetup: (done: boolean) => call<void>("finish_setup", { done }),
 
   approvals: () => call<Approval[]>("approvals"),
   decide: (id: string, approve: boolean, note?: string) => call<boolean>("decide_approval", { id, approve, note: note ?? null }),
