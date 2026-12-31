@@ -6,7 +6,7 @@
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
 import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
-  AccessMode, Activity, Announcement, Approval, BackupInfo, BatchReportRow, BatchRow, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
+  AccessMode, Activity, Announcement, Approval, ProposalPlan, LoadPlanOutcome, BackupInfo, BatchReportRow, BatchRow, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
@@ -18,6 +18,7 @@ import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
+import { mockProposalPlan, summarize } from "./mockProposal.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { mockLibrary } from "./mockLibrary.ts";
 import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
@@ -64,6 +65,7 @@ const config: Config = {
   updates: { auto_check: true },
   reports: { dealer: "Northline Home Systems", contact: "(303) 555-0142 · service@northline.example", logo: null },
   driver_updates: { auto: false, every_hours: 24, last_run: null },
+  service_status: true,
 };
 const update: UpdateStatus = {
   current: "0.3.11", channel: "stable", supported: true, checking: false, installing: false,
@@ -2340,6 +2342,51 @@ async function act(name: string, a: Args): Promise<unknown> {
     }
     case "director_read":
       return { [`${a.method}Response`]: { note: "mock Director: reads return this placeholder" } };
+    case "plan_from_proposal": {
+      await sleep(a.agent ? 2400 : 900);
+      const path = String(a.path ?? "");
+      if (!path.toLowerCase().endsWith(".pdf")) throw `${path} isn't a PDF. Save the proposal as a PDF and try again.`;
+      return mockProposalPlan(path.split(/[\\/]/).pop() ?? path);
+    }
+    case "match_plan": {
+      await sleep(600);
+      return summarize(a.plan as ProposalPlan);
+    }
+    case "export_plan":
+      return { path: String(a.path) };
+    case "load_plan": {
+      const plan = a.plan as ProposalPlan;
+      const steps: Outcome[] = [];
+      if (a.mode === "new" && [...project.items.values()].some((i) => i.kind === "room")) {
+        if (String(a.confirm ?? "").trim() !== project.name) throw `loading as a new project clears “${project.name}” first; pass confirm with the project's name to go ahead`;
+        const cleared = await propose([{ op: "clear_project" }], `Step 1 of the plan from ${plan.source}: clear “${project.name}”. It was backed up first.`, "You (openComposer)", undefined, undefined, true);
+        steps.push(cleared);
+        if (cleared.status !== "applied") return { status: cleared.status, message: "The project wasn't cleared, so nothing was added.", steps, not_wired: [] } satisfies LoadPlanOutcome;
+      }
+      const floor = [...project.items.values()].find((i) => i.kind === "floor")?.id;
+      if (floor == null) throw "this project has no floor to put rooms on";
+      // Ids as the mock hands them out, in order, so devices can name rooms added in the same card.
+      const ops: Op[] = [];
+      const rooms = new Map<string, number>();
+      let id = nextId;
+      for (const r of plan.rooms) {
+        if (!r.items.some((i) => !i.skip && i.driver)) continue;
+        const have = [...project.items.values()].find((i) => i.kind === "room" && i.name.toLowerCase() === r.name.toLowerCase());
+        if (have) rooms.set(r.name, have.id);
+        else { ops.push({ op: "add_room", floor, name: r.name }); rooms.set(r.name, id++); }
+        for (const i of r.items.filter((x) => !x.skip && x.driver)) {
+          for (let u = 1; u <= Math.max(1, i.quantity); u++) {
+            ops.push({ op: "add_device", room: rooms.get(r.name)!, name: i.quantity > 1 ? `${i.name} ${u}` : i.name, driver: i.driver!.filename });
+            id++;
+          }
+        }
+      }
+      const built = await propose(ops, `Load the plan from ${plan.source}.`, "You (openComposer)", undefined, undefined, true);
+      steps.push(built);
+      const ticked = plan.connections.filter((c) => c.accepted);
+      return { status: built.status, message: built.status === "applied" ? "Loaded." : "The rooms and devices weren't added.", steps,
+        not_wired: built.status === "applied" ? ticked.map((c) => `${c.label}: the preview has no ports to wire`) : [] } satisfies LoadPlanOutcome;
+    }
     case "plan_driver_swap":
       return mockSwapPlan(Number(a.old), Number(a.new), (a.overrides as SwapOverride[]) ?? []);
     case "apply_driver_swap": {
@@ -2482,6 +2529,35 @@ async function act(name: string, a: Args): Promise<unknown> {
       return propose([{ op: "ui_favorites", agent: 7, change: { action: "reset" } }], null, "You (openComposer)");
     case "clear_user_favorites":
       return propose([{ op: "identity_user", agent: 6, change: { action: "clear_favorites", username: String(a.username) } }], null, "You (openComposer)");
+    case "service_status": {
+      await sleep(150);
+      const page = "https://status.snapone.com";
+      if (!config.service_status) return { enabled: false, page };
+      // `?outage`: Snap One reports trouble with the services drivers and updates use.
+      const out = flags.has("outage");
+      const components = out ? [
+        { name: "OTA Update Server", group: "Clare Health", status: "degraded_performance", status_text: "degraded performance" },
+        { name: "Service: Control4 Drivers", group: null, status: "partial_outage", status_text: "partial outage" },
+      ] : [];
+      const incidents = out ? [{ name: "Slow driver downloads", status: "investigating", impact: "minor", url: page, since: new Date(Date.now() - 40 * 60_000).toISOString(), until: null, components: ["Service: Control4 Drivers"] }] : [];
+      const lean: Record<string, string[]> = {
+        drivers: ["Service: Control4 Drivers"],
+        updates: ["OTA Update Server", "Service: Control4 Updates", "Service: Control4 Drivers"],
+        remote: ["Remote Access Services", "Service: Control4 Access Anywhere"],
+        account: ["Service: Control4 APIs", "Website: customer.control4.com", "Website: dealer.control4.com", "Website: my.control4.com"],
+      };
+      const names = a.area ? lean[String(a.area)] ?? [] : [];
+      const notes = [
+        ...components.filter((c) => names.includes(c.name)).map((c) => `Snap One reports ${c.name}: ${c.status_text}`),
+        ...incidents.filter((i) => i.components.some((c) => names.includes(c))).map((i) => `Snap One reports an incident: ${i.name} (${i.status})`),
+      ];
+      return {
+        enabled: true, available: true, page,
+        summary: { indicator: out ? "minor" : "none", description: out ? "Partially Degraded Service" : "All Systems Operational",
+          updated_at: new Date(Date.now() - 5 * 60_000).toISOString(), url: page, components, incidents, maintenances: [] },
+        ...(a.area ? { notes } : {}),
+      };
+    }
     case "os_updates": {
       await sleep(300);
       const devices = mockOsDevices().map(({ id, name, model, address, version, online, state }) => ({ id, name, model, address, version, online, state }));
@@ -3047,6 +3123,10 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       return null;
     case "set_install_on_quit":
       config.updates.install_on_quit = !!a.enabled;
+      emit("config", config);
+      return null;
+    case "set_service_status":
+      config.service_status = !!a.enabled;
       emit("config", config);
       return null;
     case "set_report_branding":

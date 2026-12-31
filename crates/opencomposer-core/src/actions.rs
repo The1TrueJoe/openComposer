@@ -863,7 +863,7 @@ pub async fn driver_status(app: &Arc<App>, a: DriverArgs) -> AppResult<Value> {
     Ok(json!({ "filename": a.filename, "installed": info.is_some(), "info": info }))
 }
 
-async fn driver_bytes(app: &Arc<App>, filename: &str, from: &str) -> AppResult<(Vec<u8>, String)> {
+pub(crate) async fn driver_bytes(app: &Arc<App>, filename: &str, from: &str) -> AppResult<(Vec<u8>, String)> {
     if let Some(path) = from.strip_prefix("path:") {
         let p = std::path::PathBuf::from(path);
         if !p.is_absolute() {
@@ -918,7 +918,7 @@ async fn registry_driver_bytes(app: &Arc<App>, filename: &str, spec: &str) -> Ap
 /// A driver file from Control4's driver database, as Composer downloads one it doesn't have.
 /// `c4_drivers::download` checks it against the database's md5; the library keeps a copy so a
 /// later install doesn't download it again.
-async fn online_driver(app: &Arc<App>, filename: &str) -> AppResult<(Vec<u8>, String)> {
+pub(crate) async fn online_driver(app: &Arc<App>, filename: &str) -> AppResult<(Vec<u8>, String)> {
     let bytes = c4_drivers::download(&app.http, filename).await.map_err(|e| AppError::Other(e.to_string()))?;
     let _ = crate::library::store(app, filename, &bytes);
     Ok((bytes, "Control4's driver database (checksum verified)".to_string()))
@@ -2974,7 +2974,7 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
     Ok(outcome(&r))
 }
 
-async fn from_other_director(app: &Arc<App>, except: &str, filename: &str) -> Option<(Vec<u8>, String)> {
+pub(crate) async fn from_other_director(app: &Arc<App>, except: &str, filename: &str) -> Option<(Vec<u8>, String)> {
     for id in app.connected().await.into_iter().filter(|id| id != except) {
         let Ok(s) = app.session(Some(&id)).await else { continue };
         let Ok(b) = app.broker(&s).await else { continue };

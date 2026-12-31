@@ -1,4 +1,4 @@
-import { Copy, FolderInput, Gamepad2, MousePointerClick, Pencil, Plus, RefreshCw, Repeat2, Trash2 } from "lucide-react";
+import { Copy, FileText, FolderInput, Gamepad2, MousePointerClick, Pencil, Plus, RefreshCw, Repeat2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type TreeNode } from "../../api";
@@ -14,6 +14,7 @@ import { DeviceControl } from "./DeviceControl";
 import { Inspector, type ItemActions } from "./Inspector";
 import { ItemsPane } from "./ItemsPane";
 import { ProjectTree } from "./ProjectTree";
+import { ProposalPlanDialog } from "./ProposalPlan";
 import { RemoteControl, RemoteIcon } from "./RemoteControl";
 import { SwapWizard } from "./SwapWizard";
 
@@ -32,6 +33,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
   const [remote, setRemote] = useState<number | null>(null);
   // The device the swap wizard is replacing.
   const [swap, setSwap] = useState<number | null>(null);
+  const [proposal, setProposal] = useState(false);
   const menu = useContextMenu<TreeNode>();
   const { ask, confirm, choose } = useDialog();
   const idx = useMemo(() => indexTree(tree.data?.tree ?? null), [tree.data]);
@@ -136,7 +138,11 @@ export function DesignPage({ shell }: { shell: Shell }) {
       if (n.kind === "room") items.push({ label: "Remote…", icon: <RemoteIcon size={14} strokeWidth={1.8} />, onSelect: () => setRemote(n.id) });
       items.push({ divider: true });
     }
-    if (n.kind === "project") items.push({ label: "Add agent…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => void addAgent() }, { divider: true });
+    if (n.kind === "project") items.push(
+      { label: "Add agent…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => void addAgent() },
+      { label: "Plan from a proposal…", icon: <FileText size={14} strokeWidth={1.8} />, onSelect: () => setProposal(true) },
+      { divider: true },
+    );
     if (n.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(n.id) });
     if (n.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(n.id) });
     if (n.kind !== "project") {
@@ -163,8 +169,12 @@ export function DesignPage({ shell }: { shell: Shell }) {
     <>
       <Panes id="design">
         <SidePane id="tree" side="left" title={tree.data?.project ?? "Project"} defaultSize={280}
-                  actions={<Tip text="Re-read the project"><button className="icon-btn" aria-label="Refresh" onClick={tree.reload}>
-                    <RefreshCw size={13} strokeWidth={1.8} className={tree.loading ? "spinning" : ""} /></button></Tip>}>
+                  actions={<>
+                    <Tip text="Plan from a proposal PDF"><button className="icon-btn" aria-label="Plan from a proposal" onClick={() => setProposal(true)}>
+                      <FileText size={13} strokeWidth={1.8} /></button></Tip>
+                    <Tip text="Re-read the project"><button className="icon-btn" aria-label="Refresh" onClick={tree.reload}>
+                      <RefreshCw size={13} strokeWidth={1.8} className={tree.loading ? "spinning" : ""} /></button></Tip>
+                  </>}>
           {treeBody}
         </SidePane>
         <Grip />
@@ -193,6 +203,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
       {menu.open && <ContextMenu x={menu.open.x} y={menu.open.y} items={menuItems(menu.open.target)} onClose={menu.close} />}
       <DeviceControl id={control} shell={shell} onClose={() => setControl(null)} />
       <RemoteControl room={remote} shell={shell} onClose={() => setRemote(null)} />
+      {proposal && <ProposalPlanDialog shell={shell} project={tree.data?.project ?? "this project"} onClose={() => { setProposal(false); tree.reload(); }} />}
       {swap != null && (() => {
         const roomNode = chain(idx, swap).reverse().find((x) => x.kind === "room");
         const siblings = roomNode ? (idx.get(roomNode.id)?.node.children ?? []).filter((c) => c.kind === "device" && c.id !== swap).map((c) => ({ id: c.id, name: c.name })) : [];

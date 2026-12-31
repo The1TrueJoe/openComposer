@@ -1,5 +1,5 @@
 import type {
-  BugReport, CrashRecord, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  BugReport, CrashRecord, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
@@ -8,7 +8,7 @@ import type {
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
-import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
@@ -283,6 +283,16 @@ export const api = {
   /** Propose that plan as one approval; resolves once it is decided. */
   applyDriverSwap: (old: number, next: number, overrides: SwapOverride[] = []) =>
     action<Outcome>("apply_driver_swap", { old, new: next, overrides }),
+  /** Read a proposal PDF into a draft plan and match drivers (read-only). `agent` reads it with
+   *  the user's own Claude Code first. */
+  planFromProposal: (path: string, agent = false) => action<PlanSummary>("plan_from_proposal", { path, agent }),
+  /** Match drivers again, for the items named (every item when empty). */
+  matchPlan: (plan: ProposalPlan, items: string[] = []) => action<PlanSummary>("match_plan", { plan, items }),
+  /** Propose the plan, on approval cards; resolves once they're decided. `confirm` is the
+   *  project's name, needed to clear a project that has rooms for "new". */
+  loadPlan: (plan: ProposalPlan, mode: "add" | "new", confirm?: string) =>
+    action<LoadPlanOutcome>("load_plan", { plan, mode, confirm }),
+  exportPlan: (plan: ProposalPlan, path: string) => action<{ path: string }>("export_plan", { plan, path }),
 
   /** Driver icons as data URLs, for the drivers that carry one (.c4z); the rest get none. */
   driverIcons: (filenames?: string[]) => action<{ icons: Record<string, string> }>("driver_icons", { filenames }),
@@ -363,6 +373,9 @@ export const api = {
   installUpdate: () => call<void>("install_update"),
   setAutoUpdate: (enabled: boolean) => call<void>("set_auto_update", { enabled }),
   setInstallOnQuit: (enabled: boolean) => call<void>("set_install_on_quit", { enabled }),
+  /** Snap One service status, cached by the backend for five minutes. */
+  serviceStatus: (area?: ServiceArea) => action<ServiceStatus>("service_status", { area }),
+  setServiceStatus: (enabled: boolean) => call<void>("set_service_status", { enabled }),
   /** A report as data, to render and print. */
   report: (kind: ReportKind) => action<{ report: Report }>("project_report", { kind, format: "json" }).then((r) => r.report),
   /** Save one of a report's tables as CSV at `path`. */
