@@ -52,11 +52,26 @@ fn of_site(director: &str, name: &str) -> bool {
     director.ends_with(&format!("({name})"))
 }
 
+/// Each backup's summary, by path, while its size and modified time stay the same: listing
+/// backups (every Backups visit, every `backups` event) opens only new or changed files.
+type Seen = std::collections::HashMap<PathBuf, (u64, Option<std::time::SystemTime>, BackupInfo)>;
+
+fn seen() -> &'static std::sync::Mutex<Seen> {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<Seen>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
 pub fn info(path: &Path) -> anyhow::Result<BackupInfo> {
     let f = std::fs::File::open(path)?;
-    let size = f.metadata()?.len();
+    let md = f.metadata()?;
+    let (size, at) = (md.len(), md.modified().ok());
+    if let Some((l, a, hit)) = seen().lock().unwrap().get(path) {
+        if (*l, *a) == (size, at) {
+            return Ok(hit.clone());
+        }
+    }
     let b = Backup::open(f)?;
-    Ok(BackupInfo {
+    let info = BackupInfo {
         file: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         path: path.display().to_string(),
         project: b.meta.get("Project Name").unwrap_or_default().into(),
@@ -66,7 +81,9 @@ pub fn info(path: &Path) -> anyhow::Result<BackupInfo> {
         size,
         drivers: b.drivers().len(),
         extras: b.extras(),
-    })
+    };
+    seen().lock().unwrap().insert(path.to_path_buf(), (size, at, info.clone()));
+    Ok(info)
 }
 
 /// Resolve a backup by file name (in the library) or by absolute path.
