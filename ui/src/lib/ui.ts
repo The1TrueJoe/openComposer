@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errText, on, type Events } from "../api";
+import { background } from "./perf";
+import { ask, peek, questionKey } from "./query";
 
 /** Class names, skipping the ones that are off: `cx("tw-row", sel && "sel")`. */
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -36,20 +38,27 @@ export function useBackendEvent<K extends keyof Events>(event: K, handler: (payl
 }
 
 /** Load something, keep showing the last answer while reloading (a project refresh after
- *  every approved change should not blank the pane), and drop answers that arrive out of order. */
+ *  every approved change should not blank the pane), and drop answers that arrive out of order.
+ *  A question asked before (same loader, same deps, same controller) starts from its last
+ *  answer and is asked again behind it (lib/query); `reload` always asks afresh. */
 export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+  const key = questionKey(load, deps);
+  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>(() => ({ data: peek<T>(key), loading: true }));
   const seq = useRef(0);
   // The caller's `deps` decide when `load` is a different question, not `load`'s identity.
-  const reload = useCallback(() => {
+  const run = useCallback((fresh: boolean) => {
     const n = ++seq.current;
-    setState((s) => ({ ...s, loading: true }));
-    load().then(
+    const last = peek<T>(key);
+    setState((s) => ({ ...s, data: last ?? s.data, loading: true }));
+    const go = () => ask(key, load, fresh);
+    // With an answer on screen, asking again is background work nobody waits for.
+    (last !== undefined ? background(go) : go()).then(
       (data) => { if (n === seq.current) setState({ data, loading: false }); },
       (e) => { if (n === seq.current) setState((s) => ({ data: s.data, error: errText(e), loading: false })); },
     );
   }, deps);
-  useEffect(reload, [reload]);
+  useEffect(() => run(false), [run]);
+  const reload = useCallback(() => run(true), [run]);
   return { ...state, reload };
 }
 
@@ -91,3 +100,16 @@ export function typing(e: KeyboardEvent | React.KeyboardEvent): boolean {
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 export const modKey = isMac ? "⌘" : "Ctrl";
+
+/** A setting shown with its new value at once while the save is on the way, back to
+ *  the old one if the save fails. `actual` is the saved value, from config or a load;
+ *  when it changes the asked value gives way to it. */
+export function useAsked<T>(actual: T): [T, (v: T, save: () => Promise<unknown>) => Promise<unknown>] {
+  const [asked, setAsked] = useState<{ v: T } | null>(null);
+  useEffect(() => { setAsked(null); }, [actual]);
+  const put = useCallback((v: T, save: () => Promise<unknown>) => {
+    setAsked({ v });
+    return save().catch((e) => { setAsked(null); throw e; });
+  }, []);
+  return [asked ? asked.v : actual, put];
+}

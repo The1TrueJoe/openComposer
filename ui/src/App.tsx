@@ -22,6 +22,7 @@ import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
 import { prefetch, prefetchPages } from "./lib/prefetch";
+import { setScope } from "./lib/query";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
@@ -98,6 +99,8 @@ export default function App() {
   }, [refreshStatus]);
 
   const activeId = status?.config.active_director ?? null;
+  // Before any page asks: answers kept for another controller's project must not be reused.
+  setScope(activeId);
 
   useBackendEvent("config", (config) => {
     setStatus((s) => s && { ...s, config });
