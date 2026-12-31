@@ -9,7 +9,6 @@ import { Failure, Loading } from "../../components/shell";
 import { chain, indexTree, ofKind, parentKindFor } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
 import { copy, plural, useLoad } from "../../lib/ui";
-import { AskBar } from "./AskBar";
 import { DeviceControl } from "./DeviceControl";
 import { Inspector, type ItemActions } from "./Inspector";
 import { ItemsPane } from "./ItemsPane";
@@ -196,7 +195,6 @@ export function DesignPage({ shell }: { shell: Shell }) {
             {selected
               ? <Inspector id={selected.id} shell={shell} onSelect={setSel} actions={actions} />
               : <div className="placeholder"><MousePointerClick size={22} strokeWidth={1.5} /><p>Select a room, device or agent to see its properties, connections and programming. Double-click a device or room to control it.</p></div>}
-            <AskBar shell={shell} focus={focus} project={tree.data?.project ?? "This project"} />
           </div>
         </MainPane>
         <Grip />

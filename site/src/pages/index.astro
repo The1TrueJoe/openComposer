@@ -10,28 +10,8 @@ const repo = "https://github.com/The1TrueJoe/openComposer";
 const tour = [
   {
     shot: "approvals", alt: "The approvals drawer with a diff of pending changes",
-    title: "Read every change before it happens",
+    title: "You approve every change",
     text: "Edit a binding, load a backup, or let an assistant write some programming: it all lands in one queue as a diff in plain words, and nothing reaches the controller until you approve it. You can see who asked for each change and undo it afterwards.",
-  },
-  {
-    shot: "programming", alt: "Programming: events on the left, the code under the selected event on the right",
-    title: "Programming you can follow",
-    text: "Every event in the project and the code under it. Add commands, if/else and while on devices and variables, delays and variable math. Move lines around and switch them off while you test. Keypad taps and timers are in there too.",
-  },
-  {
-    shot: "remote", alt: "A room's SR-260 remote with the Watch list on its screen",
-    title: "Every room's remote, on screen",
-    text: "Open a room and pick its SR-250, SR-260, Halo or Neeo Remote. Watch, Listen, volume and the d-pad work the room just as the real remote does, and the Halo and Neeo screens show the room's own menus and favorites. Change the remotes' settings from the same window.",
-  },
-  {
-    shot: "connections-graph", alt: "The Connections graph: a receiver wired to its sources and displays",
-    title: "See how the house is wired",
-    text: "Every video, audio and control connection as a chart, room by room or the whole house at once. Print it, or make a full report of connections, programming, lighting with keycap engraving and the system, with your logo on top.",
-  },
-  {
-    shot: "system", alt: "The System page with memory, load, storage and the busiest processes",
-    title: "How the controller is doing",
-    text: "Memory, load and CPU as they change, storage and mounted shares, every process and service, and who the controller is talking to. Follow any of its log files live, change log levels, restart a service, or check whether it can reach a host.",
   },
   {
     shot: "agent", alt: "The agent chat answering a question about the project",
@@ -39,26 +19,67 @@ const tour = [
     text: "Ask why a scene misbehaves or have it add the programming you describe. The built-in agent works with Claude Code or Codex, and any MCP client can connect. They use the same tools you do and their changes wait in the same queue. Every call is on the Activity page.",
   },
   {
-    shot: "network", alt: "The Network page listing IP devices and their addresses",
-    title: "Network and Zigbee",
-    text: "IP devices with their addresses and bindings, devices announcing themselves on the network, and the Zigbee mesh.",
+    shot: "backups-compare", alt: "Backups: a saved backup compared with the live project",
+    title: "Compare any backup with the live project",
+    text: "Pick a backup and click Compare with live. You get what was added, removed and changed, counted by type, device and room, with search and a filter. Compare any two projects the same way, live or saved.",
+  },
+  {
+    shot: "system-doctor", alt: "Doctor: health checks with pass, warning and problem results",
+    title: "Doctor checks the whole controller",
+    text: "One click checks whether the controller answers, its OS, certificate expiry, clock drift, storage and memory, driver updates, offline devices, Zigbee nodes and how old your last backup is. Each result is pass, warning or problem in plain words, with a button to the page that fixes it. Print it or save it.",
+  },
+  {
+    shot: "doctor-memory", alt: "Driver memory by category, as a stacked chart over 14 days",
+    title: "Driver memory over time",
+    text: "openComposer reads the controller's logs and charts each driver's daily low for up to 14 days, by category or by room, and flags steady growth. Click a group to see just its drivers.",
+  },
+  {
+    shot: "drivers-bench", alt: "The driver test bench with a device's events and Lua output",
+    title: "Build, test and bench drivers",
+    text: "Start a driver from Finite Labs' template, build it into a .c4z and install it, or move the devices already on it to the new build and reload them. The test bench sends any of the driver's commands and shows its events, variables and Lua output as they arrive. Save tests next to the driver and run them all at once.",
+  },
+  {
+    shot: "driver-updates", alt: "Driver updates: every driver with a newer version, with Update all",
+    title: "Update drivers in bulk",
+    text: "Update all shows every driver with a newer version first, then goes on one approval with a restore point taken before it starts. The driver library browses Control4's database and the Open C4 Drivers registry and downloads one driver, a few or a whole search.",
+  },
+  {
+    shot: "network-wifi", alt: "Nearby Wi-Fi networks against the controller's Zigbee channels",
+    title: "Network tools",
+    text: "IP devices and bindings, a scan for everything on your network, a speed test from your computer to the controller, nearby Wi-Fi against the controller's Zigbee channels, and SSH or telnet to any device on the LAN. On a controller you've taken over there's a root terminal and a file browser too.",
+  },
+  {
+    shot: "proposal-plan", alt: "A proposal PDF read into rooms and devices, each with a matched driver",
+    title: "Plan a project from a proposal PDF",
+    text: "Open a proposal or quote and openComposer reads it into a draft: rooms, equipment with maker, model and count, a driver matched to each item, and suggested connections. Check it, fix what it got wrong, and load it through approvals. No AI is needed for this.",
   },
 ];
 
+const gallery = [
+  ["programming", "Programming: events and the code under them", "Programming"],
+  ["connections-graph", "The Connections graph: a receiver wired to its sources and displays", "Connections"],
+  ["touch-screen", "A room's touch screen, worked by tapping it", "Touch screens"],
+  ["remote", "A room's SR-260 remote with the Watch list on its screen", "Room remotes"],
+  ["cameras", "The Cameras page: a live view of every camera and a check that says what's wrong", "Cameras"],
+  ["system", "The System page with memory, load, storage and processes", "Controller health"],
+];
+
 const more = [
-  ["Open C4 Drivers", "Search the <a href=\"https://github.com/openc4drivers\">Open C4 Drivers</a> registry next to Control4's own database, and add a community driver to your project with one approval. Downloads are checked against the registry's checksum."],
-  ["Project tree", "Rooms, devices, drivers, properties and driver actions, searchable."],
-  ["Connections", "Make and break bindings, with checks for ones Director would quietly ignore."],
-  ["Driver swaps", "Move a device onto a different driver, keeping its connections, settings and name."],
-  ["Backups", "Back up the project and its driver files to your computer, and load them again."],
-  ["Controller moves", "Move a project onto a new controller for an upgrade or a replacement, with the whole plan shown first and one approval. <a href=\"docs/move/\">How it works</a>."],
-  ["Navigator", "Room wallpapers, favorites, menu order and Custom Buttons on touch screens and TVs."],
+  ["Several controllers", "Keep every controller you look after in one app, each set to approve each write or read only, and switch between them from the top bar. Reach one at a second house through a SOCKS5 proxy."],
+  ["Cameras", "A live view of every camera, with a check that says what's wrong, and each camera's settings and stream URLs."],
+  ["Touch screens", "Open a room's touch screen on your computer and tap through its menus, in practice or live. Set navigator wallpapers, favorites, menu order and Custom Buttons."],
+  ["Connections", "Make and break bindings, with a wiring chart room by room or the whole house, and checks for ones Director would quietly ignore."],
   ["Agents", "Advanced Lighting, Media Sessions and Scenes, Communication, Access and Identity, with the settings Composer has for each."],
-  ["Z-Wave", "Add and remove nodes, the S2 PIN step, failed nodes and the Z-Wave memory, on controllers with a Z-Wave module."],
+  ["Reports", "Connections, programming, lighting with keycap engraving and the system, printed or saved as PDF with your logo on top."],
+  ["Controller health", "Memory, load and CPU live, every process and service, and the controller's logs as they're written."],
+  ["Driver swaps", "Move a device onto a different driver, keeping its connections, settings and name."],
+  ["Controller moves", "Move a project onto a new controller, with the whole plan shown first and one approval. <a href=\"docs/move/\">How it works</a>."],
+  ["Zigbee and Z-Wave", "The Zigbee mesh and pairing, Z-Wave nodes, the S2 PIN step and failed nodes."],
+  ["Open C4 Drivers", "Search the <a href=\"https://github.com/openc4drivers\">Open C4 Drivers</a> registry next to Control4's own database, and add a community driver with one approval."],
+  ["Command palette", "Cmd+K or Ctrl+K finds any room, device, event, variable, page or command."],
+  ["Automation server", "Run it in a container with no window, or open it in a browser, so agents and your ticketing system can work over MCP. <a href=\"docs/server/\">Setup guide</a>."],
   ["Your own relay", "Enrolled controllers dial out to a relay you run, so the server reaches them with no port forward. <a href=\"docs/relay/\">How to set it up</a>."],
   ["Your colours", "Light or dark, an accent colour, density, text size and connection colours."],
-  ["Virtual remotes", "Control any room from an SR-250, SR-260, Halo or Neeo Remote drawn on screen, and change its own remotes' settings."],
-  ["Automation server", "Run it in a container with no window, so agents and your ticketing system can work on client controllers over MCP. <a href=\"docs/server/\">Setup guide</a>."],
   ["Updates", "The app updates itself from GitHub releases. No account, no telemetry."],
 ];
 
@@ -66,6 +87,7 @@ const faq = [
   { q: "Is this made by Control4?", a: "No. It's an independent project, not affiliated with or endorsed by Control4 or Snap One. It ships none of their software." },
   { q: "What do I need?", a: "A Control4 controller you own or are allowed to manage, on the same network as your computer, and a client certificate the controller trusts. The connect screen walks you through it." },
   { q: "Can it break my system?", a: "Every change is shown first and only applied when you approve it, and you can take a backup before you start. That said, it's a tool for changing your system, so take a backup." },
+  { q: "Do I need Composer as well?", a: "No. openComposer connects to the controller on its own, and you can still use Composer alongside it if you like." },
   { q: "Which controllers work?", a: "It's used day to day on OS 3.3 and 3.4 controllers, and OS 4 works for most things. Where something depends on the OS, the app says so." },
   { q: "Does it cost anything?", a: "Free for homeowners. Small dealers and integrators can usually use it free as well, just email first. Larger companies need permission for commercial use." },
 ];
@@ -74,10 +96,10 @@ const jsonld = [
   {
     "@context": "https://schema.org", "@type": "SoftwareApplication", name: "openComposer",
     applicationCategory: "UtilitiesApplication", operatingSystem: "macOS, Windows, Linux",
-    description: "A desktop app for browsing, programming, backing up and debugging Control4 projects, with an MCP server and agent chat. Every change waits for approval.",
+    description: "A desktop app for Control4 projects on macOS, Windows and Linux: everything Composer Pro does with a project, plus Doctor, driver tools, network tools and an assistant over MCP. Every change waits for approval.",
     url: new URL(`${base}/`, Astro.site).href, downloadUrl: `${RELEASES}/latest`, softwareVersion: release?.tag?.replace(/^v/, ""),
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, author: { "@type": "Person", name: "Joseph Telaak" },
-    image: new URL(`${base}/shots/social.png`, Astro.site).href, license: "https://polyformproject.org/licenses/noncommercial/1.0.0",
+    image: new URL(`${base}/social.png`, Astro.site).href, license: "https://polyformproject.org/licenses/noncommercial/1.0.0",
   },
   { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
 ];
@@ -85,13 +107,14 @@ const jsonld = [
 <Base jsonld={jsonld}>
   <section class="hero">
     <div class="wrap hero-in">
+      <img class="hero-icon" src={`${base}/favicon.svg`} alt="" width="72" height="72" />
       <h1>openComposer</h1>
-      <p class="lede">A desktop app for your Control4 system. Browse and program the project, keep an eye on the controller, back it up, and get help from AI assistants. Every change waits for your approval.</p>
+      <p class="lede">Everything Composer Pro does with a project, and more, on Mac, Windows and Linux. Program the house, check the controller's health, build and test drivers, and work with an assistant. Nothing reaches the controller until you approve it.</p>
       <div class="ctas">
         <a class="btn primary" href={`${base}/download/`}>Download</a>
         <a class="btn" href={repo}>Source on GitHub</a>
       </div>
-      <p class="sub">Free for homeowners. macOS, Windows and Linux.{release && <> Latest: <a href={release.url}>{release.tag}</a>.</>}</p>
+      <p class="sub">Free for homeowners and small dealers. macOS, Windows and Linux.{release && <> Latest: <a href={release.url}>{release.tag}</a>.</>}</p>
     </div>
     <div class="hero-shot"><Shot name="design" alt="openComposer showing a project's rooms and devices, with a TV's driver properties open" eager /></div>
   </section>
@@ -107,7 +130,16 @@ const jsonld = [
     </div>
   </section>
 
-  <section class="band alt" id="features">
+  <section class="band alt" id="gallery">
+    <div class="wrap">
+      <h2>And the everyday things</h2>
+      <div class="gallery">
+        {gallery.map(([shot, alt, cap]) => <figure><Shot name={shot} alt={alt} /><figcaption>{cap}</figcaption></figure>)}
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="features">
     <div class="wrap">
       <h2>Also in there</h2>
       <dl class="more">
@@ -116,15 +148,27 @@ const jsonld = [
     </div>
   </section>
 
-  <section class="band" id="start">
+  <section class="band alt" id="start">
     <div class="wrap narrow">
       <h2>Getting started</h2>
       <ol class="start">
         <li><a href={`${base}/download/`}>Download</a> the installer for your computer. After that it keeps itself up to date.</li>
         <li>Open it. The first time, a short setup looks for controllers on your network and uses the certificate Composer already keeps on this computer, if there is one. Pick your controller.</li>
         <li>The setup then takes a first backup, before you change anything. Backups › Load puts it back.</li>
+        <li>Run Doctor under System to see how the controller is doing.</li>
+        <li>Make a change, or ask the agent to, and approve it.</li>
       </ol>
-      <p>Every step of the setup can be skipped, and Settings › Setup runs it again.</p>
+      <p class="plain">Every step of the setup can be skipped, and Settings › Setup runs it again.</p>
+      <div class="ctas"><a class="btn primary" href={`${base}/download/`}>Download openComposer</a></div>
+      <p class="sub">The installers aren't signed. On a Mac, right-click the app and choose Open the first time; on Windows, choose More info, then Run anyway.</p>
+    </div>
+  </section>
+
+  <section class="band" id="license">
+    <div class="wrap narrow">
+      <h2>Clean-room code, and a clear license</h2>
+      <p class="plain">Everything openComposer knows about controllers was learned clean-room, from what controllers send and store. It ships no Control4 software, certificates, keys or drivers, and the source is all on GitHub to read.</p>
+      <p class="plain">It's free for homeowners under the <a href={`${repo}/blob/main/LICENSE`}>PolyForm Noncommercial License</a>. Small dealers and independent integrators are welcome to use it too: email me at <a href="mailto:joseph@telaak.dev">joseph@telaak.dev</a> and tell me a little about what you do, and the answer will almost certainly be yes, free of charge. Larger companies, please get in touch before using it commercially.</p>
     </div>
   </section>
 

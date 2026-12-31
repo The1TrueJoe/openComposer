@@ -29,7 +29,8 @@ export function ShortcutsTable() {
         </div>
       ))}
       <p className="hint flush">Undo and Redo take back changes made on the controller, each through an approval like any other change.
-        In a text field they edit the text instead.</p>
+        In a text field they edit the text instead. In the agent bar, start with &gt; to run any command here; in the palette,
+        the last row asks the agent what you typed.</p>
     </div>
   );
 }
