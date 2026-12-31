@@ -101,6 +101,9 @@ pub struct Ui<T> {
     /// Arguments that name a file on the server or an address it would dial itself: a pinned
     /// page must leave them out.
     pub server_args: &'static [&'static str],
+    /// What an action only the app offers does, as [`Def::does`] says; a tool's hints say it
+    /// for both.
+    pub does: Option<Hints>,
 }
 
 /// How the MCP server offers an action.
@@ -129,7 +132,7 @@ impl<T> Def<T> {
 
     /// The app offers it; its arguments are required.
     pub fn ui(mut self, scope: Scope) -> Self {
-        self.ui = Some(Ui { scope, defaults: None, logged: false, server_args: &[] });
+        self.ui = Some(Ui { scope, defaults: None, logged: false, server_args: &[], does: None });
         self
     }
 
@@ -138,7 +141,7 @@ impl<T> Def<T> {
     where
         T: Default,
     {
-        self.ui = Some(Ui { scope, defaults: Some(T::default as fn() -> T), logged: false, server_args: &[] });
+        self.ui = Some(Ui { scope, defaults: Some(T::default as fn() -> T), logged: false, server_args: &[], does: None });
         self
     }
 
@@ -149,6 +152,14 @@ impl<T> Def<T> {
 
     pub fn server_args(mut self, args: &'static [&'static str]) -> Self {
         self.ui.as_mut().expect("ui() before server_args()").server_args = args;
+        self
+    }
+
+    /// What an action only the app offers does: `ReadOnly`, `Writes` or `Destructive`, as a
+    /// tool's hints would say. Menus grey out what changes something on a read-only controller,
+    /// so when in doubt it `Writes`.
+    pub fn does(mut self, hints: Hints) -> Self {
+        self.ui.as_mut().expect("ui() before does()").does = Some(hints);
         self
     }
 
@@ -237,7 +248,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<DirectorArg>::new("project_tree")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::tree(&app, a).await),
     );
     r.add(
@@ -325,7 +337,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<RelayInitArgs>::new("relay_init")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| actions::relay_init(&app, a)),
     );
     r.add(
@@ -609,7 +622,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::proposal::MatchPlanArgs>::new("match_plan")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::proposal::match_plan(&app, a).await),
     );
     r.add(
@@ -629,7 +643,8 @@ pub fn register(r: &mut impl Registrar) {
     r.add_ui(
         Def::<crate::proposal::ExportPlanArgs>::new("export_plan")
             .ui(Server)
-            .logged(),
+            .logged()
+            .does(Writes),
         run!(|_app, a, _via| crate::proposal::export_plan(a)),
     );
     r.add(
@@ -778,7 +793,9 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, _via| actions::watch_variables(&app, a).await),
     );
     r.add(
-        Def::<crate::event_feed::EventFeedArgs>::new("event_feed").ui_defaults(Site),
+        Def::<crate::event_feed::EventFeedArgs>::new("event_feed")
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::event_feed::event_feed(&app, a).await),
     );
     r.add(
@@ -1027,7 +1044,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::mqtt::WatchArgs>::new("mqtt_watch")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::mqtt::watch(&app, a).await),
     );
     r.add(
@@ -1062,13 +1080,15 @@ pub fn register(r: &mut impl Registrar) {
     // UI only, like the takeover: no assistant tool changes a controller's trust.
     r.add_ui(
         Def::<crate::takeover::HealthArgs>::new("takeover_health")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::takeover::health(&app, a).await),
     );
     r.add_ui(
         Def::<crate::takeover::TrustBrokerArgs>::new("trust_broker")
             .ui_defaults(Site)
-            .logged(),
+            .logged()
+            .does(Writes),
         run!(|app, a, via| crate::takeover::trust_broker(&app, a, via.source()).await),
     );
     r.add(
@@ -1085,7 +1105,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.bare(
         Def::bare("network_scan_stop")
-            .ui(Server),
+            .ui(Server)
+            .does(ReadOnly),
         run!(|_app, _via| Ok(crate::netscan::stop())),
     );
     r.add(
@@ -1102,12 +1123,14 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::speedtest::HistoryArgs>::new("speed_test_history")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::speedtest::history(&app, a)),
     );
     r.add_ui(
         Def::<crate::speedtest::SettingsArgs>::new("speed_test_settings")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| crate::speedtest::settings(&app, a)),
     );
     r.add(
@@ -1122,37 +1145,44 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::lan_terminal::OpenArgs>::new("lan_terminal_open")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| crate::lan_terminal::open(&app, a).await),
     );
     r.add_ui(
         Def::<crate::lan_terminal::InputArgs>::new("lan_terminal_input")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|_app, a, _via| crate::lan_terminal::input(a)),
     );
     r.add_ui(
         Def::<crate::lan_terminal::ResizeArgs>::new("lan_terminal_resize")
-            .ui(Server),
+            .ui(Server)
+            .does(ReadOnly),
         run!(|_app, a, _via| crate::lan_terminal::resize(a)),
     );
     r.add_ui(
         Def::<crate::lan_terminal::CloseArgs>::new("lan_terminal_close")
-            .ui(Server),
+            .ui(Server)
+            .does(ReadOnly),
         run!(|_app, a, _via| crate::lan_terminal::close(a)),
     );
     r.bare(
         Def::bare("lan_logins")
-            .ui(Server),
+            .ui(Server)
+            .does(ReadOnly),
         run!(|app, _via| crate::lan_terminal::logins(&app)),
     );
     r.add_ui(
         Def::<crate::lan_terminal::ForgetLogin>::new("forget_lan_login")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| crate::lan_terminal::forget_login(&app, a)),
     );
     r.add_ui(
         Def::<crate::lan_terminal::ForgetHostKey>::new("forget_host_key")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| crate::lan_terminal::forget_host_key(&app, a)),
     );
     r.add(
@@ -1248,7 +1278,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<IconsArgs>::new("driver_icons")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::driver_icons(&app, a).await),
     );
     r.add(
@@ -1311,7 +1342,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<TabsArgs>::new("driver_tabs")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::driver_tabs(&app, a).await),
     );
     r.add(
@@ -1373,7 +1405,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<ItemArgs>::new("room_wallpaper")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::room_wallpaper(&app, a).await),
     );
     r.add(
@@ -1431,7 +1464,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::remotes::RemoteInfoArgs>::new("room_remote_info")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::remotes::room_remote_info(&app, a).await),
     );
     r.add(
@@ -1537,7 +1571,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<WallpaperArgs>::new("wallpaper_image")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::wallpaper_image(&app, a).await),
     );
     r.add(
@@ -1626,32 +1661,38 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<DirectorArg>::new("cameras")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::camera_live::cameras(&app, a).await),
     );
     r.add_ui(
         Def::<crate::cameras::CameraStreamArgs>::new("camera_live")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::camera_live::camera_live(&app, a).await),
     );
     r.add_ui(
         Def::<ItemArgs>::new("camera_check")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::camera_live::camera_check(&app, a).await),
     );
     r.add_ui(
         Def::<crate::camera_live::CameraLoginArgs>::new("camera_login")
-            .ui(Site),
+            .ui(Site)
+            .does(Writes),
         run!(|app, a, _via| crate::camera_live::camera_login(&app, a).await),
     );
     r.add_ui(
         Def::<ItemArgs>::new("camera_forget_login")
-            .ui(Site),
+            .ui(Site)
+            .does(Writes),
         run!(|app, a, _via| crate::camera_live::camera_forget_login(&app, a).await),
     );
     r.add_ui(
         Def::<crate::camera_live::LiveStopArgs>::new("camera_live_stop")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|_app, a, _via| Ok(crate::camera_live::camera_live_stop(a))),
     );
     r.add(
@@ -1851,7 +1892,8 @@ pub fn register(r: &mut impl Registrar) {
     r.add_ui(
         Def::<crate::driver_dev::OpenPrArgs>::new("open_driver_pull_request")
             .ui(Server)
-            .logged(),
+            .logged()
+            .does(Writes),
         run!(|app, a, _via| crate::driver_dev::open_driver_pull_request(&app, a).await),
     );
 }
@@ -1862,8 +1904,10 @@ pub struct Action {
     pub scope: Scope,
     pub logged: bool,
     pub server_args: &'static [&'static str],
-    /// What it tells MCP clients about itself; `None` when it is the app's only.
-    pub hints: Option<Hints>,
+    /// What it does: its tool's hints, or [`Def::does`] for an action only the app offers.
+    pub hints: Hints,
+    /// It is an MCP tool too.
+    pub tool: bool,
     #[allow(clippy::type_complexity)]
     call: Box<dyn Fn(Arc<App>, Value, Via) -> Result<Fut, String> + Send + Sync>,
 }
@@ -1889,13 +1933,21 @@ struct Table {
     actions: HashMap<&'static str, Action>,
     /// Actions given to `add_ui` with a tool, which no MCP client would see.
     ui_only_tools: Vec<&'static str>,
+    /// Actions that say what they do in neither place, or in both.
+    unclear: Vec<&'static str>,
 }
 
 impl Table {
     fn insert<T>(&mut self, d: Def<T>, call: Box<dyn Fn(Arc<App>, Value, Via) -> Result<Fut, String> + Send + Sync>) {
         let Some(ui) = d.ui else { return };
-        let hints = d.tool.as_ref().map(|t| t.hints);
-        let a = Action { name: d.name, scope: ui.scope, logged: ui.logged, server_args: ui.server_args, hints, call };
+        let hints = match (d.tool.as_ref().map(|t| t.hints), ui.does) {
+            (Some(h), None) | (None, Some(h)) => h,
+            (tool, does) => {
+                self.unclear.push(d.name);
+                tool.or(does).unwrap_or(Writes)
+            }
+        };
+        let a = Action { name: d.name, scope: ui.scope, logged: ui.logged, server_args: ui.server_args, hints, tool: d.tool.is_some(), call };
         assert!(self.actions.insert(d.name, a).is_none(), "{} is registered twice", d.name);
     }
 
@@ -1949,6 +2001,15 @@ mod tests {
     }
 
     #[test]
+    fn every_action_says_what_it_does() {
+        assert!(
+            TABLE.unclear.is_empty(),
+            "give each of these .does(ReadOnly | Writes | Destructive) if only the app offers it, else only its .tool hints: {:?}",
+            TABLE.unclear
+        );
+    }
+
+    #[test]
     fn reads_the_apps_arguments_as_before() {
         assert!(parse::<DirectorArg>(Value::Null, Some(DirectorArg::default)).is_ok());
         let e = parse::<FindArgs>(Value::Null, None).unwrap_err();
@@ -1980,9 +2041,11 @@ mod tests {
              \x20 scope: \"site\" | \"server\";\n\
              \x20 /** Each run goes in the activity log. */\n\
              \x20 logged: boolean;\n\
-             \x20 /** What it tells MCP clients about itself: \"write\" changes something, \"destructive\" may take\n\
-             \x20  *  something away. null: it isn't an MCP tool. */\n\
-             \x20 tool: \"read\" | \"write\" | \"destructive\" | null;\n\
+             \x20 /** \"write\" changes something, here or on the controller; \"destructive\" may take something\n\
+             \x20  *  away. A tool tells MCP clients the same. */\n\
+             \x20 effect: \"read\" | \"write\" | \"destructive\";\n\
+             \x20 /** MCP clients can call it too. */\n\
+             \x20 tool: boolean;\n\
              }\n\n\
              export const ACTION_INFO: Record<ActionName, ActionInfo> = {\n",
         );
@@ -1991,13 +2054,15 @@ mod tests {
                 Site => "site",
                 Server => "server",
             };
-            let tool = match a.hints {
-                Some(ReadOnly) => "\"read\"",
-                Some(Writes) => "\"write\"",
-                Some(Destructive) => "\"destructive\"",
-                None => "null",
+            let effect = match a.hints {
+                ReadOnly => "read",
+                Writes => "write",
+                Destructive => "destructive",
             };
-            ts.push_str(&format!("  {}: {{ scope: \"{scope}\", logged: {}, tool: {tool} }},\n", a.name, a.logged));
+            ts.push_str(&format!(
+                "  {}: {{ scope: \"{scope}\", logged: {}, effect: \"{effect}\", tool: {} }},\n",
+                a.name, a.logged, a.tool
+            ));
         }
         ts.push_str("};\n");
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/api/actions.gen.ts");

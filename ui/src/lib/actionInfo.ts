@@ -8,17 +8,12 @@ export type { ActionInfo, ActionName };
 
 export const actionInfo = (name: ActionName): ActionInfo => ACTION_INFO[name];
 
-/** It changes something: an MCP tool that isn't read-only or, for an action only the app
- *  offers, one that goes in the activity log. For those it is only as good as their
- *  `.logged()` in registry.rs: a few app-only ones (a camera login, the relay's setup) write
- *  without being logged. */
-export function changes(name: ActionName): boolean {
-  const a = ACTION_INFO[name];
-  return a.tool === null ? a.logged : a.tool !== "read";
-}
+/** It changes something, here or on the controller. Every action says so in registry.rs
+ *  (its tool's hints, or `.does(..)`), so there is no guessing here. */
+export const changes = (name: ActionName): boolean => ACTION_INFO[name].effect !== "read";
 
-/** It may take something away (MCP clients are told so): worth a confirming step. */
-export const destroys = (name: ActionName): boolean => ACTION_INFO[name].tool === "destructive";
+/** It may take something away: worth a confirming step. */
+export const destroys = (name: ActionName): boolean => ACTION_INFO[name].effect === "destructive";
 
 /** About this computer or the whole server: a page pinned to one site may not call it. */
 export const serverWide = (name: ActionName): boolean => ACTION_INFO[name].scope === "server";
