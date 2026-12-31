@@ -6,6 +6,12 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Speed
+- Pages, menus, popovers, dialogs, the command palette, the approvals drawer and toasts move on one shared, quick rhythm: things ease in as they appear and leave faster. With reduced motion on, they only fade.
+- Buttons answer a press at once, and numbers in tables line up.
+- Going back to a page keeps where you'd scrolled to, Design reopens on the item you had selected for each controller, and the app window reopens at its last size and place.
+- The project tree takes Home, End, Page Up and Page Down; Right steps into an open room and Left goes up to its parent. Right-click menus work from the keyboard: arrows move, Enter picks, Esc or Tab closes.
+
 ### Server and remote controllers
 - opencomposer-server can now serve the whole openComposer window to a web browser: set `OC_UI_PORT` (and `OC_UI_DIR` for the built UI) and open it from any computer on your network. It signs in with the server's MCP token and stays on this machine only unless you set `OC_UI_LISTEN=all`. File pickers ask for a path on the server, and dropping files isn't available there. Servers without these settings work exactly as before.
 - Manage a controller that isn't on your network, such as the one at a second house: in Settings › Directors, give a site a SOCKS5 proxy (`socks5://user:password@host:port`), for example an SSH tunnel's. Everything openComposer does with that controller then goes through the proxy: Director, the system manager, MQTT, the terminal and files, backups, the web API, takeover and driver web pages.

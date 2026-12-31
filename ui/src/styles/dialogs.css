@@ -27,10 +27,10 @@
   box-shadow: 0 12px 34px var(--shadow-strong); }
 .ctx button { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; background: transparent; border: 0; color: var(--text);
   font: inherit; padding: 5px 9px; border-radius: 5px; cursor: pointer; }
-.ctx button:hover:not(:disabled) { background: var(--sel); }
+.ctx button:focus { background: var(--sel); outline: none; }  /* the pointer moves focus, so one item is lit */
 .ctx button:disabled { opacity: .4; cursor: default; }
 .ctx button.danger { color: var(--bad-soft); }
-.ctx button.danger:hover:not(:disabled) { background: var(--danger); color: var(--on-danger); }
+.ctx button.danger:focus { background: var(--danger); color: var(--on-danger); }
 .ctx-ic { width: 15px; display: grid; place-items: center; opacity: .85; flex: none; }
 .ctx-div { height: 1px; background: var(--line); margin: 4px 2px; }
 
