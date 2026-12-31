@@ -468,3 +468,11 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   folders and network mounts; links are resolved first. `controller_shell` is `Op::ControllerShell`
   via `approvals::propose_run` (`Ask::EvenFromUi`, like Lua); `c4_files::command::read_only` is the
   no-card allowlist and `refusal` blocks flash tools and block devices.
+- Wi-Fi against Zigbee (`crates/c4-netscan/src/wifi.rs`, core `wifi.rs`, `wifi_channels` tool, Network › Wi-Fi):
+  macOS `system_profiler SPAirPortDataType -json` (names come back `<redacted>` without Location access;
+  channel, width and dBm are always there; checked on macOS 26), Windows `netsh wlan show networks
+  mode=bssid` (parsed by shape, not labels; Windows 11 wants Location on), Linux `nmcli -t`, else `iw dev <if>
+  scan dump`. Percentages become dBm as `p/2 - 100`. A 20 MHz network fills ±11 MHz, a 40 MHz one ±31 (the
+  OS doesn't say which side); Zigbee channel k is 2405+5(k-11) ±1. "Overlaps" is inside that span, "next to"
+  within 3 MHz past it and only said for networks at -60 dBm or stronger; under -85 dBm doesn't count.
+  Zigbee channels come from `zigbee_overview_of`. Only the macOS path has been run on real air.

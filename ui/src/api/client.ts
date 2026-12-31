@@ -10,7 +10,7 @@ import type {
 } from "./types";
 import type { Appearance } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
+import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -160,6 +160,8 @@ export const api = {
   mqttPublish: (topic: string, payload: string, retain: boolean, reason?: string) => action<Outcome>("mqtt_publish", { topic, payload, retain, reason: reason ?? null }),
   networkScan: (a: NetScanArgs) => action<NetScan>("network_scan", { ...a }),
   networkScanStop: () => action<{ stopped: boolean }>("network_scan_stop"),
+  /** Nearby Wi-Fi from this computer against the site's Zigbee channels. */
+  wifiChannels: () => action<WifiChannels>("wifi_channels"),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
   /** Set a controller logger's level (one approved change). */

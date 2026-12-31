@@ -678,6 +678,16 @@ impl OpenComposerMcp {
         self.run("network_scan", s, opencomposer_core::netscan::scan(&self.app, a)).await
     }
 
+    #[tool(description = "Nearby Wi-Fi as this computer hears it (macOS system_profiler, Windows netsh, Linux nmcli \
+        or iw; no admin rights), each network's band, channel, width and signal in dBm (estimated from a percentage on \
+        Windows and nmcli), against the Zigbee channel of every mesh Director runs. findings says, one sentence each, \
+        where a 2.4 GHz Wi-Fi channel overlaps a Zigbee channel, or sits strongly next to one; clear_zigbee_channels \
+        lists the Zigbee channels none of it reaches. Hears what this computer hears, not the controller. Read-only.",
+        annotations(read_only_hint = true))]
+    async fn wifi_channels(&self, Parameters(a): Parameters<opencomposer_core::wifi::WifiArgs>) -> Result<CallToolResult, McpError> {
+        self.run("wifi_channels", String::new(), opencomposer_core::wifi::wifi_channels(&self.app, a)).await
+    }
+
     #[tool(description = "Health checks for the controller and openComposer, each pass, warn, fail or skip with a \
         plain explanation and a fix where there is one: reach, director_version, certificates (client certificate \
         and takeover CA expiry), clock (drift against this computer), storage, memory, driver_updates, devices \

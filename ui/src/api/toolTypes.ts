@@ -90,6 +90,42 @@ export interface NetScanArgs {
   sddp?: boolean;
 }
 
+// ---- Wi-Fi against Zigbee (crates/c4-netscan/src/wifi.rs, opencomposer-core wifi.rs) -------
+
+export interface WifiNetwork {
+  ssid: string | null;
+  bssid: string | null;
+  channel: number;
+  band: "2.4" | "5" | "6";
+  width_mhz: number | null;
+  signal_dbm: number | null;
+  /** The OS gave a percentage; `signal_dbm` is estimated from it. */
+  signal_estimated: boolean;
+  connected: boolean;
+}
+
+export interface WifiFinding {
+  relation: "overlaps" | "next_to";
+  wifi_channel: number;
+  zigbee_channel: number;
+  networks: number;
+  strongest_dbm: number | null;
+  sentence: string;
+}
+
+export interface WifiChannels {
+  networks: WifiNetwork[];
+  /** `system_profiler`, `netsh`, `nmcli` or `iw`; empty when the scan failed. */
+  source: string;
+  scan_error: string | null;
+  zigbee: { server: number; name: string; channel: number }[];
+  findings: WifiFinding[];
+  clear_zigbee_channels: number[];
+  faint_dbm: number;
+  strong_dbm: number;
+  notes: string[];
+}
+
 // ---- Doctor (crates/c4-doctor) ---------------------------------------------------------------
 
 export type DoctorStatus = "pass" | "skip" | "warn" | "fail";

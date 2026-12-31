@@ -44,3 +44,19 @@ label.tool-label { display: inline; margin: 0; text-transform: none; letter-spac
 .doc-word.warn { color: var(--warn); }
 .doc-word.fail { color: var(--bad); }
 .doc-detail { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--dim); line-height: 1.5; }
+
+/* Network › Wi-Fi */
+.wf-says { margin: 6px 0 4px; display: flex; flex-direction: column; gap: 4px; }
+.wf-finding { margin: 0; font-size: 13px; }
+.wf-finding.bad { color: var(--warn); font-weight: 600; }
+.wf-finding.ok { color: var(--on); }
+.wf-chart { width: 100%; max-width: 900px; height: auto; display: block; margin: 8px 0 14px; }
+.wf-axis { font-size: 10.5px; fill: var(--dim); font-variant-numeric: tabular-nums; }
+.wf-zb-label { fill: var(--accent-text); font-weight: 600; }
+.wf-grid { stroke: var(--line); stroke-width: 1; }
+.wf-faint { stroke: var(--line); stroke-dasharray: 3 4; }
+.wf-zb { fill: var(--accent); opacity: .28; }
+.wf-net { fill: var(--fill-strong); fill-opacity: .35; stroke: var(--dim); stroke-width: 1.3; }
+.wf-net.hit { fill: var(--warn); fill-opacity: .16; stroke: var(--warn); }
+.wf-net.faint { opacity: .45; }
+.wf-table tr.wf-hit td:first-child { box-shadow: inset 3px 0 0 var(--warn); }

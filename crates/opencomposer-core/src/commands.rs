@@ -480,6 +480,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "trust_broker" => crate::takeover::trust_broker(app, self::args(a)?, UI_SOURCE).await,
         "network_scan" => crate::netscan::scan(app, self::args(a)?).await,
         "network_scan_stop" => Ok(crate::netscan::stop()),
+        "wifi_channels" => crate::wifi::wifi_channels(app, self::args(a)?).await,
         "doctor" => crate::doctor::doctor(app, self::args(a)?).await,
         "doctor_export" => crate::doctor::export(app, req(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),

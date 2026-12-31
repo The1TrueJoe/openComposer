@@ -2,7 +2,7 @@
  *  host, address and number here is invented. */
 
 import type { Outcome } from "../api/types";
-import type { DoctorCheck, DoctorResult, MqttMessage, MqttTopic, NetScan, ScanHost } from "../api/toolTypes";
+import type { DoctorCheck, DoctorResult, MqttMessage, MqttTopic, NetScan, ScanHost, WifiChannels, WifiFinding, WifiNetwork } from "../api/toolTypes";
 
 type Sleep = (ms: number) => Promise<unknown>;
 type Log = (what: string, summary: string) => void;
@@ -181,4 +181,52 @@ export async function toolsAct(name: string, a: Record<string, unknown>, sleep: 
     default:
       return undefined;
   }
+}
+
+// ---- Wi-Fi against Zigbee --------------------------------------------------------------------
+
+const AIR: WifiNetwork[] = [
+  { ssid: "Northline-Guest", bssid: null, channel: 1, band: "2.4", width_mhz: 20, signal_dbm: -71, signal_estimated: false, connected: false },
+  { ssid: null, bssid: null, channel: 1, band: "2.4", width_mhz: 20, signal_dbm: -83, signal_estimated: false, connected: false },
+  { ssid: "Main House", bssid: null, channel: 6, band: "2.4", width_mhz: 20, signal_dbm: -52, signal_estimated: false, connected: false },
+  { ssid: "Garage", bssid: null, channel: 11, band: "2.4", width_mhz: 20, signal_dbm: -44, signal_estimated: false, connected: false },
+  { ssid: null, bssid: null, channel: 11, band: "2.4", width_mhz: 40, signal_dbm: -67, signal_estimated: false, connected: false },
+  { ssid: null, bssid: null, channel: 9, band: "2.4", width_mhz: 20, signal_dbm: -91, signal_estimated: false, connected: false },
+  { ssid: "Main House", bssid: null, channel: 149, band: "5", width_mhz: 80, signal_dbm: -48, signal_estimated: false, connected: true },
+  { ssid: null, bssid: null, channel: 37, band: "6", width_mhz: 160, signal_dbm: -72, signal_estimated: false, connected: false },
+];
+
+/** The same rules as crates/c4-netscan/src/wifi.rs, on invented air. */
+export async function wifiAct(sleep: Sleep, zigbee: { server: number; name: string; channel: number }[]): Promise<WifiChannels> {
+  await sleep(1200);
+  const wifi = (c: number) => (c === 14 ? 2484 : 2407 + 5 * c);
+  const zb = (c: number) => 2405 + 5 * (c - 11);
+  const loud = AIR.filter((n) => n.band === "2.4" && (n.signal_dbm ?? 0) >= -85);
+  const groups = new Map<number, { width: number; n: number; best: number }>();
+  for (const n of loud) {
+    const g = groups.get(n.channel) ?? { width: 20, n: 0, best: -100 };
+    groups.set(n.channel, { width: Math.max(g.width, n.width_mhz ?? 20), n: g.n + 1, best: Math.max(g.best, n.signal_dbm ?? -100) });
+  }
+  const rel = (wc: number, width: number, z: number) => {
+    const half = width >= 40 ? 31 : 11;
+    const d = Math.abs(wifi(wc) - zb(z));
+    return d <= half ? "overlaps" : d <= half + 3 ? "next_to" : null;
+  };
+  const findings: WifiFinding[] = [];
+  for (const [wc, g] of groups) {
+    for (const z of zigbee) {
+      const r = rel(wc, g.width, z.channel);
+      const counts = g.n === 1 ? `1 network at ${g.best} dBm` : `${g.n} networks, the strongest at ${g.best} dBm`;
+      const wide = g.width >= 40 ? ", 40 MHz wide" : "";
+      if (r === "overlaps") findings.push({ relation: r, wifi_channel: wc, zigbee_channel: z.channel, networks: g.n, strongest_dbm: g.best, sentence: `Wi-Fi on channel ${wc} overlaps Zigbee channel ${z.channel} (${z.name}): ${counts}${wide}.` });
+      else if (r === "next_to" && g.best >= -60) findings.push({ relation: r, wifi_channel: wc, zigbee_channel: z.channel, networks: g.n, strongest_dbm: g.best, sentence: `Strong Wi-Fi on channel ${wc} sits next to Zigbee channel ${z.channel} (${z.name}) and can still crowd it: ${counts}${wide}.` });
+    }
+  }
+  findings.sort((a, b) => Number(a.relation !== "overlaps") - Number(b.relation !== "overlaps") || (b.strongest_dbm ?? -100) - (a.strongest_dbm ?? -100));
+  const clear = Array.from({ length: 16 }, (_, i) => i + 11).filter((z) => [...groups].every(([wc, g]) => {
+    const r = rel(wc, g.width, z);
+    return r === null || (r === "next_to" && g.best < -60);
+  }));
+  return { networks: AIR, source: "system_profiler", scan_error: null, zigbee, findings, clear_zigbee_channels: clear, faint_dbm: -85, strong_dbm: -60,
+    notes: ["macOS hides network names from apps without Location access; channels and signal, which are what matter here, are shown."] };
 }

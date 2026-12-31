@@ -20,7 +20,7 @@ import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourc
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
-import { toolsAct } from "./mockTools.ts";
+import { toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -2001,6 +2001,8 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "mqtt_snapshot":
     case "mqtt_subscribe":
     case "mqtt_publish":
+    case "wifi_channels":
+      return wifiAct(sleep, zigbeeOverview(undefined).meshes.map((m) => ({ server: m.server, name: m.name, channel: m.channel })).filter((z): z is { server: number; name: string; channel: number } => z.channel != null));
     case "network_scan":
     case "network_scan_stop":
     case "doctor":

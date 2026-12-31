@@ -178,6 +178,7 @@ const SERVER_ACTIONS: &[&str] = &[
     "relay_unenrol",
     "network_scan",
     "network_scan_stop",
+    "wifi_channels",
     "import_driver",
     "doctor_export",
     "download_controller_file",
