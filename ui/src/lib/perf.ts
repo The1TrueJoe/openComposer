@@ -42,6 +42,9 @@ interface Running {
 }
 
 const MAX_MS = 15_000;
+/** Calls nobody waits on: the window telling the backend what it shows (debounced, fire and
+ *  forget). Timed, but they don't hold an interaction open. */
+const UNWAITED = new Set(["set_ui_context"]);
 const BUSY = ".loading, .spin.lg, [aria-busy='true']";
 const has = typeof window !== "undefined" && typeof performance !== "undefined";
 
@@ -86,12 +89,15 @@ export function begin(name: string, start?: number) {
 export function track<T>(cmd: string, p: Promise<T>): Promise<T> {
   if (!has) return p;
   const start = performance.now();
-  inflight++;
-  gen++;
-  if (running) running.calls++;
+  const holds = !UNWAITED.has(cmd);
+  if (holds) {
+    inflight++;
+    gen++;
+    if (running) running.calls++;
+  }
   const done = (ok: boolean) => {
     const end = performance.now();
-    inflight--;
+    if (holds) inflight--;
     calls.push({ cmd, start, duration: end - start, ok });
     if (calls.length > 5000) calls.splice(0, 1000);
     try { performance.measure(`oc:call:${cmd}`, { start, end }); } catch { /* old timeline API */ }
