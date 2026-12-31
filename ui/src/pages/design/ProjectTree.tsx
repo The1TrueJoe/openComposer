@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { TreeNode } from "../../api";
 import { DriverIcon, KindIcon } from "../../components/icons";
 import { chain, filterTree, indexTree } from "../../lib/project";
@@ -36,25 +36,28 @@ export function ProjectTree({ root, sel, onSelect, onMenu, onControl }: {
     setFlipped(toggleIn(flipped, id));
   };
 
+  // Typing stays immediate; the tree catches up with the filter when it can (a big house's
+  // tree is thousands of rows to filter and draw).
+  const shownFilter = useDeferredValue(filter);
   const { places, agents } = useMemo(() => {
-    const visible = filterTree(root, filter) ?? { ...root, children: [] };
+    const visible = filterTree(root, shownFilter) ?? { ...root, children: [] };
     return {
       places: { ...visible, children: visible.children.filter((c) => c.kind !== "agent") },
       agents: visible.children.filter((c) => c.kind === "agent"),
     };
-  }, [root, filter]);
+  }, [root, shownFilter]);
 
   const rows = useMemo(() => {
     const out: Row[] = [];
     const walk = (n: TreeNode, depth: number) => {
-      const open = !!filter.trim() || openByDefault(n) !== flipped.has(n.id);
+      const open = !!shownFilter.trim() || openByDefault(n) !== flipped.has(n.id);
       out.push({ node: n, depth, open, hasKids: n.children.length > 0 });
       if (open) for (const c of n.children) walk(c, depth + 1);
     };
     walk(places, 0);
     for (const a of agents) walk(a, 0);
     return out;
-  }, [places, agents, flipped, filter]);
+  }, [places, agents, flipped, shownFilter]);
 
   const virtual = rows.length > VIRTUAL_FROM;
   const v = useVirtualizer({ count: virtual ? rows.length : 0, getScrollElement: () => listRef.current, estimateSize: () => 24, overscan: 12 });
