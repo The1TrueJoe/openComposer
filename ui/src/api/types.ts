@@ -915,6 +915,10 @@ export interface DriverDoc {
   connection_classes: string[];
   date_modified: string;
   md5: string;
+  /** The database's categories (Audio/Video, Lights…). */
+  categories?: string[];
+  /** The oldest controller OS it runs on, e.g. 2.9.0; "" if unsaid. */
+  min_os?: string;
 }
 
 export interface BackupInfo {
@@ -962,6 +966,8 @@ export interface DriverUpdate {
   devices: number[];
   /** A .c4z: its devices move to the new version in place. */
   in_place: boolean;
+  /** The oldest controller OS the new version runs on, when its source says. */
+  min_os?: string | null;
 }
 
 export interface DriverUpdateCheck {
@@ -975,11 +981,120 @@ export interface DriverUpdateCheck {
   sources: Record<DriverSource, { ok?: boolean; error?: string }>;
 }
 
+/** Something about one driver in a batch update to look at before approving. */
+export interface BatchFlag {
+  kind: "restart" | "newer_os" | "forced" | "unknown_version";
+  message: string;
+  /** Could leave devices not working; the preview leaves these unticked. */
+  risky: boolean;
+}
+
+/** One driver in a batch update, as `update_drivers` lists it (with `preview`, before anything changes). */
+export interface BatchRow {
+  filename: string;
+  name: string;
+  current: number | null;
+  new_version: string;
+  from: string;
+  /** Where the file came from, in words. */
+  source: string;
+  devices: { id: number; name: string; room: string | null }[];
+  restart: boolean;
+  flags: BatchFlag[];
+}
+
+/** Per driver, what went and what didn't after a batch update. */
+export interface BatchReportRow {
+  filename: string;
+  name?: string;
+  from_version?: number | null;
+  to_version?: string;
+  status: "updated" | "waiting" | "failed" | "not_sent" | "skipped";
+  message: string;
+  devices?: number;
+  devices_updated?: number;
+  skipped_because?: string;
+}
+
+export interface UpdateDriversPreview {
+  status: "preview" | "nothing_to_update";
+  message: string;
+  controller_os?: string;
+  drivers: BatchRow[];
+  restart?: boolean;
+  risky?: number;
+  skipped: { filename: string; status: string; message: string }[];
+}
+
 export type UpdateDriversOutcome = Omit<Partial<Outcome>, "status" | "message"> & {
   status: Outcome["status"] | "nothing_to_update";
   message: string;
   skipped: { filename: string; status: string; message: string }[];
+  drivers?: BatchRow[];
+  report?: BatchReportRow[];
+  note?: string;
 };
+
+// ---- the driver library's online sources (crates/opencomposer-core/src/driver_library.rs) ----
+
+/** A browse result: a Control4 database entry or a registry listing, with what the library has. */
+export interface BrowsedDriver {
+  source: DriverSource;
+  filename: string;
+  name: string;
+  manufacturer?: string | null;
+  model?: string | null;
+  /** Control4's version (registry listings don't carry one). */
+  version?: number | null;
+  md5?: string;
+  /** Registry id. */
+  id?: string;
+  tag?: string;
+  categories?: string[];
+  install_from: string;
+  in_library: boolean;
+  library_version: number | null;
+  /** The library's copy is at the listed version or newer. */
+  current: boolean;
+}
+
+export interface FacetRow { name: string; control4: number; openc4drivers: number }
+
+export interface BrowseFilter { text?: string; manufacturer?: string; category?: string; model?: string; source?: DriverSource | "all" }
+
+export interface BrowseResult {
+  total: number;
+  page: number;
+  rows: number;
+  max_per_run: number;
+  sources: Partial<Record<DriverSource, { total?: number; shown?: number; error?: string }>>;
+  drivers: BrowsedDriver[];
+  facets?: { manufacturers: FacetRow[]; categories: FacetRow[] };
+}
+
+export interface DownloadItem {
+  source: DriverSource;
+  filename: string;
+  name: string;
+  id: string;
+  version: number | null;
+  state: "pending" | "done" | "skipped" | "failed";
+  message: string | null;
+}
+
+export interface DownloadJob {
+  id: string;
+  label: string;
+  started: string;
+  finished: string | null;
+  running: boolean;
+  cancelled: boolean;
+  /** Cut short (the app quit, say): Resume carries on. */
+  interrupted: boolean;
+  counts: { total: number; pending: number; done: number; skipped: number; failed: number };
+  failed: DownloadItem[];
+  items?: DownloadItem[];
+}
 
 /** A controller snapshot (its logs) saved by `download_logs`. */
 export interface LogsResult {
@@ -1539,6 +1654,7 @@ export interface Events {
   "lan-terminal-output": TerminalOutputEvent;
   "lan-terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
+  "driver-downloads": DownloadJob;
 }
 
 // ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------

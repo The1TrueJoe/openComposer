@@ -110,7 +110,19 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `<version>`, compared with Control4's Solr (`filename:"a" OR …`, checked live) and the registry's
   `driver_version`. A registry file name several drivers share (forks) is skipped. Several
   `UpdateDriver` ops for one agent in a row upload one by one, then go to the agent as one
-  `UPDATE_DRIVERS` listing every file (`approvals::apply_all`).
+  `UPDATE_DRIVERS` listing every file (`approvals::apply_all`). A file in that run that won't
+  upload is left out with a note (`not_updated_note`) and the rest still go. "Update all" /
+  "Update selected" (`BatchUpdate.tsx`) call `update_drivers` with `preview` first (fetch +
+  `EVALUATE_DRIVER`, no change: versions, devices, flags `restart`/`newer_os`/`forced`), then
+  without it; the reply's `report` reads each driver's devices back (`wait_secs`). `newer_os`
+  compares the file's `<minimum_os_version>` (else Control4's `minimumOSVersion`) with the
+  controller's version; unverified that every driver.xml carries that tag.
+- Driver library downloads (`crates/c4-drivers/src/browse.rs`, `opencomposer-core/src/driver_library.rs`,
+  tools `browse_drivers`/`download_drivers`/`driver_downloads`, Drivers › Library): Control4's Solr
+  takes `fq`, `sort` and `facet.field` but not local params (`{!tag}` is a 400), so each filter
+  list is its own `rows=0` query; `category` and `manufacturer` match in any case, `model:*x*`
+  wildcards need the query syntax escaped. One job at a time, saved to `driver-downloads.json`;
+  2 downloads at once per source, 400 ms apart, backoff on 429/5xx, at most 5000 per run.
 - Programming (`crates/c4-ops/src/program.rs`): commands, If/While on a device conditional or a
   variable, Else, Delay/Stop/Break, comments, variable set/toggle/math, `move_code` and
   `set_code_enabled`. Checked on the Virtual Director (stored as predicted): If/While on

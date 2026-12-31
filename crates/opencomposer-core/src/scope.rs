@@ -132,6 +132,7 @@ const SITE_ACTIONS: &[&str] = &[
     "add_driver",
     // The server's driver library: shared driver files, no site's data.
     "library_drivers",
+    "browse_drivers",
     "driver_icons",
     "send_command",
     "device_state",
@@ -190,6 +191,8 @@ const SERVER_ACTIONS: &[&str] = &[
     "forget_lan_login",
     "forget_host_key",
     "import_driver",
+    "download_drivers",
+    "driver_downloads",
     "doctor_export",
     "download_controller_file",
     "driver_projects",

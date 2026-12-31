@@ -1,4 +1,5 @@
-/** Driver development: the user's driver projects (folders on this computer), each built,
+/** The Drivers page: the driver library (browse the online sources, download into the library;
+ *  `LibraryTab`) and driver development: the user's driver projects (folders on this computer), each built,
  *  pushed to the controller, tested on a device and, for an Open C4 Drivers driver, sent back
  *  as a pull request. New projects come from Finite Labs' template, run with the user's own
  *  copier. Every call is the MCP tool of the same name, so an assistant can do all of it too. */
@@ -15,13 +16,26 @@ import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { BuildTab, planText } from "./BuildTab";
 import { BenchTab } from "./BenchTab";
+import { LibraryTab } from "./LibraryTab";
 import { NewDriverDialog } from "./NewDriverDialog";
 import { SourceTab } from "./SourceTab";
 import { TestsTab } from "./TestsTab";
 
 type Tab = "build" | "bench" | "tests" | "source";
+type PageTab = "projects" | "library";
 
 export function DriversPage({ shell }: { shell: Shell }) {
+  const [tab, setTab] = useState<PageTab>("projects");
+  return (
+    <div className="page">
+      <Tabs className="page-tabs" value={tab} onChange={setTab}
+            tabs={[{ id: "projects", label: "Driver projects" }, { id: "library", label: "Library" }]} />
+      <div className="page-fill">{tab === "library" ? <LibraryTab /> : <Projects shell={shell} />}</div>
+    </div>
+  );
+}
+
+function Projects({ shell }: { shell: Shell }) {
   const list = useLoad(() => devApi.projects(), [shell.director?.id, shell.rev]);
   const tools = useLoad(() => devApi.tools(), []);
   const [sel, setSel] = useState<string | null>(null);
