@@ -132,6 +132,7 @@ const SITE_ACTIONS: &[&str] = &[
     "takeover_health",
     "trust_broker",
     "doctor",
+    "project_handover_check",
     "speed_test",
     "speed_test_history",
     "add_driver",
@@ -206,6 +207,7 @@ const SERVER_ACTIONS: &[&str] = &[
     "download_drivers",
     "driver_downloads",
     "doctor_export",
+    "project_handover_export",
     "download_controller_file",
     // A proposal PDF on the server, and a plan written next to it.
     "plan_from_proposal",

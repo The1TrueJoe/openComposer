@@ -23,6 +23,7 @@ pub mod driver_updates;
 pub mod events;
 pub mod fmp4;
 pub mod files;
+pub mod handover;
 pub mod keypad_leds;
 pub mod lan_terminal;
 pub mod library;

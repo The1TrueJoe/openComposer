@@ -140,8 +140,8 @@ export type ReportBlock =
 export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[] }
 
 export interface Report {
-  /** "migration" is the project move's summary (crates/opencomposer-core/src/migration.rs), not a Reports tab report. */
-  kind: ReportKind | "migration" | "doctor";
+  /** "migration" is the project move's summary (crates/opencomposer-core/src/migration.rs), "handover" the project check; neither is a Reports tab report. */
+  kind: ReportKind | "migration" | "doctor" | "handover";
   title: string;
   subject: string;
   generated: string;

@@ -44,6 +44,7 @@ const SHOTS = [
   { name: "network-terminal", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Terminal$/ }).click(); await p.locator(".lt-connect").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network-mqtt", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^MQTT$/ }).click(); await p.locator(".mq-node", { hasText: /^▸living-room/ }).first().click(); await p.locator(".mq-node", { hasText: /^media/ }).first().click(); await p.locator(".mq-payload").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-doctor", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Doctor$/ }).click(); await p.locator(".doc-list").waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "system-project-check", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Project check$/ }).click(); await p.locator(".hc-findings").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },

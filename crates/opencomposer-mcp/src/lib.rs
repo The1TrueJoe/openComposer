@@ -734,6 +734,29 @@ impl OpenComposerMcp {
         self.run("doctor_export", s, opencomposer_core::doctor::export(&self.app, a)).await
     }
 
+    #[tool(description = "The project handover check: what is unfinished in the project before it goes to the \
+        homeowner, each check pass, warn, fail or skip with every finding, the items it is about and where to fix it \
+        (an item in Design and its inspector tab, an event in Programming, or a change to propose): network_address \
+        (network devices with no address), control_inputs (wired devices whose IR, serial, relay or contact input isn't \
+        connected), room_sources (rooms with nothing to watch or listen to), removed_devices (programming lines that \
+        use a device no longer in the project), empty_programming (events where nothing runs, empty If/While/Else), \
+        unused_drivers (.c4z files no device uses; each finding carries a remove_driver_file op), keypad_buttons \
+        (buttons with no programming and no button link). Separate from doctor, which checks the controller. Runs \
+        all, or the ones named in `checks`. Reads only.",
+        annotations(read_only_hint = true))]
+    async fn project_handover_check(&self, Parameters(a): Parameters<opencomposer_core::handover::HandoverArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.checks.join(", ");
+        self.run("project_handover_check", s, opencomposer_core::handover::handover(&self.app, a)).await
+    }
+
+    #[tool(description = "Run the project handover check (all, or the named checks) and save the report at `path` \
+        on this computer: Markdown, CSV (one row per finding) or JSON. Reads the project only; writes just that file.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn project_handover_export(&self, Parameters(a): Parameters<opencomposer_core::handover::ExportArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.path.clone();
+        self.run("project_handover_export", s, opencomposer_core::handover::export(&self.app, a)).await
+    }
+
     #[tool(description = "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
         annotations(read_only_hint = true))]
     async fn library_drivers(&self) -> Result<CallToolResult, McpError> {
