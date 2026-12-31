@@ -531,8 +531,9 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "forget_host_key" => crate::lan_terminal::forget_host_key(app, req(a)?),
         "doctor" => crate::doctor::doctor(app, self::args(a)?).await,
         "doctor_export" => crate::doctor::export(app, req(a)?).await,
-        "project_handover_check" => crate::handover::handover(app, self::args(a)?).await,
-        "project_handover_export" => crate::handover::export(app, req(a)?).await,
+        // Boxed: reading every keypad at once makes a large future (#120).
+        "project_handover_check" => Box::pin(crate::handover::handover(app, self::args(a)?)).await,
+        "project_handover_export" => Box::pin(crate::handover::export(app, req(a)?)).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
         "import_driver" => actions::import_driver(app, req(a)?),
         "browse_drivers" => {
