@@ -310,16 +310,6 @@ pub async fn disconnect_director(app: &Arc<App>, a: Id) -> R<()> {
     Ok(())
 }
 
-/// Open the sample house as the active site (`demo.rs`).
-pub async fn open_demo(app: &Arc<App>) -> R<Site> {
-    crate::demo::open(app).await.map_err(err)
-}
-
-/// Close the sample house, dropping its changes.
-pub async fn leave_demo(app: &Arc<App>) -> R<()> {
-    crate::demo::leave(app).await.map_err(err)
-}
-
 #[derive(Deserialize)]
 pub struct SetupDone {
     pub done: bool,
@@ -597,7 +587,31 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "history" => actions::history(app, req(a)?).await,
         "camera" => crate::cameras::camera(app, req(a)?).await,
         "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
-        "camera_snapshot" => crate::cameras::camera_snapshot(app, req(a)?).await,
+        "camera_snapshot" => {
+            let a = req(a)?;
+            apart(move || crate::cameras::camera_snapshot(app, a)).await
+        }
+        "cameras" => {
+            let a = self::args(a)?;
+            apart(move || crate::camera_live::cameras(app, a)).await
+        }
+        "camera_live" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_live(app, a)).await
+        }
+        "camera_check" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_check(app, a)).await
+        }
+        "camera_login" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_login(app, a)).await
+        }
+        "camera_forget_login" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_forget_login(app, a)).await
+        }
+        "camera_live_stop" => Ok(crate::camera_live::camera_live_stop(req(a)?)),
         "set_keypad_leds" => crate::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
         "set_light_leds" => crate::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
         "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
@@ -1155,8 +1169,6 @@ pub async fn invoke(app: &Arc<App>, cmd: &str, a: Value) -> R<Value> {
         "forget_fingerprint" => out(forget_fingerprint(app, req(a)?).await),
         "connect_director" => connect_director(app, req(a)?).await,
         "disconnect_director" => out(disconnect_director(app, req(a)?).await),
-        "open_demo" => out(open_demo(app).await),
-        "leave_demo" => out(leave_demo(app).await),
         "finish_setup" => out(finish_setup(app, req(a)?).await),
         "discover_controllers" => discover_controllers().await,
         "action" => action(app, req(a)?).await,
