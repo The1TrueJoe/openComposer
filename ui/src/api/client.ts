@@ -141,6 +141,8 @@ export const api = {
   /** The snapshot the camera serves, fetched from this computer. */
   cameraSnapshot: (id: number, width?: number, height?: number) =>
     action<CameraSnapshot>("camera_snapshot", { id, stream: "snapshot", width, height }),
+  setRoutineField: (id: number, field: string, expected: string, value: string) =>
+    action<Outcome>("set_routine_field", { id, field, expected, value }),
   setLightLeds: (id: number, changes: LightLedChanges) =>
     action<Outcome>("set_light_leds", { id, ...changes }),
   /** Every camera in the project, for the Cameras page. */

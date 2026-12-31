@@ -50,6 +50,14 @@ Looking after your own Control4 system usually means waiting on a dealer for sma
 - **Make it yours.** Light or dark, an accent colour, density, text size and connection colours.
 - **Local only.** No account, no cloud, no telemetry. Updates come from GitHub releases.
 
+### X4 routine settings
+
+In System Design, select a routine under Routines and open Properties. Expand a setting, edit it and choose Apply. Filter long device lists by name or ID. Reset edits discards an unsaved change. Apply one setting at a time and review the refreshed options when changing modes.
+
+MCP clients read `get_item` with the routine device ID. For an entry in `routine`, call `set_routine_field` with the device `id`, the entry ID as `field`, its exact current `value` as `expected`, and the new `value` as a string. Lists require the complete comma-separated selection of choice values. Times use four digits in 24-hour HHMM format. Whole numbers follow the advertised bounds and step. Normal text fields accept one line up to 1,024 characters.
+
+Both paths use Director's visible setting definitions and the normal approval policy. They recheck the setting before dispatch and read back the saved value. If confirmation times out, reload before retrying. Hidden fields, unsupported controls and test buttons are excluded. Editing settings can change future automation behavior. Device commands have no automatic undo. Record the original value before applying a change.
+
 ## Screenshots
 
 <table>

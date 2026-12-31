@@ -360,6 +360,9 @@ pub async fn get_item(app: &Arc<App>, a: ItemArgs) -> AppResult<Value> {
         p.add_runtime_variables(live);
     }
     let mut item = views::item(&p, &cat, a.id, &runtime_lists).ok_or_else(|| AppError::Other(format!("no item #{} in this project", a.id)))?;
+    if p.item(a.id).and_then(|it| it.driver.as_deref()).is_some_and(|s| s.starts_with("routine-")) {
+        item["routine"] = json!(c4_ops::routine::fields(&snap, a.id));
+    }
     // An older keypad's LEDs are in its saved state, which changes without a project change.
     if crate::keypad_leds::is_keypad(&p, a.id) {
         let state = s.director.item_state(a.id).await.ok().flatten();

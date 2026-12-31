@@ -19,6 +19,7 @@ pub mod keypad;
 pub mod program;
 pub mod retarget;
 pub mod scenes;
+pub mod routine;
 pub mod snapshot;
 pub mod state_tree;
 pub mod swap;

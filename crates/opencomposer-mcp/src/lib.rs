@@ -106,7 +106,7 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Everything about one item: driver/manufacturer/model, properties with their types and options, \
-        actions, every connection and what it is connected to, network identity, variables, events with programming, proxies.",
+        actions, every connection and what it is connected to, network identity, variables, events with programming, proxies. X4 routines include editable list, integer, time and text settings in routine.",
         annotations(read_only_hint = true))]
     async fn get_item(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("#{}", a.id);
@@ -891,6 +891,12 @@ impl OpenComposerMcp {
         self.run("camera", s, f).await
     }
 
+    #[tool(description = "Edit one visible X4 routine list, integer, time (HHMM) or text setting. Read get_item.routine first. Pass the current value as expected and the complete desired selection as comma-separated choice values. Sends one setting and checks its saved value after approval. Read get_item again after mode changes.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_routine_field(&self, Parameters(a): Parameters<opencomposer_core::routines::RoutineArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_routine_field", format!("#{}", a.id), opencomposer_core::routines::set_routine_field(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Set legacy switch or dimmer paddle LEDs in one approval. Read light_leds on the physical device with get_item first. \
         Give the device or light proxy id and only the colors to change (six RGB hex digits). Set attached only when explicitly requested. \
         This does not operate the load. Recheck the device colors with get_item after applying. Attachment has no color-variable readback.",
@@ -1611,4 +1617,18 @@ pub fn lan_ip() -> Option<String> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("192.0.2.1:9").ok()?;
     Some(s.local_addr().ok()?.ip().to_string())
+}
+
+#[test]
+fn routine_editor_exposes_guarded_write() {
+    let router = OpenComposerMcp::tool_router();
+    assert!(router.has_route("get_item"));
+    let tool = router.list_all().into_iter().find(|t| t.name == "set_routine_field").unwrap();
+    let schema = json!(tool);
+    assert_eq!(schema["annotations"]["readOnlyHint"], false);
+    let required = schema["inputSchema"]["required"].as_array().unwrap();
+    for key in ["id", "field", "expected", "value"] {
+        assert!(required.contains(&json!(key)));
+    }
+    assert!(schema["inputSchema"]["properties"].get("command").is_none());
 }

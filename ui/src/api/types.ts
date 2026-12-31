@@ -652,7 +652,20 @@ export type VarAction =
 export type LightLedColors = Record<"top_on" | "top_off" | "bottom_on" | "bottom_off", string>;
 export type LightLedChanges = Partial<LightLedColors> & { attached?: boolean };
 
+export interface RoutineField {
+  id: string;
+  label: string;
+  kind: "list" | "number" | "time" | "textfield";
+  value: string;
+  incomplete: boolean;
+  choices: { value: string; text: string }[];
+  min: number;
+  max: number;
+  step: number;
+}
+
 export interface ItemDetail {
+  routine?: RoutineField[] | null;
   light_leds?: (LightLedColors & { device: number }) | null;
   id: number;
   name: string;

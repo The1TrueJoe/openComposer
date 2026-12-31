@@ -797,6 +797,8 @@ pub struct AgentState {
     pub schedules: BTreeMap<u32, Vec<ScheduleEntry>>,
     /// Advanced Lighting / Announcements / Wake-Sleep / notification agents' stored data, by agent id.
     pub agent_data: BTreeMap<u32, AgentData>,
+    // Keep the driver's JSON until a routine is selected. Snapshot clones share the text.
+    pub(crate) routine_objects: BTreeMap<u32, std::sync::Arc<str>>,
 }
 
 impl AgentState {
@@ -819,6 +821,12 @@ impl AgentState {
 
     fn walk(&mut self, node: Node<'_, '_>) {
         if let Some(id) = c4_soap::xml::child_u32(node, "id") {
+            if let Some(objects) = child(node, "state_values")
+                .and_then(|values| values.children().find(|v| v.has_tag_name("value") && v.attribute("name") == Some("Objects")))
+                .and_then(|v| v.text())
+            {
+                self.routine_objects.insert(id, objects.into());
+            }
             if let Some(entries) = schedule_from_item(node) {
                 self.schedules.insert(id, entries);
             }

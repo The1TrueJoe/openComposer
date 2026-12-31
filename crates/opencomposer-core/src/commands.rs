@@ -613,6 +613,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         }
         "camera_live_stop" => Ok(crate::camera_live::camera_live_stop(req(a)?)),
         "set_keypad_leds" => crate::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
+        "set_routine_field" => crate::routines::set_routine_field(app, req(a)?, UI_SOURCE).await,
         "set_light_leds" => crate::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
         "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
         "driver_projects" => driver_dev::driver_projects(app, self::args(a)?).await,
@@ -671,6 +672,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
             | "download_drivers"
             | "send_command"
             | "set_keypad_leds"
+            | "set_routine_field"
             | "set_light_leds"
             | "copy_room_navigator"
             | "refresh_navigators"

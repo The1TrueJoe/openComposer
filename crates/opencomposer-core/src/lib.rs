@@ -27,6 +27,7 @@ pub mod keypad_leds;
 pub mod lan_terminal;
 pub mod library;
 pub mod light_leds;
+pub mod routines;
 pub mod mcp_status;
 mod maintenance;
 pub mod migration;

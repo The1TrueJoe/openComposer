@@ -177,6 +177,7 @@ const SITE_ACTIONS: &[&str] = &[
     "camera_login",
     "camera_forget_login",
     "set_keypad_leds",
+    "set_routine_field",
     "set_light_leds",
     "set_camera",
 ];
