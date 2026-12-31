@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import {
   api, errText, type DriverDoc, type LoadPlanOutcome, type PlanDriver, type PlanItem, type PlanKind, type PlanSummary, type ProposalPlan,
 } from "../../api";
-import { useDialog } from "../../components/Dialogs";
 import { Spinner } from "../../components/controls";
 import { useDropFiles } from "../../lib/drop";
 import { baseName, pickFiles, pickSavePath } from "../../lib/files";
@@ -114,8 +113,8 @@ const devicesIn = (p: ProposalPlan) => p.rooms.flatMap((r) => r.items).filter((i
 function CheckStep({ shell, project, plan, setPlan, onBack, onDone }: {
   shell: Shell; project: string; plan: ProposalPlan; setPlan: (p: ProposalPlan) => void; onBack: () => void; onDone: () => void;
 }) {
-  const { ask } = useDialog();
   const [mode, setMode] = useState<"add" | "new">("add");
+  const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<LoadPlanOutcome | null>(null);
   const names = useMemo(() => new Map(plan.rooms.flatMap((r) => r.items).map((i) => [i.id, i.name || i.model])), [plan]);
@@ -170,16 +169,7 @@ function CheckStep({ shell, project, plan, setPlan, onBack, onDone }: {
   };
 
   const load = async () => {
-    let confirm: string | undefined;
-    if (mode === "new") {
-      const typed = await ask({
-        title: `Clear “${project}” and build the plan in it?`,
-        description: "A full backup is taken first, then clearing it is its own approval card. Type the project's name to go ahead.",
-        placeholder: project, confirmLabel: "Continue",
-      });
-      if (!typed) return;
-      confirm = typed;
-    }
+    const confirm = mode === "new" ? typed.trim() : undefined;
     setBusy("load");
     shell.openApprovals();
     try {
@@ -251,6 +241,13 @@ function CheckStep({ shell, project, plan, setPlan, onBack, onDone }: {
         </label>
       </div>
 
+      {mode === "new" && (
+        <label className="mig-confirm">
+          Type “{project}” to clear it and build the plan in its place. A full backup is taken first, and clearing is its own approval card.
+          <input className="dlg-input" value={typed} placeholder={project} aria-label="Project name" onChange={(e) => setTyped(e.target.value)} />
+        </label>
+      )}
+
       {unassigned && <p className="ac-error"><AlertTriangle size={14} strokeWidth={1.8} />Some items aren't in a room yet. Rename “Unassigned” or move them to a room.</p>}
 
       <div className="dlg-row pp-foot">
@@ -262,7 +259,7 @@ function CheckStep({ shell, project, plan, setPlan, onBack, onDone }: {
           </button>
         )}
         <span className="pp-gap" />
-        <button className="act primary" disabled={!!busy || !shell.writable || !devices || !!unassigned} onClick={() => void load()}>
+        <button className="act primary" disabled={!!busy || !shell.writable || !devices || !!unassigned || (mode === "new" && !typed.trim())} onClick={() => void load()}>
           {busy === "load" ? <><Spinner />Waiting for approval…</> : <><Check size={14} strokeWidth={1.8} />Propose {plural(devices, "device")}</>}
         </button>
       </div>
