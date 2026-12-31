@@ -20,12 +20,11 @@ import { redoTarget, undoTarget } from "./lib/history";
 import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
-import { DEMO_ID, inDemo } from "./lib/demo";
-import { DemoBanner } from "./components/DemoBanner";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
+const CamerasPage = lazy(() => import("./pages/cameras/CamerasPage").then((m) => ({ default: m.CamerasPage })));
 const NetworkPage = lazy(() => import("./pages/network/NetworkPage").then((m) => ({ default: m.NetworkPage })));
 const SystemPage = lazy(() => import("./pages/system/SystemPage").then((m) => ({ default: m.SystemPage })));
 const ProgrammingPage = lazy(() => import("./pages/programming/ProgrammingPage").then((m) => ({ default: m.ProgrammingPage })));
@@ -40,6 +39,7 @@ const SettingsPage = lazy(() => import("./pages/settings/SettingsPage").then((m)
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "design", label: "Design" },
+  { id: "cameras", label: "Cameras" },
   { id: "network", label: "Network" },
   { id: "system", label: "System" },
   { id: "programming", label: "Programming" },
@@ -252,6 +252,7 @@ export default function App() {
       },
       approvals: { enabled: true, run: () => setDrawer(true) },
       "page:design": { enabled: entered, run: () => setView("design") },
+      "page:cameras": { enabled: entered, run: () => setView("cameras") },
       "page:network": { enabled: entered, run: () => setView("network") },
       "page:system": { enabled: entered, run: () => setView("system") },
       "page:programming": { enabled: entered, run: () => setView("programming") },
@@ -362,29 +363,16 @@ export default function App() {
           <ApprovalsBell pending={pending} onClick={() => setDrawer(true)} />
         </div>
 
-        {entered && inDemo(shell.status.config) && (
-          <DemoBanner onLeave={async () => {
-            try {
-              await api.leaveDemo();
-              toast.success("Left the demo house; its changes were dropped");
-            } catch (e) {
-              toast.error(errText(e));
-            }
-            refreshStatus();
-            setEntered(false);
-            setRev((r) => r + 1);
-          }} />
-        )}
-
         <div className="work">
           {!entered ? (
             <ConnectScreen status={shell.status} info={info} onChanged={refreshStatus}
-              firstRun={!shell.status.config.setup_done && !shell.status.config.directors.some((d) => d.id !== DEMO_ID)}
+              firstRun={!shell.status.config.setup_done && shell.status.config.directors.length === 0}
               onEnter={() => { setEntered(true); setView("design"); setRev((r) => r + 1); }} />
           ) : (
             <PageBoundary key={view}>
             <Suspense fallback={<Loading />}>
               {view === "design" ? <DesignPage shell={shell} />
+                : view === "cameras" ? <CamerasPage shell={shell} />
                 : view === "network" ? <NetworkPage shell={shell} />
                 : view === "system" ? <SystemPage shell={shell} />
                 : view === "programming" ? <ProgrammingPage shell={shell} />

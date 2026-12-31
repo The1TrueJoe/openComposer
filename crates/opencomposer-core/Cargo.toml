@@ -11,7 +11,6 @@ license-file.workspace = true
 anyhow = "1.0.104"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
-c4-demo = { version = "0.4.0", path = "../c4-demo" }
 c4-dialect = { version = "0.4.0", path = "../c4-dialect" }
 c4-director = { version = "0.4.0", path = "../c4-director" }
 c4-driver-dev = { version = "0.4.0", path = "../c4-driver-dev" }
@@ -61,7 +60,9 @@ rand = "0.10.3"
 regex = "1.13.1"
 # The Network page's terminal to LAN devices (lan_terminal.rs); the same version c4-takeover uses.
 russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
+# RTSP from cameras for the live view (camera_live.rs): H.264 and H.265 frames, no ffmpeg.
+retina = "0.4.23"
 # The ring provider for the driver web tab socket (webui.rs).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 schemars = "1.2.3"

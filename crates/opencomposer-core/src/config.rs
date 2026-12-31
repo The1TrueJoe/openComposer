@@ -82,10 +82,6 @@ pub struct Config {
     /// The first-run setup was finished or skipped (Settings › Run setup again clears it).
     #[serde(default)]
     pub setup_done: bool,
-    /// The site that was active when the demo opened, to go back to when it closes. Not saved:
-    /// the demo isn't either.
-    #[serde(skip)]
-    pub demo_return: Option<String>,
 }
 
 /// The public endpoint the internet speed test uses: a preset (`cloudflare`, `ovh`) or
@@ -304,7 +300,6 @@ impl Default for Config {
             service_status: true,
             speed_test: SpeedTestConfig::default(),
             setup_done: false,
-            demo_return: None,
         }
     }
 }
@@ -373,14 +368,8 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        // The demo house lives for one run: it is never written.
-        let mut kept = self.clone();
-        kept.directors.retain(|d| !crate::demo::is_demo(d));
-        if kept.active_director.as_deref().is_some_and(crate::demo::is_demo_id) {
-            kept.active_director = self.demo_return.clone();
-        }
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&kept)?)?;
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         restrict(&tmp);
         std::fs::rename(tmp, path)?;
         Ok(())
