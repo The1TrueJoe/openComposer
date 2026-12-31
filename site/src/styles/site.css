@@ -71,6 +71,8 @@ section.band h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.15; margin
 .more dt { font-weight: 650; }
 .more dd { margin: 3px 0 0; color: var(--dim); font-size: 16px; }
 
+.plain { color: var(--dim); margin: 0 0 14px; }
+
 .start { margin: 8px 0 0; padding-left: 24px; display: grid; gap: 10px; }
 .start li { padding-left: 6px; }
 .start li::marker { color: var(--faint); font-weight: 600; }

@@ -6,7 +6,7 @@
 
 **Your Control4 project, on every computer.**
 
-Browse and program the project, watch the controller's health, back it up,<br>and let AI assistants help. Nothing changes until you approve it.
+openComposer does what Composer Pro does with a project, and keeps going.<br>It runs on Mac, Windows and Linux, and nothing reaches the controller until you approve it.
 
 [![Latest release](https://img.shields.io/github/v/release/The1TrueJoe/openComposer?label=release&color=2563eb)](https://github.com/The1TrueJoe/openComposer/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/The1TrueJoe/openComposer/total?color=0ca678)](https://github.com/The1TrueJoe/openComposer/releases)
@@ -21,66 +21,117 @@ Browse and program the project, watch the controller's health, back it up,<br>an
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/design-dark.png">
-  <img alt="openComposer showing a project's rooms and devices, with a TV's driver properties open" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/design-light.png">
-</picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/design-dark.webp"><img alt="openComposer showing a project's rooms and devices, with a TV's driver properties open" src="site/public/screens/design-light.webp"></picture>
 
 </div>
 
-## Why
+## Why I built it
 
-Looking after your own Control4 system usually means waiting on a dealer for small changes, or working blind. openComposer is an independent desktop app that talks straight to your controller on your network, shows you everything in the project, and lets you change it safely. Every change is shown as a plain-language diff and applied only after you approve it, whether it came from you, an MCP client or the built-in agent.
+Looking after my own Control4 system meant waiting on a dealer for small changes or working blind, and Composer only runs on Windows. I wanted an app that works on whatever computer I'm sitting at, shows me exactly what will change before it changes, and tells me when something on the controller is going wrong. openComposer talks straight to your controller on your network. There's no account and no cloud.
 
-## Features
+## Everything Composer Pro does, and more
 
-- **Approve every change.** Each change is a readable diff with an undo history. Nothing reaches the controller until you say so.
-- **The whole project.** Rooms, devices, drivers, properties, driver actions and connections, with search everywhere.
-- **Programming.** Events, conditionals with AND/OR, variables, timers, macros and keypad buttons. Move code around and switch lines off while you test.
-- **Agents.** Advanced Lighting, Media Sessions and Scenes, Communication, Custom Buttons, Access and Identity, with the settings Composer has for each.
-- **Reports.** Connections with a wiring chart of the whole house, programming, lighting with keycap engraving, and the system, ready to print or save as PDF with your logo on top.
-- **Virtual remotes.** Control any room from an SR-250, SR-260, Halo or Neeo Remote drawn on screen, and change the room's own remotes.
-- **Network, Zigbee and Z-Wave.** IP devices and bindings, devices found on the network, the Zigbee mesh and Z-Wave nodes.
-- **Controller health.** Memory, CPU and storage live, every process and service, and the controller's logs as they're written.
-- **AI assistants.** Claude Code, Codex and other MCP clients read the project and propose changes. There's an agent chat built in too.
-- **Automation server.** Run it in a container with no window, so agents and a ticketing system can work on client controllers over MCP.
-- **Open C4 Drivers.** Driver search covers the [Open C4 Drivers](https://github.com/openc4drivers) registry next to Control4's own database, and a community driver goes into your project with one approval.
-- **Backups and controller moves.** Full backups to your computer, and moving a project onto a new controller with the whole plan shown first.
-- **Your own relay.** Enrolled controllers dial out to a relay you run, so the server reaches them with no port forward.
-- **Make it yours.** Light or dark, an accent colour, density, text size and connection colours.
-- **Local only.** No account, no cloud, no telemetry. Updates come from GitHub releases.
+Rooms, devices, drivers, properties and driver actions. Connections, with a wiring chart of the whole house. Programming with events, conditionals, variables, timers, macros and keypad buttons. Advanced Lighting, Media Sessions and Scenes, Communication, Custom Buttons, Access and Identity. Navigators, remotes, Zigbee and Z-Wave, reports with your logo, backups and moving a project to a new controller. It's all there, on Mac, Windows and Linux.
 
-## Screenshots
+Then the parts Composer never had: a health check for the controller, driver memory over time, a driver test bench, network tools, a command palette, and an assistant that knows your project.
+
+## You approve every change
+
+Edit a binding, load a backup, or let an assistant write some programming: it all lands in one queue as a readable diff, and nothing reaches the controller until you approve it. Every change has an undo, and the Activity page shows who asked for what.
+
+The built-in agent works with Claude Code or Codex, and any MCP client can connect. They use the same tools you do and their changes wait in the same queue.
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/approvals-dark.png"><img alt="Approvals: a diff of pending changes" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/approvals-light.png"></picture><p align="center"><b>Approvals</b></p></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/programming-dark.png"><img alt="Programming: events and the code under them" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/programming-light.png"></picture><p align="center"><b>Programming</b></p></td>
-  </tr>
-  <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/remote-dark.png"><img alt="A room's SR-260 remote, with the Watch list on its screen" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/remote-light.png"></picture><p align="center"><b>Room remotes</b></p></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/connections-graph-dark.png"><img alt="The Connections graph: a receiver wired to its sources and displays" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/connections-graph-light.png"></picture><p align="center"><b>Connections graph</b></p></td>
-  </tr>
-  <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/system-dark.png"><img alt="The System page: memory, load, storage and processes" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/system-light.png"></picture><p align="center"><b>Controller health</b></p></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/agent-dark.png"><img alt="The agent chat answering a question about the project" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/agent-light.png"></picture><p align="center"><b>Agent</b></p></td>
-  </tr>
-  <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/network-dark.png"><img alt="The Network page listing IP devices" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/network-light.png"></picture><p align="center"><b>Network</b></p></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/The1TrueJoe/openComposer/releases/latest/download/connect-dark.png"><img alt="The connect screen listing controllers on the network" src="https://github.com/The1TrueJoe/openComposer/releases/latest/download/connect-light.png"></picture><p align="center"><b>Connect</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/approvals-dark.webp"><img alt="The approvals drawer with a diff of pending changes" src="site/public/screens/approvals-light.webp"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/agent-dark.webp"><img alt="The agent chat answering a question about the project" src="site/public/screens/agent-light.webp"></picture></td>
   </tr>
 </table>
 
-<sub>Screenshots use built-in example data, not a real house. They're taken automatically for every release.</sub>
+## Compare any backup with the live project
 
-## Get started
+Pick a backup and click Compare with live. You get what was added, removed and changed, counted by type, device and room, with search and a filter. Compare any two projects the same way, live or saved.
 
-1. **Download** the installer for your computer from the [latest release](https://github.com/The1TrueJoe/openComposer/releases/latest): macOS `.dmg` (Apple silicon and Intel), Windows installer, or Linux `.AppImage` / `.deb` / `.rpm` for x86_64 and ARM64.
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/backups-compare-dark.webp"><img alt="Backups: a saved backup compared with the live project" src="site/public/screens/backups-compare-light.webp"></picture>
+
+## Doctor and driver memory
+
+Doctor runs every health check in one click: whether the controller answers, its OS, certificate expiry, clock drift, storage and memory, driver updates, offline devices, Zigbee nodes, how old your last backup is. Each result is pass, warning or problem in plain words, with a button to the page that fixes it.
+
+Driver memory reads the controller's logs and charts each driver's daily low for up to 14 days, by category or by room, and flags steady growth.
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/system-doctor-dark.webp"><img alt="Doctor: health checks with pass, warning and problem results" src="site/public/screens/system-doctor-light.webp"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/doctor-memory-dark.webp"><img alt="Driver memory by category, as a stacked chart over 14 days" src="site/public/screens/doctor-memory-light.webp"></picture></td>
+  </tr>
+</table>
+
+## Build, test and bench drivers
+
+Start a driver from Finite Labs' template, build it into a .c4z, and install it on the controller, or move the devices already on it to the new build and reload them. The test bench sends any of the driver's commands and shows its events, variables and Lua output as they arrive. Save tests next to the driver and run them all with one click. When a fix is ready for an [Open C4 Drivers](https://github.com/openc4drivers) driver, commit it on a branch and the app opens the pull request for you to send.
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/drivers-bench-dark.webp"><img alt="The driver test bench with a device's events and Lua output" src="site/public/screens/drivers-bench-light.webp"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/drivers-library-dark.webp"><img alt="The driver library browsing Control4's database and the Open C4 Drivers registry" src="site/public/screens/drivers-library-light.webp"></picture></td>
+  </tr>
+</table>
+
+## Update drivers in bulk
+
+The driver library browses Control4's database and the Open C4 Drivers registry by maker, category and model, and downloads one driver, a few or a whole search into your library. When drivers on the controller have newer versions, Update all shows the whole batch first and goes on one approval, with a restore point taken before it starts.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/driver-updates-dark.webp"><img alt="Driver updates: every driver with a newer version, with Update all" src="site/public/screens/driver-updates-light.webp"></picture>
+
+## Several controllers
+
+Keep every controller you look after in one app, each with its own access: approve each write, or read only. Switch between them from the top bar or the command palette. A controller at a second house can be reached through a SOCKS5 proxy, such as an SSH tunnel.
+
+## Cameras, touch screens and the network
+
+Camera settings and stream URLs, with a test, as Composer has them. Touch screen and TV navigators: wallpapers, favorites, menu order and Custom Buttons. The Network page lists IP devices and bindings, scans your network for everything on it, runs a speed test from your computer to the controller, and shows nearby Wi-Fi against the controller's Zigbee channels. On a controller you've taken over, there's a terminal and a file browser too.
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/network-wifi-dark.webp"><img alt="Nearby Wi-Fi networks against the controller's Zigbee channels" src="site/public/screens/network-wifi-light.webp"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/network-speed-dark.webp"><img alt="A speed test from this computer to the controller" src="site/public/screens/network-speed-light.webp"></picture></td>
+  </tr>
+</table>
+
+## Plan a project from a proposal PDF
+
+Open a proposal or quote PDF and openComposer reads it into a draft: rooms, equipment with maker, model and count, a driver matched to each item with a confidence, and suggested connections. Check it, fix what it got wrong, and load it into the project through approvals. No AI is needed for this.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/proposal-plan-dark.webp"><img alt="A proposal PDF read into rooms and devices, each with a matched driver" src="site/public/screens/proposal-plan-light.webp"></picture>
+
+## And the everyday things
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/programming-dark.webp"><img alt="Programming: events on the left, the code under the selected event on the right" src="site/public/screens/programming-light.webp"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/connections-graph-dark.webp"><img alt="The Connections graph: a receiver wired to its sources and displays" src="site/public/screens/connections-graph-light.webp"></picture></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/remote-dark.webp"><img alt="A room's SR-260 remote with the Watch list on its screen" src="site/public/screens/remote-light.webp"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screens/system-dark.webp"><img alt="The System page with memory, load, storage and the busiest processes" src="site/public/screens/system-light.webp"></picture></td>
+  </tr>
+</table>
+
+<sub>Screenshots use built-in example data, not a real house.</sub>
+
+## Getting started
+
+1. **Download** the installer from the [latest release](https://github.com/The1TrueJoe/openComposer/releases/latest): macOS `.dmg` (Apple silicon and Intel), Windows installer, or Linux `.AppImage`, `.deb` or `.rpm` for x86_64 and ARM64.
 2. **Connect.** openComposer finds controllers on your network. Pick yours and give it a client certificate the controller trusts; the wizard walks you through it.
-3. **Back up** the project before you change anything.
-4. **Explore.** Browse, program, watch the controller, or ask the agent.
+3. **Back up** the project from the Backups page before you change anything.
+4. **Run Doctor** under System to see how the controller is doing.
+5. **Make a change**, or ask the agent to, and approve it.
 
-openComposer updates itself (Settings → Updates). Builds of every commit to `main` are on the [dev release](https://github.com/The1TrueJoe/openComposer/releases/tag/dev).
+openComposer updates itself (Settings › Updates). Builds of every commit to `main` are on the [dev release](https://github.com/The1TrueJoe/openComposer/releases/tag/dev).
 
 <details>
 <summary>Platform notes</summary>
@@ -90,6 +141,10 @@ openComposer updates itself (Settings → Updates). Builds of every commit to `m
 - **Linux:** the certificate's key lives in the desktop's Secret Service keyring (GNOME Keyring or KWallet), so one has to be running and unlocked.
 
 </details>
+
+## Clean-room code
+
+Everything openComposer knows about controllers was learned clean-room, from what controllers send and store. It ships no Control4 software, certificates, keys or drivers, and it doesn't bundle the driver SDK. You supply your own, for controllers you own or are allowed to manage.
 
 ## Use it from an AI assistant
 
