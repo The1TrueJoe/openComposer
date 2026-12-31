@@ -130,6 +130,8 @@ pub enum Op {
     /// USN and resolves the dial address from it; a bare IP it can't resolve, so the device
     /// stays offline (that silent failure is rejected up front in `predict`).
     AddNetworkBinding { device: u32, binding: u32, address_type: u32, address: String, search_type: String },
+    /// Re-identify a unique SDDP device only if both the project and discovery still match.
+    RepairNetworkBinding { device: u32, binding: u32, previous: String, detected: String, address: String, search_type: String },
     RemoveNetworkBinding { device: u32, binding: u32 },
     /// Set a driver property (what typing into Composer's property grid does).
     SetProperty { device: u32, name: String, value: String },
@@ -580,6 +582,8 @@ pub enum Op {
     /// set the clock or zone, or restart the controller (see
     /// [`c4_sysman::SysmanAction`]). Changes no project data, so it takes no restore point.
     ControllerAction { action: c4_sysman::SysmanAction },
+    /// Reboot a project secondary only while its approved address and identity still match.
+    RebootSecondary { device: u32, address: String, uuid: String },
     /// Enrol the controller in openComposer's own relay at `relay` (`host:port`, see
     /// [`c4_relay`]): install a separate OpenVPN client on it, over the takeover SSH login,
     /// that keeps a tunnel open to the dealer's relay. Never touches Control4's remote access.
@@ -816,6 +820,7 @@ impl Op {
                 | Op::CancelOsUpdate { .. }
                 | Op::SetLogLevel { .. }
                 | Op::ControllerAction { .. }
+                | Op::RebootSecondary { .. }
                 | Op::RelayEnrol { .. }
                 | Op::RelayUnenrol
                 | Op::ControllerFile { .. }
@@ -883,6 +888,7 @@ impl Op {
             Op::RemoveConnection { consumer_device, consumer_binding, class } => {
                 format!("Disconnect {} #{consumer_binding} ({class})", n(*consumer_device))
             }
+            Op::RepairNetworkBinding { device, previous, detected, .. } => format!("Refresh {} from {previous} to {detected}", n(*device)),
             Op::AddNetworkBinding { device, address, search_type, .. } => {
                 let who = if *device == 0 { "the new device".to_string() } else { n(*device) };
                 format!("Identify {who} as {search_type} at {address}")
@@ -1067,6 +1073,7 @@ impl Op {
             }
             Op::SetLogLevel { logger, level } => format!("Set the controller's {logger} log level to {level}"),
             Op::ControllerAction { action } => action.describe(),
+            Op::RebootSecondary { device, address, .. } => format!("Reboot secondary controller {} at {address} (attached equipment unavailable for several minutes)", n(*device)),
             Op::RelayEnrol { relay } => {
                 format!("Enrol the controller in openComposer's relay at {relay}: it keeps its own tunnel open to it")
             }
@@ -1241,6 +1248,12 @@ impl Op {
                         class: class.clone(),
                     });
                 }
+            }
+            Op::RepairNetworkBinding { device, binding, previous, detected, address, search_type } => {
+                let b = p.network_bindings.iter_mut().find(|b| b.device == *device && b.binding == *binding &&
+                    b.address_type == 1 && b.address == *previous && b.uuid.eq_ignore_ascii_case(address) && b.search_type == *search_type)
+                    .ok_or_else(|| OpError::BadAgentChange("The original network binding changed. Check discovery again.".into()))?;
+                b.address = detected.clone();
             }
             Op::AddNetworkBinding { device, binding, address_type, address, search_type } => {
                 // 0 = the device an earlier op in this batch added (it took the last id).
@@ -1569,6 +1582,11 @@ impl Op {
             Op::SetLogLevel { logger, level } => {
                 c4_sysman::check_logger(logger).and_then(|_| c4_sysman::check_level(level)).map_err(|e| OpError::BadAgentChange(e.to_string()))?
             }
+            Op::RebootSecondary { device, address, uuid } => {
+                if !p.network_bindings.iter().any(|b| b.device == *device && b.address == *address && b.uuid == *uuid && b.address_type == 1) {
+                    return Err(OpError::BadAgentChange("Controller identity changed. Refresh maintenance.".into()));
+                }
+            }
             Op::ControllerAction { action } => action.validate().map_err(OpError::BadAgentChange)?,
             Op::RelayEnrol { relay } => {
                 c4_relay::Endpoint::parse(relay).map_err(|e| OpError::BadAgentChange(e.to_string()))?;
@@ -1736,6 +1754,7 @@ impl Op {
                     .num("idconsumerbinding", *consumer_binding)
                     .str("class", class),
             ],
+            Op::RepairNetworkBinding { .. } => vec![], // approved after a fresh discovery check
             Op::AddNetworkBinding { device, binding, address_type, address, search_type } => vec![
                 Call::new("AddNetworkBinding")
                     .num("idDevice", *device)
@@ -1946,7 +1965,7 @@ impl Op {
             // Async, so `Director::start_os_update` sends it rather than `send_calls`.
             Op::StartOsUpdate { .. } => vec![],
             // Not Director's: the app sends it to the controller's system manager.
-            Op::SetLogLevel { .. } | Op::ControllerAction { .. } => vec![],
+            Op::SetLogLevel { .. } | Op::ControllerAction { .. } | Op::RebootSecondary { .. } => vec![],
             // Sent by the app: Z-Wave goes async to the agent, the counters to the web API.
             Op::ZwaveControl { .. } | Op::ResetZigbeeCounters { .. } => vec![],
             // What Composer sends (it creates the list the first time a device is left out).

@@ -9,6 +9,7 @@ import { pickSavePath } from "../../lib/files";
 import type { Shell, View } from "../../lib/shell";
 import { cx, plural } from "../../lib/ui";
 import { PrintCopy, ReportView } from "../reports/ReportView";
+import { DriverMemory } from "./DriverMemory";
 
 const WORD: Record<DoctorStatus, string> = { pass: "Pass", warn: "Warning", fail: "Problem", skip: "Not checked" };
 const VIEWS: View[] = ["design", "network", "system", "programming", "agent", "backups", "reports", "activity", "settings"];
@@ -81,6 +82,7 @@ export function Doctor({ shell }: { shell: Shell }) {
         </Tip>
       </div>
       <p className="hint flush">Each check only reads. Nothing is changed until you follow a fix and approve it there.</p>
+      <DriverMemory key={shell.director?.id} />
       {error && !res && <Failure error={error} retry={run} />}
       {!res && !error && <Loading what="Running the checks" />}
       {res && (

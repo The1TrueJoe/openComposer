@@ -176,6 +176,9 @@ pub struct CompareArgs {
     /// Include runtime churn (variable values, online status, discovered IPs).
     #[serde(default)]
     pub runtime: bool,
+    /// Return only the counts and possible matches across changed IDs.
+    #[serde(default)]
+    pub summary_only: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -414,7 +417,7 @@ pub async fn variables(app: &Arc<App>, a: VariablesArgs) -> AppResult<Value> {
 /// discovered, with discovered-but-unidentified devices called out.
 pub async fn network(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
-    let snap = s.snapshot(false).await?;
+    let snap = s.snapshot(true).await?;
     let p = &snap.project;
     let found = s.director.physical_devices().await?;
     let identified: Vec<Value> = p
@@ -438,7 +441,83 @@ pub async fn network(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
         .filter(|d| !d.device_type.starts_with("c4:director"))
         .collect();
     let ignored = c4_ops::diagnostics_ignored(p).1;
-    Ok(json!({ "identified": identified, "discovered": found, "discovered_not_in_project": unidentified, "diagnostics_ignored": ignored }))
+    Ok(json!({ "diagnostics": project_findings(p, &found), "identified": identified, "discovered": found, "discovered_not_in_project": unidentified, "diagnostics_ignored": ignored }))
+}
+
+pub(crate) fn project_findings(p: &Project, found: &[c4_director::PhysicalDevice]) -> Vec<Value> {
+    let ignored = c4_ops::diagnostics_ignored(p).1;
+    let mut results = network_findings(&p.network_bindings, found);
+    results.retain(|row| !ignored.contains(&(row["device"].as_u64().unwrap_or_default() as u32)));
+    for row in &mut results {
+        if c4_migrate::is_controller(p, row["device"].as_u64().unwrap_or_default() as u32) {
+            row["repair"] = Value::Null;
+        }
+    }
+    results
+}
+
+fn network_findings(bindings: &[c4_project::NetworkBinding], found: &[c4_director::PhysicalDevice]) -> Vec<Value> {
+    use std::net::Ipv4Addr;
+    let mut findings = Vec::new();
+    for b in bindings.iter().filter(|b| b.address_type == 1) {
+        let Ok(old) = b.address.parse::<Ipv4Addr>() else {
+            if b.status == "offline" {
+                findings.push(json!({ "device": b.device, "binding": b.binding, "previous": b.address, "detected": null, "issue": "Director reports offline", "repair": null }));
+            }
+            continue;
+        };
+        if old.is_loopback() || old.is_unspecified() { continue; }
+        let same: Vec<_> = found.iter().filter(|d| !b.uuid.is_empty() && d.uuid.eq_ignore_ascii_case(&b.uuid)).collect();
+        let occupied = found.iter().any(|d| d.address == b.address && !d.uuid.eq_ignore_ascii_case(&b.uuid));
+        let mut repair = None;
+        let mut detected = None;
+        let issue = match same.as_slice() {
+            [d] if d.address != b.address => {
+                detected = Some(&d.address);
+                let unique = bindings.iter().filter(|x| x.uuid.eq_ignore_ascii_case(&b.uuid)).count() == 1
+                    && !bindings.iter().any(|x| x.address == d.address)
+                    && found.iter().filter(|x| x.address == d.address).count() == 1;
+                if b.device != 0 && d.address_type == 1 && !occupied && unique && d.address.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_private())
+                    && b.search_type.contains(':') && b.search_type.eq_ignore_ascii_case(&d.device_type)
+                    && d.uuid.to_ascii_lowercase().starts_with(&format!("{}-", d.device_type.to_ascii_lowercase()))
+                    && !d.device_type.to_ascii_lowercase().starts_with("c4:director") && !d.device_type.to_ascii_lowercase().starts_with("c4:control4_") && b.binding != 0 {
+                    repair = Some(Op::RepairNetworkBinding { device: b.device, binding: b.binding, previous: b.address.clone(), detected: d.address.clone(),
+                        address: d.uuid.clone(), search_type: b.search_type.clone() });
+                }
+                if occupied { "Address changed and old IP occupied" } else { "Address changed" }
+            }
+            [_, _, ..] => "Multiple discovery records for this ID",
+            [] if occupied && !b.uuid.is_empty() => "Different identity at this address",
+            _ if b.status == "offline" => "Director reports offline",
+            _ => continue,
+        };
+        findings.push(json!({ "device": b.device, "binding": b.binding, "previous": b.address, "detected": detected, "issue": issue, "repair": repair }));
+    }
+    findings
+}
+
+#[test]
+fn repair_requires_unique_identity_and_preserves_the_binding() {
+    let b = c4_project::NetworkBinding { device: 42, binding: 6003, address_type: 1, address: "192.168.1.2".into(),
+        uuid: "vendor:tv-den".into(), search_type: "vendor:tv".into(), status: "offline".into() };
+    let device = |ip: &str| c4_director::PhysicalDevice { address: ip.into(), uuid: b.uuid.clone(), address_type: 1, device_type: b.search_type.clone() };
+    let check = |items: &[c4_director::PhysicalDevice]| network_findings(std::slice::from_ref(&b), items)[0]["repair"].clone();
+    let op = check(&[device("192.168.1.3")]);
+    let repair: Op = serde_json::from_value(op.clone()).unwrap();
+    let mut project = Project::default();
+    project.network_bindings.push(b.clone());
+    let mut agents = Default::default();
+    repair.predict(&mut project, &mut agents).unwrap();
+    assert_eq!(project.network_bindings[0].address, "192.168.1.3");
+    // Replaying a stale operation must never replace a new binding.
+    assert!(repair.predict(&mut project, &mut agents).is_err());
+    let mut unresolved = b.clone();
+    unresolved.address.clear();
+    assert_eq!(network_findings(&[unresolved], &[])[0]["issue"], "Director reports offline");
+    assert_eq!(op["binding"], 6003);
+    assert_eq!(op["address"], b.uuid);
+    assert!(check(&[device("192.168.1.3"), device("192.168.1.4")]).is_null());
+    assert!(check(&[]).is_null());
 }
 
 pub async fn discover_sddp(a: SddpArgs) -> AppResult<Value> {
@@ -1727,7 +1806,56 @@ pub async fn compare(app: &Arc<App>, a: CompareArgs) -> AppResult<Value> {
     names.connections.extend(nb.connections);
     names.events.extend(nb.events);
     let d = approvals::redact(diff(&pa, &pb, &aga, &agb, &names, DiffOptions { runtime: a.runtime }));
-    Ok(json!({ "from": la, "to": lb, "diff": d }))
+    let mut result = json!({ "from": la, "to": lb, "investigation": investigation(&d, &pa, &pb) });
+    if !a.summary_only {
+        result["diff"] = json!(d);
+    }
+    Ok(result)
+}
+
+// Suggest rebuilt items only when the match is unique on both sides. Preserve the actual
+// additions/removals: sharing a room, name and driver does not prove physical identity.
+fn investigation(d: &c4_ops::diff::Diff, before: &Project, after: &Project) -> Value {
+    use std::collections::BTreeMap;
+    let mut counts = BTreeMap::new();
+    for change in &d.changes {
+        let kind = json!(change)["kind"].as_str().unwrap_or("other").to_owned();
+        *counts.entry(kind).or_insert(0usize) += 1;
+    }
+    // The diff collapses whole rooms. Match their children from the projects themselves.
+    let mut pairs = BTreeMap::new();
+    for (side, p) in [before, after].into_iter().enumerate() {
+        for item in p.items.values().filter(|i| i.kind == c4_project::ItemKind::Device) {
+            let location: Vec<_> = p.ancestors(item.id).iter().map(|i| &i.name).collect();
+            pairs.entry((location, &item.name, &item.driver)).or_insert_with(|| [Vec::new(), Vec::new()])[side].push(item.id);
+        }
+    }
+    let mut matches = Vec::new();
+    for ((location, name, _), [old, new]) in pairs {
+        if let ([from], [to]) = (old.as_slice(), new.as_slice()) {
+            if !after.items.contains_key(from) && !before.items.contains_key(to) {
+                matches.push(json!({ "location": location, "name": name, "from": from, "to": to }));
+            }
+        }
+    }
+    json!({ "counts": counts, "possible_matches": matches })
+}
+
+#[test]
+fn rebuilt_rooms_match_unique_devices_even_when_diff_collapses_children() {
+    use c4_project::{Item, ItemKind};
+    let item = |id, parent, kind, name: &str| Item { id, parent, kind, name: name.into(), driver: None, children: vec![], properties: Default::default() };
+    let house = |id| {
+        let mut p = Project::default();
+        p.items.insert(id, item(id, None, ItemKind::Room, "Den"));
+        p.items.insert(id+1, item(id+1, Some(id), ItemKind::Device, "TV"));
+        p
+    };
+    let d = c4_ops::diff::Diff::default();
+    let mut after = house(3);
+    assert_eq!(investigation(&d, &house(1), &after)["possible_matches"][0]["to"], 4);
+    after.items.insert(5, item(5, Some(3), ItemKind::Device, "TV"));
+    assert_eq!(investigation(&d, &house(1), &after)["possible_matches"], json!([]));
 }
 
 pub async fn director_read(app: &Arc<App>, a: ReadArgs) -> AppResult<Value> {
@@ -2967,6 +3095,10 @@ pub struct CommandArgs {
     pub command: String,
     #[serde(default)]
     pub params: Vec<c4_ops::CodeParam>,
+    /// For MUTE_ON with one OUTPUT binding (4000 = output 1), temporarily mute for
+    /// 1 to 15 seconds and restore. Requires OUTPUT_nn_MUTE feedback and discrete mute.
+    #[serde(default)]
+    pub mute_seconds: Option<u64>,
     /// Seconds to watch after sending (default 0: answer at once; at most 60). The answer then
     /// has a `timeline` of the variable changes and Lua output that followed, in order.
     #[serde(default)]
@@ -2975,6 +3107,41 @@ pub struct CommandArgs {
     /// A proxy's driver prints under the protocol device, so name both to see its Lua output.
     #[serde(default)]
     pub watch_devices: Vec<u32>,
+}
+
+fn supports_output_test(d: &c4_project::catalog::DeviceInfo, port: u32) -> bool {
+    let declared = ["MUTE_ON", "MUTE_OFF"].iter().all(|name|
+        d.commands.iter().any(|c| &c.name == name && c.params.len() == 1 && c.params[0].name == "OUTPUT"));
+    let capability = d.capabilities.get("has_discrete_mute_control").is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+    (declared || capability) && d.connections.iter().any(|c| c.id == port && !c.consumer)
+}
+
+#[test]
+fn capability_only_amplifier_checks_the_actual_output() {
+    let mut d = c4_project::catalog::DeviceInfo::default();
+    d.capabilities.insert("has_discrete_mute_control".into(), "True".into());
+    d.connections.push(c4_project::catalog::ConnectionDef { id: 4000, ..Default::default() });
+    assert!(supports_output_test(&d, 4000));
+    assert!(!supports_output_test(&d, 4001));
+    d.connections[0].consumer = true;
+    assert!(!supports_output_test(&d, 4000));
+}
+
+fn isolation_variable(command: &str, params: &[c4_ops::CodeParam], seconds: u64) -> Option<String> {
+    let [output] = params else { return None };
+    let port = output.value.parse::<u32>().ok()?;
+    (command == "MUTE_ON" && output.name == "OUTPUT" && output.r#type == "INTEGER"
+        && (4000..=4098).contains(&port) && (1..=15).contains(&seconds))
+        .then(|| format!("OUTPUT_{:02}_MUTE", port - 3999))
+}
+
+#[test]
+fn timed_mute_is_discrete_and_bounded() {
+    let p = [c4_ops::CodeParam { name: "OUTPUT".into(), value: "4001".into(), r#type: "INTEGER".into() }];
+    assert_eq!(isolation_variable("MUTE_ON", &p, 4).as_deref(), Some("OUTPUT_02_MUTE"));
+    assert!(isolation_variable("MUTE_TOGGLE", &p, 3).is_none());
+    assert!(isolation_variable("MUTE_ON", &[], 4).is_none());
+    assert!(isolation_variable("MUTE_ON", &p, 60).is_none());
 }
 
 /// Send a command to a device right now (Composer's device control). Commands operate
@@ -2986,6 +3153,53 @@ pub struct CommandArgs {
 pub async fn send_command(app: &Arc<App>, a: CommandArgs, source: &str) -> AppResult<Value> {
     let saved = app.resolve_director(a.director.as_deref())?;
     app.ensure_writable(&saved)?;
+    if let Some(seconds) = a.mute_seconds {
+        let variable = isolation_variable(&a.command, &a.params, seconds)
+            .ok_or_else(|| AppError::Other("Use MUTE_ON with one OUTPUT binding (4000 to 4098) and 1 to 15 seconds.".into()))?;
+        if a.watch_seconds.unwrap_or_default() > 0 {
+            return Err(AppError::Other("Run a timed mute separately from a command watch.".into()));
+        }
+        let s = app.session(Some(&saved.id)).await?;
+        let device = a.device;
+        // Keep the restore alive if the panel closes or the MCP request is cancelled.
+        return tokio::spawn(async move {
+            let _guard = s.zone_test.try_lock().map_err(|_| AppError::Other("Wait for the current zone test to finish.".into()))?;
+            let catalog = s.catalog(false).await?;
+            let port = a.params[0].value.parse::<u32>().unwrap_or_default();
+            let discrete = catalog.devices.get(&device).is_some_and(|d| supports_output_test(d, port));
+            if !discrete {
+                return Err(AppError::Other("The driver must declare separate mute and unmute commands for each output.".into()));
+            }
+            let read = || async {
+                let vars = s.director.live_variables(device).await?;
+                Ok::<_, AppError>(vars.iter().find(|v| v.name == variable).map(|v| v.value.clone()))
+            };
+            if read().await?.as_deref() != Some("0") {
+                return Err(AppError::Other(format!("Cannot confirm {variable} is unmuted. No command sent.")));
+            }
+            let send = |command: &str| Op::SendCommand { device, command: command.into(), params: a.params.clone() };
+            let sent = send("MUTE_ON").apply(&s.director, None).await;
+            // A missing reply can still mean the mute landed. Always try to restore.
+            let end = tokio::time::Instant::now() + Duration::from_secs(seconds);
+            let mut confirmed = false;
+            if sent.is_ok() {
+                tokio::time::sleep(Duration::from_millis(450)).await;
+                confirmed = matches!(tokio::time::timeout_at(end, read()).await, Ok(Ok(Some(v))) if v == "1");
+                tokio::time::sleep_until(end).await;
+            }
+            send("MUTE_OFF").apply(&s.director, None).await.map_err(|e| AppError::Other(format!("Check {variable} manually. Restore failed ({e}).")))?;
+            for _ in 0..5 {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                if read().await.ok().flatten().as_deref() == Some("0") {
+                    if sent.is_err() || !confirmed {
+                        return Err(AppError::Other("Output is unmuted. The temporary mute was not confirmed.".into()));
+                    }
+                    return Ok(json!({ "status": "sent", "reply": ["Output is unmuted"], "restored": true }));
+                }
+            }
+            Err(AppError::Other(format!("Check {variable} manually. The driver did not confirm unmute.")))
+        }).await.map_err(|e| AppError::Other(e.to_string()))?;
+    }
     let watch = std::time::Duration::from_secs(a.watch_seconds.unwrap_or(0).min(60));
     let mut devices = if a.watch_devices.is_empty() { vec![a.device] } else { a.watch_devices };
     devices.sort_unstable();

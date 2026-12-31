@@ -50,6 +50,7 @@ fn shown(s: &Site, connected: &[String]) -> Value {
         "host": s.host,
         "mode": s.mode,
         "fingerprint": s.fingerprint,
+        "sysman_fingerprint": s.sysman_fingerprint,
         "web_api": s.web_api,
         "web_api_addr": s.web_api_addr,
         "proxy": proxy,

@@ -49,6 +49,8 @@ async fn main() -> anyhow::Result<()> {
                 // Only the virtual one; its web API is loopback-only, reached via an SSH tunnel.
                 web_api: i == 0,
                 web_api_addr: if i == 0 { std::env::var("VIRTUAL_WEB_API").ok() } else { None },
+                sysman_fingerprint: kept.filter(|d| d.address.is_none() && d.proxy.is_none())
+                    .and_then(|d| d.sysman_fingerprint.clone()),
                 web_api_fingerprint: kept.and_then(|d| d.web_api_fingerprint.clone()),
                 proxy: None,
                 address: None,
