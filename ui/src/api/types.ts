@@ -1748,6 +1748,8 @@ export interface Events {
   "controller-log": ControllerLogEvent;
   "terminal-output": TerminalOutputEvent;
   "terminal-exit": TerminalExitEvent;
+  "lan-terminal-output": TerminalOutputEvent;
+  "lan-terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
   "driver-downloads": DownloadJob;
 }
@@ -2365,6 +2367,39 @@ export interface TerminalOpened {
 }
 
 /** `data` is base64. */
+/** A terminal to a LAN device (crates/opencomposer-core/src/lan_terminal.rs). */
+export type LanProtocol = "ssh" | "telnet";
+
+export interface LanOpenArgs {
+  host: string;
+  port: number | null;
+  protocol: LanProtocol;
+  user: string | null;
+  password: string | null;
+  save: boolean;
+  accept_host_key: string | null;
+  confirmed: boolean;
+}
+
+export interface LanOpened {
+  id: number;
+  host: string;
+  port: number;
+  protocol: LanProtocol;
+  /** `admin@10.0.0.2`, `telnet 10.0.0.9:23`, `root on Main House (192.168.1.25)`. */
+  label: string;
+  /** Set when the host is a saved site's controller. */
+  controller: string | null;
+  notes: string[];
+}
+
+export interface LanLogin {
+  host: string;
+  port: number;
+  protocol: LanProtocol;
+  user: string;
+}
+
 export interface TerminalOutputEvent {
   id: number;
   data: string;

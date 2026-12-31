@@ -1093,6 +1093,41 @@ pub fn register(r: &mut impl Registrar) {
         lists the Zigbee channels none of it reaches. Hears what this computer hears, not the controller. Read-only."),
         run!(|app, a, _via| crate::wifi::wifi_channels(&app, a).await),
     );
+    r.add_ui(
+        Def::<crate::lan_terminal::OpenArgs>::new("lan_terminal_open")
+            .ui(Server),
+        run!(|app, a, _via| crate::lan_terminal::open(&app, a).await),
+    );
+    r.add_ui(
+        Def::<crate::lan_terminal::InputArgs>::new("lan_terminal_input")
+            .ui(Server),
+        run!(|_app, a, _via| crate::lan_terminal::input(a)),
+    );
+    r.add_ui(
+        Def::<crate::lan_terminal::ResizeArgs>::new("lan_terminal_resize")
+            .ui(Server),
+        run!(|_app, a, _via| crate::lan_terminal::resize(a)),
+    );
+    r.add_ui(
+        Def::<crate::lan_terminal::CloseArgs>::new("lan_terminal_close")
+            .ui(Server),
+        run!(|_app, a, _via| crate::lan_terminal::close(a)),
+    );
+    r.bare(
+        Def::bare("lan_logins")
+            .ui(Server),
+        run!(|app, _via| crate::lan_terminal::logins(&app)),
+    );
+    r.add_ui(
+        Def::<crate::lan_terminal::ForgetLogin>::new("forget_lan_login")
+            .ui(Server),
+        run!(|app, a, _via| crate::lan_terminal::forget_login(&app, a)),
+    );
+    r.add_ui(
+        Def::<crate::lan_terminal::ForgetHostKey>::new("forget_host_key")
+            .ui(Server),
+        run!(|app, a, _via| crate::lan_terminal::forget_host_key(&app, a)),
+    );
     r.add(
         Def::<crate::doctor::DoctorArgs>::new("doctor")
             .ui_defaults(Site)
