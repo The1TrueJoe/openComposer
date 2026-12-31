@@ -83,7 +83,8 @@ storage, memory, driver updates, offline or unidentified devices, Zigbee, backup
 the app version), all or the named ones, each pass/warn/fail with a fix; doctor_export saves its report to a file. \
 network_scan finds what is on the local network beyond SDDP (open ports, MAC vendor, mDNS services, likely Control4 \
 gear, which project device sits at each address). speed_test measures latency and throughput to the controller \
-and the internet speed from this computer. mqtt_snapshot and mqtt_subscribe read the controller's MQTT broker; \
+and the internet speed from this computer. wifi_channels lays the Wi-Fi this computer hears against the \
+Zigbee channels in use and says where they overlap. mqtt_snapshot and mqtt_subscribe read the controller's MQTT broker; \
 mqtt_publish sends one message after the user approves it and can't be undone."
     };
 }
