@@ -1862,6 +1862,8 @@ pub struct Action {
     pub scope: Scope,
     pub logged: bool,
     pub server_args: &'static [&'static str],
+    /// What it tells MCP clients about itself; `None` when it is the app's only.
+    pub hints: Option<Hints>,
     #[allow(clippy::type_complexity)]
     call: Box<dyn Fn(Arc<App>, Value, Via) -> Result<Fut, String> + Send + Sync>,
 }
@@ -1892,7 +1894,8 @@ struct Table {
 impl Table {
     fn insert<T>(&mut self, d: Def<T>, call: Box<dyn Fn(Arc<App>, Value, Via) -> Result<Fut, String> + Send + Sync>) {
         let Some(ui) = d.ui else { return };
-        let a = Action { name: d.name, scope: ui.scope, logged: ui.logged, server_args: ui.server_args, call };
+        let hints = d.tool.as_ref().map(|t| t.hints);
+        let a = Action { name: d.name, scope: ui.scope, logged: ui.logged, server_args: ui.server_args, hints, call };
         assert!(self.actions.insert(d.name, a).is_none(), "{} is registered twice", d.name);
     }
 
@@ -1953,21 +1956,50 @@ mod tests {
     }
 
     /// `ui/src/api/actions.gen.ts`: the names the UI's `action` calls and its mock are typed
-    /// against. Rewrite it with `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry`.
+    /// against, and what the app's menus need to know about each. Rewrite it with
+    /// `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry`.
     #[test]
     fn the_ui_list_is_current() {
-        let mut names: Vec<&str> = ui_actions().map(|a| a.name).collect();
-        names.sort_unstable();
+        let mut actions: Vec<&Action> = ui_actions().collect();
+        actions.sort_unstable_by_key(|a| a.name);
         let mut ts = String::from(
             "// Generated from crates/opencomposer-core/src/registry.rs: don't edit. Rewrite it with\n\
              // `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry`.\n\
              // Every action the app's `action` command offers.\n\
              export const ACTIONS = [\n",
         );
-        for n in &names {
-            ts.push_str(&format!("  \"{n}\",\n"));
+        for a in &actions {
+            ts.push_str(&format!("  \"{}\",\n", a.name));
         }
-        ts.push_str("] as const;\n\nexport type ActionName = (typeof ACTIONS)[number];\n");
+        ts.push_str(
+            "] as const;\n\n\
+             export type ActionName = (typeof ACTIONS)[number];\n\n\
+             export interface ActionInfo {\n\
+             \x20 /** \"site\": works on one site. \"server\": about this computer or the whole server, so a page\n\
+             \x20  *  pinned to one site may not call it. */\n\
+             \x20 scope: \"site\" | \"server\";\n\
+             \x20 /** Each run goes in the activity log. */\n\
+             \x20 logged: boolean;\n\
+             \x20 /** What it tells MCP clients about itself: \"write\" changes something, \"destructive\" may take\n\
+             \x20  *  something away. null: it isn't an MCP tool. */\n\
+             \x20 tool: \"read\" | \"write\" | \"destructive\" | null;\n\
+             }\n\n\
+             export const ACTION_INFO: Record<ActionName, ActionInfo> = {\n",
+        );
+        for a in &actions {
+            let scope = match a.scope {
+                Site => "site",
+                Server => "server",
+            };
+            let tool = match a.hints {
+                Some(ReadOnly) => "\"read\"",
+                Some(Writes) => "\"write\"",
+                Some(Destructive) => "\"destructive\"",
+                None => "null",
+            };
+            ts.push_str(&format!("  {}: {{ scope: \"{scope}\", logged: {}, tool: {tool} }},\n", a.name, a.logged));
+        }
+        ts.push_str("};\n");
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/api/actions.gen.ts");
         if std::env::var_os("OC_UPDATE_SNAPSHOT").is_some() {
             std::fs::write(path, &ts).unwrap();
@@ -1975,9 +2007,14 @@ mod tests {
         }
         // A Windows checkout has CRLF line ends.
         let was = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
-        assert!(
-            was == ts,
-            "ui/src/api/actions.gen.ts is out of date: run `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry` and commit it"
-        );
+        if was != ts {
+            let line = was.lines().zip(ts.lines()).position(|(a, b)| a != b).unwrap_or(was.lines().count().min(ts.lines().count()));
+            panic!(
+                "ui/src/api/actions.gen.ts is out of date at line {}:\n  was: {}\n  now: {}\nrun `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry` and commit it",
+                line + 1,
+                was.lines().nth(line).unwrap_or("(end)"),
+                ts.lines().nth(line).unwrap_or("(end)")
+            );
+        }
     }
 }

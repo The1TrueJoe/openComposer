@@ -23,7 +23,7 @@ r.add(
 
 That is all the registration there is: the app's `action` command, the scope checks and the MCP tools come from the entry. Two generated files have to agree with it, and tests on CI say so when they don't:
 
-- `ui/src/api/actions.gen.ts`, the names `action()` and the mock are typed against.
+- `ui/src/api/actions.gen.ts`, the names `action()` and the mock are typed against, and `ACTION_INFO`: each action's scope, whether it is logged, and whether it reads, writes or is destructive, for menus that grey out what a page may not do.
 - `crates/opencomposer-mcp/snapshots/tools.json`, the tool list every MCP client sees. A new tool, or a changed description or argument, changes it on purpose.
 
 Rewrite both with `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core -p opencomposer-mcp` and commit them. Then add the action to the browser mock's `act` in `ui/src/lib/mock.ts`, so `npm run dev` can show it.
