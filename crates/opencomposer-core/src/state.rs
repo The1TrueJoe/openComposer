@@ -37,6 +37,7 @@ pub struct App {
     /// Becomes true once the stored identity has been read (or found absent).
     unlocked: tokio::sync::watch::Sender<bool>,
     sessions: tokio::sync::Mutex<HashMap<String, Arc<Session>>>,
+    pub(crate) restarts: crate::maintenance::Restarts,
     pub approvals: Approvals,
     pub agents: crate::agent::Agents,
     /// What the window is showing (view, selected item, tab), reported by the UI so an
@@ -61,6 +62,7 @@ pub struct Session {
     catalog: tokio::sync::RwLock<Option<Arc<Catalog>>>,
     /// When something last read the project; the watcher sleeps while this is old.
     last_read: Mutex<Instant>,
+    pub(crate) zone_test: tokio::sync::Mutex<()>,
     /// One Upload at a time: a read that finds one running waits for it instead of starting another.
     fetching: tokio::sync::Mutex<()>,
     /// One batch of writes at a time per Director.
@@ -125,6 +127,7 @@ impl App {
             identity_error: RwLock::new(identity_error),
             unlocked,
             sessions: Default::default(),
+            restarts: Default::default(),
             approvals: Approvals::default(),
             agents: Default::default(),
             ui: RwLock::new(serde_json::Value::Null),
@@ -159,7 +162,11 @@ impl App {
     }
 
     /// The client identity, waiting (up to two minutes) for the keychain unlock at startup.
-    async fn identity_for_use(&self) -> AppResult<c4_soap::soap::Identity> {
+    pub(crate) async fn existing_session(&self, id: &str) -> Option<Arc<Session>> {
+        self.sessions.lock().await.get(id).cloned()
+    }
+
+    pub(crate) async fn identity_for_use(&self) -> AppResult<c4_soap::soap::Identity> {
         let mut rx = self.unlocked.subscribe();
         if tokio::time::timeout(std::time::Duration::from_secs(120), rx.wait_for(|v| *v)).await.is_err() {
             return Err(AppError::Other("still waiting for keychain access to the certificate: answer the macOS prompt".into()));
@@ -299,6 +306,7 @@ impl App {
             snapshot: Default::default(),
             catalog: Default::default(),
             last_read: Mutex::new(Instant::now()),
+            zone_test: Default::default(),
             fetching: Default::default(),
             write_lock: Default::default(),
             broker: Default::default(),
@@ -389,7 +397,7 @@ impl App {
                 saved.name, saved.host, c4_sysman::PORT
             )));
         };
-        Ok((host, self.identity_for_use().await?, Some(s.director.info.server_fingerprint.clone())))
+        Ok((host, self.identity_for_use().await?, Some(saved.sysman_pin(&s.director.info.server_fingerprint).to_owned())))
     }
 
     pub fn ensure_writable(&self, saved: &Site) -> AppResult<()> {

@@ -42,9 +42,27 @@ export function NetworkPage({ shell }: { shell: Shell }) {
 }
 
 function ProjectNetwork({ shell, onScan }: { shell: Shell; onScan: () => void }) {
+  const dialog = useDialog();
+  const [busy, setBusy] = useState(false);
   const res = useLoad(() => api.network(), [shell.rev, shell.director?.id]);
   if (!res.data) return res.error ? <Failure error={res.error} retry={res.reload} /> : <Loading what="Asking Director" />;
   const n = res.data;
+  const findings = n.diagnostics ?? [];
+  const fixes = findings.filter(x => x.repair);
+  const name = (id: number) => n.identified.find(x => x.device.id === id)?.device.name ?? "#" + id;
+  const repair = async (rows: typeof findings) => {
+    const site = shell.director;
+    if (!site) return;
+    if (!await dialog.confirm({ title: "Refresh network identities?", description: rows.map(x => name(x.device) + " · " + x.previous + " → " + x.detected).join(", "), confirmLabel: "Re-identify" })) return;
+    setBusy(true);
+    try {
+      const fresh = await api.network();
+      const ops = rows.flatMap(x => fresh.diagnostics?.find(y => JSON.stringify(y) === JSON.stringify(x))?.repair ?? []);
+      if (ops.length !== rows.length) toast.error("Discovery changed. Review the new addresses first.");
+      else await shell.settle(api.repairBindings(site.id, ops));
+    } catch (e) { toast.error(errText(e)); }
+    finally { setBusy(false); res.reload(); }
+  };
   const ignored = new Set(n.diagnostics_ignored ?? []);
   // Composer's diagnostics pages leave these devices out; the list is shared with it.
   const toggleIgnored = async (id: number) => {
@@ -57,6 +75,14 @@ function ProjectNetwork({ shell, onScan }: { shell: Shell; onScan: () => void })
   };
   return (
     <>
+      <h3 className="h">Network diagnostics <button className="act small" onClick={res.reload}>Check again</button></h3>
+      {!findings.length ? <p className="hint">No address conflicts or offline IP bindings found in Director’s records.</p> : <>
+        <p className="hint">Re-identify uses the same discovery ID at its new address. Check ambiguous matches manually.</p>
+        <table className="grid-table"><thead><tr><th>Device</th><th>Project</th><th>Discovered</th><th>Finding</th><th /></tr></thead>
+          <tbody>{findings.map(x => <tr key={x.device + "/" + x.binding}><td>{name(x.device)}</td><td>{x.previous}</td><td>{x.detected ?? "Unknown"}</td><td>{x.issue}</td>
+            <td>{x.repair && shell.writable && <button className="act small" disabled={busy} onClick={() => void repair([x])}>Re-identify</button>}</td></tr>)}</tbody></table>
+        {shell.writable && fixes.length > 1 && <button className="act" disabled={busy} onClick={() => void repair(fixes)}>Re-identify all {fixes.length} matches</button>}
+      </>}
       <h3 className="h">Identified <span className="n">{n.identified.length}</span></h3>
       <table className="grid-table">
         <thead><tr><th>Device</th><th>Type</th><th>Address</th><th>UUID</th><th>Search type</th><th>Status</th><th>Diagnostics</th></tr></thead>

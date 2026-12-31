@@ -66,6 +66,9 @@ pub struct Site {
     pub host: String,
     /// SHA-256 of the controller's TLS certificate, pinned on first connect.
     pub fingerprint: Option<String>,
+    /// Explicit SHA-256 pin for a separate System Manager certificate on port 5810.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sysman_fingerprint: Option<String>,
     pub mode: AccessMode,
     /// Use the controller's web API (driver files). Asking it for a token changes nothing, but
     /// it can be switched off per site.
@@ -110,6 +113,11 @@ pub(crate) fn yes() -> bool {
 }
 
 impl Site {
+    /// Use exactly one trusted pin. Never retry a mismatch with a different key.
+    pub fn sysman_pin<'a>(&'a self, director: &'a str) -> &'a str {
+        self.sysman_fingerprint.as_deref().unwrap_or(director)
+    }
+
     /// The web API's address: its own when set, otherwise the usual port on the Director's host.
     pub fn web_api_addr(&self) -> String {
         self.web_api_addr
@@ -281,6 +289,7 @@ mod tests {
             mode: AccessMode::ReadOnly,
             web_api: true,
             web_api_addr: None,
+            sysman_fingerprint: None,
             web_api_fingerprint: None,
             proxy: None,
             address: None,

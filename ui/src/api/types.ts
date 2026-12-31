@@ -18,6 +18,7 @@ export interface SavedDirector {
   /** When it isn't `host:443` — a Virtual Director serves it on 127.0.0.1:8443 of its own PC. */
   web_api_addr: string | null;
   web_api_fingerprint: string | null;
+  sysman_fingerprint?: string | null;
   /** SOCKS5 proxy every connection to the site goes through, `socks5://host:port`. */
   proxy?: string | null;
   /** The controller's own address, when the host is a forwarded port. */
@@ -691,6 +692,7 @@ export interface ProgrammingEvent {
 }
 
 export interface NetworkView {
+  diagnostics?: { device: number; binding: number; previous: string; detected: string | null; issue: string; repair: Op | null }[];
   identified: {
     device: { id: number; name: string; path: string };
     address_type: number; address: string; uuid: string; search_type: string; status: string;
@@ -1161,6 +1163,7 @@ export type EditedLine =
   | { op: "operator"; operator: Joiner };
 
 export type Op =
+  | { op: "reboot_secondary"; device: number; address: string; uuid: string }
   | { op: "add_device"; room: number; name: string; driver: string }
   | { op: "add_room"; floor: number; name: string }
   | { op: "add_location"; parent: number; kind: LocationKind; name: string }
@@ -1170,6 +1173,7 @@ export type Op =
   | { op: "add_connection"; consumer_device: number; consumer_binding: number; provider_device: number;
       provider_binding: number; class: string; consumer_name: string }
   | { op: "remove_connection"; consumer_device: number; consumer_binding: number; class: string }
+  | { op: "repair_network_binding"; device: number; binding: number; previous: string; detected: string; address: string; search_type: string }
   | { op: "add_network_binding"; device: number; binding: number; address_type: number; address: string; search_type: string }
   | { op: "remove_network_binding"; device: number; binding: number }
   /** Checked against the driver's property schema before anyone is asked. */
@@ -2035,7 +2039,7 @@ export interface SysMemory {
 export interface SysLoad { one: number; five: number; fifteen: number; running: number; tasks: number }
 export interface SysProcess { pid: number; name: string; rss_kb: number; cpu: number; kernel: boolean }
 export interface ProcPoll { load: SysLoad | null; memory: SysMemory; processes: SysProcess[] }
-export interface SysService { name: string; enabled: boolean; state: string }
+export interface SysService { symptom?: string; restart_impact?: string; name: string; enabled: boolean; state: string }
 export interface SysDisk { filesystem: string; mount: string; size_kb: number; used_kb: number; available_kb: number; network: boolean }
 export interface SysInterface {
   name: string; mac: string | null; ipv4: string | null; netmask: string | null; ipv6: string[];

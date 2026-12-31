@@ -11,6 +11,12 @@ fingerprint changed after `Sessions::get`).
 The access mode is recorded here, not enforced: `read_only`, `approve`, `auto` or `bypass`.
 Check `AccessMode::allows_writes` before sending a change.
 
+System Manager (port 5810) uses the Director pin by default. If it serves a separate
+certificate, verify its SHA-256 fingerprint independently and set `sysman_fingerprint`
+on that site in the sites file or local config while the app is stopped. Use 64 lowercase
+hex digits without separators. A mismatch fails the connection. Remove the field to
+use the Director pin again. This setting covers both diagnostics and maintenance.
+
 ## Sites file
 
 ```json
