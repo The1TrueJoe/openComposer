@@ -115,6 +115,24 @@ export type ReportKind = "connections" | "programming" | "lighting" | "system";
 
 export interface ReportFact { label: string; value: string }
 
+// ---- the media grid (crates/opencomposer-core/src/media_grid.rs) ------------------------------------------------
+
+export type MediaMenu = "watch" | "listen";
+/** plays; hidden: a path, but the room hides it; no_path: a source in this room that can't play
+ *  here; controller_missing: a path, but the controller doesn't offer it; none: no path. */
+export type MediaCellStatus = "plays" | "hidden" | "no_path" | "controller_missing" | "none";
+export interface MediaCell { source: number; status: MediaCellStatus; reason: string; silent?: boolean }
+export interface MediaGridSource { id: number; name: string; room: string | null; driver: string | null; connected: boolean; rooms: number }
+export interface MediaGridRoom {
+  id: number; name: string; floor: string; hidden: boolean;
+  endpoints: { id: number; name: string }[];
+  /** "No video end-point", "Nothing reaches …". */
+  note: string | null;
+  cells: MediaCell[];
+}
+export interface MediaGridMenu { sources: MediaGridSource[]; rooms: MediaGridRoom[]; counts: { plays: number; hidden: number; gaps: number } }
+export interface MediaGrid { project: string; from: "project" | "project and controller"; watch: MediaGridMenu; listen: MediaGridMenu }
+
 export interface ReportTable {
   id: string;
   title: string;
@@ -405,6 +423,52 @@ export interface LuaOutput {
   last_seq: number;
   lines: LuaLine[];
   hint?: string;
+}
+
+/** One thing Director pushed (crates/opencomposer-core/src/event_feed.rs). */
+export type FeedType = "variable" | "output" | "data" | "network" | "other";
+/** What the feed's filters see: a tapped line is a fired event. */
+export type FeedKind = FeedType | "event";
+export interface FeedLink {
+  device: number;
+  event: number;
+  name: string;
+  lines: number;
+}
+export interface FeedEntry {
+  seq: number;
+  at: string;
+  type: FeedType;
+  device?: number | null;
+  /** variable */
+  variable?: number;
+  value?: string;
+  /** output: what the driver printed */
+  text?: string;
+  /** data */
+  command?: string;
+  params?: Record<string, string>;
+  /** network */
+  binding?: number;
+  status?: string;
+  /** other */
+  name?: string;
+  device_name?: string;
+  room?: number;
+  room_name?: string;
+  variable_name?: string;
+  /** A driver's event, printed by the event tap (driver_event_tap): this entry is that event. */
+  fired?: { name: string; device?: number; event?: number };
+  /** One line saying what happened. */
+  summary: string;
+  programming?: FeedLink[];
+}
+export interface EventFeed {
+  director: string;
+  last_seq: number;
+  kept: number;
+  note: string;
+  events: FeedEntry[];
 }
 
 export interface AppStatus {
@@ -1795,6 +1859,7 @@ export interface Events {
   "lan-terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
   "driver-downloads": DownloadJob;
+  "event-feed": { director: string; events: FeedEntry[]; lagged: boolean };
 }
 
 // ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------
