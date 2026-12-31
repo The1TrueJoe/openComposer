@@ -12,6 +12,7 @@ import type { Appearance, MediaGrid, BrowseFilter, BrowseResult, BrowsedDriver, 
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
+import { track } from "../lib/perf";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 type Listen = <K extends keyof Events>(event: K, handler: (payload: Events[K]) => void) => Promise<() => void>;
@@ -58,8 +59,10 @@ export function localUrl(path: string, port: number): string {
 /** In a browser against openComposer's server: files and folders are the server's. */
 export const onServer = !!server;
 
-async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  return (await backend).invoke<T>(cmd, args);
+function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  // `action` is one command for every project tool; its timing is per tool.
+  const name = cmd === "action" && typeof args?.name === "string" ? `action:${args.name}` : cmd;
+  return track(name, backend.then((b) => b.invoke<T>(cmd, args)));
 }
 
 /** Subscribe to a backend event; resolves to the unsubscribe function. */
