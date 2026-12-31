@@ -32,10 +32,11 @@ pub struct SystemArgs {
     /// Director id, name or host. Omit for the active Director.
     #[serde(default)]
     pub director: Option<String>,
+    // The window also asks for `live_watch`: `live`, and a shared reader sending `system-live`
+    // for a minute. Left out of the text below, which is the assistant's tool description.
     /// What to read: `overview` (the default: identity, load, memory, disks, services and the
     /// busiest processes), `live` (load, memory and every process; cheap, fine to repeat),
-    /// `live_watch` (the same, and keep a shared reader sending `system-live` to the window for
-    /// a minute), `about`, `services`, `system` (disks, interfaces, sockets, process details, packages,
+    /// `about`, `services`, `system` (disks, interfaces, sockets, process details, packages,
     /// kernel log), `timezones`, `logs` (loggers and the log files the page can follow),
     /// `maintenance` (controllers that can be restarted), `recovery` (restarts being followed), or
     /// `driver_memory` (each driver's memory history from the log archive, by category and room).
