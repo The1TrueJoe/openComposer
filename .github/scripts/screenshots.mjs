@@ -31,6 +31,7 @@ const SHOTS = [
     await d.getByRole("button", { name: /^Next$/ }).click();
     await d.locator(".snippet").waitFor({ timeout: 10_000 });
   }, optional: true },
+  { name: "cameras", go: async (p) => { await tab(p, "Cameras"); await p.locator(".cams-tile").first().click(); await p.locator(".cams-check li").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
   { name: "system-services", go: async (p) => { await systemTab(p, "Services"); await p.locator(".sys-svc").first().waitFor({ timeout: 20_000 }); }, optional: true },

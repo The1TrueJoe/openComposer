@@ -438,6 +438,7 @@ pub(crate) fn status_sentence(status: u16, had_login: bool) -> String {
 }
 
 /// A picture from a camera: its MIME type and bytes.
+#[derive(Debug)]
 pub struct Image {
     pub kind: String,
     pub bytes: Vec<u8>,

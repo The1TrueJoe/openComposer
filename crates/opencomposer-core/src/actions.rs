@@ -270,7 +270,7 @@ pub struct ImportDriverArgs {
 
 #[derive(Debug, Default, Deserialize, JsonSchema, serde::Serialize)]
 pub struct UiShowArgs {
-    /// design, network, system, programming, drivers, agent, backups, reports, activity or settings.
+    /// design, cameras, network, system, programming, drivers, agent, backups, reports, activity or settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// Select this item in the project tree (opens Design).

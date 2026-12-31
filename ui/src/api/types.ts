@@ -200,6 +200,47 @@ export interface CameraUrl {
   shown: string;
 }
 
+/** Where a camera's login comes from (crates/opencomposer-core/src/camera_live.rs). */
+export type CameraLoginSource = "typed" | "saved" | "driver" | "none";
+
+/** One camera on the Cameras page: its proxy's settings, or the error reading them. */
+export type CameraEntry = (CameraInfo | { proxy: number; device: number; error: string; settings?: undefined; capabilities?: undefined }) & {
+  name: string;
+  room: string | null;
+  /** The device's driver file. */
+  driver: string | null;
+  login: CameraLoginSource;
+  saved_login: boolean;
+};
+
+/** A live view: the path on openComposer's local server, behind a token. */
+export interface CameraLive {
+  token: string;
+  /** `cam/<token>/<stream>`, or a data URL in the fixture build. */
+  path: string;
+  /** openComposer's local server (the MCP port), for the app's window. */
+  port: number;
+  stream: CameraStream;
+  width: number;
+  height: number;
+  fps: number | null;
+  /** The URL with the login masked. */
+  shown: string;
+  login: CameraLoginSource;
+}
+
+export type CameraBlame = "driver" | "address" | "login" | "camera";
+
+/** The camera check: each step from the driver to the video, and whose fault the first failure is. */
+export interface CameraCheck {
+  ok: boolean;
+  blame: CameraBlame | null;
+  summary: string;
+  /** Which login was used, in words. */
+  login: string;
+  steps: { id: "driver" | "address" | "snapshot" | "mjpeg" | "video"; label: string; state: "ok" | "fail" | "warn" | "skip"; detail: string; blame?: CameraBlame; codec?: string }[];
+}
+
 export interface CameraSnapshot {
   /** A data URL. */
   image: string;
