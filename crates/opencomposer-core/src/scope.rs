@@ -37,8 +37,6 @@ const SERVER_COMMANDS: &[&str] = &[
     "remove_director",
     "set_active_director",
     "discover_controllers",
-    "open_demo",
-    "leave_demo",
     "finish_setup",
     "update_agent",
     "agent_providers",

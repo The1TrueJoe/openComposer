@@ -20,7 +20,7 @@ use axum::response::sse::{self, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use rmcp::handler::server::common::{schema_for_empty_input, schema_for_input};
 use rmcp::handler::server::router::tool::{ToolRoute, ToolRouter};
-use rmcp::model::{CallToolResponse, CallToolResult, Implementation, ServerCapabilities, ServerConfig, ToolAnnotations};
+use rmcp::model::{CallToolResponse, CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig, ToolAnnotations};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData as McpError, ServerHandler, tool_handler};
@@ -94,6 +94,26 @@ async fn call(app: Arc<App>, source: &'static str, tool: &'static str, summary: 
     result(r)
 }
 
+/// A tool answering with an image: logged like the others, but not noted for the service
+/// status, and the picture goes back as image content with its description as text.
+async fn image_call(app: Arc<App>, source: &'static str, tool: &'static str, summary: String, f: registry::ImageFut) -> CallToolResult {
+    let t = Instant::now();
+    let r = f.await;
+    let detail = match &r {
+        Ok(_) => summary,
+        Err(e) => format!("{summary}: {e}"),
+    };
+    app.log(source, tool, detail, r.is_ok(), t.elapsed().as_millis() as u64);
+    match r {
+        Ok((img, info)) => {
+            use base64::Engine as _;
+            let data = base64::engine::general_purpose::STANDARD.encode(&img.bytes);
+            CallToolResult::success(vec![ContentBlock::image(data, img.kind), ContentBlock::text(info.to_string())])
+        }
+        Err(e) => CallToolResult::structured_error(json!({ "error": e.to_string() })),
+    }
+}
+
 fn tool_attr(name: &'static str, tool: &registry::Tool<impl Sized>, schema: Arc<rmcp::model::JsonObject>) -> rmcp::model::Tool {
     let (read_only, destructive) = tool.hints.annotations();
     rmcp::model::Tool::new_with_raw(name, Some(tool.description.into()), schema)
@@ -111,6 +131,19 @@ impl Registrar for Routes {
             .unwrap_or_else(|e| panic!("Invalid input schema for `{}`: {}", std::any::type_name::<T>(), e));
         let attr = tool_attr(d.name, &tool, schema);
         let (name, summary, logs_itself) = (d.name, tool.summary, tool.logs_itself);
+        if let Some(image) = tool.image {
+            self.0.add_route(ToolRoute::<OpenComposerMcp>::new_dyn(attr, move |cx| {
+                let (app, source) = (cx.service.app.clone(), cx.service.source);
+                let args = serde_json::from_value::<T>(Value::Object(cx.arguments.unwrap_or_default()));
+                Box::pin(async move {
+                    let a = args.map_err(|e| McpError::invalid_params(format!("failed to deserialize parameters: {e}"), None))?;
+                    let s = summary.map(|f| f(&a)).unwrap_or_default();
+                    let f = image(app.clone(), a);
+                    Ok(CallToolResponse::from(image_call(app, source, name, s, f).await))
+                })
+            }));
+            return;
+        }
         self.0.add_route(ToolRoute::<OpenComposerMcp>::new_dyn(attr, move |cx| {
             let (app, source) = (cx.service.app.clone(), cx.service.source);
             let args = serde_json::from_value::<T>(Value::Object(cx.arguments.unwrap_or_default()));
@@ -288,6 +321,8 @@ pub async fn restart(app: Arc<App>) {
         .layer(middleware::from_fn_with_state(app.clone(), require_token))
         // Driver web tabs: guarded by a per-launch key in the path, not the bearer token.
         .merge(opencomposer_core::webui::router(app.clone()))
+        // Camera live views: guarded by a per-view token in the path.
+        .merge(opencomposer_core::camera_live::router())
         // Sign-in for MCP clients; approval happens in the app window.
         .merge(crate::oauth::router(app.clone()));
     mcp_status::set(&app, McpStatus { listening: true, url, lan: cfg.lan, error: fallback, port });

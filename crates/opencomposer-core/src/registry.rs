@@ -33,6 +33,8 @@ pub type Fut = Pin<Box<dyn Future<Output = AppResult<Value>> + Send>>;
 pub type Run<T> = fn(Arc<App>, T, Via) -> Fut;
 /// The handler of an action without arguments.
 pub type RunBare = fn(Arc<App>, Via) -> Fut;
+/// A tool that answers with an image (and a description of it as JSON) instead of JSON.
+pub type ImageFut = Pin<Box<dyn Future<Output = AppResult<(crate::cameras::Image, Value)>> + Send>>;
 
 /// Arguments an action can take.
 pub trait Args: DeserializeOwned + Send + 'static {}
@@ -109,6 +111,8 @@ pub struct Tool<T> {
     pub summary: Option<fn(&T) -> String>,
     /// The handler logs the call itself, so the server doesn't.
     pub logs_itself: bool,
+    /// For MCP clients, answer with this image in place of the handler's JSON.
+    pub image: Option<fn(Arc<App>, T) -> ImageFut>,
 }
 
 /// One action: [`Def::ui`] for the app, [`Def::tool`] for MCP clients, or both.
@@ -150,7 +154,7 @@ impl<T> Def<T> {
 
     /// An MCP tool, with what it tells the model.
     pub fn tool(mut self, hints: Hints, description: &'static str) -> Self {
-        self.tool = Some(Tool { hints, description, summary: None, logs_itself: false });
+        self.tool = Some(Tool { hints, description, summary: None, logs_itself: false, image: None });
         self
     }
 
@@ -161,6 +165,11 @@ impl<T> Def<T> {
 
     pub fn logs_itself(mut self) -> Self {
         self.tool.as_mut().expect("tool() before logs_itself()").logs_itself = true;
+        self
+    }
+
+    pub fn image(mut self, f: fn(Arc<App>, T) -> ImageFut) -> Self {
+        self.tool.as_mut().expect("tool() before image()").image = Some(f);
         self
     }
 }
@@ -1584,10 +1593,49 @@ pub fn register(r: &mut impl Registrar) {
             Ok(if via.is_mcp() { crate::cameras::for_assistant(v) } else { v })
         }),
     );
+    r.add(
+        Def::<crate::cameras::CameraSnapshotArgs>::new("camera_snapshot")
+            .ui(Site)
+            .tool(ReadOnly, "A camera's current snapshot, as an image: what its snapshot URL serves right now, fetched \
+        from this computer with the camera's login (the one saved in openComposer, else the one in its settings). Use it \
+        to see what a camera shows or whether it works. `id` is the camera device or its camera proxy. Read-only.")
+            .summary(|a| format!("snapshot of camera #{}", a.id))
+            .image(|app: Arc<App>, a| -> ImageFut { Box::pin(async move { crate::cameras::snapshot_image(&app, a).await }) }),
+        // The app gets the picture as a data URL in JSON.
+        run!(|app, a, _via| {
+            let a = crate::cameras::CameraStreamArgs { director: a.director, id: a.id, stream: "snapshot".into(), width: a.width, height: a.height, fps: None };
+            crate::cameras::camera_snapshot(&app, a).await
+        }),
+    );
     r.add_ui(
-        Def::<crate::cameras::CameraStreamArgs>::new("camera_snapshot")
+        Def::<DirectorArg>::new("cameras")
+            .ui_defaults(Site),
+        run!(|app, a, _via| crate::camera_live::cameras(&app, a).await),
+    );
+    r.add_ui(
+        Def::<crate::cameras::CameraStreamArgs>::new("camera_live")
             .ui(Site),
-        run!(|app, a, _via| crate::cameras::camera_snapshot(&app, a).await),
+        run!(|app, a, _via| crate::camera_live::camera_live(&app, a).await),
+    );
+    r.add_ui(
+        Def::<ItemArgs>::new("camera_check")
+            .ui(Site),
+        run!(|app, a, _via| crate::camera_live::camera_check(&app, a).await),
+    );
+    r.add_ui(
+        Def::<crate::camera_live::CameraLoginArgs>::new("camera_login")
+            .ui(Site),
+        run!(|app, a, _via| crate::camera_live::camera_login(&app, a).await),
+    );
+    r.add_ui(
+        Def::<ItemArgs>::new("camera_forget_login")
+            .ui(Site),
+        run!(|app, a, _via| crate::camera_live::camera_forget_login(&app, a).await),
+    );
+    r.add_ui(
+        Def::<crate::camera_live::LiveStopArgs>::new("camera_live_stop")
+            .ui(Site),
+        run!(|_app, a, _via| Ok(crate::camera_live::camera_live_stop(a))),
     );
     r.add(
         Def::<crate::keypad_leds::KeypadLedArgs>::new("set_keypad_leds")

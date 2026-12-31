@@ -771,6 +771,55 @@
     }
   },
   {
+    "name": "camera_snapshot",
+    "description": "A camera's current snapshot, as an image: what its snapshot URL serves right now, fetched from this computer with the camera's login (the one saved in openComposer, else the one in its settings). Use it to see what a camera shows or whether it works. `id` is the camera device or its camera proxy. Read-only.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "height": {
+          "default": null,
+          "description": "Image height in pixels (default 480).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The camera device, or its camera proxy.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "default": null,
+          "description": "Image width in pixels (default 640).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "camera_url",
     "description": "A camera stream's URL as Composer's Camera Test makes it: `snapshot` (a JPEG), `mjpeg` or `video` (H.264, when the camera's modes include it), at a size and frame rate. The camera's driver answers with the path; the address and port come from its settings. Logins in the URL are masked.",
     "inputSchema": {
@@ -12397,7 +12446,7 @@
           ]
         },
         "view": {
-          "description": "design, network, system, programming, drivers, agent, backups, reports, activity or settings.",
+          "description": "design, cameras, network, system, programming, drivers, agent, backups, reports, activity or settings.",
           "type": [
             "string",
             "null"
