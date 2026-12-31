@@ -47,6 +47,7 @@ try {
   // The palette: open, type, move, close.
   await step(() => page.keyboard.press("ControlOrMeta+k"));
   await step(() => page.keyboard.type("kitchen", { delay: 90 }));
+  await beat(1500);
   await step(() => page.keyboard.press("ArrowDown"));
   await step(() => page.keyboard.press("Escape"));
   await beat(1000);
