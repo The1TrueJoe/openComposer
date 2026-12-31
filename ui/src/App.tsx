@@ -4,7 +4,7 @@ import { Toaster, toast } from "sonner";
 import { api, errText, type AddDriverArgs, type AppStatus, type Approval, type DirectorInfo, type Op, type Outcome, type UiContext } from "./api";
 import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
 import { BugButton, BugReportDialog } from "./components/BugReport";
-import { AgentBar, type AgentBarHandle } from "./components/AgentBar";
+import type { AgentBarHandle } from "./components/AgentBar";
 import { CommandPalette, type PaletteEntry, type PaletteMode } from "./components/CommandPalette";
 import { CrashOffer } from "./components/CrashReport";
 import { ShortcutsSheet } from "./components/Shortcuts";
@@ -24,6 +24,8 @@ import { begin, booted } from "./lib/perf";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
+// The agent bar shows only inside a project, never on the connect screen.
+const AgentBar = lazy(() => import("./components/AgentBar").then((m) => ({ default: m.AgentBar })));
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
 const CamerasPage = lazy(() => import("./pages/cameras/CamerasPage").then((m) => ({ default: m.CamerasPage })));
 const NetworkPage = lazy(() => import("./pages/network/NetworkPage").then((m) => ({ default: m.NetworkPage })));
@@ -396,8 +398,8 @@ export default function App() {
           )}
         </div>
 
-        {entered && <AgentBar ref={bar} shell={shell} page={VIEWS.find((v) => v.id === view)?.label ?? "This page"}
-          focus={view === "design" ? focus : null} actions={actions} hidden={view === "agent"} />}
+        {entered && <Suspense fallback={null}><AgentBar ref={bar} shell={shell} page={VIEWS.find((v) => v.id === view)?.label ?? "This page"}
+          focus={view === "design" ? focus : null} actions={actions} hidden={view === "agent"} /></Suspense>}
         <StatusBar status={shell.status} info={shell.info} />
         <ApprovalsDrawer approvals={approvals} open={drawer} onOpenChange={setDrawer} />
         <McpAuthPrompt />
