@@ -141,7 +141,7 @@ npx @tauri-apps/cli@2.12.3 dev --config app/tauri.conf.json
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Please [open an issue](https://github.com/The1TrueJoe/openComposer/issues/new/choose) first for anything big. Read [CLAUDE.md](CLAUDE.md) for how the code fits together and the rules it follows: writes go through approvals, and everything is learned clean-room from what controllers send and store.
+Bug reports, ideas and pull requests are welcome. Please [open an issue](https://github.com/The1TrueJoe/openComposer/issues/new/choose) first for anything big. Read [CLAUDE.md](CLAUDE.md) for how the code fits together and the rules it follows: writes go through approvals, and everything is learned clean-room from what controllers send and store. [CONTRIBUTING.md](CONTRIBUTING.md) says how to add an action.
 
 ## License
 
