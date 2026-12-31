@@ -18,6 +18,7 @@ export interface SavedDirector {
   /** When it isn't `host:443` — a Virtual Director serves it on 127.0.0.1:8443 of its own PC. */
   web_api_addr: string | null;
   web_api_fingerprint: string | null;
+  sysman_fingerprint?: string | null;
   /** SOCKS5 proxy every connection to the site goes through, `socks5://host:port`. */
   proxy?: string | null;
   /** The controller's own address, when the host is a forwarded port. */
@@ -1121,6 +1122,7 @@ export type EditedLine =
   | { op: "operator"; operator: Joiner };
 
 export type Op =
+  | { op: "reboot_secondary"; device: number; address: string; uuid: string }
   | { op: "add_device"; room: number; name: string; driver: string }
   | { op: "add_room"; floor: number; name: string }
   | { op: "add_location"; parent: number; kind: LocationKind; name: string }

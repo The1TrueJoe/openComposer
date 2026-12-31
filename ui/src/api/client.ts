@@ -148,11 +148,13 @@ export const api = {
   systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
   systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
   systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),
+  maintenance: () => action<{ controllers: { device: number; name: string; address: string; reboot: Op | null }[] }>("controller_system", { part: "maintenance" }),
+  recovery: () => action<{ device: number; status: string; active: boolean }[]>("controller_system", { part: "recovery" }),
   systemServices: () => action<{ services: SysService[] }>("controller_system", { part: "services" }),
   systemInfo: () => action<SysInfo>("controller_system", { part: "system" }),
   systemTimezones: () => action<{ timezones: string[] }>("controller_system", { part: "timezones" }),
   systemLogs: () => action<SysLogs>("controller_system", { part: "logs" }),
-  systemAction: (change: SysmanAction, reason?: string) => action<Outcome>("controller_action", { change, reason: reason ?? null }),
+  systemAction: (change: SysmanAction, reason?: string, director?: string) => action<Outcome>("controller_action", { director, change, reason: reason ?? null }),
   systemNetTest: (host: string | null, port: number | null) => action<{ answer: string[] }>("controller_net_test", { host, port }),
   /** The MQTT page's live watch of the controller's broker: start (or change filter), stop. */
   mqttWatch: (filter: string, clear = false) => action<{ state: MqttWatchState | null }>("mqtt_watch", { filter, clear }),
@@ -207,7 +209,7 @@ export const api = {
   compare: (from: string, to: string, runtime = false) => action<{ from: string; to: string; diff: Diff; investigation?: { counts: Record<string, number>; possible_matches: { location: string[]; name: string; from: number; to: number }[] } }>("compare_projects", { from, to, runtime }),
   directorRead: (method: string, params: Record<string, unknown> = {}) => action<unknown>("director_read", { method, params }),
   /** Resolves only once the change was approved and applied, declined, or expired. */
-  propose: (ops: Op[], reason?: string) => action<Outcome>("propose_changes", { ops, reason }),
+  propose: (ops: Op[], reason?: string, director?: string) => action<Outcome>("propose_changes", { director, ops, reason }),
   loadBackup: (backup: string, reason?: string, director?: string) => action<Outcome>("load_backup", { backup, reason, director }),
   /** Empty the whole project (Composer's Clear Project); always asks on a card. */
   clearProject: () => action<Outcome>("clear_project"),

@@ -370,19 +370,26 @@ where
     }
     let saved = app.resolve_director(director)?;
     app.ensure_writable(&saved)?;
-    let session = app.session(Some(&saved.id)).await?;
-    // The project already held names the device on the card; it isn't fetched again.
-    let held = session.snapshot(false).await?;
+    // A reboot must still be available if Director cannot serve the project.
+    // These actions name only the site, never a device in the project.
+    let maintenance = matches!(&op, Op::ControllerAction { .. });
+    let (project, description) = if maintenance {
+        (saved.name.clone(), op.describe(&Default::default(), &Default::default()))
+    } else {
+        let session = app.session(Some(&saved.id)).await?;
+        let held = session.snapshot(false).await?;
+        (held.project.name.clone(), op.describe(&held.project, &held.agents))
+    };
     let approval = Approval {
         id: uuid::Uuid::new_v4().to_string(),
         created: Utc::now(),
         decided: None,
         director_id: saved.id.clone(),
         director_name: saved.name.clone(),
-        project: held.project.name.clone(),
+        project,
         source: source.into(),
         reason,
-        descriptions: vec![op.describe(&held.project, &held.agents)],
+        descriptions: vec![description],
         ops: vec![op.clone()],
         diff: Diff::default(),
         status: Status::Pending,
@@ -396,9 +403,8 @@ where
         drivers: vec![],
         files: vec![],
     };
-    drop(held);
     app.approvals.all.lock().unwrap().push(approval.clone());
-    if let Err(done) = decide(app, &saved, &approval, source, Ask::EvenFromUi).await {
+    if let Err(done) = decide(app, &saved, &approval, source, if maintenance { Ask::Normal } else { Ask::EvenFromUi }).await {
         return Ok(done);
     }
     let result = run().await;
@@ -960,6 +966,16 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
         None
     };
     let mut applied = Vec::new();
+    // Secondary-only batches cannot change project bindings. Refresh once after
+    // approval, then check each endpoint's identity and role immediately before reboot.
+    if ops.iter().any(|op| matches!(op, Op::RebootSecondary { .. })) {
+        if !ops.iter().all(|op| matches!(op, Op::RebootSecondary { .. })) {
+            return (applied, Some("Submit secondary reboots separately from other changes.".into()), ops);
+        }
+        if let Err(e) = session.snapshot(true).await {
+            return (applied, Some(e.to_string()), ops);
+        }
+    }
     let mut last_device: Option<u32> = None;
     let total = ops.len();
     // Ops already pointed at a real scene id, so a later new scene's prediction can't catch them.
@@ -1139,6 +1155,10 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 .await
                 .map(|notes| Applied { created: vec![], notes })
                 .map_err(|e| e.to_string()),
+            Op::RebootSecondary { device, address, uuid } => crate::maintenance::secondary(app, session, *device, address, uuid).await
+                .map(|notes| Applied { created: vec![], notes }),
+            Op::ControllerAction { action: c4_sysman::SysmanAction::Reboot } => crate::maintenance::primary(app, session).await
+                .map(|notes| Applied { created: vec![], notes }),
             Op::ControllerAction { action } => match app.sysman_target(session).await {
                 Ok((host, identity, pin)) => action
                     .run(&host, &identity, pin.as_deref())
