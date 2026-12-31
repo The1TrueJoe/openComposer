@@ -4,14 +4,18 @@
  *     ahead of secondaries), then saved ones that didn't answer, or add one by address.
  *  2. Certificate — only when the connection needs it (none imported yet, or the
  *     controller refused the one we have); drop the files or pick them, then it retries.
- *  3. Connecting — and the project opens. */
+ *  3. Connecting — and the project opens.
+ *
+ *  On a first launch (`firstRun`) it is the setup: a welcome that also offers the demo house,
+ *  the certificate Composer keeps on this computer picked up by itself, and a first backup
+ *  once connected. Skipping it, or finishing it, marks the setup done (Settings runs it again). */
 
 import { createColumnHelper } from "@tanstack/react-table";
-import { ArrowLeft, Cable, KeyRound, ArrowRight, Check, Plug, Plus, Radar, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Archive, Cable, KeyRound, ArrowRight, Check, House, Plug, Plus, Radar, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useDialog } from "./Dialogs";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errText, type Announcement, type AppStatus, type DirectorInfo, type SavedDirector, type SidecarDetection, type SidecarSession } from "../api";
+import { api, errText, type Announcement, type AppStatus, type BackupResult, type DirectorInfo, type SavedDirector, type SidecarDetection, type SidecarSession } from "../api";
 import { cx } from "../lib/ui";
 import { Spinner } from "./controls";
 import { DataTable } from "./DataTable";
@@ -33,12 +37,16 @@ type Step =
   | { kind: "blocked"; target: Target; why: string | null }
   | { kind: "certificate"; target: Target; why: string | null }
   | { kind: "takeover"; target: Target }
-  | { kind: "connecting"; target: Target };
+  | { kind: "connecting"; target: Target }
+  | { kind: "backup"; target: Target };
 
 const STEPS = ["Connection", "Controller", "Certificate", "Open project"] as const;
+const SETUP_STEPS = ["Start", "Controller", "Certificate", "First backup"] as const;
 
-export function ConnectScreen({ status, info, onChanged, onEnter }: {
+export function ConnectScreen({ status, info, onChanged, onEnter, firstRun = false }: {
   status: AppStatus; info: Map<string, DirectorInfo>; onChanged: () => void; onEnter: () => void;
+  /** The first launch: the wizard is the setup (see the header). */
+  firstRun?: boolean;
 }) {
   const { confirm } = useDialog();
   const removeDirector = async (id: string, name: string) => {
@@ -56,6 +64,59 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
   const [sidecar, setSidecar] = useState<SidecarDetection | null>(null);
   // Remembered so the certificate step (reached mid-connect) returns to the same method.
   const [lastMethod, setLastMethod] = useState<Method>("network");
+  // The certificate Composer keeps on this computer, adopted on a first launch.
+  const [pickedCert, setPickedCert] = useState<string | null>(null);
+  const [backup, setBackup] = useState<BackupResult | null>(null);
+
+  /** The setup is over (finished or skipped): it won't open again by itself. */
+  const finish = async () => {
+    if (firstRun) await api.finishSetup(true).catch(() => {});
+    onChanged();
+    onEnter();
+  };
+
+  const openDemo = async () => {
+    setBusy("demo");
+    try {
+      await api.openDemo();
+      toast.success("Opened the demo house");
+      await finish();
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const backUp = async () => {
+    setBusy("backup");
+    try {
+      setBackup(await api.backupNow());
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // First launch with no certificate yet: use the one Composer already has here, if any.
+  useEffect(() => {
+    if (!firstRun || status.identity.loaded || !status.identity.unlocked) return;
+    let alive = true;
+    api.discoverCerts().then(async (certs) => {
+      const c = certs[0];
+      if (!alive || !c) return;
+      try {
+        await api.importFiles([c.path]);
+        if (alive) setPickedCert(c.label);
+        onChanged();
+      } catch {
+        // A .p12 that needs a password: the certificate step offers it with the others.
+      }
+    }, () => {});
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstRun, status.identity.loaded, status.identity.unlocked]);
 
   const scan = useCallback(async () => {
     setScanning(true);
@@ -90,7 +151,8 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
       await api.connect(t.id);
       await api.setActiveDirector(t.id);
       onChanged();
-      onEnter();
+      if (firstRun) setStep({ kind: "backup", target: t });
+      else onEnter();
     } catch (e) {
       const msg = errText(e);
       toast.error(msg);
@@ -152,7 +214,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
     .filter((d) => !seen.has(d.id))
     .sort((a, b) => (a.id === first ? -1 : b.id === first ? 1 : a.name.localeCompare(b.name)));
 
-  const at = step.kind === "method" ? 0 : step.kind === "controller" ? 1 : step.kind === "certificate" || step.kind === "takeover" ? 2 : 3;
+  const at = step.kind === "method" ? 0 : step.kind === "controller" ? 1 : step.kind === "certificate" || step.kind === "takeover" || step.kind === "blocked" ? 2 : 3;
   const sidecarReady = !!sidecar && sidecar.sessions.length > 0;
   /** Jump to step 2 for a chosen method. */
   const choose = (method: Method) => { setLastMethod(method); setStep({ kind: "controller", method }); };
@@ -178,7 +240,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
     <div className="connect">
       <div className="connect-card">
         <ol className="wizard-steps">
-          {STEPS.map((label, i) => (
+          {(firstRun ? SETUP_STEPS : STEPS).map((label, i) => (
             <li key={label} className={cx(i === at && "on", i < at && "done")}>
               <span className="wizard-n">{i < at ? <Check size={12} strokeWidth={2.2} /> : i + 1}</span>{label}
             </li>
@@ -186,11 +248,18 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
         </ol>
 
         {step.kind === "method" && <>
-          <h1>Connect to a Director</h1>
+          <h1>{firstRun ? "Welcome to openComposer" : "Connect to a Director"}</h1>
           {!status.identity.unlocked && (
             <p className="hint"><KeyRound size={13} strokeWidth={1.8} /> Unlocking your certificate. If macOS asks to use the keychain, choose Allow (or Always Allow).</p>
           )}
-          <p className="lede">How do you want to reach the controller?</p>
+          <p className="lede">
+            {firstRun
+              ? "Find your controller and take a first backup, or look around the demo house first. Nothing changes on a controller until you approve it."
+              : "How do you want to reach the controller?"}
+          </p>
+          {pickedCert && (
+            <p className="hint"><ShieldCheck size={13} strokeWidth={1.8} className="ok" /> Using the certificate Composer keeps on this computer: {pickedCert}.</p>
+          )}
 
           <div className="method-grid">
             <button className="method-tile" onClick={() => choose("network")}>
@@ -217,11 +286,20 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
               <b>Enter an address</b>
               <span className="dim small">Type a host or IP, or a forwarded <span className="mono">127.0.0.1:port</span>.</span>
             </button>
+
+            <button className="method-tile demo-tile" disabled={!!busy} onClick={() => void openDemo()}>
+              {busy === "demo" ? <Spinner /> : <House size={18} strokeWidth={1.8} />}
+              <b>Try the demo house</b>
+              <span className="dim small">
+                A sample house with rooms, lights, keypads, AV, a touch screen and programming, running inside
+                openComposer. Edit anything and ask the agent; nothing reaches a controller.
+              </span>
+            </button>
           </div>
 
           <div className="connect-foot">
-            <button className="link" onClick={onEnter}>Continue without connecting</button>
-            <span className="hint">Backups, settings and the agent work offline.</span>
+            <button className="link" onClick={() => void finish()}>{firstRun ? "Skip for now" : "Continue without connecting"}</button>
+            <span className="hint">{firstRun ? "Settings › Setup runs this again." : "Backups, settings and the agent work offline."}</span>
           </div>
         </>}
 
@@ -347,6 +425,31 @@ export function ConnectScreen({ status, info, onChanged, onEnter }: {
             onDone={() => { onChanged(); void connect(step.target, true); }}
           />
           <BackFoot onBack={() => setStep({ kind: "blocked", target: step.target, why: null })} />
+        </>}
+
+        {step.kind === "backup" && <>
+          <h1>Take a first backup of {step.target.name}</h1>
+          <p className="lede">
+            A copy of the project and its driver files (and, where openComposer can reach them, the
+            controller's media and identity databases), kept on this computer. Backups › Load puts it back.
+          </p>
+          {backup
+            ? <div className="cert-state">
+                <ShieldCheck size={16} strokeWidth={1.8} className="ok" />
+                <div>
+                  <b>Backed up {backup.project}</b>
+                  <div className="mono dim small">{backup.path}</div>
+                  {[backup.note, ...backup.extras_notes].filter((n): n is string => !!n).map((n) => <div key={n} className="dim small">{n}</div>)}
+                </div>
+              </div>
+            : <button className="act primary" style={{ alignSelf: "flex-start" }} disabled={!!busy} onClick={() => void backUp()}>
+                {busy === "backup" ? <Spinner /> : <Archive size={15} strokeWidth={1.8} />}Back up now
+              </button>}
+          <div className="connect-foot">
+            <button className={cx("act", backup && "primary")} disabled={busy === "backup"} onClick={() => void finish()}>
+              {backup ? <>Open the project<ArrowRight size={14} strokeWidth={1.8} /></> : "Skip and open the project"}
+            </button>
+          </div>
         </>}
 
         {step.kind === "connecting" && (

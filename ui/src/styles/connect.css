@@ -168,3 +168,20 @@
 .ct-name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .connect-table td.nowrap-cell { white-space: nowrap; }
 .connect-table td.nowrap-cell .ellip { display: block; }
+
+/* The demo house: its tile on the connect screen, and the strip shown while it is open. */
+.demo-tile { border-style: dashed; }
+.demo-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 7px 14px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bar));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  font-size: 12.5px;
+}
+.demo-banner > svg { color: var(--accent); flex: none; }
+.demo-banner b { font-weight: 600; white-space: nowrap; }
+.demo-banner .grow { color: var(--dim); min-width: 0; }
+.demo-banner .act { flex: none; }
