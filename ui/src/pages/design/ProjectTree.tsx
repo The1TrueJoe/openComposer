@@ -4,6 +4,7 @@ import type { TreeNode } from "../../api";
 import { DriverIcon, KindIcon } from "../../components/icons";
 import { chain, filterTree, indexTree } from "../../lib/project";
 import { cx, toggleIn } from "../../lib/ui";
+import { begin } from "../../lib/perf";
 
 type Row = { node: TreeNode; depth: number; open: boolean; hasKids: boolean };
 
@@ -26,6 +27,10 @@ export function ProjectTree({ root, sel, onSelect, onMenu, onControl }: {
   // Rows whose open state differs from the default; a set of exceptions survives a refetch.
   const [flipped, setFlipped] = useState<Set<number>>(new Set());
   const listRef = useRef<HTMLDivElement>(null);
+  const fold = (id: number) => {
+    begin("tree-expand");
+    setFlipped(toggleIn(flipped, id));
+  };
 
   const { places, agents } = useMemo(() => {
     const visible = filterTree(root, filter) ?? { ...root, children: [] };
@@ -86,7 +91,7 @@ export function ProjectTree({ root, sel, onSelect, onMenu, onControl }: {
       onControl(r.node.id);
     } else if (r && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       e.preventDefault();
-      if (r.hasKids && r.open !== (e.key === "ArrowRight")) setFlipped(toggleIn(flipped, r.node.id));
+      if (r.hasKids && r.open !== (e.key === "ArrowRight")) fold(r.node.id);
     }
   };
 
@@ -108,10 +113,10 @@ export function ProjectTree({ root, sel, onSelect, onMenu, onControl }: {
                  onDoubleClick={() => {
                    // A room's chevron (or ←/→) folds it; a double-click is its controls, as for a device.
                    if (controllable(r.node)) onControl(r.node.id);
-                   else if (r.hasKids) setFlipped(toggleIn(flipped, r.node.id));
+                   else if (r.hasKids) fold(r.node.id);
                  }}>
               <span className={cx("tw-tw", r.hasKids && "hit")}
-                    onClick={(e) => { e.stopPropagation(); if (r.hasKids) setFlipped(toggleIn(flipped, r.node.id)); }}>
+                    onClick={(e) => { e.stopPropagation(); if (r.hasKids) fold(r.node.id); }}>
                 {r.hasKids && (r.open ? <ChevronDown size={12} strokeWidth={1.8} /> : <ChevronRight size={12} strokeWidth={1.8} />)}
               </span>
               <span className="tw-ic">
