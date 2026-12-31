@@ -14,6 +14,12 @@ const W = 1440, H = 900;
  *  this build (a tab that doesn't exist yet) is skipped, not failed. */
 const SHOTS = [
   { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
+  // The project itself selected: its location, owner and notes.
+  { name: "project-settings", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem").first().click();
+    await p.locator(".proj").waitFor({ timeout: 20_000 });
+  }, optional: true },
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },

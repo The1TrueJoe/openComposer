@@ -25,6 +25,7 @@ import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
+import { PROJECT_ACTIONS, applyLocation, describeLocation, projectAct, projectChanges } from "./mockProject.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -527,6 +528,7 @@ function describe(op: Op): string {
     case "add_wallpaper": return `Add wallpaper ${op.name} to the controller`;
     case "remove_wallpaper": return `Delete wallpaper ${op.name} from the controller`;
     case "set_room_wallpaper": return op.wallpaper ? `Show wallpaper ${wallpaperLabel(op.wallpaper)} in ${n(op.room)}` : `Clear the wallpaper of ${n(op.room)}`;
+    case "set_project_location": return describeLocation(op);
     case "set_camera_setting": return op.setting === "password" ? `Change the camera password of ${n(op.camera)}`
       : `Set the camera ${CAMERA_LABELS[op.setting]} of ${n(op.camera)} to ${op.value}${op.before != null ? ` (was ${op.before})` : ""}`;
     case "set_room_visibility": {
@@ -905,6 +907,9 @@ function apply(op: Op): number[] {
       return [id];
     }
     case "load_project":
+      return [];
+    case "set_project_location":
+      applyLocation(op);
       return [];
     case "add_schedule_entry":
     case "modify_schedule_entry":
@@ -1996,6 +2001,7 @@ function ensureSession(): string {
 async function act(name: string, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
   if (CAMERA_ACTIONS.has(name)) return camerasAct(name, a, sleep);
+  if (PROJECT_ACTIONS.has(name)) return projectAct(name, a, sleep, project.name);
   switch (name) {
     case "controller_action":
       // A restart applies a broker chain change that's waiting for one.
@@ -2641,6 +2647,12 @@ async function act(name: string, a: Args): Promise<unknown> {
       return { path: a.path, image: wallpaperImage(String(a.path)) };
     case "set_room_wallpaper":
       return propose([{ op: "set_room_wallpaper", room: Number(a.room), agent: 6, wallpaper: (a.wallpaper as string | null) ?? null, before: roomWallpapers.get(Number(a.room)) ?? null }], null, "You (openComposer)");
+    case "set_project_settings": {
+      const { ops, saved, kept } = projectChanges(a);
+      const out = ops.length ? await propose(ops, (a.reason as string | null) ?? null, "You (openComposer)")
+        : { status: "unchanged", message: saved ? "Saved on this computer; nothing to change on Director." : "Nothing changed.", changes: [] };
+      return { ...out, saved, kept };
+    }
     case "add_wallpaper": {
       const name = String(a.name);
       if (!/^[\w .-]+\.(jpe?g|png)$/i.test(name) || name.startsWith(".")) throw `“${name}” isn't a wallpaper: give a .jpg or .png name`;

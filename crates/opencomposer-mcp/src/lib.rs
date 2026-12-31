@@ -1039,6 +1039,32 @@ impl OpenComposerMcp {
         self.run("set_room_wallpaper", s, actions::set_room_wallpaper(&self.app, a, self.source)).await
     }
 
+    #[tool(description = "The project's settings: its location as Director keeps it (postcode, latitude, longitude, \
+        time zone and country, which the Scheduler's sunrise and sunset follow; today's sunrise and sunset there), and \
+        what openComposer keeps beside it: the town, the owner's name, phone, email and address, and notes.",
+        annotations(read_only_hint = true))]
+    async fn project_settings(&self, Parameters(a): Parameters<opencomposer_core::project_settings::ProjectSettingsArgs>) -> Result<CallToolResult, McpError> {
+        self.run("project_settings", String::new(), opencomposer_core::project_settings::project_settings(&self.app, a)).await
+    }
+
+    #[tool(description = "Look a ZIP or postcode up in openComposer's built-in table (US, Canada, UK, Australia, \
+        New Zealand; no outside service is asked): the town, coordinates and the time zone of the nearest town. UK \
+        and Canadian codes match on their first part. Pass what it finds to set_project_settings.",
+        annotations(read_only_hint = true))]
+    async fn find_postcode(&self, Parameters(a): Parameters<opencomposer_core::project_settings::FindPostcodeArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.postcode.clone();
+        self.run("find_postcode", s, opencomposer_core::project_settings::find_postcode_action(a)).await
+    }
+
+    #[tool(description = "Change the project's settings. Location fields (postcode, latitude, longitude, time_zone, \
+        country) are Director's: those that differ go on one approval card, and undo puts back the old values. They \
+        move the Scheduler's sunrise and sunset times; the controller's own clock zone is controller_action's \
+        set_timezone. town, owner and notes are openComposer's, saved on this computer at once. Omit what stays.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn set_project_settings(&self, Parameters(a): Parameters<opencomposer_core::project_settings::SetProjectSettingsArgs>) -> Result<CallToolResult, McpError> {
+        self.run("set_project_settings", String::new(), opencomposer_core::project_settings::set_project_settings(&self.app, a, self.source)).await
+    }
+
     #[tool(description = "Add a wallpaper image (a .jpg or .png on this computer, best 1920×1080) to the controller, \
         as Composer's Add Dealer Image does, so any room can use it; with `room`, that room shows it at once. Needs approval.",
         annotations(read_only_hint = false, destructive_hint = false))]

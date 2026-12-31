@@ -35,6 +35,7 @@ pub mod netscan;
 pub mod navigators;
 pub mod os_update;
 pub mod proc;
+pub mod project_settings;
 pub mod proposal;
 pub mod relay;
 pub mod remotes;
