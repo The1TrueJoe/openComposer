@@ -43,7 +43,7 @@ export function mockMediaGrid(c: MediaGridCtx): MediaGrid {
         const here = c.roomOf(s.id)?.id === r.id;
         let cell: MediaCell;
         if (!ends.length) {
-          cell = { source: s.id, status: here ? "no_path" : "none", reason: `${r.name} has no ${m === "watch" ? "video" : "audio"} end-point: connect the room's ${m === "watch" ? "Video End-Point to its display" : "Audio End-Point to its receiver or amplifier"}.` };
+          cell = { source: s.id, status: "none", reason: `${r.name} has no ${m === "watch" ? "video" : "audio"} end-point: connect the room's ${m === "watch" ? "Video End-Point to its display" : "Audio End-Point to its receiver or amplifier"}.` };
         } else if (hit) {
           const path = [s.name, ...hit.via, ...endNames].join(" › ");
           cell = c.hidden(r.id, m, s.id)

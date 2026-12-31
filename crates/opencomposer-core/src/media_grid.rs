@@ -23,13 +23,16 @@ use crate::state::{App, AppResult};
 /// The controller's menus are a nicety: a grid from the project alone beats waiting.
 const LIVE_WAIT: Duration = Duration::from_secs(10);
 
-// The same classes as lib/control.ts, so the grid and the room's own source list agree.
-static VIDEO_CLASS: LazyLock<Regex> = LazyLock::new(|| Regex::new("HDMI|VIDEO|COMPONENT|COMPOSITE|DVI|HDBASET|SDI").unwrap());
+// The classes of lib/control.ts, so the grid and the room's own source list agree, plus apps
+// on a player's App input (RF_MINI_APP), which the controller offers in Watch.
+static VIDEO_CLASS: LazyLock<Regex> = LazyLock::new(|| Regex::new("HDMI|VIDEO|COMPONENT|COMPOSITE|DVI|HDBASET|SDI|RF_MINI_APP").unwrap());
 static MEDIA_CLASS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("STEREO|DIGITAL|COAX|OPTICAL|SPDIF|AUDIO|HDMI|VIDEO|COMPONENT|COMPOSITE|DVI|HDBASET|SDI").unwrap());
 static NOT_MEDIA: LazyLock<Regex> = LazyLock::new(|| Regex::new("_SELECTION|_VOLUME|IR_|RS_?232|CONTROL|TEMPERATURE|SECURITY").unwrap());
 /// Proxies that pass a picture or sound on rather than make it: walked through, not offered.
-static PASS_THROUGH: LazyLock<Regex> = LazyLock::new(|| Regex::new("^(avswitch|receiver|amplifier|tv|projector|display|audio_?matrix)").unwrap());
+/// A controller carries the digital audio stream and its on-screen picture; the controller
+/// never offers itself as a source (seen on a real 3.3 house).
+static PASS_THROUGH: LazyLock<Regex> = LazyLock::new(|| Regex::new("^(avswitch|receiver|amplifier|tv|projector|display|audio_?matrix|controller)").unwrap());
 static VIDEO_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i)video").unwrap());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -360,6 +363,10 @@ pub fn grid(p: &Project, cat: Option<&Catalog>, live: Option<&LiveMenus>) -> Val
         sources.sort_by_key(|s| (p.room_of(*s).map(|r| p.path(r.id).to_lowercase()).unwrap_or_default(), p.name_of(*s).to_lowercase(), *s));
 
         let plays_in = |s: u32| -> Vec<u32> { rooms.iter().copied().filter(|r| reach[r].1.contains_key(&s)).collect() };
+        // A source the controller offers somewhere is connected, by bindings its driver makes at run time if not by the project's.
+        let offered_anywhere: BTreeSet<u32> = live.map(|l| l.values().flat_map(|m| m.get(&menu).into_iter().flatten().copied()).collect()).unwrap_or_default();
+        let connected = |s: u32| g.connected(s, menu) || offered_anywhere.contains(&g.boxed(s));
+        let mut plays_count: HashMap<u32, usize> = HashMap::new();
         let room_name = |r: u32| p.name_of(r);
         let (mut n_plays, mut n_hidden, mut n_gaps) = (0usize, 0usize, 0usize);
 
@@ -389,8 +396,9 @@ pub fn grid(p: &Project, cat: Option<&Catalog>, live: Option<&LiveMenus>) -> Val
                     parts.join(" › ")
                 });
                 let (status, mut reason) = match (path.as_deref(), offered) {
+                    // A rack room with no end-points keeps sources, it doesn't play them: no gap.
                     (_, _) if ends.is_empty() => (
-                        if same_room { "no_path" } else { "none" },
+                        "none",
                         format!(
                             "{} has no {} end-point: connect the room's {} to its {}.",
                             room_name(*r),
@@ -414,7 +422,7 @@ pub fn grid(p: &Project, cat: Option<&Catalog>, live: Option<&LiveMenus>) -> Val
                         "The controller offers it here, though openComposer finds no path in the project (a driver may make it at run time).".to_string(),
                     ),
                     (None, _) => {
-                        let why = if !g.connected(s, menu) {
+                        let why = if !connected(s) {
                             format!("{name}'s {} outputs aren't connected to anything.", menu.kind())
                         } else {
                             let stops = g.stops(s, menu);
@@ -443,6 +451,7 @@ pub fn grid(p: &Project, cat: Option<&Catalog>, live: Option<&LiveMenus>) -> Val
                     "plays" => {
                         n_plays += 1;
                         playing += 1;
+                        *plays_count.entry(s).or_default() += 1;
                     }
                     "hidden" => n_hidden += 1,
                     "no_path" | "controller_missing" => n_gaps += 1,
@@ -481,8 +490,8 @@ pub fn grid(p: &Project, cat: Option<&Catalog>, live: Option<&LiveMenus>) -> Val
                     "name": p.name_of(*s),
                     "room": p.room_of(*s).map(|r| r.name.clone()),
                     "driver": p.item(g.boxed(*s)).and_then(|i| i.driver.clone()),
-                    "connected": g.connected(*s, menu),
-                    "rooms": plays_in(*s).len(),
+                    "connected": connected(*s),
+                    "rooms": plays_count.get(s).copied().unwrap_or(0),
                 })
             })
             .collect();
@@ -755,6 +764,35 @@ mod tests {
         assert_eq!(c["status"], "no_path");
         assert!(c["reason"].as_str().unwrap().contains("aren't connected to anything"));
         assert_eq!(g["watch"]["counts"]["gaps"], 1);
+    }
+
+    #[test]
+    fn apps_controllers_and_rack_rooms_read_as_the_controller_does() {
+        let mut p = house();
+        // An app on the player's App input, a controller passing digital audio to the
+        // receiver, and the digital audio source kept in the Kitchen, which has no end-points.
+        item(&mut p, 44, "Netflix", ItemKind::Device, 10, Some("um_netflix.c4z"));
+        item(&mut p, 45, "Netflix", ItemKind::Proxy, 44, Some("media_player.c4i"));
+        bind(&mut p, 45, 2000, 41, 1001, "App", "RF_MINI_APP");
+        item(&mut p, 80, "Controller", ItemKind::Device, 12, Some("control4_ea1.c4z"));
+        item(&mut p, 81, "Controller", ItemKind::Proxy, 80, Some("controller.c4i"));
+        bind(&mut p, 81, 2000, 51, 1000, "HDMI 3", "HDMI");
+        item(&mut p, 90, "Digital Media", ItemKind::Device, 12, Some("digitalaudio.c4i"));
+        item(&mut p, 91, "Digital Media", ItemKind::Proxy, 90, Some("control4_digitalaudio.c4i"));
+        bind(&mut p, 91, 4000, 81, 1001, "Digital Audio Client", "DIGITAL_AUDIO_CLIENT");
+        let g = grid(&p, None, None);
+        let app = cell(&g, "watch", 10, 45);
+        assert_eq!(app["status"], "plays");
+        assert!(app["reason"].as_str().unwrap().contains("Netflix › Apple TV (App) › Matrix"), "{app}");
+        let ids = |m: &str| -> Vec<u64> { g[m]["sources"].as_array().unwrap().iter().map(|s| s["id"].as_u64().unwrap()).collect() };
+        assert!(!ids("listen").contains(&45), "an app is not a Listen source");
+        assert!(!ids("watch").contains(&81) && !ids("listen").contains(&81), "the controller is never a source");
+        let dm = cell(&g, "listen", 10, 91);
+        assert_eq!(dm["status"], "plays");
+        assert!(dm["reason"].as_str().unwrap().contains("Controller (Digital Audio Client) › Receiver (HDMI 3)"), "{dm}");
+        // Kept in the Kitchen, played elsewhere: not a gap.
+        assert_eq!(cell(&g, "listen", 12, 91)["status"], "none");
+        assert_eq!(g["listen"]["counts"]["gaps"], 0);
     }
 
     #[test]
