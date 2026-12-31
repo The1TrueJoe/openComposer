@@ -483,9 +483,14 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "lua_output" => actions::lua_output(app, req(a)?).await,
         "keypad_buttons" => actions::keypad_buttons(app, req(a)?).await,
         "watch_variables" => actions::watch_variables(app, req(a)?).await,
-        // Boxed: run_action's future is near the Windows test thread's stack limit.
-        "event_feed" => Box::pin(crate::event_feed::event_feed(app, self::args(a)?)).await,
-        "capture_events" => Box::pin(crate::event_feed::capture_events(app, self::args(a)?)).await,
+        "event_feed" => {
+            let a = self::args(a)?;
+            apart(move || crate::event_feed::event_feed(app, a)).await
+        }
+        "capture_events" => {
+            let a = self::args(a)?;
+            apart(move || crate::event_feed::capture_events(app, a)).await
+        }
         "controller_drivers" => actions::controller_drivers(app, self::args(a)?).await,
         "download_logs" => actions::download_logs(app, self::args(a)?).await,
         "os_updates" => actions::os_updates(app, self::args(a)?).await,
