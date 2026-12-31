@@ -13,6 +13,7 @@ import type { LightingDefaults, LightingDefaultsView, LocationField, PostcodePla
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
+import type { ActionName } from "./actions.gen";
 import { track } from "../lib/perf";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -79,8 +80,9 @@ export function errText(e: unknown): string {
 }
 
 // Project reads and writes all go through the one `action` command, named after the MCP tool
-// they mirror. Arguments keep the Rust (snake_case) field names: serde reads them, not Tauri.
-export const action = <T>(name: string, args?: Record<string, unknown>) => call<T>("action", { name, args: args ?? null });
+// they mirror (the registry's names: `actions.gen.ts`). Arguments keep the Rust (snake_case)
+// field names: serde reads them, not Tauri.
+export const action = <T>(name: ActionName, args?: Record<string, unknown>) => call<T>("action", { name, args: args ?? null });
 
 export interface ConnectionsFilter {
   device?: number;
