@@ -274,6 +274,31 @@ for (const scheme of ["light", "dark"]) {
   }
   await ctx.close();
 }
+// A first launch (`?fresh`): the setup's welcome, then the demo house it offers, with its banner.
+for (const scheme of ["light", "dark"]) {
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, colorScheme: scheme, reducedMotion: "reduce", locale: "en-US", timezoneId: "America/Denver" });
+  const page = await ctx.newPage();
+  const save = async (name) => {
+    await writeFile(join(out, `${name}-${scheme}.png`), await frame(browser, await page.screenshot({ type: "png" }), scheme === "dark"));
+    made.push(`${name}-${scheme}.png`);
+  };
+  try {
+    await page.goto(new URL("?fresh", base).href);
+    await page.addStyleTag({ content: CALM });
+    await page.getByRole("heading", { name: /^Welcome to openComposer$/ }).waitFor({ timeout: 30_000 });
+    await settle(page);
+    await save("first-run");
+    await page.getByRole("button", { name: /Try the demo house/ }).click();
+    await page.locator(".demo-banner").waitFor({ timeout: 30_000 });
+    await settle(page, 1500);
+    await save("demo");
+  } catch (e) {
+    console.error(`[${scheme}] first run: ${e.message}`);
+    await page.screenshot({ path: join(out, `stuck-first-run-${scheme}.png`) }).catch(() => {});
+    failed.push(`first-run-${scheme}`);
+  }
+  await ctx.close();
+}
 await browser.close();
 console.log(`made ${made.length}: ${made.join(", ")}`);
 if (failed.length) {
