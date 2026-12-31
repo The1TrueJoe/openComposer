@@ -1,16 +1,17 @@
 /** Backups › Driver updates: every driver the project's devices run, checked against Control4's
- *  database and the Open C4 Drivers registry; pick the newer ones and update them together in
- *  one approval (the controller's Driver Update agent applies them). */
+ *  database and the Open C4 Drivers registry. Update all, or the ticked ones: the batch is shown
+ *  first (versions, devices, what is flagged), then goes on one approval card, and each driver's
+ *  result is reported (the controller's Driver Update agent applies them). */
 
-import { ExternalLink, RefreshCw, Download } from "lucide-react";
+import { CheckCheck, ExternalLink, RefreshCw, Download } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
 import { api, errText, type DriverUpdate, type DriverUpdateCheck } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
 import { cx } from "../../lib/ui";
+import { BatchUpdate } from "./BatchUpdate";
 
 const SOURCE = { control4: "Control4", openc4drivers: "Open C4 Drivers" } as const;
 
@@ -19,7 +20,8 @@ export function DriverUpdates({ shell }: { shell: Shell }) {
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [updating, setUpdating] = useState(false);
+  // The drivers a batch was started with, while its dialog is up.
+  const [batch, setBatch] = useState<{ filename: string; from: string }[] | null>(null);
 
   const run = async () => {
     setChecking(true);
@@ -40,21 +42,8 @@ export function DriverUpdates({ shell }: { shell: Shell }) {
   const chosen = useMemo(() => (check?.updates ?? []).filter((u) => u.in_place && picked.has(u.filename)), [check, picked]);
   const why = shell.writable ? undefined : `${shell.director?.name ?? "This Director"} is read-only`;
 
-  const update = async () => {
-    if (!chosen.length) return;
-    setUpdating(true);
-    try {
-      const o = await api.updateDrivers(chosen.map((u) => ({ filename: u.filename, from: u.from })));
-      if (o.status === "applied") toast.success(`Updating ${chosen.length} driver${chosen.length === 1 ? "" : "s"}`, { description: "The controller's Driver Update agent applies them; devices may restart." });
-      else toast.message(o.message);
-      for (const s of o.skipped) toast.warning(`${s.filename} not updated`, { description: s.message, duration: 12_000 });
-      if (o.status === "applied") void run();
-    } catch (e) {
-      toast.error(errText(e));
-    } finally {
-      setUpdating(false);
-    }
-  };
+  const inPlace = useMemo(() => (check?.updates ?? []).filter((u) => u.in_place), [check]);
+  const pick = (list: DriverUpdate[]) => setBatch(list.map((u) => ({ filename: u.filename, from: u.from })));
 
   const toggle = (u: DriverUpdate) => setPicked((p) => {
     const n = new Set(p);
@@ -72,8 +61,13 @@ export function DriverUpdates({ shell }: { shell: Shell }) {
         </span>
         <button className="act" disabled={checking} onClick={run}>{checking ? <Spinner /> : <RefreshCw size={14} strokeWidth={1.8} />}Check again</button>
         <Tip text={why}>
-          <span><button className="act primary" disabled={!!why || updating || !chosen.length} onClick={update}>
-            {updating ? <Spinner /> : <Download size={14} strokeWidth={1.8} />}Update {chosen.length || ""} driver{chosen.length === 1 ? "" : "s"}
+          <span><button className="act" disabled={!!why || !!batch || !chosen.length} onClick={() => pick(chosen)}>
+            <Download size={14} strokeWidth={1.8} />Update selected{chosen.length ? ` (${chosen.length})` : ""}
+          </button></span>
+        </Tip>
+        <Tip text={why}>
+          <span><button className="act primary" disabled={!!why || !!batch || !inPlace.length} onClick={() => pick(inPlace)}>
+            <CheckCheck size={14} strokeWidth={1.8} />Update all{inPlace.length ? ` (${inPlace.length})` : ""}
           </button></span>
         </Tip>
       </div>
@@ -115,8 +109,9 @@ export function DriverUpdates({ shell }: { shell: Shell }) {
         {check && check.ambiguous.length > 0 && (
           <p className="hint pad dim small">Not checked in the registry, where more than one driver uses the name: <span className="mono">{check.ambiguous.join(", ")}</span>.</p>
         )}
-        <p className="hint pad dim small">Updates go through the controller's Driver Update agent, as Composer's Update Driver does: it checks each file first, and a restore point is saved before anything changes. Settings can check on a schedule.</p>
+        <p className="hint pad dim small">Updates go through the controller's Driver Update agent, as Composer's Update Driver does: it checks each file first, the whole batch is shown before it goes for approval, and a restore point is saved before anything changes. Settings can check on a schedule.</p>
       </div>
+      {batch && <BatchUpdate picks={batch} onClose={() => setBatch(null)} onDone={() => void run()} />}
     </div>
   );
 }

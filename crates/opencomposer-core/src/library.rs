@@ -1,8 +1,8 @@
 //! The driver library: driver files openComposer can install on a controller.
 //!
-//! The online database tells you which driver to use but doesn't hand out files, so files
-//! come from here: ones you import, ones downloaded while taking backups, and — read in
-//! place, never modified — Composer Pro's own driver folders when it is installed on this
+//! Files come from here: ones you import, ones downloaded while taking backups or installing,
+//! ones the bulk download (`driver_library`) fetches from the online sources, and (read in
+//! place, never modified) Composer Pro's own driver folders when it is installed on this
 //! computer. A controller's installed drivers (and other connected Directors') are the
 //! other sources; `actions::add_driver` checks them all.
 
@@ -98,6 +98,10 @@ pub fn import(app: &App, path: &Path) -> anyhow::Result<LibraryDriver> {
 pub fn store(app: &App, filename: &str, bytes: &[u8]) -> anyhow::Result<LibraryDriver> {
     let meta = LocalDriver::read(filename, bytes).ok_or_else(|| anyhow::anyhow!("{filename} doesn't contain a readable driver definition"))?;
     let dest = dir(app).join(filename);
-    std::fs::write(&dest, bytes)?;
+    // Written beside and renamed over, so a download cut short never leaves half a driver file
+    // that a later scan would read (`.part` isn't a driver extension, so it's never listed).
+    let part = dir(app).join(format!("{filename}.part"));
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(&part, &dest)?;
     Ok(LibraryDriver { meta, path: dest.display().to_string(), source: "library" })
 }
