@@ -1997,10 +1997,6 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "download_controller_file":
     case "change_controller_file":
       return filesAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
-    case "mqtt_watch":
-    case "mqtt_snapshot":
-    case "mqtt_subscribe":
-    case "mqtt_publish":
     case "speed_test_settings":
       config.speed_test = { endpoint: a.endpoint as SpeedTestEndpoint, download_url: String(a.download_url ?? ""), upload_url: String(a.upload_url ?? "") };
       emit("config", config);
@@ -2008,6 +2004,10 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "speed_test":
     case "speed_test_history":
       return speedAct(name, a, sleep, config.speed_test?.endpoint ?? "cloudflare", config.directors.find((d) => d.id === config.active_director)?.name ?? null);
+    case "mqtt_watch":
+    case "mqtt_snapshot":
+    case "mqtt_subscribe":
+    case "mqtt_publish":
     case "network_scan":
     case "network_scan_stop":
     case "doctor":
