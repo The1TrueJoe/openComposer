@@ -1067,7 +1067,7 @@ impl OpenComposerMcp {
         For GET_*/IS_* reads (media browse, current state) use device_read instead. With watch_seconds it then \
         watches watch_devices (default the device) and returns a `timeline` of the variable changes and Lua output \
         that followed, each with `ms` after sending, to see what a command set off and in what order. \
-        Commands are sent at once. To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its \
+        For amplifier zone isolation use MUTE_ON with one OUTPUT integer binding and mute_seconds. Wait for restore before testing the next output. Commands are sent at once. To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its \
         device with the code in a COMMANDS param; set watch_seconds to get what it prints. Lua can do anything in the \
         driver, so on an Approve controller it waits for the user's approval (a denied or expired run returns that \
         status and nothing is sent); on Auto or Bypass it runs at once. The project isn't re-read after Lua: call \

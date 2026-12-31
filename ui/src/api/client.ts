@@ -305,6 +305,9 @@ export const api = {
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */
   sendCommand: (device: number, command: string, params: CommandParam[] = []) =>
     action<{ status: "sent"; reply: string[] }>("send_command", { device, command, params }),
+  /** Mute one amplifier output for four seconds; the backend unmutes it again. */
+  isolateOutput: (device: number, params: CommandParam[]) =>
+    action<{ restored: boolean }>("send_command", { device, command: "MUTE_ON", params, mute_seconds: 4 }),
 
   updateStatus: () => call<UpdateStatus>("update_status"),
   checkForUpdate: () => call<UpdateStatus>("check_for_update"),
