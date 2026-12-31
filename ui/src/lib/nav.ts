@@ -78,6 +78,10 @@ export const TABS: Partial<Record<View, TabSpec[]>> = {
     { id: "zwave", label: "Z-Wave" },
     { id: "terminal", label: "Terminal", keywords: "ssh telnet lan" },
   ],
+  programming: [
+    { id: "editor", label: "Editor", keywords: "events scripts when then program" },
+    { id: "live", label: "Live events", keywords: "feed what the house pushes as it runs" },
+  ],
   history: [
     { id: "changes", label: "Changes", keywords: "applied approved declined undone approvals" },
     { id: "calls", label: "Tool calls", keywords: "activity mcp agent log" },

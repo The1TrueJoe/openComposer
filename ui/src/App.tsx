@@ -180,7 +180,7 @@ export default function App() {
   const addDriver = useCallback((a: AddDriverArgs) => settle(api.addDriver(a)), [settle]);
   const openChat = useCallback((id: string) => { setChat(id); go("agent"); }, [go]);
   const [programFocus, setProgramFocus] = useState<ProgramFocus | null>(null);
-  const program = useCallback((f: ProgramFocus) => { setProgramFocus(f); go("programming"); }, [go]);
+  const program = useCallback((f: ProgramFocus) => { setProgramFocus(f); go("programming", "editor"); }, [go]);
 
   const pending = approvals.filter((a) => a.status === "pending").length;
 
