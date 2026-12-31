@@ -4,6 +4,9 @@
 //!
 //!   POST /api/invoke/<command>   JSON arguments in, the command's JSON result out (status 422
 //!                                with the error's sentence when it fails)
+//!   POST /api/batch              [{"cmd", "args"}…] in; they run at once, and each answer is a
+//!                                line of the reply (NDJSON {"i", "ok", "value" | "error"}) as
+//!                                soon as it is ready, so a page's first load is one round trip
 //!   GET  /api/events             WebSocket of {"event", "payload"} messages
 //!   /                            the built UI, when OC_UI_DIR names it
 //!
@@ -24,7 +27,8 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path, Request, State};
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use opencomposer_core::commands as c;
@@ -33,6 +37,9 @@ use opencomposer_core::state::App;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use tower::ServiceExt;
+use tower_http::CompressionLevel;
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::services::ServeDir;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -63,8 +70,10 @@ pub fn router(app: Arc<App>, dir: Option<PathBuf>) -> Router {
     };
     let api = Router::new()
         .route("/api/invoke/{cmd}", post(invoke))
+        .route("/api/batch", post(batch))
         .route("/api/events", get(events_ws))
         .route("/sites/{site}/api/invoke/{cmd}", post(site_invoke))
+        .route("/sites/{site}/api/batch", post(site_batch))
         .route("/sites/{site}/api/events", get(site_events_ws))
         .layer(DefaultBodyLimit::max(32 << 20))
         .layer(axum::middleware::from_fn_with_state(
@@ -83,6 +92,28 @@ pub fn router(app: Arc<App>, dir: Option<PathBuf>) -> Router {
                 .route("/sites/{site}/{*path}", get(site_file))
                 .fallback_service(ServeDir::new(dir))
                 .with_state(ui),
+        );
+    }
+    // Compressed for a browser across a real network; answers that stream line by line are
+    // left alone, or the encoder would hold their lines back.
+    r.layer(axum::middleware::from_fn(cache_assets)).layer(
+        CompressionLayer::new()
+            .quality(CompressionLevel::Precise(4))
+            .compress_when(DefaultPredicate::new().and(NotForContentType::const_new(NDJSON))),
+    )
+}
+
+const NDJSON: &str = "application/x-ndjson";
+
+/// Vite names the files under assets/ by their content, so a browser may keep them for good:
+/// a reload asks the server for index.html alone.
+async fn cache_assets(req: Request, next: Next) -> Response {
+    let immutable = req.uri().path().contains("/assets/");
+    let mut r = next.run(req).await;
+    if immutable && r.status().is_success() {
+        r.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
         );
     }
     r
@@ -201,6 +232,98 @@ async fn invoke(State(ui): State<Ui>, Path(cmd): Path<String>, body: Bytes) -> R
         Ok(args) => answer(run(&ui.app, &cmd, args).await),
         Err(r) => r,
     }
+}
+
+/// Most calls one batch may carry; a page's first load is a handful.
+const BATCH_MAX: usize = 64;
+
+fn bad_batch(why: &str) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        axum::Json(format!("bad batch: {why}")),
+    )
+        .into_response()
+}
+
+fn parse_batch(body: &Bytes) -> Result<Vec<(String, Value)>, Response> {
+    let v: Value = serde_json::from_slice(body).map_err(|e| bad_batch(&e.to_string()))?;
+    let Some(list) = v.as_array() else {
+        return Err(bad_batch("send a list of {cmd, args}"));
+    };
+    if list.len() > BATCH_MAX {
+        return Err(bad_batch(&format!("at most {BATCH_MAX} calls")));
+    }
+    list.iter()
+        .map(|c| {
+            let cmd = c["cmd"]
+                .as_str()
+                .ok_or_else(|| bad_batch("a call without cmd"))?;
+            let args = if c["args"].is_null() {
+                json!({})
+            } else {
+                c["args"].clone()
+            };
+            Ok((cmd.to_string(), args))
+        })
+        .collect()
+}
+
+async fn batch(State(ui): State<Ui>, body: Bytes) -> Response {
+    match parse_batch(&body) {
+        Ok(calls) => answer_lines(ui, None, calls),
+        Err(r) => r,
+    }
+}
+
+/// A batch from a site's page: each call pinned to that site, as one by one.
+async fn site_batch(
+    State(ui): State<Ui>,
+    Path(site): Path<String>,
+    body: Bytes,
+) -> Response {
+    if !known(&ui, &site) {
+        return no_site(&site);
+    }
+    match parse_batch(&body) {
+        Ok(calls) => answer_lines(ui, Some(site), calls),
+        Err(r) => r,
+    }
+}
+
+/// Run the calls at once and send each answer as it comes: a quick call isn't held back by a
+/// slow one in the same batch.
+fn answer_lines(ui: Ui, site: Option<String>, calls: Vec<(String, Value)>) -> Response {
+    let mut set = tokio::task::JoinSet::new();
+    for (i, (cmd, args)) in calls.into_iter().enumerate() {
+        let ui = ui.clone();
+        let site = site.clone();
+        set.spawn(async move {
+            let r = match &site {
+                Some(s) => run_pinned(&ui, s, &cmd, args).await,
+                None => run(&ui.app, &cmd, args).await,
+            };
+            (i, r)
+        });
+    }
+    let lines = futures_util::stream::unfold(set, |mut set| async move {
+        let line = match set.join_next().await? {
+            Ok((i, Ok(v))) => json!({ "i": i, "ok": true, "value": v }),
+            Ok((i, Err(e))) => json!({ "i": i, "ok": false, "error": e }),
+            // A call that panicked has no line; the page says it got no answer.
+            Err(_) => return Some((Ok::<_, std::convert::Infallible>(Bytes::new()), set)),
+        };
+        let mut b = serde_json::to_vec(&line).unwrap_or_default();
+        b.push(b'\n');
+        Some((Ok(Bytes::from(b)), set))
+    });
+    (
+        [
+            (header::CONTENT_TYPE, NDJSON),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        axum::body::Body::from_stream(lines),
+    )
+        .into_response()
 }
 
 /// A command from a site's page, pinned to that site.
@@ -437,6 +560,48 @@ mod tests {
                 .unwrap_err()
                 .contains("unknown command")
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_batch_answers_each_call_on_its_own_line() {
+        let dir = std::env::temp_dir().join(format!("oc-ui-batch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = App::new(opencomposer_core::config::Paths { data: dir.clone() });
+        app.update_config(|c| c.mcp.token = "batch-token".into())
+            .unwrap();
+        let r = router(app, None);
+        let call = |body: &str| {
+            Request::post("/api/batch")
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer batch-token")
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap()
+        };
+        let res = r
+            .clone()
+            .oneshot(call(
+                r#"[{"cmd":"approvals"},{"cmd":"no_such_command","args":{}},{"cmd":"whats_new","args":null}]"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()[header::CONTENT_TYPE], NDJSON);
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let mut lines: Vec<Value> = std::str::from_utf8(&body)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        lines.sort_by_key(|l| l["i"].as_u64());
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], json!({ "i": 0, "ok": true, "value": [] }));
+        assert_eq!(lines[1]["ok"], false);
+        assert!(lines[1]["error"].as_str().unwrap().contains("unknown command"));
+        assert_eq!(lines[2], json!({ "i": 2, "ok": true, "value": null }));
+        // Not a list: the whole batch is refused, with a sentence.
+        let res = r.oneshot(call(r#"{"cmd":"approvals"}"#)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         let _ = std::fs::remove_dir_all(dir);
     }
 
