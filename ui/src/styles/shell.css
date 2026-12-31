@@ -1,14 +1,15 @@
 /* The window's frame: the top row, the application menus drawn in the window, the rail of
    pages and the status bar's extras (components/AppShell.tsx, components/shell.tsx). */
 
-:root { --topbar-h: 42px; --rail-w: 76px; --rail-compact-w: 48px; }
+:root { --topbar-h: 42px; --rail-w: 84px; --rail-compact-w: 48px; }
 
 /* ---- top row ---- */
 .topbar { flex: none; height: var(--topbar-h); display: flex; align-items: center; gap: 10px; padding: 0 8px;
   background: var(--bar); border-bottom: 1px solid var(--line); }
-.topbar-side { display: flex; align-items: center; gap: 6px; flex: 1 0 auto; }
+/* Equal sides keep the switcher centred while both fit; a crowded side takes the room it needs. */
+.topbar-side { display: flex; align-items: center; gap: 6px; flex: 1 1 0; }
 .topbar-side.end { justify-content: flex-end; }
-.topbar-mid { display: flex; justify-content: center; min-width: 0; flex: 0 1 auto; }
+.topbar-mid { display: flex; justify-content: center; min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .topbar-group { display: inline-flex; align-items: center; gap: 1px; }
 .top-btn:disabled { opacity: .35; }
 .top-search { display: inline-flex; align-items: center; gap: 7px; width: 200px; height: 28px; padding: 0 6px 0 9px; border-radius: 7px;

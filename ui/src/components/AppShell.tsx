@@ -8,7 +8,7 @@ import {
   Archive, ArrowLeft, ArrowRight, Boxes, Cctv, ChevronsLeft, ChevronsRight, FileText, History, House, MessagesSquare,
   Network, Puzzle, Redo2, RefreshCw, Search, Server, Settings, Undo2, Workflow,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MENUS, acceleratorOf, menuLabel, shortcutOf, type CommandId, type MenuEntry, type NativeRole } from "../lib/keymap";
 import { VIEWS, type View } from "../lib/nav";
 import { cx, isMac } from "../lib/ui";
@@ -222,21 +222,9 @@ export function TopBar({ menus, onRun, state, brand, switcher, right }: {
       </Tip>
     );
   };
-  // The middle stays in the middle of the window, whatever the sides hold.
-  const left = useRef<HTMLDivElement>(null);
-  const rightRef = useRef<HTMLDivElement>(null);
-  const [side, setSide] = useState(0);
-  useLayoutEffect(() => {
-    const measure = () => setSide(Math.max(left.current?.offsetWidth ?? 0, rightRef.current?.offsetWidth ?? 0));
-    measure();
-    const ro = new ResizeObserver(measure);
-    if (left.current) ro.observe(left.current);
-    if (rightRef.current) ro.observe(rightRef.current);
-    return () => ro.disconnect();
-  }, []);
   return (
     <header className="topbar">
-      <div ref={left} className="topbar-side" style={{ minWidth: side }}>
+      <div className="topbar-side">
         {brand}
         {menus && <MenuBar menus={menus} onRun={onRun} />}
         <span className="topbar-group">
@@ -245,7 +233,7 @@ export function TopBar({ menus, onRun, state, brand, switcher, right }: {
         </span>
       </div>
       <div className="topbar-mid">{switcher}</div>
-      <div ref={rightRef} className="topbar-side end" style={{ minWidth: side }}>
+      <div className="topbar-side end">
         <span className="topbar-group">
           {btn("undo", "Undo the last change", Undo2)}
           {btn("redo", "Redo", Redo2)}
