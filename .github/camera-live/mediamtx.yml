@@ -1,0 +1,32 @@
+# The fake camera for camera-live.yml: an RTSP server the test streams are published to.
+# Every path but `secure` can be read without a login; `secure` takes viewer / secret.
+logLevel: warn
+rtspAddress: :8554
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+api: no
+authMethod: internal
+authInternalUsers:
+  - user: any
+    pass:
+    ips: []
+    permissions:
+      - action: publish
+      - action: read
+        path: h264
+      - action: read
+        path: h264b
+      - action: read
+        path: h265
+      - action: read
+        path: no-such-path
+  - user: viewer
+    pass: secret
+    ips: []
+    permissions:
+      - action: read
+        path: secure
+paths:
+  all_others:

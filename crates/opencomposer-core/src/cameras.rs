@@ -46,27 +46,27 @@ async fn proxy_of(s: &Session, id: u32) -> AppResult<(u32, u32)> {
 }
 
 /// The proxy's `GET_PROPERTIES` answer, as text values by name.
-struct Props(BTreeMap<String, String>);
+pub(crate) struct Props(BTreeMap<String, String>);
 
 impl Props {
-    fn from(reply: &Value) -> Self {
+    pub(crate) fn from(reply: &Value) -> Self {
         let map = reply.as_object().map(|m| {
             m.iter().map(|(k, v)| (k.to_ascii_lowercase(), v.as_str().unwrap_or_default().trim().to_string())).collect()
         });
         Props(map.unwrap_or_default())
     }
-    fn get(&self, k: &str) -> &str {
+    pub(crate) fn get(&self, k: &str) -> &str {
         self.0.get(k).map(String::as_str).unwrap_or("")
     }
-    fn flag(&self, k: &str) -> bool {
+    pub(crate) fn flag(&self, k: &str) -> bool {
         self.get(k).eq_ignore_ascii_case("true")
     }
-    fn port(&self, k: &str) -> Option<u16> {
+    pub(crate) fn port(&self, k: &str) -> Option<u16> {
         self.get(k).parse().ok()
     }
 }
 
-async fn props(s: &Session, proxy: u32) -> AppResult<Props> {
+pub(crate) async fn props(s: &Session, proxy: u32) -> AppResult<Props> {
     Ok(Props::from(&s.director.device_read(proxy, "GET_PROPERTIES", &[]).await?))
 }
 
@@ -81,7 +81,7 @@ fn has_video(modes: &[String]) -> bool {
     modes.iter().any(|m| m.contains("H264") || m.contains("H.264") || m.contains("RTSP"))
 }
 
-fn view(proxy: u32, device: u32, p: &Props, caps: &BTreeMap<String, String>) -> Value {
+pub(crate) fn view(proxy: u32, device: u32, p: &Props, caps: &BTreeMap<String, String>) -> Value {
     let cap = |k: &str| caps.get(k).map(String::as_str).unwrap_or("");
     let cap_flag = |k: &str| cap(k).eq_ignore_ascii_case("true");
     let modes = modes(caps);
@@ -132,7 +132,7 @@ fn view(proxy: u32, device: u32, p: &Props, caps: &BTreeMap<String, String>) -> 
 }
 
 /// The capabilities the camera's driver declares (the device's, else the proxy's).
-async fn caps_of(s: &Session, proxy: u32, device: u32) -> AppResult<BTreeMap<String, String>> {
+pub(crate) async fn caps_of(s: &Session, proxy: u32, device: u32) -> AppResult<BTreeMap<String, String>> {
     let cat = s.catalog(false).await?;
     Ok(cat.devices.get(&device).or_else(|| cat.devices.get(&proxy)).map(|d| d.capabilities.clone()).unwrap_or_default())
 }
@@ -233,15 +233,15 @@ pub struct CameraStreamArgs {
     pub fps: Option<u32>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stream {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stream {
     Snapshot,
     Mjpeg,
     Video,
 }
 
 impl Stream {
-    fn parse(s: &str) -> AppResult<Self> {
+    pub(crate) fn parse(s: &str) -> AppResult<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "snapshot" | "jpeg" | "image" => Ok(Self::Snapshot),
             "mjpeg" | "mjpg" => Ok(Self::Mjpeg),
@@ -249,7 +249,7 @@ impl Stream {
             other => Err(AppError::Other(format!("no stream `{other}`: snapshot, mjpeg or video"))),
         }
     }
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Snapshot => "snapshot",
             Self::Mjpeg => "mjpeg",
@@ -283,19 +283,22 @@ fn stream_url(p: &Props, stream: Stream, query: &str) -> String {
     format!("{scheme}://{}:{port}/{}", p.get("address"), query.trim_start_matches('/'))
 }
 
-struct Found {
-    stream: Stream,
-    width: u32,
-    height: u32,
-    fps: Option<u32>,
-    url: String,
-    props: Props,
+pub(crate) struct Found {
+    pub(crate) stream: Stream,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) fps: Option<u32>,
+    pub(crate) url: String,
+    pub(crate) props: Props,
+    pub(crate) proxy: u32,
+    pub(crate) device: u32,
+    pub(crate) director: String,
 }
 
-async fn find_stream(app: &Arc<App>, a: CameraStreamArgs) -> AppResult<Found> {
+pub(crate) async fn find_stream(app: &Arc<App>, a: CameraStreamArgs) -> AppResult<Found> {
     let stream = Stream::parse(&a.stream)?;
     let s = app.session(a.director.as_deref()).await?;
-    let (proxy, _) = proxy_of(&s, a.id).await?;
+    let (proxy, device) = proxy_of(&s, a.id).await?;
     let props = props(&s, proxy).await?;
     if props.get("address").is_empty() {
         return Err(AppError::Other("This camera has no address yet: set it in its camera properties.".into()));
@@ -319,7 +322,7 @@ async fn find_stream(app: &Arc<App>, a: CameraStreamArgs) -> AppResult<Found> {
         return Err(AppError::Other(format!("The camera's driver gave no {} URL.", stream.name())));
     }
     let url = stream_url(&props, stream, &query);
-    Ok(Found { stream, width, height, fps, url, props })
+    Ok(Found { stream, width, height, fps, url, props, proxy, device, director: s.id.clone() })
 }
 
 /// A stream's URL as Composer's Camera Test makes it. `url` is the real one (for copying and
@@ -342,69 +345,152 @@ pub fn for_assistant(mut v: Value) -> Value {
 
 /// Composer's Test for a snapshot: fetch the image the snapshot URL serves, as a data URL. The
 /// camera is asked from this computer, so this also says whether the camera can be reached.
+/// The login is the one the live view would use (typed in this run, saved, else the driver's).
 pub async fn camera_snapshot(app: &Arc<App>, mut a: CameraStreamArgs) -> AppResult<Value> {
     a.stream = "snapshot".into();
     let f = find_stream(app, a).await?;
-    let shown = mask_url_credentials(&f.url);
-    // Cameras on a home network mostly have self-signed certificates.
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+    let login = crate::camera_live::login_for(app, &f).await.map(|(l, _)| l);
+    let shot = fetch_image(&f.url, login.as_ref()).await.map_err(AppError::Other)?;
+    use base64::Engine as _;
+    let image = format!("data:{};base64,{}", shot.kind, base64::engine::general_purpose::STANDARD.encode(&shot.bytes));
+    Ok(json!({ "image": image, "width": f.width, "height": f.height, "bytes": shot.bytes.len(), "shown": mask_url_credentials(&f.url) }))
+}
+
+/// A camera login. `Debug` leaves the password out, so it can't reach a log line.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Login {
+    pub username: String,
+    pub password: String,
+    /// The camera's settings say Digest: don't send the password in the clear first.
+    pub digest: bool,
+}
+
+impl std::fmt::Debug for Login {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Login").field("username", &self.username).field("password", &"(hidden)").field("digest", &self.digest).finish()
+    }
+}
+
+/// The login the driver's camera settings hold, when they say one is needed.
+pub(crate) fn driver_login(p: &Props) -> Option<Login> {
+    (p.flag("authentication_required") && !p.get("username").is_empty()).then(|| Login {
+        username: p.get("username").to_string(),
+        password: p.get("password").to_string(),
+        digest: p.get("authentication_type").eq_ignore_ascii_case("digest"),
+    })
+}
+
+/// Cameras on a home network mostly have self-signed certificates. `streaming` leaves out the
+/// overall timeout, which would cut an MJPEG stream off.
+pub(crate) fn camera_client(streaming: bool) -> Result<reqwest::Client, String> {
+    let b = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(8))
         .tls_danger_accept_invalid_certs(true)
-        .build()
-        .map_err(|e| AppError::Other(e.to_string()))?;
-    let p = &f.props;
-    let login = (p.flag("authentication_required") && !p.get("username").is_empty()).then(|| (p.get("username"), p.get("password")));
+        .user_agent(crate::USER_AGENT);
+    let b = if streaming { b.read_timeout(Duration::from_secs(20)) } else { b.timeout(Duration::from_secs(8)) };
+    b.build().map_err(|e| e.to_string())
+}
+
+/// GET a camera URL with its login: Basic up front unless the settings say Digest, and an
+/// answer to a Digest challenge (also when the setting says Basic but the camera asks for
+/// Digest, as many do). Errors are sentences with any login in the URL masked.
+pub(crate) async fn camera_get(client: &reqwest::Client, url: &str, login: Option<&Login>) -> Result<reqwest::Response, String> {
+    let shown = mask_url_credentials(url);
     let unreachable = |e: reqwest::Error| {
-        let why = if e.is_timeout() { "it didn't answer in 8 s".to_string() } else { mask_url_credentials(&e.to_string()) };
-        AppError::Other(format!("Couldn't reach the camera at {shown}: {why}"))
+        let why = if e.is_timeout() { "it didn't answer in 8 s".to_string() } else if e.is_connect() { "nothing answered at that address and port".to_string() } else { mask_url_credentials(&e.to_string()) };
+        format!("Couldn't reach the camera at {shown}: {why}")
     };
-    let mut req = client.get(&f.url);
-    if let Some((user, pass)) = login.filter(|_| !p.get("authentication_type").eq_ignore_ascii_case("digest")) {
-        req = req.basic_auth(user, Some(pass));
+    let mut req = client.get(url);
+    if let Some(l) = login.filter(|l| !l.digest) {
+        req = req.basic_auth(&l.username, Some(&l.password));
     }
     let mut r = req.send().await.map_err(unreachable)?;
-    // Digest: answer the camera's challenge (also when the setting says Basic but the camera
-    // asks for Digest, as many do).
     if r.status().as_u16() == 401 {
-        let challenge = r.headers().get_all(reqwest::header::WWW_AUTHENTICATE).iter().filter_map(|v| v.to_str().ok()).find(|v| v.trim_start().to_ascii_lowercase().starts_with("digest "));
-        if let (Some(challenge), Some((user, pass))) = (challenge.map(str::to_string), login) {
-            let url = reqwest::Url::parse(&f.url).map_err(|e| AppError::Other(e.to_string()))?;
-            let uri = match url.query() {
-                Some(q) => format!("{}?{q}", url.path()),
-                None => url.path().to_string(),
+        let challenge = r.headers().get_all(reqwest::header::WWW_AUTHENTICATE).iter().filter_map(|v| v.to_str().ok()).find(|v| v.trim_start().to_ascii_lowercase().starts_with("digest ")).map(str::to_string);
+        if let (Some(challenge), Some(l)) = (challenge, login) {
+            let parsed = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
+            let uri = match parsed.query() {
+                Some(q) => format!("{}?{q}", parsed.path()),
+                None => parsed.path().to_string(),
             };
             let cnonce = uuid::Uuid::new_v4().simple().to_string();
-            if let Some(h) = digest_authorization(&challenge, "GET", &uri, user, pass, &cnonce[..16]) {
-                r = client.get(&f.url).header(reqwest::header::AUTHORIZATION, h).send().await.map_err(unreachable)?;
+            if let Some(h) = digest_authorization(&challenge, "GET", &uri, &l.username, &l.password, &cnonce[..16]) {
+                r = client.get(url).header(reqwest::header::AUTHORIZATION, h).send().await.map_err(unreachable)?;
             }
         }
     }
     let status = r.status();
     if !status.is_success() {
-        let hint = match status.as_u16() {
-            401 if login.is_none() => " (it wants a login: turn on Authentication Required and set the username and password)",
-            401 => " (it refused the username or password)",
-            _ => "",
-        };
-        return Err(AppError::Other(format!("The camera answered {status}{hint}.")));
+        return Err(status_sentence(status.as_u16(), login.is_some()));
     }
+    Ok(r)
+}
+
+/// What a camera's HTTP answer means for the person fixing it.
+pub(crate) fn status_sentence(status: u16, had_login: bool) -> String {
+    let code = reqwest::StatusCode::from_u16(status).map(|s| s.to_string()).unwrap_or_else(|_| status.to_string());
+    match status {
+        401 | 403 if !had_login => format!("The camera answered {code}: it wants a login. Enter the camera's username and password."),
+        401 | 403 => format!("The camera answered {code}: it refused the username or password."),
+        404 => format!("The camera answered {code}: it has nothing at the path the driver gives, so the driver may not match this camera model or firmware."),
+        _ => format!("The camera answered {code}."),
+    }
+}
+
+/// A picture from a camera: its MIME type and bytes.
+pub struct Image {
+    pub kind: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CameraSnapshotArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The camera device, or its camera proxy.
+    pub id: u32,
+    /// Image width in pixels (default 640).
+    #[serde(default)]
+    pub width: Option<u32>,
+    /// Image height in pixels (default 480).
+    #[serde(default)]
+    pub height: Option<u32>,
+}
+
+/// A camera's current snapshot as an image, for the assistant: fetched from this computer with
+/// the login the live view uses. The second value describes it, with the URL masked.
+pub async fn snapshot_image(app: &Arc<App>, a: CameraSnapshotArgs) -> AppResult<(Image, Value)> {
+    let args = CameraStreamArgs { director: a.director, id: a.id, stream: "snapshot".into(), width: a.width, height: a.height, fps: None };
+    let f = find_stream(app, args).await?;
+    let login = crate::camera_live::login_for(app, &f).await;
+    let shot = fetch_image(&f.url, login.as_ref().map(|(l, _)| l)).await.map_err(AppError::Other)?;
+    let info = json!({
+        "camera": f.device, "width": f.width, "height": f.height, "bytes": shot.bytes.len(), "type": shot.kind,
+        "shown": mask_url_credentials(&f.url),
+        "login": login.map(|(_, s)| s).unwrap_or(crate::camera_live::LoginSource::None),
+    });
+    Ok((shot, info))
+}
+
+/// The image a snapshot URL serves.
+pub async fn fetch_image(url: &str, login: Option<&Login>) -> Result<Image, String> {
+    let client = camera_client(false)?;
+    let r = camera_get(&client, url, login).await?;
     let kind = r.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("image/jpeg").to_string();
-    let kind = kind.split(';').next().unwrap_or("image/jpeg").trim().to_string();
+    let kind = kind.split(';').next().unwrap_or("image/jpeg").trim().to_ascii_lowercase();
     if !kind.starts_with("image/") {
-        return Err(AppError::Other(format!("The camera didn't send an image (it sent {kind}).")));
+        return Err(format!("The camera didn't send an image (it sent {kind}), so the driver's snapshot path may not match this camera."));
     }
-    let bytes = r.bytes().await.map_err(|e| AppError::Other(format!("The image didn't arrive: {e}")))?;
+    let bytes = r.bytes().await.map_err(|e| format!("The image didn't arrive: {}", mask_url_credentials(&e.to_string())))?;
     if bytes.len() > MAX_SNAPSHOT {
-        return Err(AppError::Other("The camera sent an image over 8 MB.".into()));
+        return Err("The camera sent an image over 8 MB.".into());
     }
-    use base64::Engine as _;
-    let image = format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
-    Ok(json!({ "image": image, "width": f.width, "height": f.height, "bytes": bytes.len(), "shown": shown }))
+    Ok(Image { kind, bytes: bytes.to_vec() })
 }
 
 /// The `Authorization` header answering an HTTP Digest challenge (RFC 7616 with MD5 or
 /// MD5-sess, qop auth or none), or None for one it can't answer.
-fn digest_authorization(challenge: &str, method: &str, uri: &str, user: &str, pass: &str, cnonce: &str) -> Option<String> {
+pub(crate) fn digest_authorization(challenge: &str, method: &str, uri: &str, user: &str, pass: &str, cnonce: &str) -> Option<String> {
     let rest = challenge.trim_start().get(7..)?;
     let mut f = BTreeMap::new();
     // name=value or name="value, with commas", separated by commas.
