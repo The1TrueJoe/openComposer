@@ -31,6 +31,7 @@ import "./styles/remote.css";
 import "./styles/reports.css";
 import "./styles/tools.css";
 import "./styles/palette.css";
+import "./styles/agentbar.css";
 // Last: the shared motion tokens and where the shell uses them override older one-off animations.
 import "./styles/motion.css";
 

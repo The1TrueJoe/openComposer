@@ -1,7 +1,7 @@
 name: site
 
-# The project site (site/, Astro) on GitHub Pages. Screenshots come from the latest published
-# release (attached by screenshots.yml), so the site shows what people download.
+# The project site (site/, Astro) on GitHub Pages. Screenshots and the social card are committed
+# in site/public (screens/, social.png), copied from screenshots.yml's output.
 #   pull request touching site/ -> build only
 #   push to main touching site/ or CHANGELOG.md, a published release, Run workflow -> deploy,
 #   once Pages is on and the repository variable SITE_DEPLOY is "true"
@@ -32,14 +32,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Screenshots from the latest release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p site/public/shots
-          gh release download -R "$GITHUB_REPOSITORY" --pattern '*-light.png' --pattern '*-dark.png' --pattern 'social.png' -D site/public/shots --clobber \
-            || echo "::warning::The latest release has no screenshots yet"
-          ls site/public/shots
       # The address Pages really serves (a custom domain changes it), for canonical and preview links.
       - id: pages
         if: github.event_name != 'pull_request' && vars.SITE_DEPLOY == 'true'

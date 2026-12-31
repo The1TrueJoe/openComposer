@@ -1,6 +1,6 @@
 //! A client for a Control4 controller's Director: a connected session with the reads and writes
 //! Composer performs, the event readers it keeps while connected ([`lua_output`], [`ui_events`],
-//! [`variable_events`]), SDDP [`discovery`], which of a controller's services answer from here
+//! [`variable_events`]), every push read as one type ([`pushes`]), SDDP [`discovery`], which of a controller's services answer from here
 //! ([`reach`]), and finding Composer Pro's remote-support relay on this computer ([`sidecar`]).
 //!
 //! It knows the project model and the catalog of driver definitions (c4-project), but not the
@@ -17,6 +17,7 @@ pub struct ReadmeDoctests;
 #[cfg(feature = "discovery")]
 pub mod discovery;
 pub mod lua_output;
+pub mod pushes;
 #[cfg(feature = "reach")]
 pub mod reach;
 pub mod sidecar;

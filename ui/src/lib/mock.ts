@@ -10,12 +10,14 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
+import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
 import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
+import { mockMediaGrid } from "./mockMediaGrid.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { mockProposalPlan, summarize } from "./mockProposal.ts";
@@ -25,6 +27,7 @@ import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
+import { feedAct } from "./mockFeed.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -1407,6 +1410,13 @@ const CAPS = new Map<number, Record<string, string>>();
     vars(SRC.playerProxy, { POWER_STATE: "1", CURRENT_APP: "" });
   }
 
+  // A Blu-ray player in the bedroom with nothing plugged into its HDMI out (the media grid's gap).
+  if (project.items.has(13) && !project.items.has(176)) {
+    add(176, "Bedroom Blu-ray", "device", 13, "sony_bluray.c4z", { manufacturer: "Sony", model: "UBP-X700", driver_name: "Sony Blu-ray (IR)",
+      control_method: "IR", proxies: ["dvd"], connections: [{ id: 2000, name: "HDMI OUT", consumer: false, classes: ["HDMI"] }] });
+    add(177, "Bedroom Blu-ray", "proxy", 176, "dvd.c4i", { model: "Disc Player", driver_name: "DVD" });
+  }
+
   // A DVR camera, shaped after a Luma DVR Stream's: snapshot and MJPEG, no H.264.
   if (project.items.has(10) && !project.items.has(70)) {
     add(70, "Driveway Camera", "device", 10, "luma_dvr_stream.c4z", { manufacturer: "SnapAV", model: "Luma DVR Stream", driver_name: "Luma DVR Stream",
@@ -1993,7 +2003,7 @@ function ensureSession(): string {
   return id;
 }
 
-async function act(name: string, a: Args): Promise<unknown> {
+async function act(name: ActionName, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
   if (CAMERA_ACTIONS.has(name)) return camerasAct(name, a, sleep);
   switch (name) {
@@ -2438,6 +2448,11 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "driver_docs":
       await sleep(250);
       return driverDocs(Number(a.device));
+    case "event_feed": {
+      await sleep(80);
+      const dir = config.active_director ?? "";
+      return feedAct(project, dir, a, (events) => emit("event-feed", { director: dir, events, lagged: false }));
+    }
     case "lua_output":
       await sleep(60);
       return luaOutput(Number(a.iddevice), a.after == null ? undefined : Number(a.after));
@@ -2471,6 +2486,15 @@ async function act(name: string, a: Args): Promise<unknown> {
         log("You (openComposer)", "play_source_content", `${st.command} → #${st.device}`);
       }
       return { status: "sent", room: a.room, source: a.source, content: a.content ?? null, sent: steps.map((st) => ({ ...st, reply: [] })) };
+    }
+    case "media_grid": {
+      await sleep(300);
+      const g = mockMediaGrid({
+        project, rows: connectionRows(null), tree: tree(1), detail: itemDetail, roomOf,
+        floorOf: (id) => ancestors(id).map((x) => x.name).join(" › "),
+        hidden: (room, menu, source) => menuOverrides.get(`${room}:${menu === "watch" ? "OrderedWatchList" : "OrderedListenList"}:${source}`) === true,
+      });
+      return g;
     }
     case "room_live_menus": {
       await sleep(200);
@@ -2915,7 +2939,7 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
         director: s.address === "192.168.1.11" ? "disabled" : "connected",
       }));
     case "action":
-      return act(String(a.name), (a.args as Args | null) ?? {});
+      return act(String(a.name) as ActionName, (a.args as Args | null) ?? {});
     case "bug_report": {
       const text = [
         "openComposer 0.3.13", "macOS 15.2 (aarch64)", "", "## Controllers",
