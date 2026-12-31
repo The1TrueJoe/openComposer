@@ -13,7 +13,7 @@ import { Select, Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { ServiceNote } from "../../components/ServiceStatus";
 import type { Shell } from "../../lib/shell";
-import { bytes, cx, useFollow } from "../../lib/ui";
+import { bytes, cx, feedHas, useFollow } from "../../lib/ui";
 
 const KIND: Record<OsDeviceKind, string> = { controller: "Controller", touch_screen: "Touch screen", remote: "Remote", other: "Other" };
 const ORDER: OsDeviceKind[] = ["controller", "touch_screen", "remote", "other"];
@@ -59,7 +59,7 @@ export function OsUpdates({ shell }: { shell: Shell }) {
   useFollow(
     () => { if (running) void api.osUpdateStatus(false).then(setStatus, () => undefined); },
     running ? `${shell.director?.id}:${agent}` : "",
-    [["pushed", (e: Events["pushed"]) => running && (e.lagged || (agent != null && e.ui.includes(agent)))]],
+    [["event-feed", (e: Events["event-feed"]) => running && agent != null && feedHas(e, ["data"], (x) => x === agent)]],
   );
 
   const devices = useMemo(() => [...(status?.devices ?? [])].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.name.localeCompare(b.name)), [status]);

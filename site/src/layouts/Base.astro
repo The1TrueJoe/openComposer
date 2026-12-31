@@ -2,15 +2,15 @@
 import "../styles/site.css";
 
 interface Props { title?: string; description?: string; path?: string; jsonld?: object[] }
-const { title, description = "openComposer is a free desktop app for Control4 projects on macOS, Windows and Linux. Browse, program and debug your system, back it up, and work with AI assistants over MCP. Every change waits for your approval.", jsonld = [] } = Astro.props;
+const { title, description = "openComposer is a desktop app for Control4 projects on macOS, Windows and Linux. Everything Composer Pro does with a project, plus Doctor, driver tools, network tools and AI assistants over MCP. Every change waits for your approval.", jsonld = [] } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const full = title ? `${title} · openComposer` : "openComposer: a Control4 project tool for macOS, Windows and Linux";
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
-const og = new URL(`${base}/shots/social.png`, Astro.site).href;
+const og = new URL(`${base}/social.png`, Astro.site).href;
 const repo = "https://github.com/The1TrueJoe/openComposer";
 const nav = [
-  { href: `${base}/#features`, label: "Features" },
   { href: `${base}/#tour`, label: "Tour" },
+  { href: `${base}/#features`, label: "Features" },
   { href: `${base}/download/`, label: "Download" },
   { href: `${base}/docs/server/`, label: "Server" },
   { href: `${base}/changelog/`, label: "Changelog" },

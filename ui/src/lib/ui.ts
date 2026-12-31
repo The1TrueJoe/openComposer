@@ -1,7 +1,7 @@
 /** Small helpers every pane would otherwise write for itself. No components here. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errText, on, type Events } from "../api";
+import { errText, on, type Events, type FeedType } from "../api";
 
 /** Class names, skipping the ones that are off: `cx("tw-row", sel && "sel")`. */
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -73,11 +73,17 @@ export function useFollow(read: () => void, key: string, follow: readonly Follow
  *  variables changed. */
 export function useLiveVariables(ids: readonly number[], read: () => void) {
   const key = ids.join(",");
-  useFollow(() => { if (key) read(); }, key, [["variables", (e: Events["variables"]) => {
-    if (!key || e.lagged) return !!key;
+  useFollow(() => { if (key) read(); }, key, [["event-feed", (e: Events["event-feed"]) => {
+    if (!key) return false;
     const mine = new Set(ids);
-    return e.changes.some((c) => mine.has(c.device));
+    return feedHas(e, ["variable"], (d) => mine.has(d));
   }]]);
+}
+
+/** Whether an `event-feed` push holds one of `types` about a device `of` accepts, or missed
+ *  some (`lagged`), so whatever shows that device reads it again. */
+export function feedHas(e: Events["event-feed"], types: readonly FeedType[], of: (device: number) => boolean): boolean {
+  return e.lagged || e.events.some((x) => x.device != null && types.includes(x.type) && of(x.device));
 }
 
 /** Load something, keep showing the last answer while reloading (a project refresh after

@@ -349,10 +349,8 @@ async fn for_site(ui: &Ui, site: &str, text: String) -> Option<String> {
             serde_json::to_value(scope::config_for(c, site)).ok()?
         }
         "director" => is("id").then(|| p.clone())?,
-        "project-changed" | "driver-updates" | "migration" | "variables" | "pushed" | "recovery"
-        | "mqtt" | "system-live" => {
-            is("director").then(|| p.clone())?
-        }
+        "project-changed" | "driver-updates" | "migration" | "event-feed" | "recovery" | "mqtt"
+        | "system-live" => is("director").then(|| p.clone())?,
         "approval" => is("director_id").then(|| p.clone())?,
         "attention" => {
             let a = ui.app.approvals.get(p["id"].as_str()?)?;

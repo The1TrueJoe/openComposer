@@ -9,7 +9,7 @@ import { CopyButton, Select, Spinner, Switch } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { pickDir } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
-import { cx, useFollow, useLoad } from "../../lib/ui";
+import { cx, feedHas, useFollow, useLoad } from "../../lib/ui";
 
 // ---- documentation -------------------------------------------------------------------------
 
@@ -202,7 +202,7 @@ export function LuaTab({ d, shell }: { d: ItemDetail; shell: Shell }) {
       me.busy = false;
     }
   };
-  useFollow(() => void read(), luaKey, [["pushed", (e: Events["pushed"]) => e.lagged || e.lua.includes(d.id)]]);
+  useFollow(() => void read(), luaKey, [["event-feed", (e: Events["event-feed"]) => feedHas(e, ["output"], (x) => x === d.id)]]);
 
   useEffect(() => {
     if (!paused && held.current.length) {

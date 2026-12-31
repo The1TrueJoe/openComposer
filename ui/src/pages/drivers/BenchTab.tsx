@@ -8,7 +8,7 @@ import { api, devApi, errText, type BenchRead, type Events, type CommandDef, typ
 import { Select, Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { useDialog } from "../../components/Dialogs";
-import { useFollow, useLoad } from "../../lib/ui";
+import { feedHas, useFollow, useLoad } from "../../lib/ui";
 
 const KEEP = 500;
 
@@ -48,8 +48,7 @@ function useBench(device: number | null) {
     }
   };
   useFollow(() => void read(), String(device), [
-    ["pushed", (e: Events["pushed"]) => device != null && (e.lagged || e.lua.includes(device))],
-    ["variables", (e: Events["variables"]) => device != null && (e.lagged || e.changes.some((c) => c.device === device))],
+    ["event-feed", (e: Events["event-feed"]) => device != null && feedHas(e, ["output", "variable"], (x) => x === device)],
   ]);
   return seen;
 }
