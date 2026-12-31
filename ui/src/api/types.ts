@@ -55,7 +55,18 @@ export interface Config {
   driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
   /** The header on reports (absent in configs from before reports). */
   reports?: ReportBranding;
+  /** Where Network › Speed test measures the internet (absent before it existed: Cloudflare). */
+  speed_test?: SpeedTestConfig;
 }
+
+/** crates/opencomposer-core/src/config.rs `SpeedTestConfig`. */
+export interface SpeedTestConfig {
+  endpoint: SpeedTestEndpoint;
+  download_url: string;
+  upload_url: string;
+}
+
+export type SpeedTestEndpoint = "cloudflare" | "ovh" | "custom";
 
 // ---- reports (crates/opencomposer-core/src/reports) --------------------------------------------------------------
 

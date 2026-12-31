@@ -680,6 +680,17 @@ impl OpenComposerMcp {
         self.run("network_scan", s, opencomposer_core::netscan::scan(&self.app, a)).await
     }
 
+    #[tool(description = "Measure how well this computer reaches the controller and the internet. target \
+        `controller`: latency from timed TCP connects to Director's port, and download/upload throughput over \
+        openComposer's SSH login (read-only commands: `head -c` from /dev/zero, `wc -c`; nothing installed or \
+        written), latency only without that login. target `internet`: HTTP latency, download and upload against \
+        the public endpoint chosen in Settings (no account). Default both. Results (ms, Mbit/s) are kept in a \
+        short history per site and returned with it. Takes 20-40 s.", annotations(read_only_hint = true))]
+    async fn speed_test(&self, Parameters(a): Parameters<opencomposer_core::speedtest::SpeedTestArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{:?}", a.target).to_lowercase();
+        self.run("speed_test", s, opencomposer_core::speedtest::speed_test(&self.app, a)).await
+    }
+
     #[tool(description = "Health checks for the controller and openComposer, each pass, warn, fail or skip with a \
         plain explanation and a fix where there is one: reach, director_version, certificates (client certificate \
         and takeover CA expiry), clock (drift against this computer), storage, memory, driver_updates, devices \
