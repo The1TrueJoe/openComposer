@@ -105,6 +105,8 @@ const SITE_ACTIONS: &[&str] = &[
     "lua_output",
     "keypad_buttons",
     "watch_variables",
+    "event_feed",
+    "capture_events",
     "controller_drivers",
     "download_logs",
     "os_updates",
