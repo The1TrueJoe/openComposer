@@ -18,6 +18,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -222,6 +223,12 @@ pub fn forget_host_key(app: &Arc<App>, a: ForgetHostKey) -> AppResult<Value> {
     write_json(&path, &known);
     app.log(UI_SOURCE, "lan_terminal", format!("forgot the SSH host key of {host}"), true, 0);
     Ok(json!({ "forgotten": removed }))
+}
+
+/// [`open`], already on the heap: the caller's frame then holds a pointer, not the SSH
+/// connect's large future, which every action's frame would otherwise carry (#120).
+pub fn open_boxed(app: &Arc<App>, a: OpenArgs) -> Pin<Box<dyn Future<Output = AppResult<Value>> + Send + '_>> {
+    Box::pin(open(app, a))
 }
 
 /// Open a session; returns its id and what it is connected to.

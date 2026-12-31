@@ -489,8 +489,8 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "speed_test_history" => crate::speedtest::history(app, self::args(a)?),
         "speed_test_settings" => crate::speedtest::settings(app, req(a)?),
         "wifi_channels" => crate::wifi::wifi_channels(app, self::args(a)?).await,
-        // Boxed: an SSH connect and the controller login make a large future (#120).
-        "lan_terminal_open" => Box::pin(crate::lan_terminal::open(app, req(a)?)).await,
+        // Boxed where it's made: an SSH connect makes a large future (#120).
+        "lan_terminal_open" => crate::lan_terminal::open_boxed(app, req(a)?).await,
         "lan_terminal_input" => crate::lan_terminal::input(req(a)?),
         "lan_terminal_resize" => crate::lan_terminal::resize(req(a)?),
         "lan_terminal_close" => crate::lan_terminal::close(req(a)?),
