@@ -227,11 +227,10 @@ async function social(browser, framed) {
                 background:radial-gradient(760px 520px at 980px 400px,rgba(110,168,255,.22),transparent 70%),
                            radial-gradient(520px 360px at 140px 120px,rgba(90,209,142,.07),transparent 70%),#0f1013">
       <div style="position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:22px 22px"></div>
-      <div style="position:absolute;left:72px;top:196px;width:400px">
+      <div style="position:absolute;left:72px;top:206px;width:400px">
         <div style="width:80px;height:80px;margin-left:-7px">${icon.replace("<svg ", '<svg width="80" height="80" ')}</div>
         <div style="font-size:58px;font-weight:700;letter-spacing:-.025em;margin-top:22px">openComposer</div>
         <div style="font-size:26px;line-height:1.4;margin-top:14px;color:#a9aebb">Control4 programming on Mac, Windows and Linux.</div>
-        <div style="font-size:17px;margin-top:22px;color:#7d8391">You approve every change.</div>
       </div>
       <img src="data:image/png;base64,${framed.toString("base64")}" style="position:absolute;left:470px;top:96px;width:1000px">
     </div></body></html>`);
