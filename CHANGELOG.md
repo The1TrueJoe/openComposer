@@ -57,6 +57,10 @@ What changed in each openComposer release. Every release gets a section here bef
 - The takeover now adds openComposer to the controller's MQTT broker too, so the MQTT tab connects on OS 3 controllers once the controller restarts. It keeps a copy of the broker's original list of trusted authorities, and undoing the takeover puts that exact file back.
 - A new Takeover card in Settings checks a controller taken over before this. If it says "MQTT doesn't trust openComposer yet", click Fix: one approval adds openComposer to the broker, and you can undo it. The change takes effect when the controller next restarts, so the card then offers Restart controller now, which asks for its own approval.
 
+### Routines
+- Change an X4 routine's settings in System Design: select the routine, open Properties, edit a setting and choose Apply. openComposer checks that nothing changed in the meantime, and reads the saved value back. A sent change has no undo, so note the old value first.
+- Assistants can read a routine's settings with `get_item` and change one at a time with the new `set_routine_field` tool. Changes go through approvals as usual.
+
 ### Fixed
 - Stop and Restart in System › Services now really stop and restart a service. Before, they only paused it, so a stopped service sat frozen instead of stopping, and Restart paused it and let it carry on.
 - A stopped service stays stopped, after a controller restart too, until you start it again. That's how the controller works, so the separate Boot switch is gone: each service now shows On or Off.
