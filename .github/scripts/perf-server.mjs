@@ -15,6 +15,8 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { WebSocketServer } from "ws";
 
 const [dist, mockPath, port = "4801"] = process.argv.slice(2);
+// PERF_SCALE=n: the large house (ui/src/lib/fixtures.ts `scaleUp`).
+if (process.env.PERF_SCALE) globalThis.__OC_FIXTURE_SCALE__ = Number(process.env.PERF_SCALE);
 // A fresh copy of the fixtures per run (`POST /__reset`): a run that connected or changed
 // something must not leave the next one a different app to walk.
 let mock = await import(pathToFileURL(mockPath).href);
