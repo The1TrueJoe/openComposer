@@ -100,3 +100,16 @@ export function typing(e: KeyboardEvent | React.KeyboardEvent): boolean {
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 export const modKey = isMac ? "⌘" : "Ctrl";
+
+/** A setting shown with its new value at once while the save is on the way, back to
+ *  the old one if the save fails. `actual` is the saved value, from config or a load;
+ *  when it changes the asked value gives way to it. */
+export function useAsked<T>(actual: T): [T, (v: T, save: () => Promise<unknown>) => Promise<unknown>] {
+  const [asked, setAsked] = useState<{ v: T } | null>(null);
+  useEffect(() => { setAsked(null); }, [actual]);
+  const put = useCallback((v: T, save: () => Promise<unknown>) => {
+    setAsked({ v });
+    return save().catch((e) => { setAsked(null); throw e; });
+  }, []);
+  return [asked ? asked.v : actual, put];
+}

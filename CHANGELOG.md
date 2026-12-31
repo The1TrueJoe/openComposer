@@ -8,6 +8,7 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ### Speed
 - Pages and items you've already opened show at once when you go back to them, and refresh behind the scenes.
+- Switches and choices in Settings › Directors and Driver updates change as soon as you click them, and go back if the save fails.
 
 ### Server and remote controllers
 - opencomposer-server can now serve the whole openComposer window to a web browser: set `OC_UI_PORT` (and `OC_UI_DIR` for the built UI) and open it from any computer on your network. It signs in with the server's MCP token and stays on this machine only unless you set `OC_UI_LISTEN=all`. File pickers ask for a path on the server, and dropping files isn't available there. Servers without these settings work exactly as before.
