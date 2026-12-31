@@ -151,7 +151,7 @@ export const api = {
   /** Each light's level and colour right now, against what a lighting scene holds; proposes nothing. */
   scenePreview: (a: SceneFromRoomArgs) => action<ScenePreview>("scene_from_room", { ...a, preview: true }),
   /** Set a lighting scene to how its lights are now, as one approval. */
-  sceneFromRoom: (a: SceneFromRoomArgs) => action<Outcome & Partial<ScenePreview>>("scene_from_room", a),
+  sceneFromRoom: (a: SceneFromRoomArgs) => action<Outcome & Partial<ScenePreview>>("scene_from_room", { ...a }),
   /** Every camera in the project, for the Cameras page. */
   cameras: () => action<{ cameras: CameraEntry[] }>("cameras"),
   /** Start a live view of one stream; stop it with `cameraLiveStop`. */
