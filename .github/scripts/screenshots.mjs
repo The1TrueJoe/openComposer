@@ -17,6 +17,12 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  { name: "repoint-programming", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living TV/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /^Re-point programming/ }).click();
+    await p.locator(".repoint-table .repoint-row:not(.head)").first().waitFor({ timeout: 20_000 });
+  }, optional: true },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },

@@ -25,6 +25,7 @@ import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
+import { repointCandidates, repointOps, repointPlan } from "./mockRepoint.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -2403,6 +2404,17 @@ async function act(name: string, a: Args): Promise<unknown> {
       const plan = mockSwapPlan(Number(a.old), Number(a.new), (a.overrides as SwapOverride[]) ?? []);
       const ops: Op[] = plan.renames.map(([id, name]) => ({ op: "rename_item", id, name }));
       return propose(ops, `Swap “${plan.old_name}” onto “${plan.new_name}”`, "You (openComposer)", undefined, undefined, true);
+    }
+    case "plan_repoint_programming": {
+      await sleep(200);
+      if (a.to == null) return { from: Number(a.from), from_name: item(Number(a.from)).name, candidates: repointCandidates(project, Number(a.from)) };
+      return { ...repointPlan(project, Number(a.from), Number(a.to)), edits: undefined };
+    }
+    case "repoint_programming": {
+      const plan = repointPlan(project, Number(a.from), Number(a.to));
+      if (!plan.edits.length) throw `none of the lines on “${plan.from_name}” can move to “${plan.to_name}”`;
+      const why = `Re-point ${plan.edits.length} programming line${plan.edits.length === 1 ? "" : "s"} from “${plan.from_name}” to “${plan.to_name}”${plan.skipped ? `; ${plan.skipped} stay as they are` : ""}`;
+      return propose(repointOps(plan), why, "You (openComposer)", undefined, undefined, true);
     }
     case "propose_changes": {
       log("You (openComposer)", "propose_changes", `${(a.ops as Op[]).length} ops`);

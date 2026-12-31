@@ -92,6 +92,8 @@ const SITE_ACTIONS: &[&str] = &[
     "import_scenes",
     "plan_driver_swap",
     "apply_driver_swap",
+    "plan_repoint_programming",
+    "repoint_programming",
     "match_plan",
     "load_plan",
     "clear_project",

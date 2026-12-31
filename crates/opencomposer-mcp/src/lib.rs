@@ -1222,7 +1222,8 @@ impl OpenComposerMcp {
     #[tool(description = "Plan replacing one device with another that runs a different driver (an IR .c4i \
         with an IP .c4z, one maker's driver with another's): how each wired connection maps across, by \
         meaning rather than id, with a confidence and reason; settings that carry; the names; programming \
-        lines that name the old device (not moved). Add the new device to the same room first (add_driver). \
+        lines that name the old device (not moved; plan_repoint_programming moves them afterwards when the two \
+        share a proxy type). Add the new device to the same room first (add_driver). \
         Read-only; apply_driver_swap proposes it.",
         annotations(read_only_hint = true))]
     async fn plan_driver_swap(&self, Parameters(a): Parameters<DriverSwapArgs>) -> Result<CallToolResult, McpError> {
@@ -1237,6 +1238,32 @@ impl OpenComposerMcp {
     async fn apply_driver_swap(&self, Parameters(a): Parameters<DriverSwapArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} -> {}", a.old, a.new);
         self.run("apply_driver_swap", s, actions::apply_driver_swap(&self.app, a, self.source)).await
+    }
+
+    #[tool(description = "Plan re-pointing programming from one device to another of the same type (same driver \
+        or proxy, e.g. two light_v2 dimmers): every line that acts on `from` or its proxies (commands, If and While \
+        tests, AND/OR parts, lines that set, copy or test its variables) with the event it sits under, its text now \
+        and after, or why it stays (the new device lacks that command, test or variable; the line only names the \
+        device as a value). Refused when the two share no type. Leave `to` out to list the devices that share a \
+        type with `from` (`candidates`). The old device's own events keep their scripts. Read-only; \
+        repoint_programming proposes it.",
+        annotations(read_only_hint = true))]
+    async fn plan_repoint_programming(&self, Parameters(a): Parameters<RepointArgs>) -> Result<CallToolResult, McpError> {
+        let s = match a.to {
+            Some(to) => format!("{} -> {to}", a.from),
+            None => format!("{} -> ?", a.from),
+        };
+        self.run("plan_repoint_programming", s, actions::plan_repoint_programming(&self.app, a)).await
+    }
+
+    #[tool(description = "Propose re-pointing programming from one device to another of the same type, as \
+        plan_repoint_programming plans it, as one approval: each line changes in place (same id, place, nesting \
+        and enabled state) and undo_change puts every line back. Lines that can't move stay as they are and are \
+        listed under `skipped`.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn repoint_programming(&self, Parameters(a): Parameters<RepointArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{} -> {}", a.from, a.to.unwrap_or_default());
+        self.run("repoint_programming", s, actions::repoint_programming(&self.app, a, self.source)).await
     }
 
     #[tool(description = "Read an installer's proposal or quote PDF (an equipment list by room) into a draft \

@@ -466,6 +466,8 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "export_plan" => crate::proposal::export_plan(req(a)?),
         "plan_driver_swap" => actions::plan_driver_swap(app, req(a)?).await,
         "apply_driver_swap" => actions::apply_driver_swap(app, req(a)?, UI_SOURCE).await,
+        "plan_repoint_programming" => Box::pin(actions::plan_repoint_programming(app, req(a)?)).await,
+        "repoint_programming" => Box::pin(actions::repoint_programming(app, req(a)?, UI_SOURCE)).await,
         "clear_project" => actions::clear_project(app, self::args(a)?, UI_SOURCE).await,
         "plan_migration" => crate::migration::plan_migration(app, req(a)?).await,
         "apply_migration" => crate::migration::apply_migration(app, req(a)?, UI_SOURCE).await,
@@ -645,6 +647,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
             | "import_scenes"
             | "export_scenes"
             | "apply_driver_swap"
+            | "repoint_programming"
             | "load_plan"
             | "export_plan"
             | "clear_project"

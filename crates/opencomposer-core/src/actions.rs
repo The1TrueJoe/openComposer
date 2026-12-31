@@ -2424,6 +2424,79 @@ pub async fn apply_driver_swap(app: &Arc<App>, a: DriverSwapArgs, source: &str) 
     Ok(out)
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RepointArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The device whose programming lines move (a device or one of its proxies).
+    pub from: u32,
+    /// The device they move to: the same type (same driver or proxy), so the commands fit.
+    /// Leave it out of a plan to list the devices that could take them (`candidates`).
+    #[serde(default)]
+    pub to: Option<u32>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// The project with both devices' live variables, then the plan.
+async fn repoint_plan_for(s: &crate::state::Session, a: &RepointArgs, to: u32) -> AppResult<c4_ops::repoint::RepointPlan> {
+    let (snap, cat) = (s.snapshot(true).await?, s.catalog(false).await?);
+    let mut p = snap.project.clone();
+    let mut devices = vec![a.from, to];
+    for id in [a.from, to] {
+        if let Some(it) = p.item(id) {
+            devices.extend(it.children.iter().copied());
+        }
+    }
+    for d in devices {
+        if let Ok(live) = s.director.live_variables(d).await {
+            p.add_runtime_variables(live);
+        }
+    }
+    c4_ops::repoint::plan(&p, &cat, a.from, to).map_err(AppError::Other)
+}
+
+/// Every programming line that acts on one device, and what it becomes on another of the same
+/// type: read-only.
+pub async fn plan_repoint_programming(app: &Arc<App>, a: RepointArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let Some(to) = a.to else {
+        let snap = s.snapshot(false).await?;
+        let candidates = c4_ops::repoint::candidates(&snap.project, a.from);
+        return Ok(json!({ "from": a.from, "from_name": snap.project.name_of(a.from), "candidates": candidates }));
+    };
+    Ok(json!(repoint_plan_for(&s, &a, to).await?))
+}
+
+/// Propose re-pointing those lines as one approval; each line keeps its place.
+pub async fn repoint_programming(app: &Arc<App>, a: RepointArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let to = a.to.ok_or_else(|| AppError::Other("say which device the lines move to (`to`); plan_repoint_programming without it lists the ones that fit".into()))?;
+    let plan = repoint_plan_for(&s, &a, to).await?;
+    let ops = c4_ops::repoint::ops(&plan);
+    if ops.is_empty() {
+        let why = if plan.lines.is_empty() {
+            format!("no programming acts on “{}”: nothing to re-point", plan.from_name)
+        } else {
+            format!("none of the {} lines on “{}” can move to “{}”; see the plan for why", plan.lines.len(), plan.from_name, plan.to_name)
+        };
+        return Err(AppError::Other(why));
+    }
+    let mut why = format!("Re-point {} from “{}” to “{}”", plural(ops.len(), "programming line"), plan.from_name, plan.to_name);
+    if plan.skipped > 0 {
+        why.push_str(&format!("; {} stay as they are", plural(plan.skipped, "line")));
+    }
+    if let Some(r) = a.reason {
+        why = format!("{why}. {r}");
+    }
+    let r = approvals::propose_reviewed(app, a.director.as_deref(), ops, Some(why), source).await?;
+    let mut out = outcome(&r);
+    out["moved"] = json!(plan.moved);
+    out["skipped"] = json!(plan.lines.iter().filter(|l| l.skipped.is_some()).collect::<Vec<_>>());
+    out["notes"] = json!(plan.notes);
+    Ok(out)
+}
+
 fn plural(n: usize, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
 }
