@@ -3,7 +3,7 @@
 //   node .github/scripts/screenshots.mjs <url of a served ui/dist> <out dir>
 // Needs the `playwright` package and its Chromium (see .github/workflows/screenshots.yml).
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
@@ -17,6 +17,15 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  // Programming › Live events: what the house pushed, a pinned volume and an opened light change.
+  { name: "programming-live", go: async (p) => {
+    await tab(p, "Programming");
+    await p.getByRole("tab", { name: /^Live events$/ }).click();
+    await p.locator(".lf-row").first().waitFor({ timeout: 20_000 });
+    const pin = p.locator(".lf-row", { hasText: "VOLUME_LEVEL" }).first().getByRole("button", { name: "Pin", exact: true });
+    if (await pin.count()) await pin.click();
+    await p.locator(".lf-row", { hasText: "LIGHT_LEVEL = 65" }).first().locator(".lf-main").click();
+  }, after: (p) => p.getByRole("tab", { name: /^Editor$/ }).click(), optional: true },
   // An event's script as a flowchart, the sample's longest one.
   { name: "programming-chart", go: async (p) => {
     await tab(p, "Programming");
@@ -53,6 +62,24 @@ const SHOTS = [
   { name: "network-terminal", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Terminal$/ }).click(); await p.locator(".lt-connect").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network-mqtt", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^MQTT$/ }).click(); await p.locator(".mq-node", { hasText: /^▸living-room/ }).first().click(); await p.locator(".mq-node", { hasText: /^media/ }).first().click(); await p.locator(".mq-payload").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-doctor", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Doctor$/ }).click(); await p.locator(".doc-list").waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "doctor-memory", go: async (p) => {
+    await tab(p, "System");
+    await p.getByRole("tab", { name: /^Doctor$/ }).click();
+    await p.getByRole("button", { name: /^Analyze driver memory$/ }).click();
+    const c = p.locator(".dm-chart").first();
+    await c.waitFor({ timeout: 20_000 });
+    await p.locator(".dm-head").first().evaluate((el) => el.scrollIntoView({ block: "start" }));
+  }, optional: true },
+  // Backups: the newest backup against the live project; the driver updates batch.
+  { name: "backups-compare", go: async (p) => { await tab(p, "Backups"); await p.getByRole("button", { name: /Compare with live/ }).first().click(); await p.locator(".compare-head").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "driver-updates", go: async (p) => { await tab(p, "Backups"); await p.getByRole("tab", { name: /^Driver updates$/ }).click(); await p.getByRole("button", { name: /^Update all/ }).first().waitFor({ timeout: 20_000 }); }, optional: true },
+  // A proposal PDF read into a draft plan (the mock picks a sample file).
+  { name: "proposal-plan", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("button", { name: /^Plan from a proposal$/ }).first().click();
+    await p.getByRole("button", { name: /^Choose a PDF/ }).click();
+    await p.locator(".pp-rooms .pp-room").first().waitFor({ timeout: 20_000 });
+  }, optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
@@ -70,6 +97,14 @@ const SHOTS = [
   { name: "sources-matrix", go: async (p) => {
     await control(p, "Theater Matrix", ".rc-matrix");
     await p.locator(".rc-matrix .rc-port-art img").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source artwork on the matrix"); });
+  }, optional: true },
+  // The living room's touch screen, in Practice.
+  { name: "touch-screen", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living Room/ }).first().click();
+    await p.getByRole("button", { name: /^Touch screen$/ }).first().click();
+    await p.locator(".ts-stage").first().waitFor({ timeout: 20_000 });
+    await p.waitForTimeout(1500);
   }, optional: true },
   { name: "remote", go: (p) => remote(p, "SR-260", true) },
   // The other remotes, light only: the SR-250's text screen and the Halo's and Neeo's navigator.
@@ -199,17 +234,24 @@ async function frame(browser, png, dark, title = "openComposer") {
   return shot;
 }
 
-/** The 1280x640 card for link previews and the repository's social preview. */
+/** The 1280x640 card for link previews and the repository's social preview: the icon, the
+ *  name, one line, and the light design shot running off the right and bottom edges. */
 async function social(browser, framed) {
+  // The workflow runs a copy of this script from elsewhere, so the icon is found from the checkout.
+  const icon = await readFile(join(process.env.GITHUB_WORKSPACE ?? ".", "app/icons/icon.svg"), "utf8").catch(() => "");
   const page = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 1 });
   await page.setContent(`<!doctype html><html><body style="margin:0">
-    <div style="width:1280px;height:640px;overflow:hidden;position:relative;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;
-                background:linear-gradient(#16171b,#0f1013);color:#fff">
-      <div style="position:absolute;left:64px;top:220px;width:470px">
-        <div style="font-size:64px;font-weight:800;letter-spacing:-.03em">openComposer</div>
-        <div style="font-size:28px;line-height:1.35;margin-top:18px;color:#c8cdd8">A desktop app for your Control4 system, on macOS, Windows and Linux.</div>
+    <div style="width:1280px;height:640px;overflow:hidden;position:relative;color:#e8e9ec;
+                font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;
+                background:radial-gradient(760px 520px at 980px 400px,rgba(110,168,255,.22),transparent 70%),
+                           radial-gradient(520px 360px at 140px 120px,rgba(90,209,142,.07),transparent 70%),#0f1013">
+      <div style="position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:22px 22px"></div>
+      <div style="position:absolute;left:72px;top:206px;width:400px">
+        <div style="width:80px;height:80px;margin-left:-7px">${icon.replace("<svg ", '<svg width="80" height="80" ')}</div>
+        <div style="font-size:58px;font-weight:700;letter-spacing:-.025em;margin-top:22px">openComposer</div>
+        <div style="font-size:26px;line-height:1.4;margin-top:14px;color:#a9aebb">Control4 programming on Mac, Windows and Linux.</div>
       </div>
-      <img src="data:image/png;base64,${framed.toString("base64")}" style="position:absolute;left:548px;top:96px;width:720px">
+      <img src="data:image/png;base64,${framed.toString("base64")}" style="position:absolute;left:470px;top:96px;width:1000px">
     </div></body></html>`);
   await page.waitForLoadState("load");
   const shot = await page.screenshot({ type: "png" });
@@ -255,7 +297,7 @@ for (const scheme of ["light", "dark"]) {
       await s.go(page);
       await settle(page, s.name === "system" ? 11_000 : 1500);
       const framed = await save(s.name);
-      if (s.name === "design" && scheme === "dark") await writeFile(join(out, "social.png"), await social(browser, framed));
+      if (s.name === "design" && scheme === "light") await writeFile(join(out, "social.png"), await social(browser, framed));
       if (s.after) await s.after(page);
     } catch (e) {
       if (e instanceof Skip && s.optional) console.log(`skipped ${s.name}: ${e.message}`);
