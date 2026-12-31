@@ -34,7 +34,9 @@ let started = false;
 export function prefetchPages() {
   if (started || typeof window === "undefined") return;
   started = true;
-  const idle = (f: () => void) => ("requestIdleCallback" in window ? window.requestIdleCallback(f, { timeout: 4000 }) : window.setTimeout(f, 300));
+  // Safari has no requestIdleCallback; the DOM types say it's always there.
+  const ric = (window as { requestIdleCallback?: Window["requestIdleCallback"] }).requestIdleCallback;
+  const idle = (f: () => void) => (ric ? ric.call(window, f, { timeout: 4000 }) : window.setTimeout(f, 300));
   const views = Object.keys(PAGES);
   const next = (i: number) => {
     if (i >= views.length) return;
