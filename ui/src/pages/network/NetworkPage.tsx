@@ -12,28 +12,30 @@ import { cx, useLoad } from "../../lib/ui";
 import { Mqtt } from "./Mqtt";
 import { LanTerminal } from "./LanTerminal";
 import { NetScan } from "./NetScan";
+import { SpeedTest } from "./SpeedTest";
 import { Zigbee } from "./Zigbee";
 import { ZWave } from "./ZWave";
 
-type Tab = "project" | "sddp" | "scan" | "mqtt" | "zigbee" | "zwave" | "terminal";
+type Tab = "project" | "sddp" | "scan" | "speed" | "mqtt" | "zigbee" | "zwave" | "terminal";
 
 /** Network bindings a device's driver usually declares for its IP identity. Used when the
  *  driver doesn't show one we can read. */
 const DEFAULT_BINDING = 6001;
 
-/** What Director knows about the network, what is out there that it doesn't, and Zigbee. */
+/** What Director knows about the network, what is out there that it doesn't, how fast it is, and Zigbee. */
 export function NetworkPage({ shell }: { shell: Shell }) {
   const [tab, setTab] = useState<Tab>("project");
   return (
     <div className="page">
       <Tabs className="page-tabs" value={tab} onChange={setTab}
-            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }, { id: "terminal", label: "Terminal" }]} />
+            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "speed", label: "Speed test" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }, { id: "terminal", label: "Terminal" }]} />
       {/* Zigbee is panes, like Design, and the terminal fills the page; the other tabs scroll. */}
       {tab === "zigbee" ? <div className="page-fill"><Zigbee shell={shell} /></div> : tab === "terminal" ? <div className="page-fill"><LanTerminal shell={shell} /></div> : (
         <div className="page-body">
           {tab === "project" && <ProjectNetwork shell={shell} onScan={() => setTab("sddp")} />}
           {tab === "sddp" && <Scan shell={shell} />}
           {tab === "scan" && <NetScan shell={shell} />}
+          {tab === "speed" && <SpeedTest shell={shell} />}
           {tab === "mqtt" && <Mqtt shell={shell} />}
           {tab === "zwave" && <ZWave shell={shell} />}
         </div>
@@ -43,9 +45,27 @@ export function NetworkPage({ shell }: { shell: Shell }) {
 }
 
 function ProjectNetwork({ shell, onScan }: { shell: Shell; onScan: () => void }) {
+  const dialog = useDialog();
+  const [busy, setBusy] = useState(false);
   const res = useLoad(() => api.network(), [shell.rev, shell.director?.id]);
   if (!res.data) return res.error ? <Failure error={res.error} retry={res.reload} /> : <Loading what="Asking Director" />;
   const n = res.data;
+  const findings = n.diagnostics ?? [];
+  const fixes = findings.filter(x => x.repair);
+  const name = (id: number) => n.identified.find(x => x.device.id === id)?.device.name ?? "#" + id;
+  const repair = async (rows: typeof findings) => {
+    const site = shell.director;
+    if (!site) return;
+    if (!await dialog.confirm({ title: "Refresh network identities?", description: rows.map(x => name(x.device) + " · " + x.previous + " → " + x.detected).join(", "), confirmLabel: "Re-identify" })) return;
+    setBusy(true);
+    try {
+      const fresh = await api.network();
+      const ops = rows.flatMap(x => fresh.diagnostics?.find(y => JSON.stringify(y) === JSON.stringify(x))?.repair ?? []);
+      if (ops.length !== rows.length) toast.error("Discovery changed. Review the new addresses first.");
+      else await shell.settle(api.repairBindings(site.id, ops));
+    } catch (e) { toast.error(errText(e)); }
+    finally { setBusy(false); res.reload(); }
+  };
   const ignored = new Set(n.diagnostics_ignored ?? []);
   // Composer's diagnostics pages leave these devices out; the list is shared with it.
   const toggleIgnored = async (id: number) => {
@@ -58,6 +78,14 @@ function ProjectNetwork({ shell, onScan }: { shell: Shell; onScan: () => void })
   };
   return (
     <>
+      <h3 className="h">Network diagnostics <button className="act small" onClick={res.reload}>Check again</button></h3>
+      {!findings.length ? <p className="hint">No address conflicts or offline IP bindings found in Director’s records.</p> : <>
+        <p className="hint">Re-identify uses the same discovery ID at its new address. Check ambiguous matches manually.</p>
+        <table className="grid-table"><thead><tr><th>Device</th><th>Project</th><th>Discovered</th><th>Finding</th><th /></tr></thead>
+          <tbody>{findings.map(x => <tr key={x.device + "/" + x.binding}><td>{name(x.device)}</td><td>{x.previous}</td><td>{x.detected ?? "Unknown"}</td><td>{x.issue}</td>
+            <td>{x.repair && shell.writable && <button className="act small" disabled={busy} onClick={() => void repair([x])}>Re-identify</button>}</td></tr>)}</tbody></table>
+        {shell.writable && fixes.length > 1 && <button className="act" disabled={busy} onClick={() => void repair(fixes)}>Re-identify all {fixes.length} matches</button>}
+      </>}
       <h3 className="h">Identified <span className="n">{n.identified.length}</span></h3>
       <table className="grid-table">
         <thead><tr><th>Device</th><th>Type</th><th>Address</th><th>UUID</th><th>Search type</th><th>Status</th><th>Diagnostics</th></tr></thead>

@@ -1477,9 +1477,25 @@ function AmpRouting({ ctl, amp, route, st }: { ctl: Ctl; amp: Amp; route: NonNul
 
 /** A row per output: its levels as compact sliders with steps, and mute and loudness. */
 function AmpOutputs({ ctl, amp, st }: { ctl: Ctl; amp: Amp; st: AmpState }) {
+  const [testing, setTesting] = useState("");
+  const [result, setResult] = useState("");
+  const mute = amp.mute;
+  const timed = mute?.on?.def.name === "MUTE_ON" && mute.off?.def.name === "MUTE_OFF" && mute.on.target === mute.off.target ? mute.on : null;
+  const test = async (i: number) => {
+    if (!timed) return;
+    const o = amp.outputs[i];
+    setTesting(o.key);
+    setResult("");
+    try {
+      const r = await api.isolateOutput(timed.target, outputParams(timed.def, o, i));
+      setResult(r.restored ? o.label + " is unmuted again." : "Check mute state manually.");
+    } catch (e) { setResult(errText(e)); }
+    finally { setTesting(""); }
+  };
   return (
     <section className="control-card amp-card" aria-label="Output levels">
       <div className="amp-head"><SlidersHorizontal size={14} strokeWidth={1.8} />Output levels</div>
+      {timed && !ctl.disabled && <div className="small" role="status">{testing ? "Testing one output. Sound resumes after four seconds." : result || "Test each zone with a four-second mute. Keep openComposer connected until sound returns."}</div>}
       <div className="amp-rows">
         {amp.outputs.map((o, oi) => {
           const s = st.outputs.get(o.key) ?? {};
@@ -1501,7 +1517,9 @@ function AmpOutputs({ ctl, amp, st }: { ctl: Ctl; amp: Amp; st: AmpState }) {
               </div>
               {(amp.mute || amp.loudness) && (
                 <div className="amp-toggles">
-                  {amp.mute && <AmpSwitch ctl={ctl} t={amp.mute} now={s.mute} label={`Mute ${o.label}`} params={(a) => outputParams(a.def, o, oi)}
+                  {timed && !ctl.disabled && Number(o.value) === 4000 + oi && <button className="act small" disabled={!!testing || s.mute !== false}
+                    onClick={() => void test(oi)}>{testing === o.key ? "Testing…" : "Test 4s"}</button>}
+                  {amp.mute && <AmpSwitch ctl={{ ...ctl, disabled: ctl.disabled || testing === o.key }} t={amp.mute} now={s.mute} label={`Mute ${o.label}`} params={(a) => outputParams(a.def, o, oi)}
                                           body={(on) => <>{on ? <VolumeX size={13} strokeWidth={2} /> : <Volume2 size={13} strokeWidth={2} />}Mute</>} />}
                   {amp.loudness && <AmpSwitch ctl={ctl} t={amp.loudness} now={s.loudness} label={`Loudness on ${o.label}`} params={(a) => outputParams(a.def, o, oi)}
                                               body={() => <>Loudness</>} />}

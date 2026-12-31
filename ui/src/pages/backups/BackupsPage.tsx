@@ -1,8 +1,9 @@
 import { ArrowRight, Archive, FileDown, GitCompareArrows, HardDriveUpload, MoveRight, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type BackupInfo, type BackupResult, type Diff, type LogSource } from "../../api";
+import { api, errText, type BackupInfo, type BackupResult, type LogSource } from "../../api";
 import { ContextMenu, type MenuItem } from "../../components/ContextMenu";
+import { tally } from "../../lib/diff";
 import { DiffView } from "../../components/DiffView";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
@@ -45,7 +46,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("live");
   const [runtime, setRuntime] = useState(false);
-  const [result, setResult] = useState<{ from: string; to: string; diff: Diff } | null>(null);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof api.compare>> | null>(null);
   const [comparing, setComparing] = useState(false);
   const [compareError, setCompareError] = useState<string | null>(null);
   const { confirm } = useDialog();
@@ -231,7 +232,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
             {result && (
               <>
                 <div className="compare-head"><b>{result.from}</b><ArrowRight size={14} strokeWidth={1.8} /><b>{result.to}</b></div>
-                <DiffView diff={result.diff} empty="These two projects are the same." />
+                <Investigation key={result.from + result.to} result={result} />
               </>
             )}
           </div>
@@ -242,4 +243,32 @@ export function BackupsPage({ shell }: { shell: Shell }) {
     </Panes>
     </>
   );
+}
+
+function Investigation({ result }: { result: Awaited<ReturnType<typeof api.compare>> }) {
+  const [kind, setKind] = useState("");
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const index = useMemo(() => {
+    const values = (v: unknown): string => v && typeof v === "object" ? Object.values(v).map(values).join(" ") : String(v ?? "");
+    return result.diff.changes.map(c => values(c).toLowerCase());
+  }, [result]);
+  const changes = useMemo(() => result.diff.changes.filter((c, i) =>
+    (!kind || c.kind === kind) && (!needle || index[i].includes(needle))
+  ), [result, index, kind, needle]);
+  return <>
+    {!!result.diff.changes.length && <div className="sys-toolbar">
+      <input className="input" aria-label="Search changes" placeholder="Room, device or value" value={query} onChange={e => setQuery(e.target.value)} />
+      <select className="act small" aria-label="Change type" value={kind} onChange={e => setKind(e.target.value)}>
+        <option value="">All changes ({result.diff.changes.length})</option>
+        {Object.entries(result.investigation?.counts ?? {}).map(([k, n]) =>
+          <option key={k} value={k}>{k.replaceAll("_", " ")} ({n})</option>)}
+      </select>
+    </div>}
+    {!!result.investigation?.possible_matches.length && <details>
+      <summary>Possible matches with new device IDs ({result.investigation.possible_matches.length})</summary>
+      {result.investigation.possible_matches.map(m => <p key={m.from}>{[...m.location, m.name].join(" › ")} · #{m.from} → #{m.to}</p>)}
+    </details>}
+    <DiffView diff={{ changes, summary: tally(changes) }} empty={kind || needle ? "No changes match this filter." : "These two projects are the same."} />
+  </>;
 }

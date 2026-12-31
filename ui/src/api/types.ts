@@ -18,6 +18,7 @@ export interface SavedDirector {
   /** When it isn't `host:443` — a Virtual Director serves it on 127.0.0.1:8443 of its own PC. */
   web_api_addr: string | null;
   web_api_fingerprint: string | null;
+  sysman_fingerprint?: string | null;
   /** SOCKS5 proxy every connection to the site goes through, `socks5://host:port`. */
   proxy?: string | null;
   /** The controller's own address, when the host is a forwarded port. */
@@ -54,7 +55,18 @@ export interface Config {
   driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
   /** The header on reports (absent in configs from before reports). */
   reports?: ReportBranding;
+  /** Where Network › Speed test measures the internet (absent before it existed: Cloudflare). */
+  speed_test?: SpeedTestConfig;
 }
+
+/** crates/opencomposer-core/src/config.rs `SpeedTestConfig`. */
+export interface SpeedTestConfig {
+  endpoint: SpeedTestEndpoint;
+  download_url: string;
+  upload_url: string;
+}
+
+export type SpeedTestEndpoint = "cloudflare" | "ovh" | "custom";
 
 // ---- reports (crates/opencomposer-core/src/reports) --------------------------------------------------------------
 
@@ -650,6 +662,7 @@ export interface ProgrammingEvent {
 }
 
 export interface NetworkView {
+  diagnostics?: { device: number; binding: number; previous: string; detected: string | null; issue: string; repair: Op | null }[];
   identified: {
     device: { id: number; name: string; path: string };
     address_type: number; address: string; uuid: string; search_type: string; status: string;
@@ -1120,6 +1133,7 @@ export type EditedLine =
   | { op: "operator"; operator: Joiner };
 
 export type Op =
+  | { op: "reboot_secondary"; device: number; address: string; uuid: string }
   | { op: "add_device"; room: number; name: string; driver: string }
   | { op: "add_room"; floor: number; name: string }
   | { op: "add_location"; parent: number; kind: LocationKind; name: string }
@@ -1129,6 +1143,7 @@ export type Op =
   | { op: "add_connection"; consumer_device: number; consumer_binding: number; provider_device: number;
       provider_binding: number; class: string; consumer_name: string }
   | { op: "remove_connection"; consumer_device: number; consumer_binding: number; class: string }
+  | { op: "repair_network_binding"; device: number; binding: number; previous: string; detected: string; address: string; search_type: string }
   | { op: "add_network_binding"; device: number; binding: number; address_type: number; address: string; search_type: string }
   | { op: "remove_network_binding"; device: number; binding: number }
   /** Checked against the driver's property schema before anyone is asked. */
@@ -1995,8 +2010,26 @@ export interface SysMemory {
 }
 export interface SysLoad { one: number; five: number; fifteen: number; running: number; tasks: number }
 export interface SysProcess { pid: number; name: string; rss_kb: number; cpu: number; kernel: boolean }
+/** Doctor's driver memory (crates/opencomposer-core/src/driver_memory.rs). */
+export interface DriverMemoryGroup {
+  name: string; drivers: number[]; bytes: number;
+  /** Summed daily lows, one per `days` entry; null when none of its drivers has that day. */
+  history: (number | null)[];
+  share_of_drivers: number; share_of_controller: number | null;
+}
+export interface DriverMemoryReport {
+  drivers: {
+    id: number; name: string; bytes: number; daily: number | null; baseline: number[]; growing: boolean; last: number;
+    lows: (number | null)[]; category: string; room: { id: number; name: string } | null;
+  }[];
+  /** End of each day's window (Unix seconds), oldest first. */
+  days: number[];
+  categories?: DriverMemoryGroup[];
+  rooms?: DriverMemoryGroup[];
+  controller_memory_bytes: number | null;
+}
 export interface ProcPoll { load: SysLoad | null; memory: SysMemory; processes: SysProcess[] }
-export interface SysService { name: string; enabled: boolean; state: string }
+export interface SysService { symptom?: string; restart_impact?: string; name: string; enabled: boolean; state: string }
 export interface SysDisk { filesystem: string; mount: string; size_kb: number; used_kb: number; available_kb: number; network: boolean }
 export interface SysInterface {
   name: string; mac: string | null; ipv4: string | null; netmask: string | null; ipv6: string[];

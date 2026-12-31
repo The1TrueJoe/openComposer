@@ -529,6 +529,12 @@ impl ShellWriter {
         self.write.window_change(cols, rows, 0, 0).await.map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })
     }
 
+    /// No more input: the command reads end of file and can finish (`wc -c` then prints its
+    /// count), while its output can still be read.
+    pub async fn eof(&self) -> Result<(), SshError> {
+        self.write.eof().await.map_err(|e| SshError::Transport { host: self.host.clone(), msg: e.to_string() })
+    }
+
     /// Hang up: close the channel and the connection.
     pub async fn close(self) {
         let _ = self.write.eof().await;

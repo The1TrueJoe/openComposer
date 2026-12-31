@@ -5,12 +5,12 @@ import type {
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
   FileEdit, FileListing, FileText, TerminalOpened, LanLogin, LanOpenArgs, LanOpened,
-  Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
+  DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
-import type { Appearance } from "./types";
+import type { Appearance, SpeedTestConfig } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
+import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun } from "./toolTypes";
 import type { ServerConfig } from "./server";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -133,6 +133,7 @@ export const api = {
   connections: (f: ConnectionsFilter = {}) => action<{ connections: ConnectionRow[] }>("list_connections", { ...f }),
   programming: (device?: number) => action<{ events: ProgrammingEvent[] }>("get_programming", { device }),
   variables: (device?: number, hidden = false) => action<{ variables: VariableRow[] }>("get_variables", { device, hidden }),
+  repairBindings: (director: string, ops: Op[]) => action<Outcome>("propose_changes", { director, ops, reason: "Refresh verified network identities." }),
   network: () => action<NetworkView>("network_status"),
   sddp: (seconds?: number, pattern?: string) => action<{ devices: Announcement[] }>("discover_sddp", { seconds, pattern }),
   /** Detect a Composer Pro remote-support session on this computer (its 10.123.x.y relay). */
@@ -143,14 +144,17 @@ export const api = {
   zigbeeOverview: (server?: number) => action<ZigbeeOverview>("zigbee_overview", { server }),
 
   /** The controller itself, from its system manager (the System page). */
+  driverMemory: () => action<DriverMemoryReport>("controller_system", { part: "driver_memory" }),
   systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
   systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
   systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),
+  maintenance: () => action<{ controllers: { device: number; name: string; address: string; reboot: Op | null }[] }>("controller_system", { part: "maintenance" }),
+  recovery: () => action<{ device: number; status: string; active: boolean }[]>("controller_system", { part: "recovery" }),
   systemServices: () => action<{ services: SysService[] }>("controller_system", { part: "services" }),
   systemInfo: () => action<SysInfo>("controller_system", { part: "system" }),
   systemTimezones: () => action<{ timezones: string[] }>("controller_system", { part: "timezones" }),
   systemLogs: () => action<SysLogs>("controller_system", { part: "logs" }),
-  systemAction: (change: SysmanAction, reason?: string) => action<Outcome>("controller_action", { change, reason: reason ?? null }),
+  systemAction: (change: SysmanAction, reason?: string, director?: string) => action<Outcome>("controller_action", { director, change, reason: reason ?? null }),
   systemNetTest: (host: string | null, port: number | null) => action<{ answer: string[] }>("controller_net_test", { host, port }),
   /** The MQTT page's live watch of the controller's broker: start (or change filter), stop. */
   mqttWatch: (filter: string, clear = false) => action<{ state: MqttWatchState | null }>("mqtt_watch", { filter, clear }),
@@ -160,6 +164,10 @@ export const api = {
   mqttPublish: (topic: string, payload: string, retain: boolean, reason?: string) => action<Outcome>("mqtt_publish", { topic, payload, retain, reason: reason ?? null }),
   networkScan: (a: NetScanArgs) => action<NetScan>("network_scan", { ...a }),
   networkScanStop: () => action<{ stopped: boolean }>("network_scan_stop"),
+  /** This computer to the controller, the internet from here, or both; kept in the site's history. */
+  speedTest: (target: "controller" | "internet" | "both") => action<{ runs: SpeedRun[]; history: SpeedRun[] }>("speed_test", { target }),
+  speedTestHistory: () => action<SpeedHistory>("speed_test_history"),
+  setSpeedTestEndpoint: (c: SpeedTestConfig) => action<{ speed_test: SpeedTestConfig }>("speed_test_settings", { ...c }),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
@@ -212,10 +220,10 @@ export const api = {
   logSources: () => action<{ sources: LogSource[] }>("log_sources"),
   /** A tuner's channel list, from Director's media database. */
   mediaChannels: (device: number) => action<MediaChannels>("media_channels", { device }),
-  compare: (from: string, to: string, runtime = false) => action<{ from: string; to: string; diff: Diff }>("compare_projects", { from, to, runtime }),
+  compare: (from: string, to: string, runtime = false) => action<{ from: string; to: string; diff: Diff; investigation?: { counts: Record<string, number>; possible_matches: { location: string[]; name: string; from: number; to: number }[] } }>("compare_projects", { from, to, runtime }),
   directorRead: (method: string, params: Record<string, unknown> = {}) => action<unknown>("director_read", { method, params }),
   /** Resolves only once the change was approved and applied, declined, or expired. */
-  propose: (ops: Op[], reason?: string) => action<Outcome>("propose_changes", { ops, reason }),
+  propose: (ops: Op[], reason?: string, director?: string) => action<Outcome>("propose_changes", { director, ops, reason }),
   loadBackup: (backup: string, reason?: string, director?: string) => action<Outcome>("load_backup", { backup, reason, director }),
   /** Empty the whole project (Composer's Clear Project); always asks on a card. */
   clearProject: () => action<Outcome>("clear_project"),
@@ -314,6 +322,9 @@ export const api = {
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */
   sendCommand: (device: number, command: string, params: CommandParam[] = []) =>
     action<{ status: "sent"; reply: string[] }>("send_command", { device, command, params }),
+  /** Mute one amplifier output for four seconds; the backend unmutes it again. */
+  isolateOutput: (device: number, params: CommandParam[]) =>
+    action<{ restored: boolean }>("send_command", { device, command: "MUTE_ON", params, mute_seconds: 4 }),
 
   updateStatus: () => call<UpdateStatus>("update_status"),
   checkForUpdate: () => call<UpdateStatus>("check_for_update"),
