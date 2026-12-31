@@ -36,7 +36,8 @@ source openc4drivers; registry_driver for its docs and versions). Each has repo_
 releases_url on GitHub: send the user there to report a problem. If it isn't there, use Control4's database (source control4). \
 An installed driver's own documentation is driver_docs. To debug a \
 driver: turn its Debug Mode property on (propose_changes op set_property), then read lua_output, follow variables with \
-watch_variables, and send_command with watch_seconds to see what a command sets off. send_command \
+watch_variables, capture_events to see what a button press in the house changes, and send_command with \
+watch_seconds to see what a command sets off. send_command \
 LUA_COMMANDS with a COMMANDS param runs Lua inside the driver; on an Approve controller the user \
 approves each run, and the project isn't re-read afterwards (refresh_project if the Lua changed it). For the DriverWorks API, read and link Control4's SDK documentation at \
 https://snap-one.github.io/docs-driverworks/ rather than guessing; never copy it. \
