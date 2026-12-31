@@ -88,8 +88,6 @@ pub fn run() {
             commands::connect_director,
             commands::disconnect_director,
             commands::discover_controllers,
-            commands::open_demo,
-            commands::leave_demo,
             commands::finish_setup,
             commands::action,
             commands::controller_log_start,

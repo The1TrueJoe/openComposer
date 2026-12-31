@@ -54,17 +54,12 @@ pub struct App {
     emitter: OnceLock<SharedEmitter>,
     /// Health and change events for programs that subscribe (`events.rs`).
     pub events: Arc<crate::events::Events>,
-    /// The sample house's pretend Director (`demo.rs`); a fresh one each time the demo is left.
-    pub(crate) demo: Mutex<c4_demo::Demo>,
 }
 
 /// One connected Director plus the cached views of its project.
 pub struct Session {
     pub id: String,
     pub director: Director,
-    /// The sample house (`demo.rs`): its project is the copy held here, which approved changes
-    /// are predicted onto, never re-read from the pretend Director.
-    pub demo: bool,
     /// Only the desktop has a listener for project changes.
     watched: bool,
     /// Headless readers refresh this copy on demand.
@@ -150,7 +145,6 @@ impl App {
                 .expect("http client"),
             emitter: OnceLock::new(),
             events: Default::default(),
-            demo: Mutex::new(c4_demo::Demo::new()),
         })
     }
 
@@ -292,15 +286,8 @@ impl App {
             }
             self.events.offline(&saved.id, None);
         }
-        let demo = crate::demo::is_demo(&saved);
-        let connected = if demo {
-            let stream = self.demo.lock().unwrap().open();
-            crate::demo::connect(stream, &saved).await
-        } else {
-            let identity = self.identity_for_use().await?;
-            saved.connect(&identity).await
-        };
-        let director = match connected {
+        let identity = self.identity_for_use().await?;
+        let director = match saved.connect(&identity).await {
             Ok(d) => d,
             Err(e) => {
                 self.events.offline(&saved.id, Some(e.to_string()));
@@ -308,8 +295,7 @@ impl App {
             }
         };
         let mut pinned = saved.clone();
-        // The demo's certificate is made afresh each run: nothing to pin.
-        if !demo && pinned.learn_pin(&director) {
+        if pinned.learn_pin(&director) {
             let id = saved.id.clone();
             self.update_config(|c| {
                 if let Some(d) = c.directors.iter_mut().find(|d| d.id == id) {
@@ -322,7 +308,6 @@ impl App {
             watched: emit.is_some(),
             id: saved.id.clone(),
             director,
-            demo,
             snapshot: Default::default(),
             catalog: Default::default(),
             last_read: Mutex::new(Instant::now()),
@@ -333,8 +318,7 @@ impl App {
             icons: Default::default(),
             events: self.events.clone(),
         });
-        // Nothing changes the demo house behind our back, and an Upload would undo its edits.
-        if let (Some(emit), false) = (emit, demo) {
+        if let Some(emit) = emit {
             tokio::spawn(Session::watch(Arc::downgrade(&s), emit.clone()));
             tokio::spawn(push_variables(saved.id.clone(), s.director.conn.events(), emit.clone()));
         }
@@ -366,9 +350,6 @@ impl App {
     /// The controller's web API for this session; tokens are renewed after 12 hours.
     pub async fn broker(&self, s: &Session) -> AppResult<Arc<c4_webapi::Broker>> {
         let saved = self.resolve_director(Some(&s.id))?;
-        if s.demo {
-            return Err(crate::demo::not_in_demo("the controller's web API (driver files, wallpapers, Zigbee counters)"));
-        }
         if !saved.web_api {
             return Err(AppError::Other(format!(
                 "the web API is switched off for {} (Directors → web API); driver files need it",
@@ -415,9 +396,6 @@ impl App {
     /// presented (the system manager presents the same one).
     pub async fn sysman_target(&self, s: &Session) -> AppResult<(c4_net::Target, c4_soap::soap::Identity, Option<String>)> {
         let saved = self.resolve_director(Some(&s.id))?;
-        if s.demo {
-            return Err(crate::demo::not_in_demo("the controller's system manager (the System page, log levels, reboots)"));
-        }
         // A forwarded Director's port leads only to Director; the system manager isn't there.
         let Some(host) = saved.controller().map_err(|e| AppError::Other(e.to_string()))? else {
             return Err(AppError::Other(format!(
@@ -526,8 +504,7 @@ impl Session {
             *self.last_read.lock().unwrap() = Instant::now();
         }
         if let Some((at, s)) = self.snapshot.read().await.as_ref() {
-            // The demo's copy is the project: it is never re-read.
-            if self.demo || Self::reuse_snapshot(self.watched, refresh, at.elapsed()) {
+            if Self::reuse_snapshot(self.watched, refresh, at.elapsed()) {
                 return Ok(s.clone());
             }
         }
@@ -639,15 +616,8 @@ impl Session {
     }
 
     pub async fn invalidate(&self) {
-        if !self.demo {
-            *self.snapshot.write().await = None;
-        }
+        *self.snapshot.write().await = None;
         *self.catalog.write().await = None;
-    }
-
-    /// The demo house after an approved change: the predicted project becomes the project.
-    pub(crate) async fn demo_store(&self, after: Snapshot) {
-        self.store_snapshot(Arc::new(after)).await;
     }
 }
 

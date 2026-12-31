@@ -273,7 +273,7 @@ pub struct ImportDriverArgs {
 
 #[derive(Debug, Default, Deserialize, JsonSchema, serde::Serialize)]
 pub struct UiShowArgs {
-    /// design, network, system, programming, drivers, agent, backups, reports, activity or settings.
+    /// design, cameras, network, system, programming, drivers, agent, backups, reports, activity or settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// Select this item in the project tree (opens Design).
@@ -806,9 +806,7 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
         Err(e) => note = Some(format!("project only, no driver files: {e}")),
     }
     let (host, port) = c4_soap::soap::split_addr(&saved.host, 0);
-    if s.demo {
-        extras_notes.push("the demo house has no controller files: this backup is its project".into());
-    } else if port != 0 {
+    if port != 0 {
         extras_notes.push(format!(
             "the media and identity databases and images were left out: {} is reached through a forwarded port, and they are copied over SSH",
             saved.name
