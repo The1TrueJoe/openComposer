@@ -151,7 +151,7 @@ export const api = {
   /** What copying a device's settings would change on each target; proposes nothing. */
   copyPreview: (a: CopySettingsArgs) => action<CopyPreview>("copy_settings", { ...a, preview: true }),
   /** Copy a device's settings to others of its kind, as one approval. */
-  copySettings: (a: CopySettingsArgs) => action<Outcome & Partial<CopyPreview>>("copy_settings", a),
+  copySettings: (a: CopySettingsArgs) => action<Outcome & Partial<CopyPreview>>("copy_settings", { ...a }),
   /** Every camera in the project, for the Cameras page. */
   cameras: () => action<{ cameras: CameraEntry[] }>("cameras"),
   /** Start a live view of one stream; stop it with `cameraLiveStop`. */
