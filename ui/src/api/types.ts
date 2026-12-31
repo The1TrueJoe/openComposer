@@ -2029,6 +2029,22 @@ export type SysmanAction =
 /** "Report a bug": the anonymized diagnostics and what goes in the issue's fields. */
 export interface BugReport { text: string; version: string; os: string; controller: string | null; removed: [string, number][] }
 
+/** A panic or window error from an earlier run, already anonymized (crates/opencomposer-core/src/crash.rs). */
+export interface CrashRecord {
+  id: string;
+  at: string;
+  source: "backend" | "ui";
+  message: string;
+  location: string | null;
+  thread: string | null;
+  version: string;
+  os: string;
+  /** Seen this many times before it was offered. */
+  count: number;
+  text: string;
+  offered: boolean;
+}
+
 export interface ControllerLogEvent { id: number; lines: string[]; ended?: boolean; error?: string | null }
 
 // ---- the controller's files and terminal (crates/c4-files, opencomposer-core files.rs, terminal.rs) ----
