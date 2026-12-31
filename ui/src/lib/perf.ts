@@ -30,6 +30,8 @@ export interface CallSample {
   start: number;
   duration: number;
   ok: boolean;
+  /** Asked behind an answer already on screen. */
+  background?: boolean;
 }
 
 interface Running {
@@ -82,17 +84,28 @@ export function begin(name: string, start?: number) {
   void quiet();
 }
 
+let quietly = 0;
+/** Run `f`; the calls it starts right away are background work (a refresh behind an answer
+ *  already on screen): timed, but no interaction waits for them. */
+export function background<T>(f: () => T): T {
+  quietly++;
+  try { return f(); } finally { quietly--; }
+}
+
 /** Wrap a backend call: times it, and keeps interactions open until it answers. */
 export function track<T>(cmd: string, p: Promise<T>): Promise<T> {
   if (!has) return p;
   const start = performance.now();
-  inflight++;
-  gen++;
-  if (running) running.calls++;
+  const holds = quietly === 0;
+  if (holds) {
+    inflight++;
+    gen++;
+    if (running) running.calls++;
+  }
   const done = (ok: boolean) => {
     const end = performance.now();
-    inflight--;
-    calls.push({ cmd, start, duration: end - start, ok });
+    if (holds) inflight--;
+    calls.push({ cmd, start, duration: end - start, ok, ...(holds ? {} : { background: true }) });
     if (calls.length > 5000) calls.splice(0, 1000);
     try { performance.measure(`oc:call:${cmd}`, { start, end }); } catch { /* old timeline API */ }
     void quiet();
