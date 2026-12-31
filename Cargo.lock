@@ -664,19 +664,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "c4-demo"
-version = "0.4.0"
-dependencies = [
- "c4-project",
- "c4-soap",
- "rcgen",
- "roxmltree",
- "rustls",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
 name = "c4-dialect"
 version = "0.4.0"
 dependencies = [
@@ -4410,7 +4397,6 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
- "c4-demo",
  "c4-dialect",
  "c4-director",
  "c4-doctor",

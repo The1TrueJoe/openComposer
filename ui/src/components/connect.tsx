@@ -6,12 +6,11 @@
  *     controller refused the one we have); drop the files or pick them, then it retries.
  *  3. Connecting — and the project opens.
  *
- *  On a first launch (`firstRun`) it is the setup: a welcome that also offers the demo house,
- *  the certificate Composer keeps on this computer picked up by itself, and a first backup
+ *  On a first launch (`firstRun`) it is the setup: a welcome, the certificate Composer keeps on this computer picked up by itself, and a first backup
  *  once connected. Skipping it, or finishing it, marks the setup done (Settings runs it again). */
 
 import { createColumnHelper } from "@tanstack/react-table";
-import { ArrowLeft, Archive, Cable, KeyRound, ArrowRight, Check, House, Plug, Plus, Radar, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, Archive, Cable, KeyRound, ArrowRight, Check, Plug, Plus, Radar, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useDialog } from "./Dialogs";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -73,19 +72,6 @@ export function ConnectScreen({ status, info, onChanged, onEnter, firstRun = fal
     if (firstRun) await api.finishSetup(true).catch(() => {});
     onChanged();
     onEnter();
-  };
-
-  const openDemo = async () => {
-    setBusy("demo");
-    try {
-      await api.openDemo();
-      toast.success("Opened the demo house");
-      await finish();
-    } catch (e) {
-      toast.error(errText(e));
-    } finally {
-      setBusy(null);
-    }
   };
 
   const backUp = async () => {
@@ -254,7 +240,7 @@ export function ConnectScreen({ status, info, onChanged, onEnter, firstRun = fal
           )}
           <p className="lede">
             {firstRun
-              ? "Find your controller and take a first backup, or look around the demo house first. Nothing changes on a controller until you approve it."
+              ? "Find your controller, connect and take a first backup. Nothing changes on a controller until you approve it."
               : "How do you want to reach the controller?"}
           </p>
           {pickedCert && (
@@ -285,15 +271,6 @@ export function ConnectScreen({ status, info, onChanged, onEnter, firstRun = fal
               <Plus size={18} strokeWidth={1.8} />
               <b>Enter an address</b>
               <span className="dim small">Type a host or IP, or a forwarded <span className="mono">127.0.0.1:port</span>.</span>
-            </button>
-
-            <button className="method-tile demo-tile" disabled={!!busy} onClick={() => void openDemo()}>
-              {busy === "demo" ? <Spinner /> : <House size={18} strokeWidth={1.8} />}
-              <b>Try the demo house</b>
-              <span className="dim small">
-                A sample house with rooms, lights, keypads, AV, a touch screen and programming, running inside
-                openComposer. Edit anything and ask the agent; nothing reaches a controller.
-              </span>
             </button>
           </div>
 
