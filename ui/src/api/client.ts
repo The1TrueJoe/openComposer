@@ -8,9 +8,9 @@ import type {
   Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
-import type { Appearance } from "./types";
+import type { Appearance, SpeedTestConfig } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
+import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun } from "./toolTypes";
 import type { ServerConfig } from "./server";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -160,6 +160,10 @@ export const api = {
   mqttPublish: (topic: string, payload: string, retain: boolean, reason?: string) => action<Outcome>("mqtt_publish", { topic, payload, retain, reason: reason ?? null }),
   networkScan: (a: NetScanArgs) => action<NetScan>("network_scan", { ...a }),
   networkScanStop: () => action<{ stopped: boolean }>("network_scan_stop"),
+  /** This computer to the controller, the internet from here, or both; kept in the site's history. */
+  speedTest: (target: "controller" | "internet" | "both") => action<{ runs: SpeedRun[]; history: SpeedRun[] }>("speed_test", { target }),
+  speedTestHistory: () => action<SpeedHistory>("speed_test_history"),
+  setSpeedTestEndpoint: (c: SpeedTestConfig) => action<{ speed_test: SpeedTestConfig }>("speed_test_settings", { ...c }),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
