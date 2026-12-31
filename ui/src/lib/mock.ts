@@ -20,7 +20,7 @@ import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourc
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
-import { speedAct, toolsAct } from "./mockTools.ts";
+import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -2006,6 +2006,8 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "speed_test":
     case "speed_test_history":
       return speedAct(name, a, sleep, config.speed_test?.endpoint ?? "cloudflare", config.directors.find((d) => d.id === config.active_director)?.name ?? null);
+    case "wifi_channels":
+      return wifiAct(sleep, zigbeeOverview(undefined).meshes.map((m) => ({ server: m.server, name: m.name, channel: m.channel })).filter((z): z is { server: number; name: string; channel: number } => z.channel != null));
     case "mqtt_watch":
     case "mqtt_snapshot":
     case "mqtt_subscribe":

@@ -10,7 +10,7 @@ import type {
 } from "./types";
 import type { Appearance, SpeedTestConfig } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun } from "./toolTypes";
+import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -168,6 +168,8 @@ export const api = {
   speedTest: (target: "controller" | "internet" | "both") => action<{ runs: SpeedRun[]; history: SpeedRun[] }>("speed_test", { target }),
   speedTestHistory: () => action<SpeedHistory>("speed_test_history"),
   setSpeedTestEndpoint: (c: SpeedTestConfig) => action<{ speed_test: SpeedTestConfig }>("speed_test_settings", { ...c }),
+  /** Nearby Wi-Fi from this computer against the site's Zigbee channels. */
+  wifiChannels: () => action<WifiChannels>("wifi_channels"),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
   /** Set a controller logger's level (one approved change). */

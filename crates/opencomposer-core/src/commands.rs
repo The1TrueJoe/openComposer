@@ -488,6 +488,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "speed_test" => crate::speedtest::speed_test(app, self::args(a)?).await,
         "speed_test_history" => crate::speedtest::history(app, self::args(a)?),
         "speed_test_settings" => crate::speedtest::settings(app, req(a)?),
+        "wifi_channels" => crate::wifi::wifi_channels(app, self::args(a)?).await,
         "doctor" => crate::doctor::doctor(app, self::args(a)?).await,
         "doctor_export" => crate::doctor::export(app, req(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),

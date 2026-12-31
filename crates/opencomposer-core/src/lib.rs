@@ -45,6 +45,7 @@ pub mod takeover;
 pub mod terminal;
 pub mod views;
 pub mod webui;
+pub mod wifi;
 pub mod zigbee_status;
 
 use tracing_subscriber::prelude::*;
