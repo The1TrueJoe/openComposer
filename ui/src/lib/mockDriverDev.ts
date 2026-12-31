@@ -5,6 +5,7 @@
 import type {
   BenchRead, BuildLog, BuildOutcome, DevTools, DriverProject, DriverTest, NewDriverResult, PreparedPr, TestRun, TestStep, WorkOnResult,
 } from "../api/driverdev";
+import type { ActionName } from "../api/actions.gen";
 
 type Args = Record<string, unknown>;
 
@@ -112,7 +113,7 @@ const need = (which: unknown) => {
   return p;
 };
 
-export const DRIVER_DEV_ACTIONS = new Set([
+export const DRIVER_DEV_ACTIONS = new Set<ActionName>([
   "driver_projects", "driver_dev_tools", "new_driver_project", "add_driver_project", "remove_driver_project", "build_driver", "driver_build_log",
   "push_driver", "watch_driver", "driver_event_tap", "driver_bench", "driver_tests", "add_driver_test_step", "save_driver_tests", "run_driver_tests",
   "work_on_registry_driver", "prepare_driver_pull_request", "open_driver_pull_request",
