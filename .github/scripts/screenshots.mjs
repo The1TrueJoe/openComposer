@@ -21,6 +21,7 @@ const SHOTS = [
   { name: "scene-from-room", go: async (p) => {
     await tab(p, "Design");
     await p.getByRole("treeitem", { name: /Advanced Lighting/ }).first().click();
+    await p.getByRole("tab", { name: /Lighting/ }).first().click({ timeout: 20_000 });
     await p.getByRole("row", { name: /Kitchen Evening/ }).first().click({ timeout: 20_000 });
     await p.getByRole("button", { name: "Set it from the room as it is now" }).click();
     await p.locator(".ag-capture tbody tr").first().waitFor({ timeout: 20_000 });
