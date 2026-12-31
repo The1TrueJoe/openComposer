@@ -310,6 +310,26 @@ pub async fn disconnect_director(app: &Arc<App>, a: Id) -> R<()> {
     Ok(())
 }
 
+/// Open the sample house as the active site (`demo.rs`).
+pub async fn open_demo(app: &Arc<App>) -> R<Site> {
+    crate::demo::open(app).await.map_err(err)
+}
+
+/// Close the sample house, dropping its changes.
+pub async fn leave_demo(app: &Arc<App>) -> R<()> {
+    crate::demo::leave(app).await.map_err(err)
+}
+
+#[derive(Deserialize)]
+pub struct SetupDone {
+    pub done: bool,
+}
+
+/// The first-run setup was finished or skipped (`done`), or is to run again.
+pub async fn finish_setup(app: &Arc<App>, a: SetupDone) -> R<()> {
+    app.update_config(|c| c.setup_done = a.done).map(|_| ()).map_err(err)
+}
+
 /// Find controllers on the LAN by SDDP. Controllers answer `*` or their exact type, not a
 /// prefix wildcard, so search for everything and keep the controllers.
 pub async fn discover_controllers() -> R<Value> {
@@ -511,6 +531,14 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "speed_test_history" => crate::speedtest::history(app, self::args(a)?),
         "speed_test_settings" => crate::speedtest::settings(app, req(a)?),
         "wifi_channels" => crate::wifi::wifi_channels(app, self::args(a)?).await,
+        // Boxed where it's made: an SSH connect makes a large future (#120).
+        "lan_terminal_open" => crate::lan_terminal::open_boxed(app, req(a)?).await,
+        "lan_terminal_input" => crate::lan_terminal::input(req(a)?),
+        "lan_terminal_resize" => crate::lan_terminal::resize(req(a)?),
+        "lan_terminal_close" => crate::lan_terminal::close(req(a)?),
+        "lan_logins" => crate::lan_terminal::logins(app),
+        "forget_lan_login" => crate::lan_terminal::forget_login(app, req(a)?),
+        "forget_host_key" => crate::lan_terminal::forget_host_key(app, req(a)?),
         "doctor" => crate::doctor::doctor(app, self::args(a)?).await,
         "doctor_export" => crate::doctor::export(app, req(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
@@ -539,6 +567,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "room_navigator" => actions::room_navigator(app, req(a)?).await,
         "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,
         "room_live_menus" => actions::room_live_menus(app, req(a)?).await,
+        "room_touch_screen" => crate::touch_screen::room_touch_screen(app, req(a)?).await,
         "list_source_content" => crate::sources::list_source_content(app, req(a)?).await,
         "source_artwork" => crate::sources::source_artwork(app, req(a)?).await,
         "play_source_content" => crate::sources::play_source_content(app, req(a)?, UI_SOURCE).await,
@@ -1126,6 +1155,9 @@ pub async fn invoke(app: &Arc<App>, cmd: &str, a: Value) -> R<Value> {
         "forget_fingerprint" => out(forget_fingerprint(app, req(a)?).await),
         "connect_director" => connect_director(app, req(a)?).await,
         "disconnect_director" => out(disconnect_director(app, req(a)?).await),
+        "open_demo" => out(open_demo(app).await),
+        "leave_demo" => out(leave_demo(app).await),
+        "finish_setup" => out(finish_setup(app, req(a)?).await),
         "discover_controllers" => discover_controllers().await,
         "action" => action(app, req(a)?).await,
         "controller_log_start" => out(controller_log_start(app, req(a)?).await),
