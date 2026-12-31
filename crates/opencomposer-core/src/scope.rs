@@ -20,6 +20,17 @@ pub async fn pinned<F: Future>(site: &str, f: F) -> F::Output {
     PINNED.scope(site.to_string(), f).await
 }
 
+/// Run blocking work (big files, big parses) off the async runtime, still pinned to the
+/// running command's site.
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let site = current();
+    let run = move || match site {
+        Some(s) => PINNED.sync_scope(s, f),
+        None => f(),
+    };
+    tokio::task::spawn_blocking(run).await.unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()))
+}
+
 /// The site the running command is pinned to, if any.
 pub fn current() -> Option<String> {
     PINNED.try_with(Clone::clone).ok()

@@ -7,6 +7,7 @@ What changed in each openComposer release. Every release gets a section here bef
 ## Unreleased
 
 ### Speed
+- Saving a backup, listing backups and drivers, and reading a big project no longer hold up everything else openComposer is doing at that moment.
 - In a web browser against opencomposer-server, a page asks for everything it needs in one request and each answer shows as soon as it is ready. Everything the server sends is compressed, and a reload doesn't download the app again.
 
 ### Server and remote controllers

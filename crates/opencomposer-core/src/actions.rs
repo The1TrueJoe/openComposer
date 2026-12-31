@@ -824,8 +824,14 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
             Err(why) => extras_notes.push(format!("the media and identity databases and images were left out: {why}")),
         }
     }
-    let path = backups::save(app, &saved, &s.director.info.version, &snap, "backup", drivers, extras)?;
-    let mut v = serde_json::to_value(backups::info(&path)?).unwrap_or_default();
+    // Up to a gigabyte of file: written off the async runtime.
+    let (app2, version) = (app.clone(), s.director.info.version.clone());
+    let info = crate::scope::blocking(move || -> anyhow::Result<backups::BackupInfo> {
+        let path = backups::save(&app2, &saved, &version, &snap, "backup", drivers, extras)?;
+        backups::info(&path)
+    })
+    .await?;
+    let mut v = serde_json::to_value(info).unwrap_or_default();
     v["drivers_missing"] = json!(missing);
     v["note"] = json!(note);
     extras_notes.extend(zwave_note);

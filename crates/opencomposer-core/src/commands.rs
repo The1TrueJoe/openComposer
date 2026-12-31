@@ -433,7 +433,10 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "search_drivers" => actions::search_drivers(app, self::args(a)?).await,
         "service_status" => crate::service_status::status(app, self::args(a)?).await,
         "registry_driver" => actions::registry_driver(app, self::args(a)?).await,
-        "list_backups" => Ok(actions::list_backups(app)),
+        "list_backups" => {
+            let app = app.clone();
+            Ok(crate::scope::blocking(move || actions::list_backups(&app)).await)
+        }
         "backup_project" => actions::backup_now(app, self::args(a)?, UI_SOURCE).await,
         "zwave" => actions::zwave(app, self::args(a)?).await,
         "zwave_control" => actions::zwave_control(app, req(a)?, UI_SOURCE).await,
@@ -513,7 +516,10 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "wifi_channels" => crate::wifi::wifi_channels(app, self::args(a)?).await,
         "doctor" => crate::doctor::doctor(app, self::args(a)?).await,
         "doctor_export" => crate::doctor::export(app, req(a)?).await,
-        "library_drivers" => Ok(actions::library_drivers(app)),
+        "library_drivers" => {
+            let app = app.clone();
+            Ok(crate::scope::blocking(move || actions::library_drivers(&app)).await)
+        }
         "import_driver" => actions::import_driver(app, req(a)?),
         "browse_drivers" => {
             let a = self::args(a)?;
