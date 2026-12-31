@@ -52,24 +52,7 @@ pub const CONFIRM: &str = "CONFIRM_ROOT_SHELL:";
 /// until the window asks again with `confirmed`.
 pub async fn open(app: &Arc<App>, director: Option<String>, cols: u32, rows: u32, confirm: bool) -> AppResult<Value> {
     let saved = app.resolve_director(director.as_deref())?;
-    match saved.mode {
-        AccessMode::ReadOnly => {
-            return Err(AppError::Other(format!(
-                "{} is read-only in openComposer, and a root shell can change anything, so there's no terminal for it. Set it to Approve or Auto in Settings to use one.",
-                saved.name
-            )));
-        }
-        AccessMode::Approve if !confirmed().lock().unwrap().contains(&saved.id) => {
-            if !confirm {
-                return Err(AppError::Other(format!(
-                    "{CONFIRM} You're opening a root shell on {}. What you type runs at once as root: it skips openComposer's approvals, and it can't be undone from here.",
-                    saved.name
-                )));
-            }
-            confirmed().lock().unwrap().insert(saved.id.clone());
-        }
-        _ => {}
-    }
+    root_shell_gate(&saved, confirm)?;
     if shells().lock().unwrap().len() >= MAX_SHELLS {
         return Err(AppError::Other(format!("{MAX_SHELLS} terminals are open; close one first")));
     }
@@ -125,6 +108,28 @@ pub async fn open(app: &Arc<App>, director: Option<String>, cols: u32, rows: u32
         app2.emit("terminal-exit", json!({ "id": id, "code": code, "error": error }));
     });
     Ok(json!({ "id": id, "director": saved.name, "host": host }))
+}
+
+/// The rules for a root shell on a controller, wherever it is opened from: none on a Read-only
+/// Director, and on an Approve one a [`CONFIRM`] once per run of the app.
+pub(crate) fn root_shell_gate(saved: &c4_site::Site, confirm: bool) -> AppResult<()> {
+    match saved.mode {
+        AccessMode::ReadOnly => Err(AppError::Other(format!(
+            "{} is read-only in openComposer, and a root shell can change anything, so there's no terminal for it. Set it to Approve or Auto in Settings to use one.",
+            saved.name
+        ))),
+        AccessMode::Approve if !confirmed().lock().unwrap().contains(&saved.id) => {
+            if !confirm {
+                return Err(AppError::Other(format!(
+                    "{CONFIRM} You're opening a root shell on {}. What you type runs at once as root: it skips openComposer's approvals, and it can't be undone from here.",
+                    saved.name
+                )));
+            }
+            confirmed().lock().unwrap().insert(saved.id.clone());
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 fn send(id: u64, input: Input) -> AppResult<()> {

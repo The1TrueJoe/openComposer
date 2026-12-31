@@ -57,6 +57,9 @@ async fn reach(app: &Arc<App>, director: Option<&str>) -> Check {
     let Ok(d) = app.resolve_director(director) else {
         return rules::skipped("reach", "No controller is set up.");
     };
+    if crate::demo::is_demo(&d) {
+        return rules::skipped("reach", "The demo house runs inside openComposer: there is no controller to reach.");
+    }
     let route = match crate::state::route_of(&d) {
         Ok(r) => r,
         Err(e) => return rules::skipped("reach", e.to_string()),

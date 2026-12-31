@@ -54,7 +54,7 @@ export function TerminalTab({ shell }: { shell: Shell }) {
 }
 
 /** The terminal's colours from the app's own tokens, so it follows light and dark. */
-function themeFromPage(): ITheme {
+export function themeFromPage(): ITheme {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   const dark = document.documentElement.dataset.theme === "dark";
@@ -84,7 +84,7 @@ function themeFromPage(): ITheme {
   };
 }
 
-function decode(b64: string): Uint8Array {
+export function decode(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
