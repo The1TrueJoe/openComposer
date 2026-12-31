@@ -179,7 +179,8 @@ impl OpenComposerMcp {
         controller's XML turned into JSON (ids are EUI-64s as little-endian decimal; zigbee_overview decodes them). \
         `server` picks the controller (device id; default the Director's own). Keys are blanked. To manage the mesh \
         (permit-join to pair, remove a node, flash an access point) propose a zigbee_control op whose iddevice is \
-        that server; to pair a joined device to its driver use add_network_binding type 3.",
+        that server. Permit-join only opens the mesh, for up to 254 seconds: ask the user to press the device's own \
+        pairing buttons in that time, since nothing joins without it. To pair a joined device to its driver use add_network_binding type 3.",
         annotations(read_only_hint = true))]
     async fn zigbee(&self, Parameters(a): Parameters<ZigbeeArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{:?}{}", a.query, a.server.map(|id| format!(" @{id}")).unwrap_or_default());
@@ -310,7 +311,7 @@ impl OpenComposerMcp {
         (passwords and codes are never shown back), add_agent {kind (agent_catalog lists them), name} (one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
-        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point; for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}), \
+        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds (max 254; 0 closes; the user must press the device's own pairing buttons meanwhile)} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point; for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}), \
         media_channel {device (the tuner, from media_channels), change: {action: add, kind: audio|video, channel: {name, channel (the number, e.g. 101.1 or 7.1), genre?, description?}} | \
         {action: modify, id, kind, channel} | {action: remove, id, kind}} (a tuner's channel list; a name and number the tuner already has is refused; the new id comes back in notes), \
         and media_scan {action: {scan: set_schedule, schedule} | {scan: scan_now, schedule} | {scan: stop}} (schedule as media_scan_settings returns it; untested). \
