@@ -10,6 +10,7 @@ import { Tip } from "../../components/Dialogs";
 import { WithDetail } from "../../components/Panes";
 import { Spinner } from "../../components/controls";
 import { DriverIcon } from "../../components/icons";
+import { ServiceNote } from "../../components/ServiceStatus";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import type { Add } from "./ItemsPane";
@@ -114,6 +115,7 @@ export function DriverSearch({ shell, local, controllerError, query, onQuery, pi
           {online.error && <p className="hint pad-t err">Online search failed: {online.error}</p>}
         </div>
       )}
+      {searching && <ServiceNote area="drivers" again={online.error} />}
       <DataTable data={shown} columns={columns} rowId={(r) => r.filename} label="Drivers" sort={[{ id: "where", desc: false }]}
                  selected={picked} onSelect={(r) => onPick(r.filename)} onActivate={(r) => { if (!why) void add(r); }}
                  empty={searching && online.loading ? <span className="dim"><Spinner />Searching…</span>

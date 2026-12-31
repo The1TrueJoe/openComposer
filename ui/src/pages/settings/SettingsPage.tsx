@@ -6,6 +6,7 @@ import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
 import { UpdatesCard } from "../../components/UpdateWindows";
+import { ServiceStatusCard } from "../../components/ServiceStatus";
 import { BugReportDialog } from "../../components/BugReport";
 import { Appearance } from "./Appearance";
 import { TakeoverHealthCard } from "./TakeoverHealth";
@@ -23,6 +24,7 @@ export function SettingsPage({ shell }: { shell: Shell }) {
       <Appearance />
       <UpdatesCard shell={shell} />
       <DriverUpdatesCard shell={shell} />
+      <ServiceStatusCard shell={shell} />
       <Help />
       <Server />
     </div>

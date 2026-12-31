@@ -327,6 +327,11 @@ pub async fn set_auto_update(handle: tauri::AppHandle, app: S<'_>, enabled: bool
 }
 
 #[tauri::command]
+pub async fn set_service_status(app: S<'_>, enabled: bool) -> R<()> {
+    c::set_service_status(app.inner(), c::Enabled { enabled }).await
+}
+
+#[tauri::command]
 pub async fn set_install_on_quit(app: S<'_>, enabled: bool) -> R<()> {
     c::set_install_on_quit(app.inner(), c::Enabled { enabled }).await
 }

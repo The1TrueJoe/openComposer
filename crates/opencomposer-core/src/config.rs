@@ -73,6 +73,9 @@ pub struct Config {
     /// Driver projects being developed on this computer (Drivers › My driver projects).
     #[serde(default, deserialize_with = "lenient")]
     pub driver_projects: Vec<DriverProject>,
+    /// Show Snap One service status beside cloud-backed actions and in Settings.
+    #[serde(default = "default_true")]
+    pub service_status: bool,
 }
 
 /// A driver folder on this computer that openComposer builds, installs and tests.
@@ -269,6 +272,7 @@ impl Default for Config {
             reports: ReportsConfig::default(),
             driver_updates: DriverUpdatesConfig::default(),
             driver_projects: vec![],
+            service_status: true,
         }
     }
 }

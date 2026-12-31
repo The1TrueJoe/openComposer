@@ -36,6 +36,7 @@ pub mod shell;
 pub mod sources;
 pub mod reports;
 pub mod scope;
+pub mod service_status;
 pub mod state;
 mod driver_memory;
 pub mod system;

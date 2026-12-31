@@ -55,6 +55,38 @@ export interface Config {
   driver_updates?: { auto: boolean; every_hours: number; last_run?: string | null };
   /** The header on reports (absent in configs from before reports). */
   reports?: ReportBranding;
+  /** Snap One service status beside cloud-backed actions; absent in older configs: on. */
+  service_status?: boolean;
+}
+
+// ---- Snap One service status (crates/opencomposer-core/src/service_status.rs) -----------------
+
+export type ServiceArea = "drivers" | "updates" | "remote" | "account";
+
+export interface ServiceComponent { name: string; group: string | null; status: string; status_text: string }
+
+export interface ServiceIncident { name: string; status: string; impact: string; url: string; since: string; until: string | null; components: string[] }
+
+export interface ServiceSummary {
+  /** none | minor | major | critical */
+  indicator: string;
+  description: string;
+  updated_at: string;
+  url: string;
+  /** Only components that aren't operational. */
+  components: ServiceComponent[];
+  incidents: ServiceIncident[];
+  maintenances: ServiceIncident[];
+}
+
+/** `available` false: the page couldn't be read, so nothing is shown. */
+export interface ServiceStatus {
+  enabled: boolean;
+  available?: boolean;
+  page: string;
+  summary?: ServiceSummary;
+  /** With an area: one sentence per thing that affects it. */
+  notes?: string[];
 }
 
 // ---- reports (crates/opencomposer-core/src/reports) --------------------------------------------------------------

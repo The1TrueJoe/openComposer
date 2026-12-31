@@ -421,6 +421,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "zigbee" => actions::zigbee(app, req(a)?).await,
         "zigbee_overview" => actions::zigbee_overview(app, self::args(a)?).await,
         "search_drivers" => actions::search_drivers(app, self::args(a)?).await,
+        "service_status" => crate::service_status::status(app, self::args(a)?).await,
         "registry_driver" => actions::registry_driver(app, self::args(a)?).await,
         "list_backups" => Ok(actions::list_backups(app)),
         "backup_project" => actions::backup_now(app, self::args(a)?, UI_SOURCE).await,
@@ -932,6 +933,11 @@ pub struct Enabled {
     pub enabled: bool,
 }
 
+/// Settings: show Snap One service status, or never ask its page.
+pub async fn set_service_status(app: &Arc<App>, a: Enabled) -> R<()> {
+    app.update_config(|c| c.service_status = a.enabled).map(|_| ()).map_err(err)
+}
+
 /// Install an update downloaded in the background when the app quits normally.
 pub async fn set_install_on_quit(app: &Arc<App>, a: Enabled) -> R<()> {
     app.update_config(|c| c.updates.install_on_quit = a.enabled)
@@ -1109,6 +1115,7 @@ pub async fn invoke(app: &Arc<App>, cmd: &str, a: Value) -> R<Value> {
         "revert_takeover" => out(revert_takeover(app, req(a)?).await),
         "set_driver_auto_update" => out(set_driver_auto_update(app, req(a)?).await),
         "set_install_on_quit" => out(set_install_on_quit(app, req(a)?).await),
+        "set_service_status" => out(set_service_status(app, req(a)?).await),
         "set_appearance" => out(set_appearance(app, req(a)?).await.map(|_| ())),
         "set_report_branding" => out(set_report_branding(app, req(a)?).await),
         "get_logs" => out(get_logs(app).await),

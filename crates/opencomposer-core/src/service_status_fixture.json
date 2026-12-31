@@ -1,0 +1,63 @@
+{
+  "page": {
+    "id": "examplepage01",
+    "name": "Example Status",
+    "url": "https://status.example.org",
+    "time_zone": "America/Denver",
+    "updated_at": "2026-12-30T09:15:00.000-07:00"
+  },
+  "status": { "indicator": "minor", "description": "Partially Degraded Service" },
+  "components": [
+    { "id": "grp1", "name": "Example Health", "status": "degraded_performance", "group": true, "group_id": null, "components": ["c1", "c2", "c3"] },
+    { "id": "c1", "name": "OTA Update Server", "status": "degraded_performance", "group": false, "group_id": "grp1", "description": null, "only_show_if_degraded": false },
+    { "id": "c2", "name": "Service: Control4 Drivers", "status": "partial_outage", "group": false, "group_id": null, "description": null, "only_show_if_degraded": false },
+    { "id": "c3", "name": "Remote Access Services", "status": "operational", "group": false, "group_id": "grp1", "description": null, "only_show_if_degraded": false },
+    { "id": "c4", "name": "Website: my.control4.com", "status": "operational", "group": false, "group_id": null, "description": null, "only_show_if_degraded": false }
+  ],
+  "incidents": [
+    {
+      "id": "inc1",
+      "name": "Slow driver downloads",
+      "status": "investigating",
+      "impact": "minor",
+      "shortlink": "https://stspg.example.org/inc1",
+      "started_at": "2026-12-30T08:40:00.000-07:00",
+      "components": [{ "id": "c2", "name": "Service: Control4 Drivers", "status": "partial_outage" }],
+      "incident_updates": [{ "status": "investigating", "body": "We are looking into it." }]
+    },
+    {
+      "id": "inc0",
+      "name": "Sign-in errors",
+      "status": "resolved",
+      "impact": "major",
+      "shortlink": "https://stspg.example.org/inc0",
+      "started_at": "2026-12-29T12:00:00.000-07:00",
+      "components": [{ "id": "c4", "name": "Website: my.control4.com", "status": "operational" }],
+      "incident_updates": []
+    }
+  ],
+  "scheduled_maintenances": [
+    {
+      "id": "m1",
+      "name": "Remote access upgrade",
+      "status": "in_progress",
+      "impact": "maintenance",
+      "shortlink": "https://stspg.example.org/m1",
+      "scheduled_for": "2026-12-31T02:00:00.000-07:00",
+      "scheduled_until": "2026-12-31T06:00:00.000-07:00",
+      "components": [{ "id": "c3", "name": "Remote Access Services", "status": "operational" }],
+      "incident_updates": []
+    },
+    {
+      "id": "m0",
+      "name": "Database move",
+      "status": "completed",
+      "impact": "maintenance",
+      "shortlink": "https://stspg.example.org/m0",
+      "scheduled_for": "2026-12-20T02:00:00.000-07:00",
+      "scheduled_until": "2026-12-20T04:00:00.000-07:00",
+      "components": [],
+      "incident_updates": []
+    }
+  ]
+}
