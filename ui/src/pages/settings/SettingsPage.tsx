@@ -1,7 +1,7 @@
 import { CircleCheck, CircleX, Eye, EyeOff, Fingerprint, KeyRound, Plug, PlugZap, RefreshCw, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type Provider, type SavedDirector } from "../../api";
+import { api, errText, type Provider, type SavedDirector, type SpeedTestConfig, type SpeedTestEndpoint } from "../../api";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { CopyButton, Select, Snippet, Spinner, Switch } from "../../components/controls";
 import { AddDirectorForm, MODES } from "../../components/setup";
@@ -25,6 +25,7 @@ export function SettingsPage({ shell }: { shell: Shell }) {
       <ShortcutsCard />
       <UpdatesCard shell={shell} />
       <DriverUpdatesCard shell={shell} />
+      <SpeedTestCard shell={shell} />
       <Help />
       <Server />
     </div>
@@ -52,6 +53,48 @@ function DriverUpdatesCard({ shell }: { shell: Shell }) {
         <label className="inline-switch"><Switch checked={cfg.auto} onCheckedChange={(v) => set(v)} label="Check for driver updates on a schedule" />Check on a schedule</label>
         <Select value={String(cfg.every_hours)} onValueChange={(v) => set(cfg.auto, Number(v))} options={every} label="How often" disabled={!cfg.auto} />
         {cfg.last_run && <span className="dim small">Last checked {ago(cfg.last_run)}</span>}
+      </div>
+    </section>
+  );
+}
+
+// ---- Speed test ----------------------------------------------------------------------------
+
+const ENDPOINTS: { value: SpeedTestEndpoint; label: string }[] = [
+  { value: "cloudflare", label: "Cloudflare (speed.cloudflare.com): download and upload" },
+  { value: "ovh", label: "OVH (proof.ovh.net): download only" },
+  { value: "custom", label: "Your own URLs" },
+];
+
+function SpeedTestCard({ shell }: { shell: Shell }) {
+  const cfg: SpeedTestConfig = shell.status.config.speed_test ?? { endpoint: "cloudflare", download_url: "", upload_url: "" };
+  const [choice, setChoice] = useState<SpeedTestEndpoint>(cfg.endpoint);
+  const [down, setDown] = useState(cfg.download_url);
+  const [up, setUp] = useState(cfg.upload_url);
+  useEffect(() => { setChoice(cfg.endpoint); setDown(cfg.download_url); setUp(cfg.upload_url); }, [cfg.endpoint, cfg.download_url, cfg.upload_url]);
+  const save = (endpoint: SpeedTestEndpoint) =>
+    void api.setSpeedTestEndpoint({ endpoint, download_url: down, upload_url: up }).catch((e) => toast.error(errText(e)));
+  const pick = (v: SpeedTestEndpoint) => {
+    setChoice(v);
+    // Your own URLs are saved once there is a download URL to save.
+    if (v !== "custom" || down.trim()) save(v);
+  };
+  const dirty = choice !== cfg.endpoint || down !== cfg.download_url || up !== cfg.upload_url;
+  return (
+    <section className="card" id="speed-test">
+      <h3>Speed test</h3>
+      <p className="hint flush">Where Network › Speed test measures the internet from this computer. Each is a public endpoint that needs no account; openComposer sends it nothing but the test data.</p>
+      <div className="kv">
+        <span className="k">Endpoint</span>
+        <Select value={choice} onValueChange={pick} options={ENDPOINTS} label="Speed test endpoint" />
+        {choice === "custom" && <>
+          <label className="k" htmlFor="st-down">Download URL</label>
+          <input id="st-down" className="mono" value={down} onChange={(e) => setDown(e.target.value)} placeholder="https://files.example.net/100MB.bin ({bytes} for a size)" />
+          <label className="k" htmlFor="st-up">Upload URL</label>
+          <input id="st-up" className="mono" value={up} onChange={(e) => setUp(e.target.value)} placeholder="Optional: where to POST test data" />
+          <span />
+          <span><button className="act small" disabled={!dirty || !down.trim()} onClick={() => save("custom")}>Save</button></span>
+        </>}
       </div>
     </section>
   );
