@@ -63,6 +63,7 @@ const config: Config = {
   updates: { auto_check: true },
   reports: { dealer: "Northline Home Systems", contact: "(303) 555-0142 · service@northline.example", logo: null },
   driver_updates: { auto: false, every_hours: 24, last_run: null },
+  service_status: true,
 };
 const update: UpdateStatus = {
   current: "0.3.11", channel: "stable", supported: true, checking: false, installing: false,
@@ -2480,6 +2481,35 @@ async function act(name: string, a: Args): Promise<unknown> {
       return propose([{ op: "ui_favorites", agent: 7, change: { action: "reset" } }], null, "You (openComposer)");
     case "clear_user_favorites":
       return propose([{ op: "identity_user", agent: 6, change: { action: "clear_favorites", username: String(a.username) } }], null, "You (openComposer)");
+    case "service_status": {
+      await sleep(150);
+      const page = "https://status.snapone.com";
+      if (!config.service_status) return { enabled: false, page };
+      // `?outage`: Snap One reports trouble with the services drivers and updates use.
+      const out = flags.has("outage");
+      const components = out ? [
+        { name: "OTA Update Server", group: "Clare Health", status: "degraded_performance", status_text: "degraded performance" },
+        { name: "Service: Control4 Drivers", group: null, status: "partial_outage", status_text: "partial outage" },
+      ] : [];
+      const incidents = out ? [{ name: "Slow driver downloads", status: "investigating", impact: "minor", url: page, since: new Date(Date.now() - 40 * 60_000).toISOString(), until: null, components: ["Service: Control4 Drivers"] }] : [];
+      const lean: Record<string, string[]> = {
+        drivers: ["Service: Control4 Drivers"],
+        updates: ["OTA Update Server", "Service: Control4 Updates", "Service: Control4 Drivers"],
+        remote: ["Remote Access Services", "Service: Control4 Access Anywhere"],
+        account: ["Service: Control4 APIs", "Website: customer.control4.com", "Website: dealer.control4.com", "Website: my.control4.com"],
+      };
+      const names = a.area ? lean[String(a.area)] ?? [] : [];
+      const notes = [
+        ...components.filter((c) => names.includes(c.name)).map((c) => `Snap One reports ${c.name}: ${c.status_text}`),
+        ...incidents.filter((i) => i.components.some((c) => names.includes(c))).map((i) => `Snap One reports an incident: ${i.name} (${i.status})`),
+      ];
+      return {
+        enabled: true, available: true, page,
+        summary: { indicator: out ? "minor" : "none", description: out ? "Partially Degraded Service" : "All Systems Operational",
+          updated_at: new Date(Date.now() - 5 * 60_000).toISOString(), url: page, components, incidents, maintenances: [] },
+        ...(a.area ? { notes } : {}),
+      };
+    }
     case "os_updates": {
       await sleep(300);
       const devices = mockOsDevices().map(({ id, name, model, address, version, online, state }) => ({ id, name, model, address, version, online, state }));
@@ -3045,6 +3075,10 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       return null;
     case "set_install_on_quit":
       config.updates.install_on_quit = !!a.enabled;
+      emit("config", config);
+      return null;
+    case "set_service_status":
+      config.service_status = !!a.enabled;
       emit("config", config);
       return null;
     case "set_report_branding":

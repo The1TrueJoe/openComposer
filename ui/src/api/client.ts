@@ -8,7 +8,7 @@ import type {
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
 } from "./types";
-import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
@@ -338,6 +338,9 @@ export const api = {
   installUpdate: () => call<void>("install_update"),
   setAutoUpdate: (enabled: boolean) => call<void>("set_auto_update", { enabled }),
   setInstallOnQuit: (enabled: boolean) => call<void>("set_install_on_quit", { enabled }),
+  /** Snap One service status, cached by the backend for five minutes. */
+  serviceStatus: (area?: ServiceArea) => action<ServiceStatus>("service_status", { area }),
+  setServiceStatus: (enabled: boolean) => call<void>("set_service_status", { enabled }),
   /** A report as data, to render and print. */
   report: (kind: ReportKind) => action<{ report: Report }>("project_report", { kind, format: "json" }).then((r) => r.report),
   /** Save one of a report's tables as CSV at `path`. */

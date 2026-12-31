@@ -312,3 +312,10 @@ input[type="range"]:disabled { cursor: not-allowed; opacity: .5; }
 }
 .page-error h3 { color: var(--bad); font-weight: 600; margin-bottom: 6px; }
 .page-error p { margin-bottom: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+/* Snap One service status beside a cloud-backed action (components/ServiceStatus.tsx). */
+.service-note { display: flex; flex-direction: column; gap: 2px; padding: var(--s2) var(--s4); }
+.service-note p { margin: 0; font-size: 12.5px; }
+.service-note .link { align-self: flex-start; }
+.service-summary { margin-top: var(--s3); display: flex; flex-direction: column; gap: 3px; }
+.service-summary p { margin: 0; }

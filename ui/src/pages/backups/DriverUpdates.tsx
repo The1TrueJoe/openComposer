@@ -9,6 +9,7 @@ import { api, errText, type DriverUpdate, type DriverUpdateCheck } from "../../a
 import { Tip } from "../../components/Dialogs";
 import { Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
+import { ServiceNote } from "../../components/ServiceStatus";
 import type { Shell } from "../../lib/shell";
 import { cx } from "../../lib/ui";
 import { BatchUpdate } from "./BatchUpdate";
@@ -72,6 +73,7 @@ export function DriverUpdates({ shell }: { shell: Shell }) {
         </Tip>
       </div>
       <div className="panel-body">
+        <ServiceNote area="drivers" again={error ?? check} />
         {error && <Failure error={error} retry={run} />}
         {!check && !error && <Loading what="Checking for driver updates" />}
         {failed.map(([k, v]) => <p key={k} className="hint pad warn">{SOURCE[k]}: {v.error}</p>)}

@@ -11,6 +11,7 @@ import { api, errText, type BrowseFilter, type BrowseResult, type BrowsedDriver,
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Select, Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
+import { ServiceNote } from "../../components/ServiceStatus";
 import { cx, useBackendEvent } from "../../lib/ui";
 
 const SOURCE: Record<DriverSource, string> = { control4: "Control4", openc4drivers: "Open C4 Drivers" };
@@ -159,6 +160,7 @@ export function LibraryTab() {
       </div>
       {job && <JobBand job={job} onCancel={() => act("cancel")} onResume={() => act("resume")} />}
       <div className="panel-body">
+        <ServiceNote area="drivers" again={error} />
         {error && <Failure error={error} retry={() => load(true)} />}
         {!res && !error && <Loading what="Searching the driver sources" />}
         {failedSources.map(([k, v]) => <p key={k} className="hint pad warn">{SOURCE[k]}: {v.error}</p>)}

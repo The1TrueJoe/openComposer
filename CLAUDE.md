@@ -194,6 +194,11 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
 - Never leave the headless harness running: it takes the MCP port from the real app.
 
 ## How things fit (added later)
+- Snap One service status (`opencomposer-core/src/service_status.rs`): Statuspage's public
+  `summary.json`, cached five minutes, nothing shown on failure, `config.service_status` turns it off.
+  `area_of` says which actions lean on which components; the MCP's `run` appends notes to those
+  tools' results and errors, the UI shows `ServiceNote` beside them instead. Tests use a fixture
+  written by hand (`service_status_fixture.json`), never the live page.
 - MCP auth: fixed bearer token, or OAuth sign-in (`opencomposer-mcp/src/oauth.rs`) approved in the app window.
 - Driver web tabs (`opencomposer-core/src/webui.rs`): pages from driver packages with a shim that routes their
   `https://<apihost>` traffic through openComposer (controllers' certs are self-signed).

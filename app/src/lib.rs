@@ -121,6 +121,7 @@ pub fn run() {
             commands::install_update,
             commands::set_auto_update,
             commands::set_install_on_quit,
+            commands::set_service_status,
             commands::set_report_branding,
             commands::print_window,
             commands::set_driver_auto_update,

@@ -11,6 +11,7 @@ import { api, errText, type OsDeviceKind, type OsUpdateCheck, type OsUpdateDevic
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Select, Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
+import { ServiceNote } from "../../components/ServiceStatus";
 import type { Shell } from "../../lib/shell";
 import { bytes, cx } from "../../lib/ui";
 
@@ -129,6 +130,7 @@ export function OsUpdates({ shell }: { shell: Shell }) {
         </Tip>
       </div>
       <div className="panel-body">
+        <ServiceNote area="updates" again={offerError ?? offer} />
         <p className="hint pad">{status?.firmware_note ?? "Touch screen and remote firmware comes with the system update: the controller updates every device that isn't on the release."}</p>
         {statusError && <Failure error={statusError} retry={() => void load()} />}
         {!status && !statusError && <Loading what="Asking the Update Manager" />}

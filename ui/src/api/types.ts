@@ -57,6 +57,38 @@ export interface Config {
   reports?: ReportBranding;
   /** Where Network › Speed test measures the internet (absent before it existed: Cloudflare). */
   speed_test?: SpeedTestConfig;
+  /** Snap One service status beside cloud-backed actions; absent in older configs: on. */
+  service_status?: boolean;
+}
+
+// ---- Snap One service status (crates/opencomposer-core/src/service_status.rs) -----------------
+
+export type ServiceArea = "drivers" | "updates" | "remote" | "account";
+
+export interface ServiceComponent { name: string; group: string | null; status: string; status_text: string }
+
+export interface ServiceIncident { name: string; status: string; impact: string; url: string; since: string; until: string | null; components: string[] }
+
+export interface ServiceSummary {
+  /** none | minor | major | critical */
+  indicator: string;
+  description: string;
+  updated_at: string;
+  url: string;
+  /** Only components that aren't operational. */
+  components: ServiceComponent[];
+  incidents: ServiceIncident[];
+  maintenances: ServiceIncident[];
+}
+
+/** `available` false: the page couldn't be read, so nothing is shown. */
+export interface ServiceStatus {
+  enabled: boolean;
+  available?: boolean;
+  page: string;
+  summary?: ServiceSummary;
+  /** With an area: one sentence per thing that affects it. */
+  notes?: string[];
 }
 
 /** crates/opencomposer-core/src/config.rs `SpeedTestConfig`. */
