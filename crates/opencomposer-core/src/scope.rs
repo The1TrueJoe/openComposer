@@ -141,6 +141,7 @@ const SITE_ACTIONS: &[&str] = &[
     "room_navigator",
     "room_wallpaper",
     "room_live_menus",
+    "room_touch_screen",
     "list_source_content",
     "source_artwork",
     "play_source_content",

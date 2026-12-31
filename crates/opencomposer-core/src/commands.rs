@@ -496,6 +496,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "room_navigator" => actions::room_navigator(app, req(a)?).await,
         "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,
         "room_live_menus" => actions::room_live_menus(app, req(a)?).await,
+        "room_touch_screen" => crate::touch_screen::room_touch_screen(app, req(a)?).await,
         "list_source_content" => crate::sources::list_source_content(app, req(a)?).await,
         "source_artwork" => crate::sources::source_artwork(app, req(a)?).await,
         "play_source_content" => crate::sources::play_source_content(app, req(a)?, UI_SOURCE).await,

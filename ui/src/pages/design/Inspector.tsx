@@ -15,6 +15,7 @@ import { ChannelsTab } from "./Channels";
 import { Connections } from "./Connections";
 import { RoomNavigatorTab } from "./RoomNavigator";
 import { RemoteIcon } from "./RemoteControl";
+import { TabletIcon } from "./TouchScreen";
 import { AgentPanel, type NativeAgentView } from "./agents/AgentPanel";
 import { DocsTab, LuaTab } from "./DriverDev";
 
@@ -28,6 +29,8 @@ export interface ItemActions {
   control: (id: number) => void;
   /** Open a room's virtual remote. */
   remote: (room: number) => void;
+  /** Open a room's touch screen. */
+  touch: (room: number) => void;
 }
 
 const TABS: { id: InspectorTab; label: string }[] = [
@@ -131,6 +134,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
     const items: MenuItem[] = [];
     if (controllable) items.push({ label: d.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => actions.control(d.id) });
     if (d.kind === "room") items.push({ label: "Remote…", icon: <RemoteIcon size={14} strokeWidth={1.8} />, onSelect: () => actions.remote(d.id) });
+    if (d.kind === "room") items.push({ label: "Touch screen…", icon: <TabletIcon size={14} />, onSelect: () => actions.touch(d.id) });
     if (d.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(d.id) });
     if (d.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(d.id) });
     if (d.kind !== "project") {
@@ -172,6 +176,11 @@ export function Inspector({ id, shell, onSelect, actions }: {
               <span><button className="act small" onClick={() => actions.remote(d.id)}><RemoteIcon size={14} strokeWidth={1.8} />Remote</button></span>
             </Tip>
           )}
+          {d.kind === "room" && (
+            <Tip text="The room as its touch screens show it: practice taps, or send them live">
+              <span><button className="act small" onClick={() => actions.touch(d.id)}><TabletIcon size={14} />Touch screen</button></span>
+            </Tip>
+          )}
           {items.length > 0 && (
             <Tip text="More actions (or right-click the header)">
               <button className="icon-btn" aria-label="More actions" aria-haspopup="menu" onClick={(e) => menu.show(e, null)}><MoreVertical size={16} strokeWidth={1.8} /></button>
@@ -203,7 +212,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
         {agentOn && nv && <AgentPanel v={nv} shell={shell} onSelect={onSelect} reload={native.reload} />}
         {agentOn && !nv && nativeError && <Failure error={nativeError} retry={native.reload} />}
         {!webTab && !(agentOn && hasNative) && shown === "properties" && <Properties d={d} shell={shell} reload={item.reload} />}
-        {!webTab && !(agentOn && hasNative) && shown === "navigator" && <RoomNavigatorTab d={d} shell={shell} onSelect={onSelect} />}
+        {!webTab && !(agentOn && hasNative) && shown === "navigator" && <RoomNavigatorTab d={d} shell={shell} onSelect={onSelect} onTouch={() => actions.touch(d.id)} />}
         {!webTab && !(agentOn && hasNative) && shown === "channels" && <ChannelsTab key={d.id} d={d} shell={shell} />}
         {!webTab && !(agentOn && hasNative) && shown === "connections" && <Connections d={d} shell={shell} onSelect={onSelect} />}
         {!webTab && !(agentOn && hasNative) && shown === "network" && <Network d={d} shell={shell} />}
