@@ -983,6 +983,17 @@ impl OpenComposerMcp {
         self.run("room_live_menus", s, actions::room_live_menus(&self.app, a)).await
     }
 
+    #[tool(description = "What a room's touch screen shows, as a person standing in the room sees it: the home screen's \
+        menus in order (`home`: Watch, Listen, Lights, Comfort, Security…) and, for each, its items with the house's own \
+        names, the room an item is in when it isn't this one, and what a tap does (`tap`, `sends`). From the controller's own \
+        lists when its web API answers (`from`: controller), else worked out from the project. Read-only: it presses nothing. \
+        Pass the room id.",
+        annotations(read_only_hint = true))]
+    async fn room_touch_screen(&self, Parameters(a): Parameters<ItemArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("room #{}", a.id);
+        self.run("room_touch_screen", s, opencomposer_core::touch_screen::room_touch_screen(&self.app, a)).await
+    }
+
     #[tool(description = "What a room's sources offer, as its navigators' Watch and Listen menus list them: each source \
         with its artwork, the apps wired to it (universal minidrivers on a player's App inputs, such as a Roku's), a tuner's \
         channels and stations from the media database, and the room's pinned favorites. Each item has a `key`, an \

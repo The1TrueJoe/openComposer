@@ -249,3 +249,58 @@ export function terminalInput(id: number, data: string, out: Out, exit: Exit) {
 export function terminalClose(id: number, exit: Exit) {
   if (terms.delete(id)) exit({ id, code: null, error: null });
 }
+
+// ---- Network › Terminal: LAN devices ----------------------------------------------------------
+
+/** Accepted keys and saved logins, for this browser session. */
+const lanKeys = new Map<string, string>();
+let lanLogins: { host: string; port: number; protocol: "ssh" | "telnet"; user: string }[] = [
+  { host: "192.168.1.2", port: 22, protocol: "ssh", user: "admin" },
+  { host: "192.168.1.60", port: 23, protocol: "telnet", user: "" },
+];
+
+/** A pretend switch or bridge for the LAN terminal: a host key to accept once, a login, a shell. */
+export function lanAct(name: string, a: Record<string, unknown>, out: Out, exit: Exit): unknown {
+  switch (name) {
+    case "lan_terminal_open": {
+      const host = String(a.host ?? "").trim();
+      const protocol = a.protocol === "telnet" ? "telnet" : "ssh";
+      const port = Number(a.port) || (protocol === "ssh" ? 22 : 23);
+      if (!host) throw "“” isn't a host name or address";
+      const key = `${host}:${port}`;
+      const fp = "SHA256:q3Tn8Xc0VdM4mWJ2b7pE1kRZsL9yHfA6uGtN5oKiB0w";
+      if (protocol === "ssh") {
+        if (!lanKeys.has(key)) {
+          if (a.accept_host_key !== fp) throw `HOST_KEY_UNKNOWN:${JSON.stringify({ host, port, algorithm: "ssh-ed25519", fingerprint: fp })}`;
+          lanKeys.set(key, fp);
+        }
+        if (!a.user) throw "NEEDS_LOGIN: Enter the user name to log in to " + host + " with.";
+      }
+      const id = nextTerm++;
+      const t: Term = { line: "", cwd: "/" };
+      terms.set(id, t);
+      const banner = protocol === "ssh" ? `\r\nWelcome to the managed switch CLI\r\n\r\n${prompt(t)}` : `\r\nGlobal bridge v2.1\r\nlogin: `;
+      setTimeout(() => out({ id, data: enc(banner) }), 200);
+      if (a.save) lanLogins = [{ host, port, protocol, user: String(a.user ?? "") }, ...lanLogins.filter((l) => !(l.host === host && l.port === port))];
+      const label = protocol === "ssh" ? `${a.user}@${host}` : `telnet ${host}:${port}`;
+      return { id, host, port, protocol, label, controller: null, notes: [] };
+    }
+    case "lan_terminal_input":
+      terminalInput(Number(a.id), String(a.data), out, exit);
+      return null;
+    case "lan_terminal_resize":
+      return null;
+    case "lan_terminal_close":
+      terminalClose(Number(a.id), exit);
+      return null;
+    case "lan_logins":
+      return { logins: lanLogins };
+    case "forget_lan_login":
+      lanLogins = lanLogins.filter((l) => !(l.host === a.host && l.port === a.port && l.user === a.user));
+      return { logins: lanLogins };
+    case "forget_host_key":
+      return { forgotten: lanKeys.delete(`${a.host}:${a.port}`) };
+    default:
+      return undefined;
+  }
+}

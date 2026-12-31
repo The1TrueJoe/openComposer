@@ -4440,6 +4440,7 @@ dependencies = [
  "regex",
  "reqwest",
  "retina",
+ "russh",
  "rustls",
  "schemars 1.2.3",
  "serde",

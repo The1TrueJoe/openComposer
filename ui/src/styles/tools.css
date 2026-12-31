@@ -68,3 +68,9 @@ label.tool-label { display: inline; margin: 0; text-transform: none; letter-spac
 .wf-net.hit { fill: var(--warn); fill-opacity: .16; stroke: var(--warn); }
 .wf-net.faint { opacity: .45; }
 .wf-table tr.wf-hit td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+
+/* Network › Terminal */
+.lt-connect { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 24px; }
+.lt-form { max-width: 720px; grid-template-columns: 110px 1fr; }
+.lt-form input:not(.lt-port) { width: 100%; max-width: 420px; }
+.lt-port { width: 72px; }
