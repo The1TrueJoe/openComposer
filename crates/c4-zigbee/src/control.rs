@@ -26,9 +26,10 @@
 //! the broker JS. `AllowZigbeeJoin` is what Composer sends to pair a device (seen in
 //! director.log) and `timeout` is its param, both verified on a 3.4.3 controller. The other
 //! two mesh-node verbs (`RemoveZigbeeNode`, `IdentifyZigbeeZap`) remain best-inference and
-//! unverified. Every write is gated behind the approval path, so a wrong name errors harmlessly. Precondition for enable-zap: the
-//! target device must already be radio-capable (its announce) with a Target IP set, or the
-//! Director refuses it — that identity/driver gap is separate work.
+//! unverified. Every write is gated behind the approval path, so a wrong name errors
+//! harmlessly. Precondition for enable-zap: the target device must already be radio-capable
+//! (its announce) with a Target IP set, or the Director refuses it; that identity/driver gap
+//! is separate work.
 
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +44,7 @@ pub enum ZigbeeAction {
     /// Open the mesh so a new device can join and be paired, for `seconds` (Composer's
     /// "Add Zigbee Device", which uses 254, the most there is). `0` closes the window again.
     /// Someone still has to press the device's own pairing buttons while it is open. After
-    /// the device joins, bind it to its driver with an `add_network_binding` of type 3 —
+    /// the device joins, bind it to its driver with an `add_network_binding` of type 3:
     /// that half is a verified path.
     PermitJoin { seconds: u32 },
     /// Tell the Zigbee server to drop a node from the mesh by its Zigbee address (the node

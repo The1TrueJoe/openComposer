@@ -64,7 +64,7 @@ What changed in each openComposer release. Every release gets a section here bef
 - Restarting Director, the MQTT broker, the web API or a Zigbee service says what it interrupts before you approve it. Restarting the broker drops Zigbee and other clients, which may not reconnect until the controller restarts.
 
 ### Zigbee
-- Pair a device on the Zigbee page opens the mesh for new devices (tested on OS 3.4.3; the controller used to refuse it). You still press the pairing buttons on the device itself. Assistants can open it for up to 254 seconds.
+- Pair a device on the Zigbee page now opens the mesh for new devices (tested on OS 3.4.3; the controller used to refuse it). You still press the pairing buttons on the device itself. Assistants can open it for up to 254 seconds.
 
 ## 0.4.1 — 2026-12-28
 
