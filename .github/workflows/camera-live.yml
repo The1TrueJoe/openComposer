@@ -108,5 +108,6 @@ jobs:
           if [ "${{ matrix.browser }}" = webkit ]; then npx playwright install --with-deps webkit; fi
           cp "$GITHUB_WORKSPACE/.github/scripts/camera-playback.mjs" .
       - name: Play the recordings
+        timeout-minutes: 5
         shell: bash
         run: node "$RUNNER_TEMP/pw/camera-playback.mjs" "$GITHUB_WORKSPACE/recordings" "${{ matrix.browser }}" "${{ matrix.os }}"

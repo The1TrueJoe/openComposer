@@ -30,8 +30,10 @@ await page.goto(base);
 
 const results = [];
 for (const name of ["h264", "h265"]) {
-  const r = await page.evaluate(async (name) => {
+  const run = page.evaluate(async (name) => {
     const info = await (await fetch(`/${name}.json`)).json();
+    // A browser that can't decode can stall instead of failing: every wait has an end.
+    const within = (ms, p, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} never finished`)), ms))]);
     const out = { name, codec: info.codec, mse: typeof MediaSource !== "undefined", supported: false, frames: 0, error: null };
     if (!out.mse) return out;
     out.supported = MediaSource.isTypeSupported(info.mime);
@@ -42,18 +44,22 @@ for (const name of ["h264", "h265"]) {
     document.body.append(video);
     const ms = new MediaSource();
     video.src = URL.createObjectURL(ms);
-    await new Promise((r) => ms.addEventListener("sourceopen", r, { once: true }));
     try {
+      await within(10000, new Promise((r) => ms.addEventListener("sourceopen", r, { once: true })), "opening the media source");
       const sb = ms.addSourceBuffer(info.mime);
-      await new Promise((res, rej) => {
-        sb.addEventListener("updateend", res, { once: true });
-        sb.addEventListener("error", () => rej(new Error("the browser refused the segments")), { once: true });
-        sb.appendBuffer(data);
-      });
+      await within(
+        15000,
+        new Promise((res, rej) => {
+          sb.addEventListener("updateend", res, { once: true });
+          sb.addEventListener("error", () => rej(new Error("the browser refused the segments")), { once: true });
+          sb.appendBuffer(data);
+        }),
+        "appending the segments",
+      );
       if (!sb.buffered.length) throw new Error("nothing was buffered");
       out.buffered = [sb.buffered.start(0), sb.buffered.end(0)];
       video.currentTime = out.buffered[0];
-      await video.play();
+      await within(10000, video.play(), "starting playback");
       await new Promise((r) => setTimeout(r, 2500));
       out.frames = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality().totalVideoFrames : 0;
       out.played = video.currentTime - out.buffered[0];
@@ -63,12 +69,15 @@ for (const name of ["h264", "h265"]) {
     }
     return out;
   }, name);
+  const stalled = new Promise((r) => setTimeout(() => r({ name, codec: "?", supported: false, frames: 0, error: "the page stalled" }), 60000));
+  const r = await Promise.race([run, stalled]);
   r.plays = r.supported && !r.error && (r.frames > 0 || r.played > 0.5);
   results.push(r);
   console.log(JSON.stringify(r));
 }
 const version = browser.version();
-await browser.close();
+// A stalled page may never close: the results are in, so don't wait on it.
+await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 10000))]);
 server.close();
 const rows = results.map((r) => `| ${os} | ${browserName} ${version} | ${r.name} | ${r.codec} | ${r.supported ? "yes" : "no"} | ${r.plays ? "plays" : r.error ?? "doesn't play"} |`);
 if (process.env.GITHUB_STEP_SUMMARY) {
@@ -81,3 +90,4 @@ if (required && !h264.plays) {
   console.error(`H.264 has to play in ${browserName} on ${os}: ${h264.error ?? "it didn't"}`);
   process.exit(1);
 }
+process.exit(0);
