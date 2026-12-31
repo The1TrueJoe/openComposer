@@ -7,6 +7,7 @@ What changed in each openComposer release. Every release gets a section here bef
 ## Unreleased
 
 ### Speed
+- Pointing at or tabbing to a page's tab starts loading it, so it opens without a wait.
 - Connection graphs and report figures lay themselves out in the background, so the window keeps responding while a big one is drawn, and the app downloads the layout engine only when a graph is first shown.
 - A project with thousands of rooms and devices scrolls its tree smoothly: only the rows in view are drawn.
 - Panes that are still reading show the outline of what's coming, and only if the answer takes longer than a moment.

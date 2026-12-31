@@ -20,7 +20,7 @@ import { redoTarget, undoTarget } from "./lib/history";
 import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
-import { prefetchPages } from "./lib/prefetch";
+import { prefetch, prefetchPages } from "./lib/prefetch";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
@@ -348,7 +348,7 @@ export default function App() {
           <Logo />
           {/* No project is open on the connect screen, so there are no pages to switch to. */}
           {entered && VIEWS.map((v) => (
-            <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>{v.label}</button>
+            <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)} onPointerEnter={() => void prefetch(v.id)} onFocus={() => void prefetch(v.id)}>{v.label}</button>
           ))}
           <span className="grow" />
           <button className="bell" onClick={handlers.palette.run} title={`Search and commands (${formatCombo("Mod+K", isMac)})`} aria-label="Search and commands">

@@ -3,17 +3,31 @@
 // mode). These are the modules App loads lazily: the same chunks, so a visit finds them here.
 // Code only: what a page asks the backend is asked when it opens.
 
-const PAGES: (() => Promise<unknown>)[] = [
-  () => import("../pages/programming/ProgrammingPage"),
-  () => import("../pages/network/NetworkPage"),
-  () => import("../pages/system/SystemPage"),
-  () => import("../pages/drivers/DriversPage"),
-  () => import("../pages/settings/SettingsPage"),
-  () => import("../pages/backups/BackupsPage"),
-  () => import("../pages/agent/AgentPage"),
-  () => import("../pages/reports/ReportsPage"),
-  () => import("../pages/activity/ActivityPage"),
-];
+const PAGES: Record<string, () => Promise<unknown>> = {
+  programming: () => import("../pages/programming/ProgrammingPage"),
+  network: () => import("../pages/network/NetworkPage"),
+  system: () => import("../pages/system/SystemPage"),
+  drivers: () => import("../pages/drivers/DriversPage"),
+  settings: () => import("../pages/settings/SettingsPage"),
+  backups: () => import("../pages/backups/BackupsPage"),
+  agent: () => import("../pages/agent/AgentPage"),
+  reports: () => import("../pages/reports/ReportsPage"),
+  activity: () => import("../pages/activity/ActivityPage"),
+};
+
+const asked = new Map<string, Promise<unknown>>();
+
+/** One page's code, now: for a sidebar entry under the pointer or the keyboard focus. */
+export function prefetch(view: string): Promise<unknown> {
+  const load = PAGES[view];
+  if (!load) return Promise.resolve();
+  let p = asked.get(view);
+  if (!p) {
+    p = load().catch(() => { asked.delete(view); });
+    asked.set(view, p);
+  }
+  return p;
+}
 
 let started = false;
 
@@ -21,9 +35,10 @@ export function prefetchPages() {
   if (started || typeof window === "undefined") return;
   started = true;
   const idle = (f: () => void) => ("requestIdleCallback" in window ? window.requestIdleCallback(f, { timeout: 4000 }) : window.setTimeout(f, 300));
+  const views = Object.keys(PAGES);
   const next = (i: number) => {
-    if (i >= PAGES.length) return;
-    idle(() => void PAGES[i]().catch(() => undefined).finally(() => next(i + 1)));
+    if (i >= views.length) return;
+    idle(() => void prefetch(views[i]).finally(() => next(i + 1)));
   };
   next(0);
 }
