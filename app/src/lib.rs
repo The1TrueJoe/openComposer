@@ -31,6 +31,8 @@ pub fn run() {
         .manage(app.clone())
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
+            // Crash records name the bundle's version, which CI stamps on dev builds.
+            opencomposer_core::crash::set_version(&handle.package_info().version.to_string());
             app.set_emitter(Box::new(move |event, payload| {
                 if event == "attention" {
                     let focused = handle.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
@@ -131,6 +133,11 @@ pub fn run() {
             commands::open_logs_dir,
             commands::bug_report,
             commands::save_bug_report,
+            commands::crash_reports,
+            commands::crash_dismiss,
+            commands::crash_asks,
+            commands::set_crash_asks,
+            commands::record_ui_crash,
             commands::export_identity,
         ])
         .build(tauri::generate_context!())

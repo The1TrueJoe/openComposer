@@ -10,6 +10,7 @@ pub mod approvals;
 pub mod backups;
 pub mod bridge;
 pub mod bugreport;
+pub mod crash;
 pub mod cameras;
 pub mod certs;
 pub mod commands;
@@ -35,6 +36,7 @@ pub mod relay;
 pub mod remotes;
 pub mod shell;
 pub mod sources;
+pub mod speedtest;
 pub mod reports;
 pub mod scope;
 pub mod state;
@@ -73,5 +75,7 @@ pub fn init_logging(paths: &config::Paths) -> tracing_appender::non_blocking::Wo
         tracing::error!(thread = thread.name().unwrap_or("unnamed"), "panic: {info}");
         default_hook(info);
     }));
+    // And into a crash record the next launch offers to report.
+    crash::install(paths);
     guard
 }
