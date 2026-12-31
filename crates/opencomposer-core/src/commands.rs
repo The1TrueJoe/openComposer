@@ -22,8 +22,7 @@ use crate::agent::{self, ConversationInfo, ProviderStatus};
 use crate::approvals::{Approval, UI_SOURCE};
 use crate::certs;
 use crate::config::{Appearance, Config, Provider};
-use crate::driver_dev;
-use crate::state::{Activity, App, AppError};
+use crate::state::{Activity, App};
 
 pub type R<T> = Result<T, String>;
 
@@ -382,14 +381,6 @@ async fn futures_status(http: &reqwest::Client, addrs: Vec<String>) -> Vec<Optio
     out
 }
 
-fn args<T: serde::de::DeserializeOwned + Default>(v: Value) -> R<T> {
-    if v.is_null() {
-        Ok(T::default())
-    } else {
-        serde_json::from_value(v).map_err(err)
-    }
-}
-
 fn req<T: serde::de::DeserializeOwned>(v: Value) -> R<T> {
     serde_json::from_value(v).map_err(|e| format!("bad arguments: {e}"))
 }
@@ -400,302 +391,18 @@ pub struct Action {
     pub args: Option<Value>,
 }
 
-/// One entry point for every project action, mirroring the MCP tools.
+/// One entry point for every project action, mirroring the MCP tools: the registry's
+/// ([`crate::registry`]). Each action's future is boxed in a function of its own, so this one
+/// stays small on any thread (a Tauri command's future is built on the main thread, which has
+/// 1 MB on Windows: #120).
 pub async fn action(app: &Arc<App>, a: Action) -> R<Value> {
-    // Boxed: the match holds every action's future (about 225 KB in 0.4.0), and a Tauri
-    // command's future is built on the main thread, which has 1 MB on Windows (#120).
-    Box::pin(run_action(app, a)).await
-}
-
-type Apart<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, AppError>> + Send + 'a>>;
-
-/// Build an action's future on the heap in a frame of its own. A debug build's `run_action`
-/// reserves stack for every arm's future side by side, and the big ones pushed a Windows test
-/// thread over (#120), so the heavy arms keep only this pointer.
-#[inline(never)]
-fn apart<'a, F: std::future::Future<Output = Result<Value, AppError>> + Send + 'a>(f: impl FnOnce() -> F) -> Apart<'a> {
-    Box::pin(f())
-}
-
-async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
-    let Action { name, args: a } = a;
-    let a = a.unwrap_or(Value::Null);
-    let t = std::time::Instant::now();
-    let r: Result<Value, AppError> = match name.as_str() {
-        "director_info" => actions::director_info(app, self::args(a)?).await,
-        "project_overview" => actions::overview(app, self::args(a)?).await,
-        "project_tree" => actions::tree(app, self::args(a)?).await,
-        "find_items" => actions::find_items(app, req(a)?).await,
-        "get_item" => actions::get_item(app, req(a)?).await,
-        "list_connections" => actions::connections(app, self::args(a)?).await,
-        "get_programming" => actions::programming(app, self::args(a)?).await,
-        "get_variables" => actions::variables(app, self::args(a)?).await,
-        "network_status" => actions::network(app, self::args(a)?).await,
-        "discover_sddp" => actions::discover_sddp(self::args(a)?).await,
-        "detect_sidecar" => actions::detect_sidecar().await,
-        "check_reach" => actions::check_reach(app, self::args(a)?).await,
-        "relay_status" => actions::relay_status(app),
-        "relay_init" => actions::relay_init(app, req(a)?),
-        "relay_enrol" => actions::relay_enrol(app, self::args(a)?, UI_SOURCE).await,
-        "relay_unenrol" => actions::relay_unenrol(app, self::args(a)?, UI_SOURCE).await,
-        "zigbee" => actions::zigbee(app, req(a)?).await,
-        "zigbee_overview" => actions::zigbee_overview(app, self::args(a)?).await,
-        "search_drivers" => actions::search_drivers(app, self::args(a)?).await,
-        "service_status" => crate::service_status::status(app, self::args(a)?).await,
-        "registry_driver" => actions::registry_driver(app, self::args(a)?).await,
-        "list_backups" => Ok(actions::list_backups(app)),
-        "backup_project" => actions::backup_now(app, self::args(a)?, UI_SOURCE).await,
-        "zwave" => actions::zwave(app, self::args(a)?).await,
-        "zwave_control" => actions::zwave_control(app, req(a)?, UI_SOURCE).await,
-        "zwave_bind" => actions::zwave_bind(app, req(a)?, UI_SOURCE).await,
-        "diagnostics_ignore" => actions::diagnostics_ignore(app, req(a)?, UI_SOURCE).await,
-        "reset_zigbee_counters" => {
-            actions::reset_zigbee_counters(app, self::args(a)?, UI_SOURCE).await
-        }
-        "compare_projects" => actions::compare(app, req(a)?).await,
-        "director_read" => actions::director_read(app, req(a)?).await,
-        "propose_changes" => actions::propose(app, req(a)?, UI_SOURCE).await,
-        "load_backup" => actions::load_backup(app, req(a)?, UI_SOURCE).await,
-        "undo_change" => actions::undo_change(app, req(a)?, UI_SOURCE).await,
-        "export_scenes" => actions::export_scenes(app, self::args(a)?).await,
-        "import_scenes" => actions::import_scenes(app, req(a)?, UI_SOURCE).await,
-        // Boxed: these futures are large, and the match holds the largest arm inline.
-        "plan_from_proposal" => Box::pin(crate::proposal::plan_from_proposal(app, req(a)?)).await,
-        "match_plan" => Box::pin(crate::proposal::match_plan(app, req(a)?)).await,
-        "load_plan" => Box::pin(crate::proposal::load_plan(app, req(a)?, UI_SOURCE)).await,
-        "export_plan" => crate::proposal::export_plan(req(a)?),
-        "plan_driver_swap" => actions::plan_driver_swap(app, req(a)?).await,
-        "apply_driver_swap" => actions::apply_driver_swap(app, req(a)?, UI_SOURCE).await,
-        "clear_project" => actions::clear_project(app, self::args(a)?, UI_SOURCE).await,
-        "plan_migration" => crate::migration::plan_migration(app, req(a)?).await,
-        "apply_migration" => crate::migration::apply_migration(app, req(a)?, UI_SOURCE).await,
-        "driver_status" => actions::driver_status(app, req(a)?).await,
-        "install_driver" => actions::install_driver(app, req(a)?, UI_SOURCE).await,
-        "update_driver" => actions::update_driver(app, req(a)?, UI_SOURCE).await,
-        "check_driver_updates" => {
-            let a = self::args(a)?;
-            apart(move || actions::check_driver_updates(app, a)).await
-        }
-        "update_drivers" => {
-            let a = self::args(a)?;
-            apart(move || actions::update_drivers(app, a, UI_SOURCE)).await
-        }
-        "lua_output" => actions::lua_output(app, req(a)?).await,
-        "keypad_buttons" => actions::keypad_buttons(app, req(a)?).await,
-        "watch_variables" => actions::watch_variables(app, req(a)?).await,
-        "event_feed" => {
-            let a = self::args(a)?;
-            apart(move || crate::event_feed::event_feed(app, a)).await
-        }
-        "capture_events" => {
-            let a = self::args(a)?;
-            apart(move || crate::event_feed::capture_events(app, a)).await
-        }
-        "controller_drivers" => actions::controller_drivers(app, self::args(a)?).await,
-        "download_logs" => actions::download_logs(app, self::args(a)?).await,
-        "os_updates" => actions::os_updates(app, self::args(a)?).await,
-        "start_os_update" => actions::start_os_update(app, req(a)?, UI_SOURCE).await,
-        "os_update_check" => actions::os_update_check(app, req(a)?).await,
-        "cancel_os_update" => actions::cancel_os_update(app, self::args(a)?, UI_SOURCE).await,
-        "os_update_status" => crate::os_update::os_update_status(app, req(a)?).await,
-        "log_sources" => actions::device_log_sources(app, self::args(a)?).await,
-        "media_channels" => actions::media_channels(app, req(a)?).await,
-        "media_scan_settings" => actions::media_scan_settings(app, self::args(a)?).await,
-        "log_level" => actions::log_level(app, self::args(a)?, UI_SOURCE).await,
-        "project_report" => crate::reports::project_report(app, req(a)?).await,
-        "media_grid" => Box::pin(crate::media_grid::media_grid(app, self::args(a)?)).await,
-        "controller_system" => crate::system::controller_system(app, self::args(a)?).await,
-        "controller_action" => crate::system::controller_action(app, req(a)?, UI_SOURCE).await,
-        "controller_net_test" => crate::system::controller_net_test(app, self::args(a)?).await,
-        "list_controller_files" => crate::files::list_controller_files(app, self::args(a)?).await,
-        "read_controller_file" => crate::files::read_controller_file(app, req(a)?).await,
-        "download_controller_file" => crate::files::download_controller_file(app, req(a)?).await,
-        "change_controller_file" => {
-            crate::files::change_controller_file(app, req(a)?, UI_SOURCE).await
-        }
-        "controller_shell" => crate::shell::controller_shell(app, req(a)?, UI_SOURCE).await,
-        "controller_shell_session" => {
-            crate::shell::controller_shell_session(app, req(a)?, UI_SOURCE).await
-        }
-        "mqtt_watch" => crate::mqtt::watch(app, self::args(a)?).await,
-        "mqtt_snapshot" => crate::mqtt::snapshot(app, self::args(a)?).await,
-        "mqtt_subscribe" => crate::mqtt::subscribe(app, self::args(a)?).await,
-        "mqtt_publish" => crate::mqtt::publish(app, req(a)?, UI_SOURCE).await,
-        // UI only, like the takeover: no assistant tool changes a controller's trust.
-        "takeover_health" => crate::takeover::health(app, self::args(a)?).await,
-        "trust_broker" => crate::takeover::trust_broker(app, self::args(a)?, UI_SOURCE).await,
-        "network_scan" => crate::netscan::scan(app, self::args(a)?).await,
-        "network_scan_stop" => Ok(crate::netscan::stop()),
-        "speed_test" => crate::speedtest::speed_test(app, self::args(a)?).await,
-        "speed_test_history" => crate::speedtest::history(app, self::args(a)?),
-        "speed_test_settings" => crate::speedtest::settings(app, req(a)?),
-        "wifi_channels" => crate::wifi::wifi_channels(app, self::args(a)?).await,
-        // Boxed where it's made: an SSH connect makes a large future (#120).
-        "lan_terminal_open" => crate::lan_terminal::open_boxed(app, req(a)?).await,
-        "lan_terminal_input" => crate::lan_terminal::input(req(a)?),
-        "lan_terminal_resize" => crate::lan_terminal::resize(req(a)?),
-        "lan_terminal_close" => crate::lan_terminal::close(req(a)?),
-        "lan_logins" => crate::lan_terminal::logins(app),
-        "forget_lan_login" => crate::lan_terminal::forget_login(app, req(a)?),
-        "forget_host_key" => crate::lan_terminal::forget_host_key(app, req(a)?),
-        "doctor" => crate::doctor::doctor(app, self::args(a)?).await,
-        "doctor_export" => crate::doctor::export(app, req(a)?).await,
-        "library_drivers" => Ok(actions::library_drivers(app)),
-        "import_driver" => actions::import_driver(app, req(a)?),
-        "browse_drivers" => {
-            let a = self::args(a)?;
-            apart(move || crate::driver_library::browse(app, a)).await
-        }
-        "download_drivers" => {
-            let a = self::args(a)?;
-            apart(move || crate::driver_library::download(app, a)).await
-        }
-        "driver_downloads" => {
-            let a = self::args(a)?;
-            apart(move || crate::driver_library::status(app, a)).await
-        }
-        "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
-        "driver_icons" => actions::driver_icons(app, self::args(a)?).await,
-        "send_command" => actions::send_command(app, req(a)?, UI_SOURCE).await,
-        "device_state" => actions::device_state(app, req(a)?).await,
-        "driver_tabs" => actions::driver_tabs(app, req(a)?).await,
-        "driver_docs" => actions::driver_docs(app, req(a)?).await,
-        "refresh_project" => actions::refresh_project(app, self::args(a)?).await,
-        "agent_view" => actions::agent_view(app, req(a)?).await,
-        "agent_catalog" => actions::agent_catalog(app, self::args(a)?).await,
-        "room_navigator" => actions::room_navigator(app, req(a)?).await,
-        "room_wallpaper" => actions::room_wallpaper(app, req(a)?).await,
-        "room_live_menus" => actions::room_live_menus(app, req(a)?).await,
-        "room_touch_screen" => crate::touch_screen::room_touch_screen(app, req(a)?).await,
-        "list_source_content" => crate::sources::list_source_content(app, req(a)?).await,
-        "source_artwork" => crate::sources::source_artwork(app, req(a)?).await,
-        "play_source_content" => crate::sources::play_source_content(app, req(a)?, UI_SOURCE).await,
-        "room_remote_info" => crate::remotes::room_remote_info(app, req(a)?).await,
-        "copy_room_navigator" => {
-            crate::navigators::copy_room_navigator(app, req(a)?, UI_SOURCE).await
-        }
-        "refresh_navigators" => {
-            crate::navigators::refresh_navigators(app, self::args(a)?, UI_SOURCE).await
-        }
-        "favorites" => crate::navigators::favorites(app, self::args(a)?).await,
-        "update_favorites" => {
-            crate::navigators::update_favorites(app, self::args(a)?, UI_SOURCE).await
-        }
-        "reset_favorites" => {
-            crate::navigators::reset_favorites(app, self::args(a)?, UI_SOURCE).await
-        }
-        "clear_user_favorites" => {
-            crate::navigators::clear_user_favorites(app, req(a)?, UI_SOURCE).await
-        }
-        "custom_buttons" => crate::navigators::custom_buttons(app, self::args(a)?).await,
-        "wallpapers" => actions::wallpapers(app, req(a)?).await,
-        "wallpaper_image" => actions::wallpaper_image(app, req(a)?).await,
-        "set_room_wallpaper" => actions::set_room_wallpaper(app, req(a)?, UI_SOURCE).await,
-        "add_wallpaper" => actions::add_wallpaper(app, req(a)?, UI_SOURCE).await,
-        "remove_wallpaper" => actions::remove_wallpaper(app, req(a)?, UI_SOURCE).await,
-        "history" => actions::history(app, req(a)?).await,
-        "camera" => crate::cameras::camera(app, req(a)?).await,
-        "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
-        "camera_snapshot" => {
-            let a = req(a)?;
-            apart(move || crate::cameras::camera_snapshot(app, a)).await
-        }
-        "cameras" => {
-            let a = self::args(a)?;
-            apart(move || crate::camera_live::cameras(app, a)).await
-        }
-        "camera_live" => {
-            let a = req(a)?;
-            apart(move || crate::camera_live::camera_live(app, a)).await
-        }
-        "camera_check" => {
-            let a = req(a)?;
-            apart(move || crate::camera_live::camera_check(app, a)).await
-        }
-        "camera_login" => {
-            let a = req(a)?;
-            apart(move || crate::camera_live::camera_login(app, a)).await
-        }
-        "camera_forget_login" => {
-            let a = req(a)?;
-            apart(move || crate::camera_live::camera_forget_login(app, a)).await
-        }
-        "camera_live_stop" => Ok(crate::camera_live::camera_live_stop(req(a)?)),
-        "set_keypad_leds" => crate::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
-        "set_light_leds" => crate::light_leds::set_light_leds(app, req(a)?, UI_SOURCE).await,
-        "set_camera" => crate::cameras::set_camera(app, req(a)?, UI_SOURCE).await,
-        "driver_projects" => driver_dev::driver_projects(app, self::args(a)?).await,
-        "driver_dev_tools" => Ok(driver_dev::driver_dev_tools()),
-        "new_driver_project" => driver_dev::new_driver_project(app, req(a)?).await,
-        "add_driver_project" => driver_dev::add_driver_project(app, req(a)?),
-        "remove_driver_project" => driver_dev::remove_driver_project(app, req(a)?),
-        "build_driver" => driver_dev::build_driver(app, req(a)?).await,
-        "driver_build_log" => driver_dev::driver_build_log(app, req(a)?),
-        "push_driver" => driver_dev::push_driver(app, req(a)?, UI_SOURCE).await,
-        "watch_driver" => driver_dev::watch_driver(app, req(a)?, UI_SOURCE).await,
-        "driver_event_tap" => driver_dev::driver_event_tap(app, req(a)?, UI_SOURCE).await,
-        "driver_bench" => driver_dev::driver_bench(app, req(a)?).await,
-        "driver_tests" => driver_dev::driver_tests(app, req(a)?),
-        "add_driver_test_step" => driver_dev::add_driver_test_step(app, req(a)?),
-        "save_driver_tests" => driver_dev::save_driver_tests(app, req(a)?),
-        "run_driver_tests" => driver_dev::run_driver_tests(app, req(a)?, UI_SOURCE).await,
-        "work_on_registry_driver" => driver_dev::work_on_registry_driver(app, req(a)?).await,
-        "prepare_driver_pull_request" => {
-            driver_dev::prepare_driver_pull_request(app, req(a)?).await
-        }
-        "open_driver_pull_request" => driver_dev::open_driver_pull_request(app, req(a)?).await,
-        other => return Err(format!("unknown action {other}")),
+    let Action { name, args } = a;
+    let Some(def) = crate::registry::ui_action(&name) else {
+        return Err(format!("unknown action {name}"));
     };
-    if matches!(
-        name.as_str(),
-        "propose_changes"
-            | "load_backup"
-            | "undo_change"
-            | "import_scenes"
-            | "export_scenes"
-            | "apply_driver_swap"
-            | "load_plan"
-            | "export_plan"
-            | "clear_project"
-            | "apply_migration"
-            | "backup_project"
-            | "download_logs"
-            | "install_driver"
-            | "update_driver"
-            | "update_drivers"
-            | "start_os_update"
-            | "cancel_os_update"
-            | "zwave_control"
-            | "zwave_bind"
-            | "diagnostics_ignore"
-            | "reset_zigbee_counters"
-            | "log_level"
-            | "controller_action"
-            | "change_controller_file"
-            | "download_controller_file"
-            | "mqtt_publish"
-            | "trust_broker"
-            | "add_driver"
-            | "import_driver"
-            | "download_drivers"
-            | "send_command"
-            | "set_keypad_leds"
-            | "set_light_leds"
-            | "copy_room_navigator"
-            | "refresh_navigators"
-            | "update_favorites"
-            | "reset_favorites"
-            | "clear_user_favorites"
-            | "new_driver_project"
-            | "build_driver"
-            | "push_driver"
-            | "watch_driver"
-            | "driver_event_tap"
-            | "run_driver_tests"
-            | "work_on_registry_driver"
-            | "prepare_driver_pull_request"
-            | "open_driver_pull_request"
-    ) {
+    let t = std::time::Instant::now();
+    let r = def.start(app.clone(), args.unwrap_or(Value::Null))?.await;
+    if def.logged {
         app.log(
             UI_SOURCE,
             &name,
