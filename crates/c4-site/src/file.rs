@@ -4,7 +4,7 @@
 //! { "sites": [ { "id": "smith", "name": "Smith residence", "host": "10.20.0.11", "mode": "bypass" } ] }
 //! ```
 //!
-//! Each entry takes `id`, `name`, `host` and `mode`, and optionally `fingerprint`, `web_api`,
+//! Each entry takes `id`, `name`, `host` and `mode`, and optionally `fingerprint`, `sysman_fingerprint`, `web_api`,
 //! `web_api_addr`, and for a site off this network `proxy`, `address`, `mac` and `neighbours`
 //! (see [`Entry`]). Anything else is refused, so a misspelt key fails instead of being ignored.
 
@@ -32,6 +32,9 @@ pub struct Entry {
     /// SHA-256 of the controller's certificate. Unset: pinned on first connect.
     #[serde(default)]
     pub fingerprint: Option<String>,
+    /// Explicit SHA-256 pin for a separate System Manager certificate on port 5810.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sysman_fingerprint: Option<String>,
     #[serde(default = "crate::yes")]
     pub web_api: bool,
     #[serde(default)]
@@ -104,6 +107,7 @@ impl Entry {
                 .fingerprint
                 .clone()
                 .or_else(|| kept.and_then(|d| d.fingerprint.clone())),
+            sysman_fingerprint: self.sysman_fingerprint.clone(),
             mode: self.mode.clone(),
             web_api: self.web_api,
             web_api_addr: self.web_api_addr.clone(),
@@ -161,6 +165,20 @@ mod tests {
         .to_site(&[]);
         assert_eq!(remote.mac_for("192.168.1.50"), Some("00:0f:ff:01:02:03"));
         assert_eq!(remote.neighbours[0].name.as_deref(), Some("TV"));
+    }
+
+    #[test]
+    fn separate_sysman_pin_is_explicit_and_scoped() {
+        let mut e = parse(r#"{"sites":[{"id":"a","name":"A","host":"host","mode":"read_only","fingerprint":"dir"}]}"#).unwrap().remove(0);
+        let old = e.to_site(&[]);
+        assert_eq!(old.sysman_pin("dir"), "dir");
+        e.sysman_fingerprint = Some("manager".into());
+        let site = e.to_site(&[old]);
+        assert_eq!(site.sysman_pin("dir"), "manager");
+        assert_eq!(site.fingerprint.as_deref(), Some("dir"));
+        assert_eq!(site.web_api_fingerprint, None);
+        e.sysman_fingerprint = None;
+        assert_eq!(e.to_site(&[site]).sysman_pin("dir"), "dir");
     }
 
     #[test]

@@ -90,6 +90,41 @@ export interface NetScanArgs {
   sddp?: boolean;
 }
 
+// ---- Speed test (crates/opencomposer-core/src/speedtest.rs) ---------------------------------
+
+export interface SpeedLatency {
+  sent: number;
+  answered: number;
+  min_ms: number;
+  median_ms: number;
+  max_ms: number;
+  jitter_ms: number;
+}
+
+export interface SpeedThroughput {
+  bytes: number;
+  seconds: number;
+  mbps: number;
+}
+
+export interface SpeedRun {
+  at: string;
+  kind: "controller" | "internet";
+  against: string;
+  over: string;
+  latency: SpeedLatency | null;
+  download: SpeedThroughput | null;
+  upload: SpeedThroughput | null;
+  notes: string[];
+}
+
+export interface SpeedHistory {
+  history: SpeedRun[];
+  /** The internet test's endpoint host, or null when Settings has none that works. */
+  endpoint: string | null;
+  endpoint_error: string | null;
+}
+
 // ---- Wi-Fi against Zigbee (crates/c4-netscan/src/wifi.rs, opencomposer-core wifi.rs) -------
 
 export interface WifiNetwork {

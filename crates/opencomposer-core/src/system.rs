@@ -34,25 +34,52 @@ pub struct SystemArgs {
     /// What to read: `overview` (the default: identity, load, memory, disks, services and the
     /// busiest processes), `live` (load, memory and every process; cheap, fine to repeat),
     /// `about`, `services`, `system` (disks, interfaces, sockets, process details, packages,
-    /// kernel log), `timezones`, or `logs` (loggers and the log files the page can follow).
+    /// kernel log), `timezones`, `logs` (loggers and the log files the page can follow),
+    /// `maintenance` (controllers that can be restarted), `recovery` (restarts being followed), or
+    /// `driver_memory` (each driver's memory history from the log archive, by category and room).
     #[serde(default)]
     pub part: Option<String>,
+    /// For `driver_memory`: `category` or `room` totals only. Omit for both.
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 /// How the controller is doing, read from its system manager.
 pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value> {
+    if a.part.as_deref() == Some("recovery") {
+        let site = app.resolve_director(a.director.as_deref())?;
+        return Ok(crate::maintenance::recovery(app, &site.id));
+    }
     let s = app.session(a.director.as_deref()).await?;
+    if a.part.as_deref() == Some("driver_memory") {
+        let by = a.group.as_deref();
+        if by.is_some_and(|g| g != "category" && g != "room") {
+            return Err(AppError::Other("group is `category` or `room`; omit it for both.".into()));
+        }
+        let (_, bytes) = app.broker(&s).await?.bounded_snapshot(128 * 1024 * 1024).await.map_err(|e| AppError::Other(e.to_string()))?;
+        let mut report = tokio::task::spawn_blocking(move || crate::driver_memory::report(bytes))
+            .await.map_err(|e| AppError::Other(e.to_string()))?.map_err(AppError::Other)?;
+        let (snap, catalog) = (s.snapshot(false).await?, s.catalog(false).await?);
+        // Shares of the controller's RAM are left out when its system manager can't be read.
+        let ram = match app.sysman_target(&s).await {
+            Ok((host, identity, pin)) => sysman::procpoll(&host, &identity, pin.as_deref()).await.ok().map(|p| p.memory.total_kb * 1024),
+            Err(_) => None,
+        };
+        crate::driver_memory::group(&mut report, &snap.project, &catalog, ram, by);
+        return Ok(report);
+    }
     let (host, identity, pin) = app.sysman_target(&s).await?;
     let pin = pin.as_deref();
     let part = a.part.as_deref().unwrap_or("overview");
     let seen = |list: &[sysman::sysinfo::Service]| app.events.services(&s.id, list);
     Ok(match part {
+        "maintenance" => crate::maintenance::inventory(&s).await?,
         "live" => json!(sysman::procpoll(&host, &identity, pin).await.map_err(sys_err)?),
         "about" => json!(sysman::about(&host, &identity, pin).await.map_err(sys_err)?),
         "services" => {
             let services = sysman::services(&host, &identity, pin).await.map_err(sys_err)?;
             seen(services.as_slice());
-            json!({ "services": services })
+            json!({ "services": services.iter().map(service_guide).collect::<Vec<_>>() })
         }
         "system" => json!(sysman::sysinfo(&host, &identity, pin).await.map_err(sys_err)?),
         "timezones" => json!({ "timezones": sysman::timezones(&host, &identity, pin).await.map_err(sys_err)? }),
@@ -92,7 +119,7 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
                 "interfaces": info.as_ref().map(|i| i.interfaces.iter().filter(|x| !x.loopback && x.ipv4.is_some()).cloned().collect::<Vec<_>>()),
             })
         }
-        other => return Err(AppError::Other(format!("“{other}” isn't a part; use overview, live, about, services, system, timezones or logs"))),
+        other => return Err(AppError::Other(format!("“{other}” isn't a part; use overview, live, about, services, system, timezones, logs, maintenance, recovery or driver_memory"))),
     })
 }
 
@@ -114,6 +141,43 @@ pub struct ControllerActionArgs {
 /// One approved system manager action.
 pub async fn controller_action(app: &Arc<App>, a: ControllerActionArgs, source: &str) -> AppResult<Value> {
     a.change.validate().map_err(AppError::Other)?;
+    if a.change == SysmanAction::Reboot || matches!(&a.change, SysmanAction::RestartService { service } if service == "director") {
+        let saved = app.resolve_director(a.director.as_deref())?;
+        app.ensure_writable(&saved)?;
+        let target = saved.controller().map_err(|e| AppError::Other(e.to_string()))?
+            .ok_or_else(|| AppError::Other("Set the site's controller address before restarting.".into()))?;
+        let pin = saved.fingerprint.as_deref().filter(|v| !v.is_empty())
+            .ok_or_else(|| AppError::Other("Connect to this controller first to verify its identity.".into()))?;
+        let pin = saved.sysman_pin(pin);
+        let identity = app.identity_for_use().await?;
+        let session = app.existing_session(&saved.id).await;
+        let op = Op::ControllerAction { action: a.change.clone() };
+        let result = approvals::propose_run(app, Some(&saved.id), op, a.reason, source, || async {
+            let _lock = match &session {
+                Some(s) => Some(s.write_lock.try_lock().map_err(|_| "Another change is running. Try again once it finishes.".to_owned())?),
+                None => None,
+            };
+            let current = app.resolve_director(Some(&saved.id)).map_err(|e| e.to_string())?;
+            app.ensure_writable(&current).map_err(|e| e.to_string())?;
+            if current.fingerprint != saved.fingerprint || current.sysman_fingerprint != saved.sysman_fingerprint || current.controller().ok().flatten().as_ref() != Some(&target) {
+                return Err("Controller changed during approval. Refresh before retrying.".into());
+            }
+            let notes = if a.change == SysmanAction::Reboot {
+                crate::maintenance::restart(app, &saved.id, None, target, identity, pin.to_owned()).await?
+            } else {
+                let services = sysman::services(&target, &identity, Some(pin)).await.map_err(|e| e.to_string())?;
+                if !services.iter().any(|s| s.name == "director" && s.enabled) { return Err("Director is not enabled.".into()); }
+                if let Some(s) = &session {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), s.director.conn.close()).await;
+                }
+                a.change.run(&target, &identity, Some(pin)).await.map_err(|e| e.to_string())?
+            };
+            Ok(c4_director::Applied { created: vec![], notes })
+        }).await?;
+        let mut out = outcome(&result);
+        out["notes"] = json!(result.applied.iter().flat_map(|x| x.notes.clone()).collect::<Vec<_>>());
+        return Ok(out);
+    }
     let s = app.session(a.director.as_deref()).await?;
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
     let (host, identity, pin) = app.sysman_target(&s).await?;
@@ -217,4 +281,29 @@ pub fn stop_tail(id: u64) {
     if let Some(h) = tails().lock().unwrap().remove(&id) {
         h.abort();
     }
+}
+
+fn service_guide(s: &sysman::sysinfo::Service) -> Value {
+    let symptom = match s.name.as_str() {
+        "navigator" | "control4-osd" => "TV menus frozen or missing",
+        "director" => "Automation, scenes or keypads unresponsive",
+        "zap" | "zserver2" => "Zigbee devices offline",
+        "zwaved" => "Z-Wave devices offline",
+        "broker" | "nginx" => "Apps or backups cannot connect",
+        "sddpd" => "New devices missing from discovery",
+        "ntpd" => "Controller clock incorrect",
+        "spotifyd" => "Spotify Connect unavailable",
+        "shaird" => "AirPlay unavailable",
+        _ => "",
+    };
+    json!({ "name": s.name, "enabled": s.enabled, "state": s.state, "symptom": symptom,
+        "restart_impact": sysman::impact(&s.name, false) })
+}
+
+#[test]
+fn service_guide_distinguishes_tv_and_project_interruptions() {
+    let guide = |name: &str| service_guide(&sysman::sysinfo::Service { name: name.into(), enabled: true, state: "enabled".into() });
+    assert!(guide("navigator")["symptom"].as_str().unwrap().contains("TV"));
+    assert_ne!(guide("director")["restart_impact"], guide("navigator")["restart_impact"]);
+    assert_eq!(guide("other")["symptom"], "");
 }

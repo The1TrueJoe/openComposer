@@ -37,6 +37,7 @@ const SHOTS = [
   { name: "system-files", go: (p) => systemFiles(p), optional: true },
   { name: "system-terminal", go: (p) => systemTerminal(p), optional: true },
   { name: "network-scan", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Network scan$/ }).click(); await p.getByRole("button", { name: /^Scan$/ }).click(); await p.locator(".ns-table").waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "network-speed", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Speed test$/ }).click(); await p.locator(".st-table").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network-wifi", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Wi-Fi$/ }).click(); await p.locator(".wf-chart").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network-mqtt", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^MQTT$/ }).click(); await p.locator(".mq-node", { hasText: /^▸living-room/ }).first().click(); await p.locator(".mq-node", { hasText: /^media/ }).first().click(); await p.locator(".mq-payload").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-doctor", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Doctor$/ }).click(); await p.locator(".doc-list").waitFor({ timeout: 20_000 }); }, optional: true },

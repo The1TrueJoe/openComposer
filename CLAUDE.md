@@ -360,8 +360,8 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `UPDATE_COMPONENTS` are built but not offered (they install on the controller). Touch screen
   firmware has no install of its own: it comes with `START_UPDATE`.
 - Log levels (`crates/c4-sysman`, `log_level`): the controller's system manager (sysmand)
-  answers one text command per line on TCP 5810, over the same mutual TLS and certificate as
-  Director, so Director's pin applies; answers end in `OK` or `ERROR`. `log` lists loggers,
+  answers one text command per line on TCP 5810, over mutual TLS. Use the site's separate
+  System Manager pin when configured, otherwise Director's. Answers end in `OK` or `ERROR`. `log` lists loggers,
   `log <name> <level>` sets one (levels from its own `log help`). Composer's controller
   Logging tab sends the same commands (seen in sysmand's log on a controller we manage). A set
   is an `Op` (`SetLogLevel`, no restore point) read back afterwards; setting `director`
@@ -420,8 +420,8 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   Mesh and ZAP answers carry the network and trust-centre keys: `redact_json`/`redact_text`
   blank them before anything leaves the backend (the Hue driver's Lua output prints them too).
   Health verdicts are our own thresholds (`judge`), not Composer's score. Verified read-only on
-  the real EA-1 (3 meshes). Permit-join, remove node, identify AP and ENABLE/DISABLE_ZAP are
-  built but unverified: the 3.3.3 Virtual Director has no Zigbee server.
+  the real EA-1 (3 meshes). Permit-join is verified on a 3.4.3 controller (`AllowZigbeeJoin`,
+  `timeout`). Remove node, identify AP and ENABLE/DISABLE_ZAP are built but unverified: the 3.3.3 Virtual Director has no Zigbee server.
 - Website and screenshots: `site/` is the Astro site, deployed to GitHub Pages by `site.yml`
   (only when the repository variable `SITE_DEPLOY` is `true`). `screenshots.yml` builds the UI,
   serves it on its fixture data (`ui/src/lib/mock.ts`) and runs `.github/scripts/screenshots.mjs`
@@ -468,11 +468,18 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   folders and network mounts; links are resolved first. `controller_shell` is `Op::ControllerShell`
   via `approvals::propose_run` (`Ask::EvenFromUi`, like Lua); `c4_files::command::read_only` is the
   no-card allowlist and `refusal` blocks flash tools and block devices.
+- Speed test (`crates/opencomposer-core/src/speedtest.rs`, `speed_test` tool, Network › Speed test, Settings ›
+  Speed test): to the controller, latency is 10 timed TCP connects to Director's port over the site's route;
+  throughput is `head -c 16M /dev/zero` down and `wc -c` up over the takeover key login (both pass
+  `c4_files::command::read_only`), 10 s cap each way, latency only without the key. The internet: 4 parallel
+  HTTP streams for 10 s each way (first second left out of the download) against `config.speed_test`
+  (Cloudflare `__down`/`__up` by default, OVH download-only, or the person's own URLs). The last 30 runs per
+  site are kept in `speedtests/<director id>.json` in the data folder. Not yet run against a real controller.
 - Wi-Fi against Zigbee (`crates/c4-netscan/src/wifi.rs`, core `wifi.rs`, `wifi_channels` tool, Network › Wi-Fi):
   macOS `system_profiler SPAirPortDataType -json` (names come back `<redacted>` without Location access;
   channel, width and dBm are always there; checked on macOS 26), Windows `netsh wlan show networks
   mode=bssid` (parsed by shape, not labels; Windows 11 wants Location on), Linux `nmcli -t`, else `iw dev <if>
-  scan dump`. Percentages become dBm as `p/2 - 100`. A 20 MHz network fills ±11 MHz, a 40 MHz one ±31 (the
-  OS doesn't say which side); Zigbee channel k is 2405+5(k-11) ±1. "Overlaps" is inside that span, "next to"
+  scan dump`. Percentages become dBm as `p/2 - 100`. A 20 MHz network fills ±11 MHz; a 40 MHz one adds 20 MHz
+  above (primaries 1-4), below (10-14) or both (5-9, the OS doesn't say which); Zigbee channel k is 2405+5(k-11) ±1. "Overlaps" is inside that span, "next to"
   within 3 MHz past it and only said for networks at -60 dBm or stronger; under -85 dBm doesn't count.
   Zigbee channels come from `zigbee_overview_of`. Only the macOS path has been run on real air.

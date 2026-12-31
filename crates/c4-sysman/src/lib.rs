@@ -1,6 +1,6 @@
 //! The controller's system manager (sysmand): a line-at-a-time text service on TCP 5810, over
-//! the same mutual TLS as Director's port 5021 and with the same certificate, so Director's pin
-//! applies. Composer's controller Logging tab uses it to show and set log levels; openComposer's
+//! mutual TLS. Use the site's System Manager pin when configured, otherwise Director's pin.
+//! Composer's controller Logging tab uses it to show and set log levels; openComposer's
 //! System page also reads the machine's health from it ([`sysinfo`](mod@crate::sysinfo)), follows log files
 //! live, and runs the few actions in [`SysmanAction`]. Its `help` lists more (network setup,
 //! backups, restarting or killing every daemon); nothing here sends those.
@@ -15,7 +15,7 @@
 //! answers `Usage: tail <file>` and `OK`.
 //!
 //! The crate root is the transport and the closed set of actions; [`sysinfo`](mod@sysinfo) parses what the
-//! machine reports. Authentication is the caller's Director identity and certificate pin
+//! machine reports. Authentication is the caller's client identity and the service certificate pin
 //! ([`c4_soap::soap::Identity`]); nothing here stores either.
 
 use std::sync::Arc;
@@ -154,24 +154,48 @@ fn took(rows: &[Logger], level: &str) -> bool {
 
 /// A connection of its own to the system manager.
 async fn open(to: &Target, identity: &Identity, pin: Option<&str>) -> Result<TlsStream<Stream>> {
-    let (config, _) = tls_config(identity, pin)?;
+    Ok(open_seen(to, identity, pin).await?.0)
+}
+
+async fn open_seen(to: &Target, identity: &Identity, pin: Option<&str>) -> Result<(TlsStream<Stream>, String)> {
+    let (config, seen) = tls_config(identity, pin)?;
     let host = to.host.as_str();
     let tcp = to.route.connect(host, PORT).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
     let name = ServerName::try_from(host.to_string()).map_err(|e| SysmanError::Connect { host: host.into(), source: std::io::Error::other(e) })?;
-    TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|source| SysmanError::Connect { host: host.into(), source })
+    let stream = TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|source| SysmanError::Connect { host: host.into(), source })?;
+    let fingerprint = seen.lock().ok().and_then(|v| v.clone()).unwrap_or_default();
+    Ok((stream, fingerprint))
+}
+
+/// Bind subsequent identity checks and reboot to the same secondary's TLS certificate.
+pub async fn fingerprint(to: &Target, identity: &Identity) -> Result<String> {
+    let (_, pin) = tokio::time::timeout(TIMEOUT, open_seen(to, identity, None)).await
+        .map_err(|_| SysmanError::Timeout { command: "controller identification".into() })??;
+    if pin.is_empty() { return Err(SysmanError::BadArgument("No certificate fingerprint".into())); }
+    Ok(pin)
 }
 
 /// Send one command on a connection of its own and return the answer's lines before `OK`.
 pub async fn command(host: &Target, identity: &Identity, pin: Option<&str>, line: &str) -> Result<Vec<String>> {
-    let run = async {
-        let mut tls = open(host, identity, pin).await?;
-        let read_err = |source| SysmanError::Read { command: line.into(), source };
-        tls.write_all(format!("{line}\n").as_bytes()).await.map_err(read_err)?;
-        read_answer(tls).await.map_err(read_err)
-    };
-    match tokio::time::timeout(TIMEOUT, run).await {
-        Err(_) => Err(SysmanError::Timeout { command: line.into() }),
-        Ok(Err(e)) => Err(e),
+    let end = tokio::time::Instant::now() + TIMEOUT;
+    let tls = tokio::time::timeout_at(end, open(host, identity, pin)).await
+        .map_err(|_| SysmanError::Timeout { command: line.into() })??;
+    exchange(tls, line, end).await
+}
+
+async fn exchange<S: AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    mut stream: S, line: &str, end: tokio::time::Instant,
+) -> Result<Vec<String>> {
+    let timeout = || SysmanError::Timeout { command: line.into() };
+    let io = |source| SysmanError::Read { command: line.into(), source };
+    tokio::time::timeout_at(end, stream.write_all(format!("{line}\n").as_bytes())).await
+        .map_err(|_| timeout())?.map_err(io)?;
+    // Shutdown can interrupt the reply. Follow recovery without sending a second reboot.
+    match tokio::time::timeout_at(end, read_answer(stream)).await {
+        Err(_) | Ok(Err(_)) if line == "reboot" =>
+            Ok(vec!["Reboot sent without acknowledgement. Check recovery before retrying.".into()]),
+        Err(_) => Err(timeout()),
+        Ok(Err(e)) => Err(io(e)),
         Ok(Ok(Ok(lines))) => Ok(lines),
         Ok(Ok(Err(lines))) => {
             let reason: Vec<&str> = lines.iter().map(|l| l.strip_prefix("ERROR:").unwrap_or(l).trim()).filter(|l| !l.is_empty()).collect();
@@ -382,9 +406,21 @@ pub fn impact(service: &str, pause: bool) -> &'static str {
         ("zap" | "zserver2", _) => "Zigbee devices stop responding until it's running again",
         ("zwaved", _) => "Z-Wave devices stop responding until it's running again",
         ("dropbear" | "sshd", _) => "Open SSH sessions drop, openComposer's terminal and file browser included",
-        ("navigator", _) => "The on-screen navigator on the controller's video output goes away until it's back",
+        ("navigator" | "control4-osd", _) => "The on-screen navigator on the controller's video output goes away until it's back",
         _ => "",
     }
+}
+
+// CORE controllers report a path and arguments, older controllers the executable alone.
+fn service_process(command: &str, name: &str) -> bool {
+    command.split_whitespace().next().and_then(|p| p.rsplit('/').next()) == Some(name)
+}
+
+#[test]
+fn process_identity_ignores_arguments_and_directories() {
+    assert!(service_process("/control4/bin/director cwd=", "director"));
+    assert!(service_process("/app/bin/control4-osd --con", "control4-osd"));
+    assert!(!service_process("other --director", "director"));
 }
 
 impl SysmanAction {
@@ -458,7 +494,7 @@ impl SysmanAction {
     /// service start, stop or restart then waits for the process list to show it took.
     pub async fn run(&self, host: &Target, identity: &Identity, pin: Option<&str>) -> Result<Vec<String>> {
         self.validate().map_err(SysmanError::BadArgument)?;
-        let pids = |p: ProcPoll, name: &str| p.processes.iter().filter(|x| x.name == name).map(|x| x.pid).collect::<Vec<_>>();
+        let pids = |p: ProcPoll, name: &str| p.processes.iter().filter(|x| service_process(&x.name, name)).map(|x| x.pid).collect::<Vec<_>>();
         let watch = match (self.service(), self.expect()) {
             (Some(s), Some(e)) => Some((s, e, pids(procpoll(host, identity, pin).await?, s))),
             _ => None,
@@ -467,7 +503,6 @@ impl SysmanAction {
         for line in self.lines() {
             match command(host, identity, pin, &line).await {
                 Ok(l) => out.extend(l),
-                Err(SysmanError::Read { .. } | SysmanError::Timeout { .. }) if matches!(self, Self::Reboot) => out.push("the controller closed the connection to restart".into()),
                 Err(e) => return Err(e),
             }
         }
@@ -534,6 +569,28 @@ async fn read_answer<R: AsyncRead + Unpin>(r: R) -> std::io::Result<std::result:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn reboot_timeout_depends_on_completed_write() {
+        let deadline = || tokio::time::Instant::now() + Duration::from_millis(25);
+        let (client, _peer) = tokio::io::duplex(1);
+        assert!(matches!(exchange(client, "reboot", deadline()).await, Err(SysmanError::Timeout { .. })));
+        let (client, _peer) = tokio::io::duplex(64);
+        assert!(exchange(client, "reboot", deadline()).await.unwrap()[0].contains("without acknowledgement"));
+        let (client, _peer) = tokio::io::duplex(64);
+        assert!(matches!(exchange(client, "status", deadline()).await, Err(SysmanError::Timeout { .. })));
+    }
+
+    #[tokio::test]
+    async fn reboot_refusal_is_distinct_from_disconnect() {
+        let deadline = || tokio::time::Instant::now() + Duration::from_secs(1);
+        let (client, mut peer) = tokio::io::duplex(64);
+        peer.write_all(b"ERROR: denied\nERROR\n").await.unwrap();
+        assert!(matches!(exchange(client, "reboot", deadline()).await, Err(SysmanError::Refused { .. })));
+        let (client, mut peer) = tokio::io::duplex(64);
+        peer.shutdown().await.unwrap();
+        assert!(exchange(client, "reboot", deadline()).await.unwrap()[0].contains("without acknowledgement"));
+    }
 
     fn lines(s: &str) -> Vec<String> {
         s.lines().map(String::from).collect()

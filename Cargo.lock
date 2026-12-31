@@ -4181,6 +4181,7 @@ dependencies = [
  "chrono-tz",
  "csv",
  "directories",
+ "flate2",
  "futures-util",
  "hex",
  "if-addrs 0.14.0",

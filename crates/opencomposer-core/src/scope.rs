@@ -127,6 +127,8 @@ const SITE_ACTIONS: &[&str] = &[
     "takeover_health",
     "trust_broker",
     "doctor",
+    "speed_test",
+    "speed_test_history",
     "add_driver",
     // The server's driver library: shared driver files, no site's data.
     "library_drivers",
@@ -178,6 +180,7 @@ const SERVER_ACTIONS: &[&str] = &[
     "relay_unenrol",
     "network_scan",
     "network_scan_stop",
+    "speed_test_settings",
     "wifi_channels",
     "import_driver",
     "doctor_export",

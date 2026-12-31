@@ -8,7 +8,7 @@
 import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
   AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
-  RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
+  RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
@@ -20,7 +20,7 @@ import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourc
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
-import { toolsAct, wifiAct } from "./mockTools.ts";
+import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -589,11 +589,13 @@ function describe(op: Op): string {
       return op.change.experiences.length
         ? `Add experience favorites (${op.change.experiences.join(", ").replace(/_/g, " ")}) to the rooms they apply to`
         : "Add every experience favorite to the rooms they apply to";
+    case "reboot_secondary": return `Reboot secondary controller ${n(op.device)}`;
     case "set_touch_screen_ui": return `Change a UI setting of ${n(op.device)}: ${op.setting.setting.replace(/_/g, " ")} (untested, needs a touch screen)`;
     case "add_schedule_entry":
     case "modify_schedule_entry":
     case "remove_schedule_entry": return describeSchedule(op, item(op.agent).name);
     // The browser preview keeps no project variables; these are only described.
+    case "repair_network_binding": return `Refresh ${n(op.device)} at ${op.detected}`;
     case "add_variable": return `Add ${op.type} variable “${op.name.trim()}”`;
     case "remove_variable": return `Remove variable #${op.id}`;
     case "controller_file": return describeFile(op.change);
@@ -1997,6 +1999,13 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "download_controller_file":
     case "change_controller_file":
       return filesAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
+    case "speed_test_settings":
+      config.speed_test = { endpoint: a.endpoint as SpeedTestEndpoint, download_url: String(a.download_url ?? ""), upload_url: String(a.upload_url ?? "") };
+      emit("config", config);
+      return { speed_test: config.speed_test };
+    case "speed_test":
+    case "speed_test_history":
+      return speedAct(name, a, sleep, config.speed_test?.endpoint ?? "cloudflare", config.directors.find((d) => d.id === config.active_director)?.name ?? null);
     case "wifi_channels":
       return wifiAct(sleep, zigbeeOverview(undefined).meshes.map((m) => ({ server: m.server, name: m.name, channel: m.channel })).filter((z): z is { server: number; name: string; channel: number } => z.channel != null));
     case "mqtt_watch":
@@ -2548,6 +2557,12 @@ async function act(name: string, a: Args): Promise<unknown> {
         return { status: "sent", reply: [], approval_id: r.approval_id, note: "The project wasn't re-read. If this Lua changed it (C4:Set… and the like), call refresh_project." };
       }
       await sleep(160);
+      if (a.mute_seconds && a.command === "MUTE_ON") {
+        command(id, "MUTE_ON", params);
+        await sleep(Number(a.mute_seconds) * 1000);
+        command(id, "MUTE_OFF", params);
+        return { status: "sent", restored: true, reply: [] };
+      }
       const reply = command(id, String(a.command), params);
       log("You (openComposer)", "send_command", `${a.command} → #${id}`);
       return { status: "sent", reply };
