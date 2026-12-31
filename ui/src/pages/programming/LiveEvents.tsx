@@ -69,8 +69,8 @@ export function LiveEvents({ shell, onProgram }: { shell: Shell; onProgram: (f: 
   const [device, setDevice] = useState("");
   const [types, setTypes] = useState<Set<FeedType>>(new Set());
   const [text, setText] = useState("");
+  // Mounted per controller (keyed by it), so these are always this controller's pins.
   const [pins, setPins] = useState<PinKey[]>(() => readPins(dir));
-  useEffect(() => setPins(readPins(dir)), [dir]);
   useEffect(() => { try { localStorage.setItem(pinsKey(dir), JSON.stringify(pins)); } catch { /* not remembered */ } }, [dir, pins]);
 
   const add = useCallback((more: FeedEntry[]) => {
@@ -97,6 +97,7 @@ export function LiveEvents({ shell, onProgram }: { shell: Shell; onProgram: (f: 
     if (p.lagged) { read(last.current); return; }
     if (paused) {
       held.current.push(...p.events);
+      if (held.current.length > KEEP) held.current.splice(0, held.current.length - KEEP);
       setHeldN(held.current.length);
     } else add(p.events);
   });

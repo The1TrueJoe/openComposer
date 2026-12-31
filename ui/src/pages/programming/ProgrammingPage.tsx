@@ -62,7 +62,7 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
     <div className="page prog-page">
       <Tabs className="page-tabs" value={tab} onChange={setTab} tabs={[{ id: "editor", label: "Editor" }, { id: "live", label: "Live events" }]} />
       <div className="page-fill">
-        {tab === "editor" ? <Editor shell={shell} /> : <LiveEvents shell={shell} onProgram={(f) => { shell.program(f); setTab("editor"); }} />}
+        {tab === "editor" ? <Editor shell={shell} /> : <LiveEvents key={shell.director?.id ?? ""} shell={shell} onProgram={(f) => { shell.program(f); setTab("editor"); }} />}
       </div>
     </div>
   );
