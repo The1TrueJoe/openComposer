@@ -79,6 +79,14 @@ const SHOTS = [
     await control(p, "Theater Matrix", ".rc-matrix");
     await p.locator(".rc-matrix .rc-port-art img").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source artwork on the matrix"); });
   }, optional: true },
+  // The living room's touch screen, in Practice.
+  { name: "touch-screen", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living Room/ }).first().click();
+    await p.getByRole("button", { name: /^Touch screen$/ }).first().click();
+    await p.locator(".ts-stage").first().waitFor({ timeout: 20_000 });
+    await p.waitForTimeout(1500);
+  }, optional: true },
   { name: "remote", go: (p) => remote(p, "SR-260", true) },
   // The other remotes, light only: the SR-250's text screen and the Halo's and Neeo's navigator.
   { name: "remote-sr250", go: (p) => remote(p, "SR-250", true), only: "light" },

@@ -33,7 +33,7 @@ Looking after my own Control4 system meant waiting on a dealer for small changes
 
 Rooms, devices, drivers, properties and driver actions. Connections, with a wiring chart of the whole house. Programming with events, conditionals, variables, timers, macros and keypad buttons. Advanced Lighting, Media Sessions and Scenes, Communication, Custom Buttons, Access and Identity. Navigators, remotes, Zigbee and Z-Wave, reports with your logo, backups and moving a project to a new controller. It's all there, on Mac, Windows and Linux.
 
-Then the parts Composer never had: a health check for the controller, driver memory over time, a driver test bench, network tools, a command palette, and an assistant that knows your project.
+Then the parts Composer never had: a health check for the controller, driver memory over time, a driver test bench, network tools, a room's touch screen on your desk, a command palette, and an assistant that knows your project.
 
 ## You approve every change
 
@@ -90,7 +90,7 @@ Keep every controller you look after in one app, each with its own access: appro
 
 ## Cameras, touch screens and the network
 
-Camera settings and stream URLs, with a test, as Composer has them. Touch screen and TV navigators: wallpapers, favorites, menu order and Custom Buttons. The Network page lists IP devices and bindings, scans your network for everything on it, runs a speed test from your computer to the controller, and shows nearby Wi-Fi against the controller's Zigbee channels. On a controller you've taken over, there's a terminal and a file browser too.
+Camera settings and stream URLs, with a test, as Composer has them. Open any room's touch screen on your computer and tap through its Watch, Listen, Lights and Comfort menus, in practice or live, and set the navigators' wallpapers, favorites, menu order and Custom Buttons. The Network page lists IP devices and bindings, scans your network for everything on it, runs a speed test from your computer to the controller, shows nearby Wi-Fi against the controller's Zigbee channels, and opens SSH or telnet to any device on the LAN. On a controller you've taken over, there's a root terminal and a file browser too.
 
 <table>
   <tr>
