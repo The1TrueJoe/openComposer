@@ -115,6 +115,7 @@ export const ACTIONS = [
   "room_live_menus",
   "room_navigator",
   "room_remote_info",
+  "room_touch_screen",
   "room_wallpaper",
   "run_driver_tests",
   "save_driver_tests",

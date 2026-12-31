@@ -105,6 +105,8 @@ export interface ScreenMenu {
   pick?: (item: ScreenItem) => void;
   /** Plays an app, channel or station a device offers. */
   play?: (item: ScreenItem, content: SourceContentItem) => void;
+  /** The menu's own drawing once opened (the touch screen's light and thermostat tiles), in place of the item list. */
+  body?: React.ReactNode;
 }
 
 const CONTENT_LABEL: Record<SourceContentItem["kind"], [string, string]> = {
@@ -178,6 +180,11 @@ export function NavigatorScreen({ name, wallpaper, menus, status, corner, footer
               </button>
             ))}
           </div>
+        </div>
+      ) : menu?.body ? (
+        <div className="nav-menu">
+          <div className="nav-menu-title"><Icon size={18} strokeWidth={2} />{menu.label}<span>{menu.items.length}</span></div>
+          {menu.body}
         </div>
       ) : menu ? (
         <div className="nav-menu">
@@ -459,7 +466,7 @@ function WallpaperDialog({ room, shell, menus, open, onOpenChange }: {
 
 /** Room › Navigator: the room as its navigators draw it, its menus beside it, and for the menu
  *  picked, each device with a switch to show or hide it there. */
-export function RoomNavigatorTab({ d, shell, onSelect }: { d: ItemDetail; shell: Shell; onSelect: (id: number) => void }) {
+export function RoomNavigatorTab({ d, shell, onSelect, onTouch }: { d: ItemDetail; shell: Shell; onSelect: (id: number) => void; onTouch?: () => void }) {
   const nav = useLoad(() => api.roomNavigator(d.id), [d.id, shell.rev]);
   const av = useLoad(() => Promise.all([api.connections(), api.tree().catch(() => null)]).then(([r, t]) => reachable(d, r.connections, t?.tree)), [d.id, shell.rev]);
   const rw = useRoomWallpaper(d.id);
@@ -582,6 +589,7 @@ export function RoomNavigatorTab({ d, shell, onSelect }: { d: ItemDetail; shell:
               <ImageIcon size={13} strokeWidth={2} />{rw === undefined ? "Wallpaper…" : wallpaperLabel(rw?.current ?? null)}
             </button>
           </div>
+          {onTouch && <button type="button" className="act small navtab-touch" onClick={onTouch} title="Tap through the room's screen in practice, or send the taps live">Try it as a touch screen…</button>}
           {menus.length > 0 && (
             <div className="navtab-menus" role="tablist" aria-label="Menus">
               {menus.map((m) => {

@@ -1324,6 +1324,17 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, _via| actions::room_live_menus(&app, a).await),
     );
     r.add(
+        Def::<ItemArgs>::new("room_touch_screen")
+            .ui(Site)
+            .tool(ReadOnly, "What a room's touch screen shows, as a person standing in the room sees it: the home screen's \
+        menus in order (`home`: Watch, Listen, Lights, Comfort, Security…) and, for each, its items with the house's own \
+        names, the room an item is in when it isn't this one, and what a tap does (`tap`, `sends`). From the controller's own \
+        lists when its web API answers (`from`: controller), else worked out from the project. Read-only: it presses nothing. \
+        Pass the room id.")
+            .summary(|a| format!("room #{}", a.id)),
+        run!(|app, a, _via| crate::touch_screen::room_touch_screen(&app, a).await),
+    );
+    r.add(
         Def::<crate::sources::SourceContentArgs>::new("list_source_content")
             .ui(Site)
             .tool(ReadOnly, "What a room's sources offer, as its navigators' Watch and Listen menus list them: each source \

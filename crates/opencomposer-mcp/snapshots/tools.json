@@ -11328,6 +11328,35 @@
     }
   },
   {
+    "name": "room_touch_screen",
+    "description": "What a room's touch screen shows, as a person standing in the room sees it: the home screen's menus in order (`home`: Watch, Listen, Lights, Comfort, Security…) and, for each, its items with the house's own names, the room an item is in when it isn't this one, and what a tap does (`tap`, `sends`). From the controller's own lists when its web API answers (`from`: controller), else worked out from the project. Read-only: it presses nothing. Pass the room id.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Item id (from the overview or find_items).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "run_driver_tests",
     "description": "Run a project's saved tests (all, or `test`) on a device running its driver (omit device when there's one) and report pass or fail per step. Commands are sent at once, as send_command sends them; a test that waits for an event turns the event tap on first (an approval on an Approve controller).",
     "inputSchema": {
