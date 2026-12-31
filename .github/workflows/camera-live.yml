@@ -1,0 +1,113 @@
+name: camera live view
+
+# The Cameras page's video path against a fake camera: an RTSP server (mediamtx) fed by
+# ffmpeg's test pattern in H.264, H.264 with B-frames, H.265 and behind a login. The ignored
+# tests in camera_live.rs read them with openComposer's RTSP client and write the fragmented
+# MP4 the page would get; ffprobe decodes it, then real browsers play it through Media Source,
+# the way the app's webview does (Chrome and Edge: Chromium, as WebView2; WebKit, as macOS and
+# Linux webviews). The summary lists which codecs played where.
+on:
+  pull_request:
+    paths:
+      - "crates/opencomposer-core/src/camera_live.rs"
+      - "crates/opencomposer-core/src/cameras.rs"
+      - "crates/opencomposer-core/src/fmp4.rs"
+      - ".github/camera-live/**"
+      - ".github/scripts/camera-playback.mjs"
+      - ".github/workflows/camera-live.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/opencomposer-core/src/camera_live.rs"
+      - "crates/opencomposer-core/src/cameras.rs"
+      - "crates/opencomposer-core/src/fmp4.rs"
+      - ".github/camera-live/**"
+      - ".github/scripts/camera-playback.mjs"
+      - ".github/workflows/camera-live.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: camera-live-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MEDIAMTX: v1.9.3
+
+jobs:
+  rtsp:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Fake camera
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          curl -fsSL "https://github.com/bluenviron/mediamtx/releases/download/${MEDIAMTX}/mediamtx_${MEDIAMTX}_linux_amd64.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/mediamtx" .github/camera-live/mediamtx.yml > "$RUNNER_TEMP/mediamtx.log" 2>&1 &
+          sleep 2
+          src="-nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15 -pix_fmt yuv420p"
+          out="-f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554"
+          ffmpeg $src -c:v libx264 -preset ultrafast -tune zerolatency -bf 0 -g 15 $out/h264 &
+          ffmpeg $src -c:v libx264 -preset ultrafast -tune zerolatency -bf 0 -g 15 $out/secure &
+          ffmpeg $src -c:v libx264 -preset medium -bf 3 -g 30 $out/h264b &
+          ffmpeg $src -c:v libx265 -preset ultrafast -x265-params bframes=0:keyint=15:log-level=error $out/h265 &
+          for p in h264 h264b h265; do
+            for i in $(seq 30); do ffprobe -v quiet -rtsp_transport tcp "rtsp://127.0.0.1:8554/$p" && break; sleep 1; done
+          done
+      - name: Build the tests
+        run: cargo test -p opencomposer-core --lib --no-run
+      - name: Live view tests
+        env:
+          OC_TEST_RTSP: rtsp://127.0.0.1:8554
+          OC_TEST_OUT: ${{ runner.temp }}/live
+        run: |
+          mkdir -p "$OC_TEST_OUT"
+          cargo test -p opencomposer-core --lib camera_live -- --include-ignored --nocapture --test-threads 1
+      - name: The recordings decode
+        run: |
+          for f in "$RUNNER_TEMP"/live/*.mp4; do
+            line=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,width,height,nb_read_frames -of csv=p=0 "$f")
+            echo "$(basename "$f"): $line"
+            frames=${line##*,}
+            [ "${frames:-0}" -ge 30 ] || { echo "only ${frames:-0} frames decoded"; exit 1; }
+          done
+      - name: mediamtx log
+        if: failure()
+        run: cat "$RUNNER_TEMP/mediamtx.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera-recordings
+          path: ${{ runner.temp }}/live/
+          retention-days: 7
+
+  playback:
+    needs: rtsp
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, browser: chrome }
+          - { os: ubuntu-24.04, browser: webkit }
+          - { os: macos-latest, browser: webkit }
+          - { os: windows-latest, browser: msedge }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: camera-recordings
+          path: recordings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@^1.49
+          if [ "${{ matrix.browser }}" = webkit ]; then npx playwright install --with-deps webkit; fi
+          cp "$GITHUB_WORKSPACE/.github/scripts/camera-playback.mjs" .
+      - name: Play the recordings
+        timeout-minutes: 5
+        shell: bash
+        run: node "$RUNNER_TEMP/pw/camera-playback.mjs" "$GITHUB_WORKSPACE/recordings" "${{ matrix.browser }}" "${{ matrix.os }}"

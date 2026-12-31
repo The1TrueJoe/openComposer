@@ -120,19 +120,7 @@ impl Director {
     pub async fn connect_via(route: &c4_net::Route, host: &str, identity: &Identity, pin: Option<&str>) -> Result<Self> {
         let (name, port) = c4_soap::soap::split_addr(host, TLS_PORT);
         let stream = route.connect(&name, port).await.map_err(|source| SoapError::Connect { host: name.clone(), source })?;
-        Self::connect_over(stream, &name, host, identity, pin).await
-    }
-
-    /// [`Self::connect`] over a stream the caller opened: `name` is the Director's name for
-    /// TLS, `host` the address it is saved under (`DirectorInfo::host`).
-    pub async fn connect_over(
-        stream: impl c4_soap::soap::Transport,
-        name: &str,
-        host: &str,
-        identity: &Identity,
-        pin: Option<&str>,
-    ) -> Result<Self> {
-        let conn = Connection::connect_over(stream, name, identity, pin).await?;
+        let conn = Connection::connect_over(stream, &name, identity, pin).await?;
         let ver = conn.call(Call::new("GetVersionInfo")).await?;
         let dialect = Dialect::from_version_info(&ver.raw)
             .ok_or_else(|| DirectorError::Other("GetVersionInfo did not include a Director version".into()))?;
