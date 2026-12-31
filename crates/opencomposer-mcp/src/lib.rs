@@ -1160,7 +1160,7 @@ impl OpenComposerMcp {
         annotations(read_only_hint = true))]
     async fn plan_from_proposal(&self, Parameters(a): Parameters<opencomposer_core::proposal::PlanFromProposalArgs>) -> Result<CallToolResult, McpError> {
         let s = a.path.clone();
-        self.run("plan_from_proposal", s, opencomposer_core::proposal::plan_from_proposal(&self.app, a)).await
+        self.run("plan_from_proposal", s, Box::pin(opencomposer_core::proposal::plan_from_proposal(&self.app, a))).await
     }
 
     #[tool(description = "Propose loading a plan from plan_from_proposal: one approval card for its rooms and \
@@ -1173,7 +1173,7 @@ impl OpenComposerMcp {
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn load_plan(&self, Parameters(a): Parameters<opencomposer_core::proposal::LoadPlanArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} from {}", if a.mode == opencomposer_core::proposal::LoadMode::New { "new project" } else { "add" }, a.plan.source);
-        self.run("load_plan", s, opencomposer_core::proposal::load_plan(&self.app, a, self.source)).await
+        self.run("load_plan", s, Box::pin(opencomposer_core::proposal::load_plan(&self.app, a, self.source))).await
     }
 
     #[tool(description = "Empty the whole project, as Composer's Clear Project does: every room, device, connection \

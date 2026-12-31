@@ -117,20 +117,20 @@ pub async fn plan_from_proposal(app: &Arc<App>, a: PlanFromProposalArgs) -> AppR
     .map_err(|e| AppError::Other(e.to_string()))?;
     let mut plan = draft.map_err(|e| AppError::Other(e.to_string()))?;
     if a.agent {
-        match agent_read(app, text.as_deref().unwrap_or_default(), &source).await {
+        match Box::pin(agent_read(app, text.as_deref().unwrap_or_default(), &source)).await {
             Ok(p) if !p.rooms.is_empty() => plan = p,
             Ok(_) => plan.notes.push("The agent found no equipment, so the built-in reader's result is shown.".into()),
             Err(why) => plan.notes.push(format!("The agent didn't read it ({why}), so the built-in reader did.")),
         }
     }
-    match_items(app, a.director.as_deref(), &mut plan, &[]).await;
+    Box::pin(match_items(app, a.director.as_deref(), &mut plan, &[])).await;
     Ok(summary(plan))
 }
 
 /// Match drivers again, for every item or the ones named. Reads only.
 pub async fn match_plan(app: &Arc<App>, a: MatchPlanArgs) -> AppResult<Value> {
     let mut plan = a.plan;
-    match_items(app, a.director.as_deref(), &mut plan, &a.items).await;
+    Box::pin(match_items(app, a.director.as_deref(), &mut plan, &a.items)).await;
     Ok(summary(plan))
 }
 
@@ -322,13 +322,13 @@ pub async fn load_plan(app: &Arc<App>, a: LoadPlanArgs, source: &str) -> AppResu
                 )));
             }
             // A full backup first, as the project move does: loading it puts everything back.
-            let b = actions::backup_now(app, BackupArgs { director: Some(saved.id.clone()), zwave_memory: false }, source).await?;
+            let b = Box::pin(actions::backup_now(app, BackupArgs { director: Some(saved.id.clone()), zwave_memory: false }, source)).await?;
             let file = b["file"].as_str().unwrap_or_default().to_string();
             let reason = format!(
                 "Step 1 of the plan from {}: clear “{name}” so the plan can be built as a new project. It was backed up first ({file}). The rooms and devices come on the next card.",
                 plan.source
             );
-            let cleared = actions::clear_project(app, ClearProjectArgs { director: Some(saved.id.clone()), reason: Some(reason) }, source).await?;
+            let cleared = Box::pin(actions::clear_project(app, ClearProjectArgs { director: Some(saved.id.clone()), reason: Some(reason) }, source)).await?;
             let ok = cleared["status"] == json!("applied");
             steps.push(cleared);
             if !ok {
@@ -346,7 +346,7 @@ pub async fn load_plan(app: &Arc<App>, a: LoadPlanArgs, source: &str) -> AppResu
     files.dedup_by_key(|f| f.to_lowercase());
     for f in &files {
         let from = loadable.iter().find_map(|(_, i)| i.driver.as_ref().filter(|d| d.filename == *f).and_then(|d| d.install_from.clone()));
-        if let Some((bytes, from)) = missing_driver(app, &s, f, from.as_deref()).await? {
+        if let Some((bytes, from)) = Box::pin(missing_driver(app, &s, f, from.as_deref())).await? {
             ops.push(Op::InstallDriver { filename: f.to_string(), source: from, bytes });
         }
     }
@@ -427,7 +427,7 @@ pub async fn load_plan(app: &Arc<App>, a: LoadPlanArgs, source: &str) -> AppResu
     if let Some(r) = &a.reason {
         reason = format!("{reason} {r}");
     }
-    let built = approvals::propose_reviewed(app, Some(&saved.id), ops, Some(reason), source).await?;
+    let built = Box::pin(approvals::propose_reviewed(app, Some(&saved.id), ops, Some(reason), source)).await?;
     let ok = built.status == Status::Applied;
     steps.push(actions::outcome(&built));
     if !ok {
@@ -451,7 +451,7 @@ pub async fn load_plan(app: &Arc<App>, a: LoadPlanArgs, source: &str) -> AppResu
     }
     let n = ops.len();
     let reason = format!("Wire {n} connection{} from the plan from {}, as ticked on the check screen.", if n == 1 { "" } else { "s" }, plan.source);
-    let wired = approvals::propose_reviewed(app, Some(&saved.id), ops, Some(reason), source).await?;
+    let wired = Box::pin(approvals::propose_reviewed(app, Some(&saved.id), ops, Some(reason), source)).await?;
     steps.push(actions::outcome(&wired));
     Ok(done(steps, if wired.status == Status::Applied { "Loaded and wired." } else { "Loaded; the connections weren't made." }, &skipped))
 }
