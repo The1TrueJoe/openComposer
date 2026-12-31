@@ -130,6 +130,8 @@ pub enum Op {
     /// USN and resolves the dial address from it; a bare IP it can't resolve, so the device
     /// stays offline (that silent failure is rejected up front in `predict`).
     AddNetworkBinding { device: u32, binding: u32, address_type: u32, address: String, search_type: String },
+    /// Re-identify a unique SDDP device only if both the project and discovery still match.
+    RepairNetworkBinding { device: u32, binding: u32, previous: String, detected: String, address: String, search_type: String },
     RemoveNetworkBinding { device: u32, binding: u32 },
     /// Set a driver property (what typing into Composer's property grid does).
     SetProperty { device: u32, name: String, value: String },
@@ -883,6 +885,7 @@ impl Op {
             Op::RemoveConnection { consumer_device, consumer_binding, class } => {
                 format!("Disconnect {} #{consumer_binding} ({class})", n(*consumer_device))
             }
+            Op::RepairNetworkBinding { device, previous, detected, .. } => format!("Refresh {} from {previous} to {detected}", n(*device)),
             Op::AddNetworkBinding { device, address, search_type, .. } => {
                 let who = if *device == 0 { "the new device".to_string() } else { n(*device) };
                 format!("Identify {who} as {search_type} at {address}")
@@ -1241,6 +1244,12 @@ impl Op {
                         class: class.clone(),
                     });
                 }
+            }
+            Op::RepairNetworkBinding { device, binding, previous, detected, address, search_type } => {
+                let b = p.network_bindings.iter_mut().find(|b| b.device == *device && b.binding == *binding &&
+                    b.address_type == 1 && b.address == *previous && b.uuid.eq_ignore_ascii_case(address) && b.search_type == *search_type)
+                    .ok_or_else(|| OpError::BadAgentChange("The original network binding changed. Check discovery again.".into()))?;
+                b.address = detected.clone();
             }
             Op::AddNetworkBinding { device, binding, address_type, address, search_type } => {
                 // 0 = the device an earlier op in this batch added (it took the last id).
@@ -1736,6 +1745,7 @@ impl Op {
                     .num("idconsumerbinding", *consumer_binding)
                     .str("class", class),
             ],
+            Op::RepairNetworkBinding { .. } => vec![], // approved after a fresh discovery check
             Op::AddNetworkBinding { device, binding, address_type, address, search_type } => vec![
                 Call::new("AddNetworkBinding")
                     .num("idDevice", *device)

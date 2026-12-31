@@ -650,6 +650,7 @@ export interface ProgrammingEvent {
 }
 
 export interface NetworkView {
+  diagnostics?: { device: number; binding: number; previous: string; detected: string | null; issue: string; repair: Op | null }[];
   identified: {
     device: { id: number; name: string; path: string };
     address_type: number; address: string; uuid: string; search_type: string; status: string;
@@ -1129,6 +1130,7 @@ export type Op =
   | { op: "add_connection"; consumer_device: number; consumer_binding: number; provider_device: number;
       provider_binding: number; class: string; consumer_name: string }
   | { op: "remove_connection"; consumer_device: number; consumer_binding: number; class: string }
+  | { op: "repair_network_binding"; device: number; binding: number; previous: string; detected: string; address: string; search_type: string }
   | { op: "add_network_binding"; device: number; binding: number; address_type: number; address: string; search_type: string }
   | { op: "remove_network_binding"; device: number; binding: number }
   /** Checked against the driver's property schema before anyone is asked. */

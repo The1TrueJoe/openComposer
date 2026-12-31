@@ -985,6 +985,21 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
         // A channel change as sent, with the id Director gave it or what it was, for undo.
         let mut filled: Option<Op> = None;
         let result = match op {
+            Op::RepairNetworkBinding { device, binding, address, search_type, detected, .. } => async {
+                let snap = session.snapshot(true).await.map_err(|e| e.to_string())?;
+                let seen = session.director.physical_devices().await.map_err(|e| e.to_string())?;
+                let proposed = serde_json::json!(op);
+                if !crate::actions::project_findings(&snap.project, &seen).iter().any(|r| r["repair"] == proposed) {
+                    return Err("Discovery or binding changed. Refresh Network and review the addresses.".to_string());
+                }
+                let write = Op::AddNetworkBinding { device: *device, binding: *binding, address_type: 1, address: address.clone(), search_type: search_type.clone() };
+                let result = write.apply(&session.director, None).await.map_err(|e| e.to_string())?;
+                let now = session.snapshot(true).await.map_err(|e| e.to_string())?;
+                if !now.project.network_bindings.iter().any(|b| b.device == *device && b.binding == *binding && b.uuid.eq_ignore_ascii_case(address) && b.address == *detected) {
+                    return Err("Refresh sent, but Director has not confirmed the new address. Check Network before retrying.".into());
+                }
+                Ok(result)
+            }.await,
             Op::MediaChannel { device, change } => {
                 let mut change = change.clone();
                 let r = session.director.channel_change(*device, &mut change).await.map_err(|e| e.to_string());
