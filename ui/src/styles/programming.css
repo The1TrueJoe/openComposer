@@ -174,3 +174,60 @@
 .sl.sel.r-else .sl-text, .sl.sel.r-comment .sl-text { color: inherit; }
 .prog-join { display: inline-flex; gap: 4px; }
 .sl-op.on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 12%, var(--btn)); }
+
+/* ---- Live events (LiveEvents.tsx): what the house pushes, newest first ---- */
+.prog-page > .page-fill > .panes { flex: 1; height: auto; }
+.lf { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lf-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 7px var(--pad-band); border-bottom: 1px solid var(--line); background: var(--bar); }
+.lf-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; min-width: 64px; }
+.lf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.lf-state.live .lf-dot { background: var(--on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 22%, transparent); }
+.lf-state.paused .lf-dot { background: var(--warn); }
+.lf-sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+.lf-types { display: inline-flex; gap: 2px; }
+.lf-type { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 99px;
+  background: transparent; color: var(--dim); font-size: 11.5px; cursor: pointer; transition: scale var(--dur-quick, 80ms) ease-out; }
+.lf-type:hover { color: var(--text); }
+.lf-type:active { scale: 0.97; }
+.lf-type.on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.lf-find { width: 150px; height: 24px; }
+.lf-note { flex: none; display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px var(--pad-band); border-bottom: 1px solid var(--line);
+  font-size: 11.5px; color: var(--dim); }
+.lf-note svg { color: var(--accent); flex: none; }
+.lf-body { flex: 1; min-height: 0; display: flex; }
+.lf-list { flex: 1; min-width: 0; overflow-y: auto; padding: 4px 0 24px; }
+.lf-empty { padding: 28px var(--pad-page); }
+.lf-row { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.lf-row.sel { background: var(--hover); }
+.lf-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 3px 8px 3px var(--pad-band);
+  background: transparent; border: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.lf-main:hover { background: var(--hover); }
+.lf-main:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); outline: none; }
+.lf-time { flex: none; font-family: var(--mono); font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.lf-ic { flex: none; display: inline-flex; color: var(--dim); }
+.t-variable .lf-ic { color: var(--accent); }
+.t-output .lf-ic { color: var(--warn); }
+.t-network .lf-ic { color: var(--on); }
+.lf-room { flex: none; width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--dim); }
+.lf-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.lf-prog { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; font-weight: 600; padding: 0 6px; line-height: 16px;
+  border-radius: 99px; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.lf-pin { flex: none; margin-right: 8px; }
+.lf-detail { flex-basis: 100%; padding: 4px var(--pad-band) 10px calc(var(--pad-band) + 108px); display: flex; flex-direction: column; gap: 8px; }
+.lf-detail dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; font-size: 12px; }
+.lf-detail dl > div { display: contents; }
+.lf-detail dt { color: var(--dim); }
+.lf-detail dd { margin: 0; font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.lf-out { margin: 0; max-height: 160px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--code-bg); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; }
+.lf-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lf-links .act .dim { margin-left: 6px; }
+.lf-pins { flex: none; width: 260px; overflow-y: auto; border-left: 1px solid var(--line); background: var(--side); padding: 10px 12px 24px; }
+.lf-pins h4 { margin: 0 0 8px; font-size: 11.5px; font-weight: 600; color: var(--dim); text-transform: none; }
+.lf-pin-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: var(--panel, var(--bg)); }
+.lf-pin-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.lf-pin-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lf-pin-now { font-family: var(--mono); font-size: 18px; margin: 4px 0; overflow-wrap: anywhere; }
+.lf-spark { display: block; width: 100%; height: 36px; color: var(--accent); }
+.lf-pin-hist { list-style: none; margin: 6px 0 0; padding: 0; font-size: 11.5px; }
+.lf-pin-hist li { display: flex; gap: 8px; line-height: 18px; }
+.lf-pin-hist li span:last-child { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

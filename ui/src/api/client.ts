@@ -8,7 +8,7 @@ import type {
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
-import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
@@ -315,6 +315,8 @@ export const api = {
   driverDocs: (device: number) => action<DriverDocs>("driver_docs", { device, images: true }),
   /** What the driver printed since openComposer connected; with `after`, only newer lines. */
   luaOutput: (iddevice: number, after?: number) => action<LuaOutput>("lua_output", { iddevice, after }),
+  /** What Director has pushed since openComposer connected (the live event feed), newest last. */
+  eventFeed: (after?: number, limit?: number) => action<EventFeed>("event_feed", { after, limit }),
   /** Run Lua in the driver (LUA_COMMANDS). On an Approve Director it waits for its approval card,
    *  even from here; resolves with the outcome when it was declined or expired. The project
    *  isn't re-read afterwards: see `refreshProject`. */

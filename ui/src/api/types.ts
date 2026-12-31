@@ -407,6 +407,48 @@ export interface LuaOutput {
   hint?: string;
 }
 
+/** One thing Director pushed (crates/opencomposer-core/src/event_feed.rs). */
+export type FeedType = "variable" | "output" | "data" | "network" | "other";
+export interface FeedLink {
+  device: number;
+  event: number;
+  name: string;
+  lines: number;
+}
+export interface FeedEntry {
+  seq: number;
+  at: string;
+  type: FeedType;
+  device?: number | null;
+  /** variable */
+  variable?: number;
+  value?: string;
+  /** output: what the driver printed */
+  text?: string;
+  /** data */
+  command?: string;
+  params?: Record<string, string>;
+  /** network */
+  binding?: number;
+  status?: string;
+  /** other */
+  name?: string;
+  device_name?: string;
+  room?: number;
+  room_name?: string;
+  variable_name?: string;
+  /** One line saying what happened. */
+  summary: string;
+  programming?: FeedLink[];
+}
+export interface EventFeed {
+  director: string;
+  last_seq: number;
+  kept: number;
+  note: string;
+  events: FeedEntry[];
+}
+
 export interface AppStatus {
   version: string;
   config: Config;
@@ -1795,6 +1837,7 @@ export interface Events {
   "lan-terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
   "driver-downloads": DownloadJob;
+  "event-feed": { director: string; events: FeedEntry[]; lagged: boolean };
 }
 
 // ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------
