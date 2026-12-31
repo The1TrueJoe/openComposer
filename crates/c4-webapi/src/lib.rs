@@ -33,7 +33,7 @@ pub enum BrokerError {
     Status { what: String, status: u16, body: String },
     #[error("controller did not issue a token: {0}")]
     NoToken(String),
-    #[error("The log archive exceeds the driver analysis size limit.")]
+    #[error("The controller's log snapshot is too large to read here. Free space in its logs and try again.")]
     ArchiveTooLarge,
     #[error("the controller's {what} has no {field}")]
     Missing { what: &'static str, field: &'static str },
@@ -330,6 +330,7 @@ impl Broker {
         self.fetch_snapshot(ip, uuid, usize::MAX).await
     }
 
+    /// The controller's own snapshot, refused once it passes `limit` bytes.
     pub async fn bounded_snapshot(&self, limit: usize) -> Result<(String, Vec<u8>)> {
         let uuid = self.director_uuid().await?;
         self.fetch_snapshot(None, &uuid, limit).await
