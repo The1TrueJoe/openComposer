@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { begin } from "../lib/perf";
 import { api, type ProgrammingEvent, type TreeNode, type VariableRow } from "../api";
 import { scoreEntry } from "../lib/fuzzy";
 import type { Shell } from "../lib/shell";
@@ -151,6 +152,7 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
 
   useEffect(() => {
     if (!open) return;
+    begin("palette");
     setQuery("");
     setRecent(readRecent());
   }, [open, mode]);

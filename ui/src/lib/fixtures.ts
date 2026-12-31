@@ -366,6 +366,7 @@ export function seedProject(): MProject {
     items.set(id, { id, name, kind, parent, children: [], driver, properties: { ...props } });
   }
   for (const it of items.values()) if (it.parent != null) items.get(it.parent)!.children.push(it.id);
+  scaleUp(items);
   return {
     name: "Main House",
     items,
@@ -375,6 +376,23 @@ export function seedProject(): MProject {
     variables: structuredClone(VARIABLES),
     programming: new Map(structuredClone(PROGRAMMING)),
   };
+}
+
+/** The CI perf trace's large house (`globalThis.__OC_FIXTURE_SCALE__` = n): every room n times
+ *  over, devices and proxies included, so long lists and the tree are timed at a real size. */
+function scaleUp(items: Map<number, MItem>) {
+  const n = Math.floor(Number((globalThis as unknown as { __OC_FIXTURE_SCALE__?: unknown }).__OC_FIXTURE_SCALE__ ?? 1));
+  if (!(n > 1)) return;
+  let next = Math.max(...items.keys()) + 1000;
+  const copy = (id: number, parent: number, suffix: string) => {
+    const src = items.get(id)!;
+    const to = next++;
+    items.set(to, { ...src, id: to, name: src.kind === "room" ? `${src.name}${suffix}` : src.name, parent, children: [], properties: { ...src.properties } });
+    items.get(parent)!.children.push(to);
+    for (const c of [...src.children]) copy(c, to, suffix);
+  };
+  const rooms = [...items.values()].filter((i) => i.kind === "room" && i.parent != null);
+  for (let k = 2; k <= n; k++) for (const r of rooms) copy(r.id, r.parent!, ` ${k}`);
 }
 
 // ---- around the project --------------------------------------------------------------------
