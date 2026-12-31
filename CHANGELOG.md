@@ -6,6 +6,11 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Speed
+- Connection graphs and report figures lay themselves out in the background, so the window keeps responding while a big one is drawn, and the app downloads the layout engine only when a graph is first shown.
+- A project with thousands of rooms and devices scrolls its tree smoothly: only the rows in view are drawn.
+- Panes that are still reading show the outline of what's coming, and only if the answer takes longer than a moment.
+
 ### Server and remote controllers
 - opencomposer-server can now serve the whole openComposer window to a web browser: set `OC_UI_PORT` (and `OC_UI_DIR` for the built UI) and open it from any computer on your network. It signs in with the server's MCP token and stays on this machine only unless you set `OC_UI_LISTEN=all`. File pickers ask for a path on the server, and dropping files isn't available there. Servers without these settings work exactly as before.
 - Manage a controller that isn't on your network, such as the one at a second house: in Settings › Directors, give a site a SOCKS5 proxy (`socks5://user:password@host:port`), for example an SSH tunnel's. Everything openComposer does with that controller then goes through the proxy: Director, the system manager, MQTT, the terminal and files, backups, the web API, takeover and driver web pages.

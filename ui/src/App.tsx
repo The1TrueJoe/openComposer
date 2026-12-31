@@ -333,7 +333,7 @@ export default function App() {
         {error ? <Failure error={error} retry={refreshStatus} />
           : launch.phase === "offer" && launch.found ? <Suspense fallback={null}><UpdateDialog status={launch.found} onDone={launch.done}
             installOnQuit={status?.config.updates?.install_on_quit ?? true} /></Suspense>
-          : <Loading what={shell ? "Checking for updates" : "Starting"} />}
+          : <Loading spinner what={shell ? "Checking for updates" : "Starting"} />}
       </div>
     );
   }
