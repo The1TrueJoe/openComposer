@@ -24,6 +24,7 @@ use self::Hints::{Destructive, ReadOnly, Writes};
 use self::Scope::{Server, Site};
 use crate::actions::{self, *};
 use crate::approvals::UI_SOURCE;
+use crate::driver_dev;
 use crate::state::{App, AppResult};
 
 /// A running action.
@@ -613,7 +614,7 @@ pub fn register(r: &mut impl Registrar) {
         takes a full backup, clears the project on a card of its own (confirm = the project's name, when it has \
         rooms) and builds the plan in it. Answers with each card's outcome and the connections that couldn't be \
         matched to ports.")
-            .summary(|a| format!("{} from {}", if a.mode == opencomposer_core::proposal::LoadMode::New { "new project" } else { "add" }, a.plan.source)),
+            .summary(|a| format!("{} from {}", if a.mode == crate::proposal::LoadMode::New { "new project" } else { "add" }, a.plan.source)),
         run!(|app, a, via| crate::proposal::load_plan(&app, a, via.source()).await),
     );
     r.add_ui(
