@@ -18,6 +18,7 @@ pub mod commands;
 pub mod config;
 pub mod doctor;
 pub mod driver_dev;
+pub mod driver_library;
 pub mod driver_updates;
 pub mod events;
 pub mod fmp4;
@@ -47,6 +48,7 @@ pub mod takeover;
 pub mod terminal;
 pub mod views;
 pub mod webui;
+pub mod wifi;
 pub mod zigbee_status;
 
 use tracing_subscriber::prelude::*;

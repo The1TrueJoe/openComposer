@@ -397,22 +397,14 @@ pub async fn action(app: &Arc<App>, a: Action) -> R<Value> {
     Box::pin(run_action(app, a)).await
 }
 
-type Pending<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, AppError>> + Send + 'a>>;
+type Apart<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, AppError>> + Send + 'a>>;
 
-/// The camera commands, built in their own frame and boxed: in a debug build every arm's
-/// future takes its own slot in `run_action`'s poll frame, and these hold HTTP and RTSP
-/// state (the Windows test thread overflowed, #120).
+/// Build an action's future on the heap in a frame of its own. A debug build's `run_action`
+/// reserves stack for every arm's future side by side, and the big ones pushed a Windows test
+/// thread over (#120), so the heavy arms keep only this pointer.
 #[inline(never)]
-fn camera_command<'a>(app: &'a Arc<App>, name: &str, a: Value) -> R<Pending<'a>> {
-    Ok(match name {
-        "camera_snapshot" => Box::pin(crate::cameras::camera_snapshot(app, req(a)?)),
-        "cameras" => Box::pin(crate::camera_live::cameras(app, self::args(a)?)),
-        "camera_live" => Box::pin(crate::camera_live::camera_live(app, req(a)?)),
-        "camera_check" => Box::pin(crate::camera_live::camera_check(app, req(a)?)),
-        "camera_login" => Box::pin(crate::camera_live::camera_login(app, req(a)?)),
-        "camera_forget_login" => Box::pin(crate::camera_live::camera_forget_login(app, req(a)?)),
-        other => return Err(format!("{other} is not a camera command")),
-    })
+fn apart<'a, F: std::future::Future<Output = Result<Value, AppError>> + Send + 'a>(f: impl FnOnce() -> F) -> Apart<'a> {
+    Box::pin(f())
 }
 
 async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
@@ -464,8 +456,14 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "driver_status" => actions::driver_status(app, req(a)?).await,
         "install_driver" => actions::install_driver(app, req(a)?, UI_SOURCE).await,
         "update_driver" => actions::update_driver(app, req(a)?, UI_SOURCE).await,
-        "check_driver_updates" => actions::check_driver_updates(app, self::args(a)?).await,
-        "update_drivers" => actions::update_drivers(app, self::args(a)?, UI_SOURCE).await,
+        "check_driver_updates" => {
+            let a = self::args(a)?;
+            apart(move || actions::check_driver_updates(app, a)).await
+        }
+        "update_drivers" => {
+            let a = self::args(a)?;
+            apart(move || actions::update_drivers(app, a, UI_SOURCE)).await
+        }
         "lua_output" => actions::lua_output(app, req(a)?).await,
         "keypad_buttons" => actions::keypad_buttons(app, req(a)?).await,
         "watch_variables" => actions::watch_variables(app, req(a)?).await,
@@ -506,10 +504,23 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "speed_test" => crate::speedtest::speed_test(app, self::args(a)?).await,
         "speed_test_history" => crate::speedtest::history(app, self::args(a)?),
         "speed_test_settings" => crate::speedtest::settings(app, req(a)?),
+        "wifi_channels" => crate::wifi::wifi_channels(app, self::args(a)?).await,
         "doctor" => crate::doctor::doctor(app, self::args(a)?).await,
         "doctor_export" => crate::doctor::export(app, req(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
         "import_driver" => actions::import_driver(app, req(a)?),
+        "browse_drivers" => {
+            let a = self::args(a)?;
+            apart(move || crate::driver_library::browse(app, a)).await
+        }
+        "download_drivers" => {
+            let a = self::args(a)?;
+            apart(move || crate::driver_library::download(app, a)).await
+        }
+        "driver_downloads" => {
+            let a = self::args(a)?;
+            apart(move || crate::driver_library::status(app, a)).await
+        }
         "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
         "driver_icons" => actions::driver_icons(app, self::args(a)?).await,
         "send_command" => actions::send_command(app, req(a)?, UI_SOURCE).await,
@@ -551,8 +562,29 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "history" => actions::history(app, req(a)?).await,
         "camera" => crate::cameras::camera(app, req(a)?).await,
         "camera_url" => crate::cameras::camera_url(app, req(a)?).await,
-        "camera_snapshot" | "cameras" | "camera_live" | "camera_check" | "camera_login" | "camera_forget_login" => {
-            camera_command(app, &name, a)?.await
+        "camera_snapshot" => {
+            let a = req(a)?;
+            apart(move || crate::cameras::camera_snapshot(app, a)).await
+        }
+        "cameras" => {
+            let a = self::args(a)?;
+            apart(move || crate::camera_live::cameras(app, a)).await
+        }
+        "camera_live" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_live(app, a)).await
+        }
+        "camera_check" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_check(app, a)).await
+        }
+        "camera_login" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_login(app, a)).await
+        }
+        "camera_forget_login" => {
+            let a = req(a)?;
+            apart(move || crate::camera_live::camera_forget_login(app, a)).await
         }
         "camera_live_stop" => Ok(crate::camera_live::camera_live_stop(req(a)?)),
         "set_keypad_leds" => crate::keypad_leds::set_keypad_leds(app, req(a)?, UI_SOURCE).await,
@@ -609,6 +641,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
             | "trust_broker"
             | "add_driver"
             | "import_driver"
+            | "download_drivers"
             | "send_command"
             | "set_keypad_leds"
             | "set_light_leds"

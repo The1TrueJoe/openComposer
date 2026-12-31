@@ -12,10 +12,11 @@ import { cx, useLoad } from "../../lib/ui";
 import { Mqtt } from "./Mqtt";
 import { NetScan } from "./NetScan";
 import { SpeedTest } from "./SpeedTest";
+import { WifiChannels } from "./WifiChannels";
 import { Zigbee } from "./Zigbee";
 import { ZWave } from "./ZWave";
 
-type Tab = "project" | "sddp" | "scan" | "speed" | "mqtt" | "zigbee" | "zwave";
+type Tab = "project" | "sddp" | "scan" | "speed" | "wifi" | "mqtt" | "zigbee" | "zwave";
 
 /** Network bindings a device's driver usually declares for its IP identity. Used when the
  *  driver doesn't show one we can read. */
@@ -27,7 +28,7 @@ export function NetworkPage({ shell }: { shell: Shell }) {
   return (
     <div className="page">
       <Tabs className="page-tabs" value={tab} onChange={setTab}
-            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "speed", label: "Speed test" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }]} />
+            tabs={[{ id: "project", label: "In the project" }, { id: "sddp", label: "SDDP scan" }, { id: "scan", label: "Network scan" }, { id: "speed", label: "Speed test" }, { id: "wifi", label: "Wi-Fi" }, { id: "mqtt", label: "MQTT" }, { id: "zigbee", label: "Zigbee" }, { id: "zwave", label: "Z-Wave" }]} />
       {/* Zigbee is panes, like Design; the other tabs are a scrolling page. */}
       {tab === "zigbee" ? <div className="page-fill"><Zigbee shell={shell} /></div> : (
         <div className="page-body">
@@ -35,6 +36,7 @@ export function NetworkPage({ shell }: { shell: Shell }) {
           {tab === "sddp" && <Scan shell={shell} />}
           {tab === "scan" && <NetScan shell={shell} />}
           {tab === "speed" && <SpeedTest shell={shell} />}
+          {tab === "wifi" && <WifiChannels shell={shell} />}
           {tab === "mqtt" && <Mqtt shell={shell} />}
           {tab === "zwave" && <ZWave shell={shell} />}
         </div>

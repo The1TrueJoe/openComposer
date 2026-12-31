@@ -8,9 +8,9 @@ import type {
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
-import type { Appearance, SpeedTestConfig } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun } from "./toolTypes";
+import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -193,6 +193,8 @@ export const api = {
   speedTest: (target: "controller" | "internet" | "both") => action<{ runs: SpeedRun[]; history: SpeedRun[] }>("speed_test", { target }),
   speedTestHistory: () => action<SpeedHistory>("speed_test_history"),
   setSpeedTestEndpoint: (c: SpeedTestConfig) => action<{ speed_test: SpeedTestConfig }>("speed_test_settings", { ...c }),
+  /** Nearby Wi-Fi from this computer against the site's Zigbee channels. */
+  wifiChannels: () => action<WifiChannels>("wifi_channels"),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
@@ -218,9 +220,22 @@ export const api = {
       "search_drivers", { ...q, text: q.text ?? "" }),
   /** Every driver the project's devices run, checked against both databases (read-only). */
   checkDriverUpdates: () => action<DriverUpdateCheck>("check_driver_updates"),
-  /** Update these drivers (all found when empty) in one approval; resolves once it is decided. */
-  updateDrivers: (drivers: { filename: string; from: string }[], reason?: string) =>
-    action<UpdateDriversOutcome>("update_drivers", { drivers, reason }),
+  /** Update these drivers (all found when empty) in one approval; resolves once it is decided,
+   *  then waits up to `wait_secs` for devices to report the new versions. */
+  updateDrivers: (drivers: { filename: string; from: string }[], reason?: string, wait_secs = 0) =>
+    action<UpdateDriversOutcome>("update_drivers", { drivers, reason, wait_secs }),
+  /** The batch those drivers would make: versions, devices and flags. Fetches and checks the files; changes nothing. */
+  previewDriverUpdates: (drivers: { filename: string; from: string }[]) =>
+    action<UpdateDriversPreview>("update_drivers", { drivers, preview: true }),
+  /** A page of both online driver sources for a filter, marked with what the library holds. */
+  browseDrivers: (f: BrowseFilter, page = 0, facets = false) =>
+    action<BrowseResult>("browse_drivers", { ...f, source: f.source ?? "all", page, rows: 50, facets }),
+  /** Start downloading picked drivers, or every result of a filter, into the library. */
+  downloadDrivers: (a: { drivers?: Pick<BrowsedDriver, "source" | "filename" | "id" | "name" | "version" | "md5">[]; all?: boolean } & BrowseFilter) =>
+    action<DownloadJob>("download_drivers", { ...a, source: a.source ?? "all" }),
+  /** The download job's progress; or cancel / resume it. */
+  driverDownloads: (act: "status" | "cancel" | "resume" = "status") =>
+    action<{ job?: DownloadJob | null; message?: string } & Partial<DownloadJob>>("driver_downloads", { action: act }),
   listBackups: () => action<{ backups: BackupInfo[] }>("list_backups"),
   backupNow: (zwave_memory = false) => action<BackupResult>("backup_project", { zwave_memory }),
   /** The Z-Wave agent's controllers, bound nodes and recent pushes (untested). */
