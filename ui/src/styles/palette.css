@@ -23,6 +23,7 @@ kbd.kbd + kbd.kbd { margin-left: 3px; }
 .palette-item kbd.kbd { margin-left: auto; flex: none; }
 .palette-more { padding: 4px 10px; font-size: 11.5px; color: var(--muted); }
 .palette-empty { padding: 22px 12px; text-align: center; color: var(--dim); }
+.palette-note { padding: 6px 12px 2px; text-align: left; font-size: 12px; }
 .palette-foot { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted);
   flex: none; }
 .palette-foot kbd.kbd { margin-right: 4px; }

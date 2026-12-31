@@ -3,7 +3,7 @@ import { Command } from "cmdk";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { begin } from "../lib/perf";
-import { api, type ProgrammingEvent, type TreeNode, type VariableRow } from "../api";
+import { api, errText, type ProgrammingEvent, type TreeNode, type VariableRow } from "../api";
 import { scoreEntry } from "../lib/fuzzy";
 import type { Shell } from "../lib/shell";
 import { plural } from "../lib/ui";
@@ -59,7 +59,8 @@ function useProjectIndex(on: boolean, shell: Shell | null) {
   const nav = useRef(shell);
   nav.current = shell;
   const key = on && shell?.director && shell.connected ? `${shell.director.id}:${shell.rev}` : null;
-  const [state, setState] = useState<{ key: string | null; entries: PaletteEntry[] }>({ key: null, entries: [] });
+  // `waiting`: the Director hasn't read the project yet; its project-changed event bumps `rev`.
+  const [state, setState] = useState<{ key: string | null; entries: PaletteEntry[]; waiting?: boolean; error?: string }>({ key: null, entries: [] });
 
   useEffect(() => {
     if (!key || state.key === key) return;
@@ -67,7 +68,9 @@ function useProjectIndex(on: boolean, shell: Shell | null) {
     const dir = key.slice(0, key.lastIndexOf(":"));
     void Promise.allSettled([api.tree(), api.programming(), api.variables()]).then(([t, p, v]) => {
       if (gone) return;
-      const tree = t.status === "fulfilled" ? t.value.tree : null;
+      if (t.status === "rejected") { setState({ key, entries: [], error: errText(t.reason) }); return; }
+      const tree = t.value.tree;
+      if (!tree) { setState({ key, entries: [], waiting: true }); return; }
       const events = p.status === "fulfilled" ? p.value.events : [];
       const vars = v.status === "fulfilled" ? v.value.variables : [];
       setState({ key, entries: indexOf(dir, tree, events, vars, () => nav.current) });
@@ -76,7 +79,12 @@ function useProjectIndex(on: boolean, shell: Shell | null) {
   }, [key, state.key]);
 
   // Loading is "asked for and not answered yet", so a palette closed mid-read never sticks on it.
-  return { entries: state.key === key ? state.entries : [], loading: !!key && state.key !== key };
+  const here = !!key && state.key === key;
+  return {
+    entries: here ? state.entries : [],
+    loading: !!key && (!here || !!state.waiting),
+    error: here ? state.error : undefined,
+  };
 }
 
 function indexOf(dir: string, tree: TreeNode | null, events: ProgrammingEvent[], vars: VariableRow[], nav: () => Shell | null): PaletteEntry[] {
@@ -194,6 +202,11 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
   }, [actions, index.entries, recent, query, mode, onAsk]);
 
   // The best match is the one Enter picks, as the list changes under the typing.
+  // Why the project's rows may be missing, so an empty list never reads as "nothing matches".
+  const note = index.loading ? "Reading the project…"
+    : index.error ? `Couldn't read the project: ${index.error}`
+    : project && !shell?.connected ? "Connect to the controller to search its project." : null;
+
   const first = groups[0]?.rows[0]?.key ?? "";
   useEffect(() => setValue(first), [first]);
 
@@ -226,12 +239,11 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
               {index.loading && <Spinner />}
             </div>
             <Command.List className="palette-list">
-              {!groups.length && (
+              {!groups.length ? (
                 <Command.Empty className="palette-empty">
-                  {index.loading ? "Reading the project…" : query.trim() ? `Nothing matches “${query.trim()}”.`
-                    : project && !shell?.connected ? "Connect to the controller to search its project." : "Type to search."}
+                  {note ?? (query.trim() ? `Nothing matches “${query.trim()}”.` : "Type to search.")}
                 </Command.Empty>
-              )}
+              ) : note && query.trim() ? <div className="palette-empty palette-note">{note}</div> : null}
               {groups.map(({ group, rows, more }) => (
                 <Command.Group key={group} heading={group} className="palette-group">
                   {rows.map((e) => (
