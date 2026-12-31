@@ -475,6 +475,14 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   HTTP streams for 10 s each way (first second left out of the download) against `config.speed_test`
   (Cloudflare `__down`/`__up` by default, OVH download-only, or the person's own URLs). The last 30 runs per
   site are kept in `speedtests/<director id>.json` in the data folder. Not yet run against a real controller.
+- Wi-Fi against Zigbee (`crates/c4-netscan/src/wifi.rs`, core `wifi.rs`, `wifi_channels` tool, Network › Wi-Fi):
+  macOS `system_profiler SPAirPortDataType -json` (names come back `<redacted>` without Location access;
+  channel, width and dBm are always there; checked on macOS 26), Windows `netsh wlan show networks
+  mode=bssid` (parsed by shape, not labels; Windows 11 wants Location on), Linux `nmcli -t`, else `iw dev <if>
+  scan dump`. Percentages become dBm as `p/2 - 100`. A 20 MHz network fills ±11 MHz; a 40 MHz one adds 20 MHz
+  above (primaries 1-4), below (10-14) or both (5-9, the OS doesn't say which); Zigbee channel k is
+  2405+5(k-11) ±1. "Overlaps" is inside that span, "next to" within 3 MHz past it and only said for networks at -60 dBm or stronger; under -85 dBm doesn't count.
+  Zigbee channels come from `zigbee_overview_of`. Only the macOS path has been run on real air.
 - LAN terminal (`crates/opencomposer-core/src/lan_terminal.rs`, `telnet.rs`, `ui/src/pages/network/LanTerminal.tsx`,
   actions `lan_terminal_*`, UI only): SSH with russh and `c4_takeover::ssh::preferred()`, host keys checked
   against `known_hosts.json` (SHA256 fingerprints; `HOST_KEY_UNKNOWN:`/`HOST_KEY_CHANGED:` errors carry JSON

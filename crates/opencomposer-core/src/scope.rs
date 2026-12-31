@@ -181,6 +181,7 @@ const SERVER_ACTIONS: &[&str] = &[
     "network_scan",
     "network_scan_stop",
     "speed_test_settings",
+    "wifi_channels",
     "lan_terminal_open",
     "lan_terminal_input",
     "lan_terminal_resize",

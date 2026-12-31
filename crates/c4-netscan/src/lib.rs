@@ -17,6 +17,7 @@ pub mod mdns;
 pub mod neighbours;
 pub mod probe;
 pub mod subnets;
+pub mod wifi;
 
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;

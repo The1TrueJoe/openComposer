@@ -8,6 +8,7 @@ import { AddDirectorForm, MODES } from "../../components/setup";
 import { UpdatesCard } from "../../components/UpdateWindows";
 import { BugReportDialog } from "../../components/BugReport";
 import { Appearance } from "./Appearance";
+import { CrashAskSwitch, ShortcutsCard } from "./Shortcuts";
 import { TakeoverHealthCard } from "./TakeoverHealth";
 import { useProviders } from "../../lib/providers";
 import type { Shell } from "../../lib/shell";
@@ -21,6 +22,7 @@ export function SettingsPage({ shell }: { shell: Shell }) {
       <Mcp shell={shell} />
       <Agent shell={shell} />
       <Appearance />
+      <ShortcutsCard />
       <UpdatesCard shell={shell} />
       <DriverUpdatesCard shell={shell} />
       <SpeedTestCard shell={shell} />
@@ -111,6 +113,7 @@ function Help() {
         <button className="act" onClick={() => void api.openLogsDir().catch((e) => toast.error(errText(e)))}>Open the log folder</button>
         <button className="act" onClick={() => void api.openUrl("https://github.com/The1TrueJoe/openComposer/issues/new?template=feature_request.yml").catch((e) => toast.error(errText(e)))}>Suggest a feature</button>
       </div>
+      <div className="row" style={{ marginTop: 10 }}><CrashAskSwitch /></div>
       <BugReportDialog open={bug} onOpenChange={setBug} />
     </section>
   );

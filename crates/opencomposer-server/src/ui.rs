@@ -292,6 +292,9 @@ async fn run(app: &Arc<App>, cmd: &str, a: Value) -> Result<Value, String> {
             "error": null,
         })),
         "whats_new" | "dismiss_whats_new" => Ok(Value::Null),
+        // Crash records stay in the server's data folder for whoever runs it; a browser isn't asked.
+        "crash_reports" => Ok(json!([])),
+        "crash_dismiss" | "crash_asks" | "set_crash_asks" | "record_ui_crash" => Ok(Value::Null),
         "update_mcp" | "set_auto_update" | "skip_update" | "install_update" => {
             Err("The server takes this from its environment (OC_MCP_PORT, OC_MCP_TOKEN, its image), not from here.".into())
         }

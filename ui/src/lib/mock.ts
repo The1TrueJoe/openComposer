@@ -20,7 +20,7 @@ import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourc
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
-import { speedAct, toolsAct } from "./mockTools.ts";
+import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -2006,6 +2006,8 @@ async function act(name: string, a: Args): Promise<unknown> {
     case "speed_test":
     case "speed_test_history":
       return speedAct(name, a, sleep, config.speed_test?.endpoint ?? "cloudflare", config.directors.find((d) => d.id === config.active_director)?.name ?? null);
+    case "wifi_channels":
+      return wifiAct(sleep, zigbeeOverview(undefined).meshes.map((m) => ({ server: m.server, name: m.name, channel: m.channel })).filter((z): z is { server: number; name: string; channel: number } => z.channel != null));
     case "lan_terminal_open":
     case "lan_terminal_input":
     case "lan_terminal_resize":
@@ -2808,6 +2810,24 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
     }
     case "save_bug_report":
       return "/Users/you/Downloads/openComposer-diagnostics.txt";
+    // No crash waiting at launch here: it would sit over every screenshot.
+    case "crash_reports":
+      return [];
+    case "crash_dismiss":
+      if (a.never) mockCrashAsks = false;
+      return null;
+    case "crash_asks":
+      return mockCrashAsks;
+    case "set_crash_asks":
+      mockCrashAsks = !!a.ask;
+      return null;
+    case "record_ui_crash": {
+      const at = new Date().toISOString();
+      const text = ["openComposer 0.4.0", "macOS 15.2 (aarch64)", "", "## Crash", "openComposer's window hit an error it couldn't recover from.",
+        `Message: ${a.message}`, "", "## Stack", String(a.stack ?? ""), "", "## App log (last lines)", "(sample log from the browser fixture)"].join("\n");
+      return { id: `crash-${Date.now()}`, at, source: "ui", message: String(a.message), location: null, thread: null,
+        version: "0.4.0", os: "macOS 15.2 (aarch64)", count: 1, text, offered: false };
+    }
     case "export_identity":
       return "/Users/you/opencomposer-server/secrets";
     case "controller_log_start":
@@ -3114,6 +3134,8 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
   }
   throw `unknown command ${cmd}`;
 }
+
+let mockCrashAsks = true;
 
 export async function invoke<T>(cmd: string, args?: Args): Promise<T> {
   await sleep(40 + Math.random() * 80);
