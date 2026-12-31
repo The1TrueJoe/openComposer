@@ -2835,7 +2835,20 @@ pub async fn media_channels(app: &Arc<App>, a: MediaChannelsArgs) -> AppResult<V
         AppError::Other(format!("“{}” keeps no channel list: its driver declares no broadcast search type (tuners do)", p.name_of(a.device)))
     })?;
     let channels = s.director.channels(device).await?;
-    Ok(json!({ "device": device, "name": p.name_of(device), "search_type": search, "default_kind": kind, "channels": channels }))
+    // The project's other tuners, to copy a list from (Channels › Copy from).
+    let mut others: Vec<(String, Value)> = p
+        .items
+        .keys()
+        .filter_map(|&id| views::tuner(p, &cat, id).filter(|(t, _, _)| *t == id && id != device))
+        .map(|(t, search, kind)| {
+            let name = p.name_of(t);
+            let room = p.room_of(t).map(|r| r.name.clone());
+            (name.to_lowercase(), json!({ "device": t, "name": name, "room": room, "search_type": search, "kind": kind }))
+        })
+        .collect();
+    others.sort_by(|a, b| a.0.cmp(&b.0));
+    let others: Vec<Value> = others.into_iter().map(|(_, v)| v).collect();
+    Ok(json!({ "device": device, "name": p.name_of(device), "search_type": search, "default_kind": kind, "channels": channels, "others": others }))
 }
 
 /// The controller's digital-media scan settings (Composer's Media › Scanning), and the storage

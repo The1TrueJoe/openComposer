@@ -2335,7 +2335,9 @@ async function act(name: string, a: Args): Promise<unknown> {
       await sleep(300);
       const device = Number(a.device);
       if (!MOCK_TUNERS.has(device)) throw `“${item(device).name}” keeps no channel list: its driver declares no broadcast search type (tuners do)`;
-      return { device, name: item(device).name, search_type: "FM", default_kind: "audio", channels: sortedChannels(device) };
+      const others = [...MOCK_TUNERS.keys()].filter((t) => t !== device)
+        .map((t) => ({ device: t, name: item(t).name, room: roomOf(t)?.name ?? null, search_type: "FM", kind: "audio" as const }));
+      return { device, name: item(device).name, search_type: "FM", default_kind: "audio", channels: sortedChannels(device), others };
     }
     case "download_logs": {
       await sleep(1500);

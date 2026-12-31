@@ -467,3 +467,11 @@
 .flow-area.floor { border-style: dashed; background: transparent; }
 .flow-area span { position: absolute; left: 14px; top: 9px; font-size: 12px; font-weight: 600; color: var(--dim); }
 .flow-area.floor span { font-size: 13px; color: var(--text-2); }
+
+/* Channels › Paste list (Channels.tsx) */
+.ch-paste { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.3fr); gap: 12px; margin: 0 12px 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--side); }
+.ch-paste-in { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ch-paste-in textarea { width: 100%; resize: vertical; min-height: 120px; font-size: 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text); }
+.ch-paste-out { min-width: 0; max-height: 260px; overflow: auto; }
+.ch-paste-out > p { margin: 0 0 6px; }
+@media (max-width: 720px) { .ch-paste { grid-template-columns: 1fr; } }
