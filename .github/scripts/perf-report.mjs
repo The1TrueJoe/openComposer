@@ -7,10 +7,12 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const dir = process.argv[2] ?? "perf";
-const load = async (n) => JSON.parse(await readFile(join(dir, `perf-${n}.json`), "utf8").catch(() => "null"));
+// `big`: the large-house runs (head-big, base-big).
+const big = process.argv[3] === "big";
+const load = async (n) => JSON.parse(await readFile(join(dir, `perf-${n}${big ? "-big" : ""}.json`), "utf8").catch(() => "null"));
 const head = await load("head");
 const base = await load("base");
-if (!head) { console.log("No perf results."); process.exit(0); }
+if (!head) { console.log(big ? "" : "No perf results."); process.exit(0); }
 
 const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const p95 = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(s.length * 0.95))]; };
@@ -54,7 +56,7 @@ const hi = interactions(head), bi = base ? interactions(base) : null;
 const hc = commands(head), bc = base ? commands(base) : null;
 const ok = (r) => (r?.runs ?? []).filter((x) => !x.error).length;
 const out = [];
-out.push(`### Perf trace, server mode, ${head.rtt} ms round trip, ${head.down_kbps / 1000}/${head.up_kbps / 1000} Mbps`);
+out.push(`### Perf trace${big ? ", large house (every room 25 times over)" : ""}, server mode, ${head.rtt} ms round trip, ${head.down_kbps / 1000}/${head.up_kbps / 1000} Mbps`);
 out.push("");
 out.push(`Cold start per run, medians of ${ok(head)} run(s)${base ? ` (base: ${ok(base)})` : ""}. ms from the input; *data* = calls answered, no loading indicator, two quiet frames; *first* = the next frame.`);
 out.push("");
@@ -81,7 +83,7 @@ out.push("\n</details>");
 const errs = [...new Set((head.runs ?? []).flatMap((r) => [r.error, ...(r.errors ?? [])]).filter(Boolean))];
 if (errs.length) out.push(`\nPage errors (head): ${errs.slice(0, 5).map((e) => `\`${String(e).split("\n")[0].slice(0, 160)}\``).join(", ")}`);
 console.log(out.join("\n"));
-await writeFile(join(dir, "summary.json"), JSON.stringify({
+await writeFile(join(dir, big ? "summary-big.json" : "summary.json"), JSON.stringify({
   head: Object.fromEntries(hi), base: bi && Object.fromEntries(bi),
   commands: { head: Object.fromEntries(hc), base: bc && Object.fromEntries(bc) },
 }, null, 1));
