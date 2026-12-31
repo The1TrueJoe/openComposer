@@ -29,7 +29,6 @@ const SHOTS = [
   }, after: (p) => p.getByRole("tab", { name: /^Editor$/ }).click(), optional: true },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers", go: async (p) => { await pageTab(p, "Drivers", "My drivers"); await p.waitForTimeout(1500); }, optional: true },
-  { name: "drivers-updates", go: (p) => pageTab(p, "Drivers", "Updates"), optional: true },
   { name: "drivers-build", go: async (p) => { await pageTab(p, "Drivers", "Develop"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-bench", go: async (p) => { await pageTab(p, "Drivers", "Develop"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-new", go: async (p) => {
@@ -65,9 +64,9 @@ const SHOTS = [
     await c.waitFor({ timeout: 20_000 });
     await p.locator(".dm-head").first().evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, optional: true },
-  // Backups: the newest backup against the live project; the driver updates batch.
+  // Backups: the newest backup against the live project. Drivers › Updates: the updates batch.
   { name: "backups-compare", go: async (p) => { await tab(p, "Backups"); await p.getByRole("button", { name: /Compare with live/ }).first().click(); await p.locator(".compare-head").first().waitFor({ timeout: 20_000 }); }, optional: true },
-  { name: "driver-updates", go: async (p) => { await tab(p, "Backups"); await p.getByRole("tab", { name: /^Driver updates$/ }).click(); await p.getByRole("button", { name: /^Update all/ }).first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "driver-updates", go: async (p) => { await pageTab(p, "Drivers", "Updates"); await p.getByRole("button", { name: /^Update all/ }).first().waitFor({ timeout: 20_000 }); }, optional: true },
   // A proposal PDF read into a draft plan (the mock picks a sample file).
   { name: "proposal-plan", go: async (p) => {
     await tab(p, "Design");

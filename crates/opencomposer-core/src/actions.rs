@@ -282,11 +282,11 @@ pub struct UiShowArgs {
     pub item: Option<u32>,
     /// With `item`, the inspector tab: properties, navigator (rooms), channels (tuners), connections,
     /// network, variables, events, documentation (the driver's own) or lua (its output and console).
-    /// With `view`, a page tab: drivers (mine, search, library, updates, develop), system (overview,
-    /// processes, maintenance, services, logs, network, software, kernel, doctor, update, files,
-    /// terminal), network (project, sddp, scan, speed, wifi, mqtt, zigbee, zwave, terminal), history
-    /// (changes, calls) or settings (directors, setup, takeover, appearance, shortcuts, agent, mcp,
-    /// updates, service-status, speed-test, server, help).
+    /// With `view`, a page tab: programming (editor, live), drivers (mine, search, library, updates,
+    /// develop), system (overview, processes, maintenance, services, logs, network, software, kernel,
+    /// doctor, update, files, terminal), network (project, sddp, scan, speed, wifi, mqtt, zigbee, zwave,
+    /// terminal), history (changes, calls) or settings (directors, setup, takeover, appearance,
+    /// shortcuts, agent, mcp, updates, service-status, speed-test, server, help).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<String>,
     /// Open the approvals drawer.

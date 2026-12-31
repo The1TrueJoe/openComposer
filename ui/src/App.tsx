@@ -5,7 +5,7 @@ import { api, errText, inTauri, type AddDriverArgs, type AppStatus, type Approva
 import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
 import { Rail, TopBar, resolveMenus, useRailCompact, type CommandState } from "./components/AppShell";
 import { BugButton, BugReportDialog } from "./components/BugReport";
-import { CommandPalette, type PaletteEntry, type PaletteMode } from "./components/CommandPalette";
+import type { PaletteEntry, PaletteMode } from "./components/CommandPalette";
 import { CrashOffer } from "./components/CrashReport";
 import { ShortcutsSheet } from "./components/Shortcuts";
 import { Dialogs } from "./components/Dialogs";
@@ -38,6 +38,8 @@ const ReportsPage = lazy(() => import("./pages/reports/ReportsPage").then((m) =>
 const HistoryPage = lazy(() => import("./pages/history/HistoryPage").then((m) => ({ default: m.HistoryPage })));
 const UpdateDialog = lazy(() => import("./components/UpdateWindows").then((m) => ({ default: m.UpdateDialog })));
 const WhatsNewDialog = lazy(() => import("./components/UpdateWindows").then((m) => ({ default: m.WhatsNewDialog })));
+// Not needed to draw the first screen; rendered at once, so its chunk arrives right after it.
+const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 const SettingsPage = lazy(() => import("./pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 
 /** Where the help pages are. */
@@ -502,8 +504,10 @@ export default function App() {
           installOnQuit={shell.status.config.updates?.install_on_quit ?? true} />
         {whatsNew.news && <Suspense fallback={null}><WhatsNewDialog news={whatsNew.news} onClose={whatsNew.dismiss} /></Suspense>}
           <BugReportDialog open={bug} onOpenChange={setBug} />
-          <CommandPalette open={palette.open} mode={palette.mode} onOpenChange={(open) => setPalette((p) => ({ ...p, open }))}
-            actions={actions} shell={entered ? shell : null} project={entered} />
+          <Suspense fallback={null}>
+            <CommandPalette open={palette.open} mode={palette.mode} onOpenChange={(open) => setPalette((p) => ({ ...p, open }))}
+              actions={actions} shell={entered ? shell : null} project={entered} />
+          </Suspense>
           <ShortcutsSheet open={sheet} onOpenChange={setSheet} />
           <CrashOffer />
           <Toaster theme={mode} richColors position="bottom-right" closeButton />

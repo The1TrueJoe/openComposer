@@ -12525,14 +12525,14 @@
           ]
         },
         "tab": {
-          "description": "Inspector tab: properties, navigator (rooms), channels (tuners), connections, network, variables,\nevents, documentation (the driver's own) or lua (its output and console).",
+          "description": "With `item`, the inspector tab: properties, navigator (rooms), channels (tuners), connections,\nnetwork, variables, events, documentation (the driver's own) or lua (its output and console).\nWith `view`, a page tab: programming (editor, live), drivers (mine, search, library, updates,\ndevelop), system (overview, processes, maintenance, services, logs, network, software, kernel,\ndoctor, update, files, terminal), network (project, sddp, scan, speed, wifi, mqtt, zigbee, zwave,\nterminal), history (changes, calls) or settings (directors, setup, takeover, appearance,\nshortcuts, agent, mcp, updates, service-status, speed-test, server, help).",
           "type": [
             "string",
             "null"
           ]
         },
         "view": {
-          "description": "design, cameras, network, system, programming, drivers, agent, backups, reports, activity or settings.",
+          "description": "home, design, programming, drivers, system, network, cameras, backups, agent, reports,\nhistory or settings. Old names still work (activity opens history).",
           "type": [
             "string",
             "null"
