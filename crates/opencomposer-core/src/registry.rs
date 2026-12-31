@@ -1797,7 +1797,7 @@ impl Table {
 
     fn typed<T: Args>(&mut self, d: Def<T>, run: Run<T>) {
         let defaults = d.ui.as_ref().and_then(|u| u.defaults);
-        self.insert(d, Box::new(move |app, v, via| Ok(run(app, parse(v, defaults)?, via))));
+        self.insert(d, Box::new(move |app: Arc<App>, v: Value, via: Via| -> Result<Fut, String> { Ok(run(app, parse(v, defaults)?, via)) }));
     }
 }
 
@@ -1814,7 +1814,7 @@ impl Registrar for Table {
     }
 
     fn bare(&mut self, d: Def<()>, run: RunBare) {
-        self.insert(d, Box::new(move |app, _, via| Ok(run(app, via))));
+        self.insert(d, Box::new(move |app: Arc<App>, _: Value, via: Via| -> Result<Fut, String> { Ok(run(app, via)) }));
     }
 }
 
