@@ -1,0 +1,20 @@
+# A pretend Director holding a made-up house, for trying openComposer with no controller: the
+# sample project and a c4soap server for it that runs in memory (no port, no network).
+[package]
+name = "c4-demo"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+# The devicecommand reader, so commands are read as the client wrote them.
+c4-soap.workspace = true
+rcgen = { version = "0.13", features = ["pem"] }
+roxmltree = "0.21.1"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1.54.0", features = ["io-util", "sync", "rt", "macros"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+
+[dev-dependencies]
+c4-project = { path = "../c4-project" }
+tokio = { version = "1.54.0", features = ["rt-multi-thread", "macros"] }

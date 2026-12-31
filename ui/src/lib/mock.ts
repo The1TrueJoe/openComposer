@@ -21,6 +21,7 @@ import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMi
 import { mockProposalPlan, summarize } from "./mockProposal.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { mockLibrary } from "./mockLibrary.ts";
+import { DEMO_ID } from "./demo.ts";
 import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
@@ -65,7 +66,11 @@ const config: Config = {
   reports: { dealer: "Northline Home Systems", contact: "(303) 555-0142 · service@northline.example", logo: null },
   driver_updates: { auto: false, every_hours: 24, last_run: null },
   service_status: true,
+  // `?fresh` is a first launch: the setup opens.
+  setup_done: !fresh,
 };
+/** The site that was active when the demo opened (open_demo / leave_demo). */
+let demoReturn: string | null = null;
 const update: UpdateStatus = {
   current: "0.3.11", channel: "stable", supported: true, checking: false, installing: false,
   available: null, checked_at: null, error: null, download: null,
@@ -2876,6 +2881,33 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       emit("director", { id, connected: true, info: info(id) });
       return { id, mode: d.mode, info: info(id) };
     }
+    case "open_demo": {
+      await sleep(400);
+      // The browser build's fixture project stands in for the demo house.
+      const demo = { id: DEMO_ID, name: "Juniper House (demo)", host: "demo.opencomposer.invalid", fingerprint: null,
+        mode: "approve" as AccessMode, web_api: false, web_api_addr: null, web_api_fingerprint: null };
+      if (!config.directors.some((d) => d.id === DEMO_ID)) config.directors.push(demo);
+      if (config.active_director !== DEMO_ID) { demoReturn = config.active_director; config.active_director = DEMO_ID; }
+      connected.add(DEMO_ID);
+      emit("config", config);
+      emit("director", { id: DEMO_ID, connected: true, info: info(DEMO_ID) });
+      log("You (openComposer)", "open_demo", "opened the demo house");
+      return demo;
+    }
+    case "leave_demo":
+      connected.delete(DEMO_ID);
+      config.directors = config.directors.filter((d) => d.id !== DEMO_ID);
+      if (config.active_director === DEMO_ID || !config.active_director) {
+        config.active_director = config.directors.some((d) => d.id === demoReturn) ? demoReturn : config.directors[0]?.id ?? null;
+      }
+      demoReturn = null;
+      emit("config", config);
+      emit("director", { id: DEMO_ID, connected: false });
+      return null;
+    case "finish_setup":
+      config.setup_done = !!a.done;
+      emit("config", config);
+      return null;
     case "disconnect_director":
       connected.delete(String(a.id));
       emit("director", { id: String(a.id), connected: false });

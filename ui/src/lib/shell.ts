@@ -37,6 +37,8 @@ export interface Shell {
   settle: (pending: Promise<Outcome>) => Promise<Outcome | null>;
   openApprovals: () => void;
   refreshStatus: () => void;
+  /** Back to the first-run setup (Settings › Setup). */
+  runSetup: () => void;
   go: (view: View) => void;
 
   /** Design's selection and inspector tab. Held by the app, not the page, so an assistant can
