@@ -25,6 +25,7 @@ import { DEMO_ID } from "./demo.ts";
 import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
+import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -1997,6 +1998,7 @@ function ensureSession(): string {
 
 async function act(name: string, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
+  if (CAMERA_ACTIONS.has(name)) return camerasAct(name, a, sleep);
   switch (name) {
     case "controller_action":
       // A restart applies a broker chain change that's waiting for one.

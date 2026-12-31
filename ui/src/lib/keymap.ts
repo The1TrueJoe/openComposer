@@ -36,6 +36,8 @@ const PAGES: [View, string, string][] = [
   ["backups", "Backups", "restore library"],
   ["reports", "Reports", "print export"],
   ["activity", "Activity", "log history"],
+  // Past the ninth, a page has no number key; new pages go last so the keys don't move.
+  ["cameras", "Cameras", "camera video snapshot stream rtsp mjpeg"],
 ];
 
 export const COMMANDS: CommandSpec[] = [
@@ -51,7 +53,7 @@ export const COMMANDS: CommandSpec[] = [
   { id: "refresh", title: "Refresh the project", group: "Project", keys: ["Mod+R"], inFields: true, keywords: "reload reread" },
   { id: "approvals", title: "Show approvals", group: "Project", keys: ["Mod+Shift+A"], inFields: true, keywords: "changes pending" },
   ...PAGES.map(([v, label, keywords], i): CommandSpec => ({
-    id: `page:${v}`, title: `Go to ${label}`, group: "Pages", keys: [`Mod+${i + 1}`], inFields: true, keywords,
+    id: `page:${v}`, title: `Go to ${label}`, group: "Pages", keys: i < 9 ? [`Mod+${i + 1}`] : [], inFields: true, keywords,
   })),
 ];
 
