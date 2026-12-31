@@ -144,3 +144,7 @@ input.narrow.wide { width: 120px; }
   .ag-form > label { margin-top: 6px; }
 }
 .pane-cell > .ag-detail-body { height: 100%; }
+
+/* Lighting › set a scene from the room (Lighting.tsx CaptureRoom) */
+.ag-capture { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.ag-capture .ag-row { flex-wrap: wrap; gap: 8px 12px; }

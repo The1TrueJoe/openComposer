@@ -13,7 +13,7 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
-import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
+import { agentCatalog, agentDriver, sceneCapture, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
@@ -2661,6 +2661,18 @@ async function act(name: string, a: Args): Promise<unknown> {
     }
     case "agent_catalog":
       return agentCatalog((driver) => [...project.items.values()].find((i) => i.kind === "agent" && i.driver === driver)?.id ?? null);
+    case "scene_from_room": {
+      await sleep(250);
+      // Mock lights report LIGHT_LEVEL when the project has it, else a level from their id.
+      const read = (id: number) => {
+        const v = project.variables.find((x) => x.device === id && x.name === "LIGHT_LEVEL");
+        return v ? Number(v.value) : (id * 37) % 101;
+      };
+      const r = sceneCapture(Number(a.scene), (a.lights as number[] | undefined) ?? [], !!a.skip_off, a.rate_ms as number | undefined, read, agentCtx);
+      if (a.preview) return { scene: r.scene, lights: r.lights, changing: r.changing };
+      if (!r.ops.length) return { status: "unchanged", message: "The scene matches the room already.", lights: r.lights };
+      return propose(r.ops, `Set ${r.changing} ${r.changing === 1 ? "light" : "lights"} in “${r.scene.name}” to how the room is now`, "You (openComposer)");
+    }
     case "device_state":
       await sleep(90);
       return { device: Number(a.device), variables: deviceVariables(Number(a.device)) };
