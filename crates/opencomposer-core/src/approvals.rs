@@ -365,7 +365,7 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<Applied, String>>,
 {
-    run_after_card(app, director, op, reason, source, run, Ask::EvenFromUi).await
+    Box::pin(run_after_card(app, director, op, reason, source, run, Ask::EvenFromUi)).await
 }
 
 /// [`propose_run`] for a run the window has already asked the user to confirm (running
@@ -376,9 +376,11 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<Applied, String>>,
 {
-    run_after_card(app, director, op, reason, source, run, Ask::Normal).await
+    Box::pin(run_after_card(app, director, op, reason, source, run, Ask::Normal)).await
 }
 
+// Boxed by both callers: inline, the extra layer made every shell and file arm's future bigger,
+// and a Windows debug test thread ran out of stack (#120).
 async fn run_after_card<F, Fut>(app: &Arc<App>, director: Option<&str>, op: Op, reason: Option<String>, source: &str, run: F, ask: Ask) -> AppResult<Approval>
 where
     F: FnOnce() -> Fut,
