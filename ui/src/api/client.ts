@@ -133,6 +133,7 @@ export const api = {
   connections: (f: ConnectionsFilter = {}) => action<{ connections: ConnectionRow[] }>("list_connections", { ...f }),
   programming: (device?: number) => action<{ events: ProgrammingEvent[] }>("get_programming", { device }),
   variables: (device?: number, hidden = false) => action<{ variables: VariableRow[] }>("get_variables", { device, hidden }),
+  repairBindings: (director: string, ops: Op[]) => action<Outcome>("propose_changes", { director, ops, reason: "Refresh verified network identities." }),
   network: () => action<NetworkView>("network_status"),
   sddp: (seconds?: number, pattern?: string) => action<{ devices: Announcement[] }>("discover_sddp", { seconds, pattern }),
   /** Detect a Composer Pro remote-support session on this computer (its 10.123.x.y relay). */
