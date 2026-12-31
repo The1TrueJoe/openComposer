@@ -379,7 +379,7 @@ export function seedProject(): MProject {
 /** The CI perf trace's large house (`globalThis.__OC_FIXTURE_SCALE__` = n): every room n times
  *  over, devices and proxies included, so long lists and the tree are timed at a real size. */
 function scaleUp(items: Map<number, MItem>) {
-  const n = Math.floor(Number((globalThis as { __OC_FIXTURE_SCALE__?: unknown }).__OC_FIXTURE_SCALE__ ?? 1));
+  const n = Math.floor(Number((globalThis as unknown as { __OC_FIXTURE_SCALE__?: unknown }).__OC_FIXTURE_SCALE__ ?? 1));
   if (!(n > 1)) return;
   let next = Math.max(...items.keys()) + 1000;
   const copy = (id: number, parent: number, suffix: string) => {
