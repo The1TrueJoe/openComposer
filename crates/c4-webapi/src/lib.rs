@@ -33,6 +33,8 @@ pub enum BrokerError {
     Status { what: String, status: u16, body: String },
     #[error("controller did not issue a token: {0}")]
     NoToken(String),
+    #[error("The controller's log snapshot is too large to read here. Free space in its logs and try again.")]
+    ArchiveTooLarge,
     #[error("the controller's {what} has no {field}")]
     Missing { what: &'static str, field: &'static str },
 }
@@ -325,6 +327,16 @@ impl Broker {
     /// touch screen. `ip` is left out for the controller itself. Untested for a device other
     /// than the controller (no touch screen to try it on).
     pub async fn device_snapshot(&self, ip: Option<&str>, uuid: &str) -> Result<(String, Vec<u8>)> {
+        self.fetch_snapshot(ip, uuid, usize::MAX).await
+    }
+
+    /// The controller's own snapshot, refused once it passes `limit` bytes.
+    pub async fn bounded_snapshot(&self, limit: usize) -> Result<(String, Vec<u8>)> {
+        let uuid = self.director_uuid().await?;
+        self.fetch_snapshot(None, &uuid, limit).await
+    }
+
+    async fn fetch_snapshot(&self, ip: Option<&str>, uuid: &str, limit: usize) -> Result<(String, Vec<u8>)> {
         const TIMEOUT_SECS: u64 = 600; // what Composer gives the controller
         let mut query = vec![("timeout", TIMEOUT_SECS.to_string())];
         if let Some(ip) = ip.filter(|ip| !ip.trim().is_empty()) {
@@ -345,7 +357,12 @@ impl Broker {
             return Err(BrokerError::Status { what: "a snapshot".into(), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) });
         }
         let disposition = r.headers().get(reqwest::header::CONTENT_DISPOSITION).and_then(|v| v.to_str().ok()).map(String::from);
-        let bytes = r.bytes().await.map_err(|e| self.http_err(e))?.to_vec();
+        let mut r = r;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = r.chunk().await.map_err(|e| self.http_err(e))? {
+            if chunk.len() > limit - bytes.len() { return Err(BrokerError::ArchiveTooLarge); }
+            bytes.extend_from_slice(&chunk);
+        }
         Ok((snapshot_file_name(disposition.as_deref(), uuid), bytes))
     }
 

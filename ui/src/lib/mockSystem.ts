@@ -144,11 +144,14 @@ export async function systemAct(name: string, a: Record<string, unknown>, sleep:
   }
   await sleep(name === "controller_system" && a.part === "system" ? 700 : 200);
   switch (a.part ?? "overview") {
+    case "maintenance": return { controllers: [] };
+    case "recovery": return [];
     case "live": return live();
     case "about": return about();
     case "services": return { services: SERVICES };
     case "system": return sysinfo();
     case "timezones": return { timezones: ["America/Chicago", "America/Denver", "America/Los_Angeles", "America/New_York", "Europe/London", "Europe/Paris", "UTC"] };
+    case "driver_memory": return { drivers: [] };
     case "logs": {
       const out: SysLogs = { files: LOG_FILES, loggers: LOGGERS, levels: LEVELS };
       return out;

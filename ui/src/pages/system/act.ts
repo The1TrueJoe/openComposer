@@ -8,7 +8,9 @@ import type { Shell } from "../../lib/shell";
 export function useSysAction(shell: Shell) {
   const dialog = useDialog();
   return useCallback(async (change: SysmanAction, confirm?: { title: string; description: string; label: string }) => {
-    if (confirm && !(await dialog.confirm({ title: confirm.title, description: confirm.description, confirmLabel: confirm.label, danger: true }))) return null;
-    return shell.settle(api.systemAction(change));
+    const director = shell.director;
+    if (!director) return null;
+    if (confirm && !(await dialog.confirm({ title: director.name + " · " + confirm.title, description: confirm.description, confirmLabel: confirm.label, danger: true }))) return null;
+    return shell.settle(api.systemAction(change, undefined, director.id));
   }, [dialog, shell]);
 }

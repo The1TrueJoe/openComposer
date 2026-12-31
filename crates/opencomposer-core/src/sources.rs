@@ -336,6 +336,7 @@ pub async fn play_source_content(
                     value: x.value.clone(),
                 })
                 .collect(),
+            mute_seconds: None,
             watch_seconds: None,
             watch_devices: vec![],
         };

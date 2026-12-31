@@ -135,7 +135,7 @@ impl OpenComposerMcp {
     }
 
     #[tool(description = "Network identities (SDDP/IP/Zigbee bindings) in the project and every device Director has \
-        discovered, including discovered devices not yet in the project.", annotations(read_only_hint = true))]
+        discovered, including devices outside the project. Inspect diagnostics for changed addresses. Review non-null repair operations before using propose_changes.", annotations(read_only_hint = true))]
     async fn network_status(&self, Parameters(a): Parameters<DirectorArg>) -> Result<CallToolResult, McpError> {
         self.run("network_status", String::new(), actions::network(&self.app, a)).await
     }
@@ -179,7 +179,8 @@ impl OpenComposerMcp {
         controller's XML turned into JSON (ids are EUI-64s as little-endian decimal; zigbee_overview decodes them). \
         `server` picks the controller (device id; default the Director's own). Keys are blanked. To manage the mesh \
         (permit-join to pair, remove a node, flash an access point) propose a zigbee_control op whose iddevice is \
-        that server; to pair a joined device to its driver use add_network_binding type 3.",
+        that server. Permit-join only opens the mesh, for up to 254 seconds: ask the user to press the device's own \
+        pairing buttons in that time, since nothing joins without it. To pair a joined device to its driver use add_network_binding type 3.",
         annotations(read_only_hint = true))]
     async fn zigbee(&self, Parameters(a): Parameters<ZigbeeArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{:?}{}", a.query, a.server.map(|id| format!(" @{id}")).unwrap_or_default());
@@ -269,7 +270,7 @@ impl OpenComposerMcp {
         self.run("reset_zigbee_counters", String::new(), actions::reset_zigbee_counters(&self.app, a, self.source)).await
     }
 
-    #[tool(description = "Semantic diff between two projects: `live`, `live:<director>` or `backup:<file>`.",
+    #[tool(description = "Semantic diff with counts by change type and possible matches across changed IDs. Use summary_only for a short investigation. Sources: `live`, `live:<director>` or `backup:<file>`.",
         annotations(read_only_hint = true))]
     async fn compare_projects(&self, Parameters(a): Parameters<CompareArgs>) -> Result<CallToolResult, McpError> {
         let s = format!("{} → {}", a.from, a.to);
@@ -310,7 +311,7 @@ impl OpenComposerMcp {
         (passwords and codes are never shown back), add_agent {kind (agent_catalog lists them), name} (one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
-        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point; for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}), \
+        in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds (max 254; 0 closes; the user must press the device's own pairing buttons meanwhile)} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point; for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}), \
         media_channel {device (the tuner, from media_channels), change: {action: add, kind: audio|video, channel: {name, channel (the number, e.g. 101.1 or 7.1), genre?, description?}} | \
         {action: modify, id, kind, channel} | {action: remove, id, kind}} (a tuner's channel list; a name and number the tuner already has is refused; the new id comes back in notes), \
         and media_scan {action: {scan: set_schedule, schedule} | {scan: scan_now, schedule} | {scan: stop}} (schedule as media_scan_settings returns it; untested). \
@@ -554,11 +555,11 @@ impl OpenComposerMcp {
         self.run("relay_unenrol", s, actions::relay_unenrol(&self.app, a, self.source)).await
     }
 
-    #[tool(description = "How the controller itself is doing, from its system manager: `overview` (default: model, \
+    #[tool(description = "Read controller details. Use `maintenance` for secondary reboot operations to pass to propose_changes individually or together, and `recovery` for reboot progress during disconnect. Other parts: `overview` (default: model, \
         OS version, clock, load, memory, disks, services and the busiest processes), `live` (load, memory, every \
-        process with its memory and CPU), `about`, `services` (each service and whether it starts at boot), \
+        process with its memory and CPU), `about`, `services` (boot state, possible symptom and restart impact for each installed service), \
         `system` (disks, interfaces, sockets, process details, installed packages, kernel log), `timezones`, or \
-        `logs` (loggers and log files). Reads only.",
+        `logs` (loggers and log files). Use `driver_memory` for driver growth trends from a log snapshot (can take a minute). Reads only.",
         annotations(read_only_hint = true))]
     async fn controller_system(&self, Parameters(a): Parameters<opencomposer_core::system::SystemArgs>) -> Result<CallToolResult, McpError> {
         let s = a.part.clone().unwrap_or_default();
@@ -1077,7 +1078,7 @@ impl OpenComposerMcp {
         For GET_*/IS_* reads (media browse, current state) use device_read instead. With watch_seconds it then \
         watches watch_devices (default the device) and returns a `timeline` of the variable changes and Lua output \
         that followed, each with `ms` after sending, to see what a command set off and in what order. \
-        Commands are sent at once. To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its \
+        For amplifier zone isolation use MUTE_ON with one OUTPUT integer binding and mute_seconds. Wait for restore before testing the next output. Commands are sent at once. To run Lua in a driver, as Composer's Lua tab does, send LUA_COMMANDS to its \
         device with the code in a COMMANDS param; set watch_seconds to get what it prints. Lua can do anything in the \
         driver, so on an Approve controller it waits for the user's approval (a denied or expired run returns that \
         status and nothing is sent); on Auto or Bypass it runs at once. The project isn't re-read after Lua: call \
