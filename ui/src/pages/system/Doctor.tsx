@@ -81,6 +81,7 @@ export function Doctor({ shell }: { shell: Shell }) {
         </Tip>
       </div>
       <p className="hint flush">Each check only reads. Nothing is changed until you follow a fix and approve it there.</p>
+      <DriverMemory key={shell.director?.id} />
       {error && !res && <Failure error={error} retry={run} />}
       {!res && !error && <Loading what="Running the checks" />}
       {res && (
@@ -103,4 +104,38 @@ export function Doctor({ shell }: { shell: Shell }) {
       {res && <PrintCopy><ReportView report={res.report} /></PrintCopy>}
     </div>
   );
+}
+
+function DriverMemory() {
+  const [data, setData] = useState<Awaited<ReturnType<typeof api.driverMemory>>>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [size, setSize] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    setError("");
+    setData(undefined);
+    try { setData(await api.driverMemory()); }
+    catch (e) { setError(errText(e)); }
+    finally { setBusy(false); }
+  };
+  const mb = (bytes: number) => (bytes / 1048576).toFixed(2) + " MiB";
+  return <section>
+    <button className="act" disabled={busy} onClick={run}>{busy ? "Reading controller logs…" : "Analyze driver memory"}</button>
+    <p className="hint">Collects a log snapshot on demand. Three populated days of rising daily lows averaging at least 128 KiB/day suggest growth. A rising trend alone cannot prove a leak.</p>
+    {error && <Failure error={error} retry={run} />}
+    {data && <>
+      <b>{data.drivers.filter(d => d.growing).length} of {data.drivers.length} drivers show sustained growth</b>
+      <table className="grid-table"><thead><tr><th>Driver</th><th><button className="act small" onClick={() => setSize(true)}>Last sample</button></th>
+        <th>Daily lows</th><th><button className="act small" onClick={() => setSize(false)}>Growth/day</button></th><th>Assessment</th></tr></thead>
+        <tbody>{[...data.drivers].sort((a,b) => size ? b.bytes - a.bytes : 0).map(d => <tr key={d.id}>
+          <td>{d.name} · #{d.id}</td><td title={new Date(d.last * 1000).toLocaleString()}>{mb(d.bytes)}<div className="small dim">{new Date(d.last * 1000).toLocaleString()}</div></td>
+          <td><svg width="98" height="24" role="img" aria-label={d.baseline.map(mb).join(", ")}>
+            {d.baseline.map((v,i) => { const h = Math.max(1, 24 * v / Math.max(1,...d.baseline));
+              return <rect key={i} x={i*7} y={24-h} width="5" height={h} fill="currentColor"><title>{mb(v)}</title></rect>; })}
+          </svg></td>
+          <td>{d.daily == null ? "Unknown" : mb(d.daily)}</td><td className={d.growing ? "warn" : ""}>{d.growing ? "Sustained growth" : d.daily == null ? "Short history" : "No sustained growth"}</td>
+        </tr>)}</tbody></table>
+    </>}
+  </section>;
 }

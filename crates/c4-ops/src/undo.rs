@@ -163,6 +163,7 @@ fn inverse(
                 None => skip(format!("a {class} connection on “{}” that wasn't in the project before", name(*consumer_device))),
             }
         }
+        Op::RepairNetworkBinding { device, .. } => skip(format!("re-identifying “{}” at its new address", name(*device))),
         Op::AddNetworkBinding { device, binding, .. } => {
             // device 0 is the device added in the same change, which the undo removes anyway.
             if *device != 0 && !gone(*device) {
@@ -626,6 +627,7 @@ fn inverse(
         Op::KeypadButton { keypad, .. } => skip(format!("a button change on “{}” (set it back in its keypad settings)", name(*keypad))),
         Op::StartOsUpdate { release, .. } => skip(format!("the OS update to {release}")),
         Op::SetLogLevel { logger, .. } => skip(format!("the {logger} log level")),
+        Op::RebootSecondary { device, .. } => skip(format!("rebooting “{}” (a reboot can't be taken back)", name(*device))),
         Op::ControllerAction { action } => skip(action.describe().to_lowercase()),
         Op::RelayEnrol { .. } => skip("the relay enrolment (unenrol the controller instead)".to_string()),
         Op::MqttPublish { topic, .. } => skip(format!("the message published on {topic} (a sent message can't be taken back)")),

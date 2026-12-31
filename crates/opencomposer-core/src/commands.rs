@@ -146,6 +146,7 @@ pub async fn add_director(app: &Arc<App>, a: AddDirector) -> R<Site> {
         mode: a.mode.unwrap_or(AccessMode::Approve),
         web_api: true,
         web_api_addr: None,
+        sysman_fingerprint: None,
         web_api_fingerprint: None,
         proxy: None,
         address: None,
@@ -214,6 +215,7 @@ pub async fn update_director(app: &Arc<App>, a: UpdateDirector) -> R<()> {
                 d.name = n;
             }
             if let Some(h) = host {
+                d.sysman_fingerprint = None;
                 d.host = h;
                 d.fingerprint = None;
             }
@@ -228,9 +230,11 @@ pub async fn update_director(app: &Arc<App>, a: UpdateDirector) -> R<()> {
                 d.web_api_fingerprint = None;
             }
             if let Some(p) = proxy {
+                d.sysman_fingerprint = None;
                 d.proxy = set(p);
             }
             if let Some(a) = address {
+                d.sysman_fingerprint = None;
                 d.address = set(a);
             }
             if let Some(m) = mac {
@@ -283,6 +287,7 @@ pub async fn forget_fingerprint(app: &Arc<App>, a: Id) -> R<()> {
     app.update_config(|c| {
         if let Some(d) = c.directors.iter_mut().find(|d| d.id == id) {
             d.fingerprint = None;
+            d.sysman_fingerprint = None;
         }
     })
     .map(|_| ())

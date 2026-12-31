@@ -2,7 +2,7 @@ import { Activity, Clock, Cpu, HardDrive, Pause, Play, Power, RefreshCw, Server 
 import { useCallback, useEffect, useState } from "react";
 import { useSysAction } from "./act";
 import { api, type SysInfo } from "../../api";
-import { Tip } from "../../components/Dialogs";
+import { Tip, useDialog } from "../../components/Dialogs";
 import { Spinner, Tabs } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
@@ -18,11 +18,12 @@ import { Kernel, Software } from "./Software";
 import { FilesTab } from "./Files";
 import { TerminalTab } from "./Terminal";
 
-type Tab = "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "doctor" | "files" | "terminal";
+type Tab = "maintenance" | "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "doctor" | "files" | "terminal";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "processes", label: "Processes" },
+  { id: "maintenance", label: "Maintenance" },
   { id: "services", label: "Services" },
   { id: "logs", label: "Logs" },
   { id: "network", label: "Network" },
@@ -38,6 +39,10 @@ const TABS: { id: Tab; label: string }[] = [
  *  manager with the Director's certificate, so it works on any controller openComposer can
  *  connect to, no SSH needed. Changes (a service, the clock, a restart) are approved like any. */
 export function SystemPage({ shell }: { shell: Shell }) {
+  return <SiteSystem key={shell.director?.id} shell={shell} />;
+}
+
+function SiteSystem({ shell }: { shell: Shell }) {
   const [tab, setTab] = useState<Tab>("overview");
   const key = shell.director?.id;
   const overview = useLoad(() => api.systemOverview(), [key, shell.rev]);
@@ -60,9 +65,9 @@ export function SystemPage({ shell }: { shell: Shell }) {
   useEffect(() => { setTermSeen(false); }, [key]);
 
   if (!overview.data) {
-    return overview.error
-      ? <div className="page"><div className="page-body"><Failure error={overview.error} retry={overview.reload} /></div></div>
-      : <Loading what="Asking the controller's system manager" />;
+    return <div className="page sys"><Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS} />
+      <div className="sys-body">{tab === "maintenance" ? <Maintenance key={key} shell={shell} /> :
+        overview.error ? <Failure error={overview.error} retry={overview.reload} /> : <Loading what="Reading controller" />}</div></div>;
   }
   const o = overview.data;
   const a = o.about;
@@ -103,11 +108,11 @@ export function SystemPage({ shell }: { shell: Shell }) {
           {shell.writable && (
             <>
               <button className="act small" onClick={() => void act({ action: "sync_time" }).then(() => overview.reload())}><Clock size={13} strokeWidth={1.8} />Sync clock</button>
-              <button className="act small danger" onClick={() => void act({ action: "reboot" }, {
+              <button className="act small danger" onClick={() => { setTab("maintenance"); void act({ action: "reboot" }, {
                 title: "Restart the controller?",
                 description: "Everything on it stops for a few minutes: the project, music, remotes and touch screens. openComposer reconnects when it's back.",
                 label: "Restart",
-              })}><Power size={13} strokeWidth={1.8} />Restart</button>
+              }); }}><Power size={13} strokeWidth={1.8} />Restart</button>
             </>
           )}
         </div>
@@ -116,6 +121,7 @@ export function SystemPage({ shell }: { shell: Shell }) {
       <div className={cx("sys-body", (tab === "logs" || tab === "kernel" || tab === "processes" || tab === "software" || tab === "files" || tab === "terminal") && "fill")}>
         {tab === "overview" && <Overview o={o} live={live} shell={shell} onChanged={overview.reload} go={setTab} />}
         {tab === "processes" && <Processes live={live} info={info.data} />}
+        {tab === "maintenance" && <Maintenance key={key} shell={shell} />}
         {tab === "services" && <Services shell={shell} live={live} initial={o.services} />}
         {tab === "logs" && <Logs shell={shell} />}
         {needInfo && tab !== "processes" && !info.data && (info.error ? <Failure error={info.error} retry={loadInfo} /> : <Loading what="Reading the controller's details" />)}
@@ -137,4 +143,67 @@ function Stat({ icon, label, value }: { icon?: React.ReactNode; label: string; v
       <b>{value}</b>
     </div>
   );
+}
+
+function Maintenance({ shell }: { shell: Shell }) {
+  const act = useSysAction(shell);
+  const dialog = useDialog();
+  const [busy, setBusy] = useState(false);
+  const inventory = useLoad(() => api.maintenance(), [shell.director?.id]);
+  const [progress, setProgress] = useState<Awaited<ReturnType<typeof api.recovery>>>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let gone = false;
+    let timer: number;
+    const poll = async () => {
+      try {
+        const next = await api.recovery();
+        if (!gone) { setProgress(next); setError(""); }
+      } catch (e) { if (!gone) setError(String(e)); }
+      if (!gone) timer = window.setTimeout(poll, 4000);
+    };
+    void poll();
+    return () => { gone = true; clearTimeout(timer); };
+  }, []);
+  const rows = inventory.data?.controllers ?? [];
+  const ready = rows.filter(r => r.reboot && !progress.some(p => p.device === r.device && p.active));
+  const locked = busy || !shell.writable || progress.some(p => p.active && !rows.some(r => r.device === p.device));
+  const restart = async (targets: typeof rows) => {
+    const site = shell.director;
+    if (!site) return;
+    if (!await dialog.confirm({ title: site.name + " · Reboot secondary controllers?", danger: true, confirmLabel: "Reboot",
+      description: targets.map(t => t.name + " (" + t.address + ")").join(", ") + ". Connected equipment will be unavailable for several minutes. The primary stays on. A failure stops the remaining requests." })) return;
+    setBusy(true);
+    try { await shell.settle(api.propose(targets.flatMap(t => t.reboot ? [t.reboot] : []), "Restart selected secondary controllers.", site.id)); }
+    finally { setBusy(false); }
+  };
+  const primary = async (full: boolean) => {
+    setBusy(true);
+    try {
+      if (full) await act({ action: "reboot" }, { title: "Reboot the primary controller?", description: "Automation, music and controls stop for several minutes.", label: "Reboot" });
+      else await act({ action: "restart_service", service: "director" }, { title: "Restart Director?", description: "Automation and controls stop until Director reconnects. The controller stays powered on.", label: "Restart Director" });
+    } finally { setBusy(false); }
+  };
+  return <>
+    <h3 className="h">Primary controller</h3>
+    <div className="sys-toolbar">
+      <button className="act" disabled={locked} onClick={() => void primary(false)}>Restart Director</button>
+      <button className="act danger" disabled={locked} onClick={() => void primary(true)}>Reboot controller</button>
+    </div>
+    <h3 className="h">Secondary controllers</h3>
+    {inventory.loading && <Spinner />}
+    {inventory.error && <Failure error={inventory.error} retry={inventory.reload} />}
+    {inventory.data && !rows.length && <p>No secondary controllers in this project.</p>}
+    {!!rows.length && <>
+      <table className="grid-table"><thead><tr><th>Controller</th><th>Address</th><th>Action</th></tr></thead>
+        <tbody>{rows.map(r => <tr key={r.device}><td>{r.name}</td><td>{r.address}</td><td>{r.reboot ?
+          <button className="act small" disabled={locked || !ready.includes(r)} onClick={() => void restart([r])}>Reboot</button>
+          : "Check the controller’s network identity"}</td></tr>)}</tbody></table>
+      {ready.length > 1 && <button className="act danger" disabled={locked} onClick={() => void restart(ready)}>Reboot all eligible secondaries ({ready.length})</button>}
+    </>}
+    <h3 className="h">Recent reboots</h3>
+    {error && <p className="warn">{error}</p>}
+    {!progress.length && !error && <p className="hint">Reboot progress appears here for 30 minutes. The system manager can return before automation is ready.</p>}
+    <div aria-live="polite">{progress.map(p => <p key={p.device}>{p.active && <Spinner />} <b>{p.device === 0 ? "Primary controller" : rows.find(r => r.device === p.device)?.name ?? "Controller #" + p.device}</b> · {p.status}</p>)}</div>
+  </>;
 }
