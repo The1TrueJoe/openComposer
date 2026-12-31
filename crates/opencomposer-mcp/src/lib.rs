@@ -860,6 +860,17 @@ impl OpenComposerMcp {
         self.run("project_report", s, opencomposer_core::reports::project_report(&self.app, a)).await
     }
 
+    #[tool(description = "Every room against every Watch and Listen source in the house: whether the room can play it, \
+        and if not, why (no end-point, no connection path and how far the signal goes, the room hides it, or the \
+        controller doesn't offer it). Paths come from the project's connections; when the controller's web API answers, \
+        its own menus confirm each cell (`from`). format = text (default: per room, what plays, what's hidden and the \
+        gaps with reasons), csv (one menu as a matrix, `menu` = watch or listen) or json (every cell). Read-only.",
+        annotations(read_only_hint = true))]
+    async fn media_grid(&self, Parameters(a): Parameters<opencomposer_core::media_grid::MediaGridArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{:?}", a.format);
+        self.run("media_grid", s, opencomposer_core::media_grid::media_grid(&self.app, a)).await
+    }
+
     #[tool(description = "Set a driver property to a secret (a token, a password) read from a private file \
         (absolute path, mode 0600, optionally one JSON string field), so the value is never typed into a call or \
         shown in a reply. Approved like set_property.",

@@ -117,6 +117,7 @@ const SITE_ACTIONS: &[&str] = &[
     "media_scan_settings",
     "log_level",
     "project_report",
+    "media_grid",
     "controller_system",
     "controller_action",
     "controller_net_test",

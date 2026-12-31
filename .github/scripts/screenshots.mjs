@@ -46,6 +46,7 @@ const SHOTS = [
   { name: "system-doctor", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Doctor$/ }).click(); await p.locator(".doc-list").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
+  { name: "reports-media-grid", go: async (p) => { await tab(p, "Reports"); await p.getByRole("option", { name: /^Media grid/ }).click(); await p.locator(".mg td .mg-mark").first().waitFor({ timeout: 20_000 }); await p.locator(".mg td .mg-mark.plays").first().hover(); }, optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
   { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
   { name: "settings-service-status", go: async (p) => { await tab(p, "Settings"); const c = p.locator("#service-status"); await c.locator(".service-summary").waitFor({ timeout: 10_000 }); await c.evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },

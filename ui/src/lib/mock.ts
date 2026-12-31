@@ -16,6 +16,7 @@ import { splitContext } from "./agent.ts";
 import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
+import { mockMediaGrid } from "./mockMediaGrid.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { mockProposalPlan, summarize } from "./mockProposal.ts";
@@ -1407,6 +1408,13 @@ const CAPS = new Map<number, Record<string, string>>();
     vars(SRC.playerProxy, { POWER_STATE: "1", CURRENT_APP: "" });
   }
 
+  // A Blu-ray player in the bedroom with nothing plugged into its HDMI out (the media grid's gap).
+  if (project.items.has(13) && !project.items.has(176)) {
+    add(176, "Bedroom Blu-ray", "device", 13, "sony_bluray.c4z", { manufacturer: "Sony", model: "UBP-X700", driver_name: "Sony Blu-ray (IR)",
+      control_method: "IR", proxies: ["dvd"], connections: [{ id: 2000, name: "HDMI OUT", consumer: false, classes: ["HDMI"] }] });
+    add(177, "Bedroom Blu-ray", "proxy", 176, "dvd.c4i", { model: "Disc Player", driver_name: "DVD" });
+  }
+
   // A DVR camera, shaped after a Luma DVR Stream's: snapshot and MJPEG, no H.264.
   if (project.items.has(10) && !project.items.has(70)) {
     add(70, "Driveway Camera", "device", 10, "luma_dvr_stream.c4z", { manufacturer: "SnapAV", model: "Luma DVR Stream", driver_name: "Luma DVR Stream",
@@ -2471,6 +2479,15 @@ async function act(name: string, a: Args): Promise<unknown> {
         log("You (openComposer)", "play_source_content", `${st.command} → #${st.device}`);
       }
       return { status: "sent", room: a.room, source: a.source, content: a.content ?? null, sent: steps.map((st) => ({ ...st, reply: [] })) };
+    }
+    case "media_grid": {
+      await sleep(300);
+      const g = mockMediaGrid({
+        project, rows: connectionRows(null), tree: tree(1), detail: itemDetail, roomOf,
+        floorOf: (id) => ancestors(id).map((x) => x.name).join(" › "),
+        hidden: (room, menu, source) => menuOverrides.get(`${room}:${menu === "watch" ? "OrderedWatchList" : "OrderedListenList"}:${source}`) === true,
+      });
+      return g;
     }
     case "room_live_menus": {
       await sleep(200);
