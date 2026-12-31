@@ -2,9 +2,10 @@ name: screenshots
 
 # Framed screenshots of the UI on its built-in fixture data, in light and dark.
 #   pull request    -> an artifact, to look at before merging
-#   called by release (a v* tag) -> also uploaded to that release, where the README and the
-#                     site take them from (releases/latest/download/<name>.png)
+#   called by release (a v* tag) -> also uploaded to that release
 #   Run workflow    -> same as release, for the tag you give
+# The README and the site use copies committed in site/public/screens (WebP, 2000 px wide) and
+# site/public/social.png; refresh those from this workflow's artifact when the UI changes.
 on:
   pull_request:
     paths: ["ui/**", ".github/scripts/screenshots.mjs", ".github/workflows/screenshots.yml"]

@@ -8,7 +8,10 @@
  *  Lines inside a new If go in once Director has given it an id, so an If and its contents are
  *  two approvals. A line is changed in place (`edit_code`), and lines are copied and pasted
  *  into any event (`copy_code`). An If's test takes AND/OR parts (`add_condition_part`): the
- *  next conditional picked in Actions joins it. */
+ *  next conditional picked in Actions joins it.
+ *
+ *  The Live events tab (LiveEvents.tsx) shows what Director pushes as the house runs, and opens
+ *  an entry's programming here. */
 
 import { ArrowLeft, ClipboardPaste, Copy, GitMerge, Info, Lock, Play, Search, Trash2, X, Zap } from "lucide-react";
 import { toast } from "sonner";
@@ -28,6 +31,7 @@ import { Actions } from "./Actions";
 import { displayFor, editDraft, editProblem, elseSlot, nestedUnder, nodeIndex, roleOf, slotFrom, slotProblem, slotWhere, withName, type Place, type Slot } from "./code";
 import { draftLabel, LineDialog, ready, type Draft, type LineInit, type LineSpec } from "./Lines";
 import { ParamsDialog } from "./Params";
+import { LiveEvents } from "./LiveEvents";
 import { Script } from "./Script";
 
 type Mode = "devices" | "programmed";
@@ -44,7 +48,28 @@ const memory: { dir: string | null; mode: Mode; node: number | null; ev: Ev | nu
 
 const sameEv = (a: Ev | null, b: Ev | null) => !!a && !!b && a.owner === b.owner && a.event === b.event;
 
+/** The page's two tabs: the editor, and the feed of what the house pushes as it runs. */
+type PageTab = "editor" | "live";
+const pageMemory: { tab: PageTab; focus: ProgramFocus | null } = { tab: "editor", focus: null };
+
 export function ProgrammingPage({ shell }: { shell: Shell }) {
+  const [tab, setTab] = useState<PageTab>(pageMemory.tab);
+  useEffect(() => { pageMemory.tab = tab; }, [tab]);
+  // An event opened from elsewhere (Design, the feed) shows in the editor.
+  useEffect(() => {
+    if (shell.programFocus && shell.programFocus !== pageMemory.focus) { pageMemory.focus = shell.programFocus; setTab("editor"); }
+  }, [shell.programFocus]);
+  return (
+    <div className="page prog-page">
+      <Tabs className="page-tabs" value={tab} onChange={setTab} tabs={[{ id: "editor", label: "Editor" }, { id: "live", label: "Live events" }]} />
+      <div className="page-fill">
+        {tab === "editor" ? <Editor shell={shell} /> : <LiveEvents key={shell.director?.id ?? ""} shell={shell} onProgram={(f) => { shell.program(f); setTab("editor"); }} />}
+      </div>
+    </div>
+  );
+}
+
+function Editor({ shell }: { shell: Shell }) {
   const dir = shell.director?.id ?? null;
   if (memory.dir !== dir) Object.assign(memory, { dir, mode: "devices", node: null, ev: null, target: null, clip: null });
 

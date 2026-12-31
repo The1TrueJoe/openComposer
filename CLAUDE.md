@@ -21,9 +21,11 @@
 ## Code
 - Comments explain *why*. Module headers say what the module is for and what it is not.
 - Errors are written for the person reading them: what happened and what to do.
-- One registry per concept: tools are the typed functions in `crates/opencomposer-core/src/actions.rs`, wrapped
-  for MCP in `crates/opencomposer-mcp` and for the UI in `crates/opencomposer-core/src/commands.rs` (the
-  app's Tauri commands and the server's browser API both call it). Add a capability there, once.
+- One registry per concept: every action (a project read or change, as the UI and MCP clients call it) is
+  one entry in `crates/opencomposer-core/src/registry.rs`, with its typed function in `actions.rs` or its own
+  module. The UI's `action` command (`commands.rs`, which the app's Tauri commands and the server's browser
+  API both call), the scope checks, `ui/src/api/actions.gen.ts` and the MCP tools (`crates/opencomposer-mcp`)
+  all come from it, so add a capability there, once (CONTRIBUTING.md).
 - The app is four crates: `crates/opencomposer-core` (state, actions, approvals, views, the agent,
   everything without a window or an MCP transport), `crates/opencomposer-mcp` (the MCP server and
   its OAuth sign-in), `crates/opencomposer-server` (the container binary, and with `OC_UI_PORT` the
