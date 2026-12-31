@@ -626,7 +626,7 @@ fn inverse(
         Op::KeypadButton { keypad, .. } => skip(format!("a button change on “{}” (set it back in its keypad settings)", name(*keypad))),
         Op::StartOsUpdate { release, .. } => skip(format!("the OS update to {release}")),
         Op::SetLogLevel { logger, .. } => skip(format!("the {logger} log level")),
-        Op::RebootSecondary { .. } => skip("reboot a secondary controller".into()),
+        Op::RebootSecondary { device, .. } => skip(format!("rebooting “{}” (a reboot can't be taken back)", name(*device))),
         Op::ControllerAction { action } => skip(action.describe().to_lowercase()),
         Op::RelayEnrol { .. } => skip("the relay enrolment (unenrol the controller instead)".to_string()),
         Op::MqttPublish { topic, .. } => skip(format!("the message published on {topic} (a sent message can't be taken back)")),
