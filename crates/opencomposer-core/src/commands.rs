@@ -548,7 +548,10 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
         "driver_icons" => actions::driver_icons(app, self::args(a)?).await,
         "send_command" => actions::send_command(app, req(a)?, UI_SOURCE).await,
-        "run_programming" => crate::run_programming::run_programming(app, req(a)?, UI_SOURCE).await,
+        "run_programming" => {
+            let a = req(a)?;
+            apart(move || crate::run_programming::run_programming(app, a, UI_SOURCE)).await
+        }
         "device_state" => actions::device_state(app, req(a)?).await,
         "driver_tabs" => actions::driver_tabs(app, req(a)?).await,
         "driver_docs" => actions::driver_docs(app, req(a)?).await,
