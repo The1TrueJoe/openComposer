@@ -57,24 +57,24 @@ function useProjectIndex(on: boolean, shell: Shell | null) {
   const nav = useRef(shell);
   nav.current = shell;
   const key = on && shell?.director && shell.connected ? `${shell.director.id}:${shell.rev}` : null;
-  const [state, setState] = useState<{ key: string | null; entries: PaletteEntry[]; loading: boolean }>({ key: null, entries: [], loading: false });
+  const [state, setState] = useState<{ key: string | null; entries: PaletteEntry[] }>({ key: null, entries: [] });
 
   useEffect(() => {
     if (!key || state.key === key) return;
     let gone = false;
-    setState((s) => ({ ...s, loading: true }));
     const dir = key.slice(0, key.lastIndexOf(":"));
     void Promise.allSettled([api.tree(), api.programming(), api.variables()]).then(([t, p, v]) => {
       if (gone) return;
       const tree = t.status === "fulfilled" ? t.value.tree : null;
       const events = p.status === "fulfilled" ? p.value.events : [];
       const vars = v.status === "fulfilled" ? v.value.variables : [];
-      setState({ key, entries: indexOf(dir, tree, events, vars, () => nav.current), loading: false });
+      setState({ key, entries: indexOf(dir, tree, events, vars, () => nav.current) });
     });
     return () => { gone = true; };
   }, [key, state.key]);
 
-  return { entries: state.key === key ? state.entries : [], loading: state.loading };
+  // Loading is "asked for and not answered yet", so a palette closed mid-read never sticks on it.
+  return { entries: state.key === key ? state.entries : [], loading: !!key && state.key !== key };
 }
 
 function indexOf(dir: string, tree: TreeNode | null, events: ProgrammingEvent[], vars: VariableRow[], nav: () => Shell | null): PaletteEntry[] {
