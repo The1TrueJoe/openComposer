@@ -29,6 +29,7 @@ const SHOTS = [
   { name: "scheduler-new", go: async (p) => {
     await tab(p, "Design");
     await p.getByRole("treeitem", { name: /Scheduler/ }).first().click();
+    await p.getByRole("tab", { name: /Scheduler/ }).first().click({ timeout: 20_000 });
     await p.getByRole("button", { name: /Add event/ }).first().click({ timeout: 20_000 });
   } },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
