@@ -44,6 +44,9 @@ interface Running {
 }
 
 const MAX_MS = 15_000;
+/** Calls nobody waits on: the window telling the backend what it shows (debounced, fire and
+ *  forget). Timed, but they don't hold an interaction open. */
+const UNWAITED = new Set(["set_ui_context"]);
 const BUSY = ".loading, .spin.lg, [aria-busy='true']";
 const has = typeof window !== "undefined" && typeof performance !== "undefined";
 
@@ -96,7 +99,7 @@ export function background<T>(f: () => T): T {
 export function track<T>(cmd: string, p: Promise<T>): Promise<T> {
   if (!has) return p;
   const start = performance.now();
-  const holds = quietly === 0;
+  const holds = quietly === 0 && !UNWAITED.has(cmd);
   if (holds) {
     inflight++;
     gen++;
