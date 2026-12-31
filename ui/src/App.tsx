@@ -4,6 +4,7 @@ import { Toaster, toast } from "sonner";
 import { api, errText, type AddDriverArgs, type AppStatus, type Approval, type DirectorInfo, type Op, type Outcome, type UiContext } from "./api";
 import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
 import { BugButton, BugReportDialog } from "./components/BugReport";
+import type { AgentBarHandle } from "./components/AgentBar";
 import { CommandPalette, type PaletteEntry, type PaletteMode } from "./components/CommandPalette";
 import { CrashOffer } from "./components/CrashReport";
 import { ShortcutsSheet } from "./components/Shortcuts";
@@ -23,6 +24,8 @@ import { begin, booted } from "./lib/perf";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
+// The agent bar shows only inside a project, never on the connect screen.
+const AgentBar = lazy(() => import("./components/AgentBar").then((m) => ({ default: m.AgentBar })));
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
 const CamerasPage = lazy(() => import("./pages/cameras/CamerasPage").then((m) => ({ default: m.CamerasPage })));
 const NetworkPage = lazy(() => import("./pages/network/NetworkPage").then((m) => ({ default: m.NetworkPage })));
@@ -76,6 +79,7 @@ export default function App() {
   const [chat, setChat] = useState<string | null>(null);
   const [palette, setPalette] = useState<{ open: boolean; mode: PaletteMode }>({ open: false, mode: "all" });
   const [sheet, setSheet] = useState(false);
+  const bar = useRef<AgentBarHandle>(null);
 
   const refreshStatus = useCallback(() => {
     api.status().then((s) => { setStatus(s); setError(null); }, (e) => setError(errText(e)));
@@ -225,6 +229,8 @@ export default function App() {
     });
     const h: Record<CommandId, { run: () => void; enabled: boolean; hidden?: boolean }> = {
       palette: { enabled: true, run: () => setPalette((p) => ({ open: !(p.open && p.mode === "all"), mode: "all" })) },
+      // The Agent page is the conversation itself, with its own box: the bar steps aside there.
+      ask: { enabled: entered && view !== "agent", run: () => bar.current?.toggle() },
       find: { enabled: entered, run: () => setPalette((p) => ({ open: !(p.open && p.mode === "project"), mode: "project" })) },
       shortcuts: { enabled: true, run: () => setSheet((o) => !o) },
       settings: { enabled: entered, run: () => setView("settings") },
@@ -264,7 +270,12 @@ export default function App() {
       "page:settings": { enabled: entered, run: () => setView("settings") },
     };
     return h;
-  }, [entered, connected, undoT, redoT, shell?.writable, settle]);
+  }, [entered, view, connected, undoT, redoT, shell?.writable, settle]);
+
+  // The palette's last row: the bar opens with the question sent, and takes focus once the
+  // palette has closed (before that, the palette keeps focus inside itself).
+  const askAgent = useCallback((t: string) => bar.current?.ask(t), []);
+  const focusBar = useCallback(() => bar.current?.focus(), []);
 
   // One listener for every shortcut. The browser's own meaning of a key we use (Cmd+R reloads,
   // Cmd+S saves the page) is always suppressed, even when the command can't run right now.
@@ -387,6 +398,8 @@ export default function App() {
           )}
         </div>
 
+        {entered && <Suspense fallback={null}><AgentBar ref={bar} shell={shell} page={VIEWS.find((v) => v.id === view)?.label ?? "This page"}
+          focus={view === "design" ? focus : null} actions={actions} hidden={view === "agent"} /></Suspense>}
         <StatusBar status={shell.status} info={shell.info} />
         <ApprovalsDrawer approvals={approvals} open={drawer} onOpenChange={setDrawer} />
         <McpAuthPrompt />
@@ -395,6 +408,7 @@ export default function App() {
         {whatsNew.news && <Suspense fallback={null}><WhatsNewDialog news={whatsNew.news} onClose={whatsNew.dismiss} /></Suspense>}
           <BugReportDialog open={bug} onOpenChange={setBug} />
           <CommandPalette open={palette.open} mode={palette.mode} onOpenChange={(open) => setPalette((p) => ({ ...p, open }))}
+            onAsk={entered ? askAgent : undefined} onAskClosed={focusBar}
             actions={actions} shell={entered ? shell : null} project={entered} />
           <ShortcutsSheet open={sheet} onOpenChange={setSheet} />
           <CrashOffer />
