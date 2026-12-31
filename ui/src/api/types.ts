@@ -59,6 +59,8 @@ export interface Config {
   speed_test?: SpeedTestConfig;
   /** Snap One service status beside cloud-backed actions; absent in older configs: on. */
   service_status?: boolean;
+  /** The first-run setup was finished or skipped; absent in older configs. */
+  setup_done?: boolean;
 }
 
 // ---- Snap One service status (crates/opencomposer-core/src/service_status.rs) -----------------
@@ -242,6 +244,47 @@ export interface CameraUrl {
   fps: number | null;
   url: string;
   shown: string;
+}
+
+/** Where a camera's login comes from (crates/opencomposer-core/src/camera_live.rs). */
+export type CameraLoginSource = "typed" | "saved" | "driver" | "none";
+
+/** One camera on the Cameras page: its proxy's settings, or the error reading them. */
+export type CameraEntry = (CameraInfo | { proxy: number; device: number; error: string; settings?: undefined; capabilities?: undefined }) & {
+  name: string;
+  room: string | null;
+  /** The device's driver file. */
+  driver: string | null;
+  login: CameraLoginSource;
+  saved_login: boolean;
+};
+
+/** A live view: the path on openComposer's local server, behind a token. */
+export interface CameraLive {
+  token: string;
+  /** `cam/<token>/<stream>`, or a data URL in the fixture build. */
+  path: string;
+  /** openComposer's local server (the MCP port), for the app's window. */
+  port: number;
+  stream: CameraStream;
+  width: number;
+  height: number;
+  fps: number | null;
+  /** The URL with the login masked. */
+  shown: string;
+  login: CameraLoginSource;
+}
+
+export type CameraBlame = "driver" | "address" | "login" | "camera";
+
+/** The camera check: each step from the driver to the video, and whose fault the first failure is. */
+export interface CameraCheck {
+  ok: boolean;
+  blame: CameraBlame | null;
+  summary: string;
+  /** Which login was used, in words. */
+  login: string;
+  steps: { id: "driver" | "address" | "snapshot" | "mjpeg" | "video"; label: string; state: "ok" | "fail" | "warn" | "skip"; detail: string; blame?: CameraBlame; codec?: string }[];
 }
 
 export interface CameraSnapshot {
@@ -1748,6 +1791,8 @@ export interface Events {
   "controller-log": ControllerLogEvent;
   "terminal-output": TerminalOutputEvent;
   "terminal-exit": TerminalExitEvent;
+  "lan-terminal-output": TerminalOutputEvent;
+  "lan-terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
   "driver-downloads": DownloadJob;
 }
@@ -2365,6 +2410,39 @@ export interface TerminalOpened {
 }
 
 /** `data` is base64. */
+/** A terminal to a LAN device (crates/opencomposer-core/src/lan_terminal.rs). */
+export type LanProtocol = "ssh" | "telnet";
+
+export interface LanOpenArgs {
+  host: string;
+  port: number | null;
+  protocol: LanProtocol;
+  user: string | null;
+  password: string | null;
+  save: boolean;
+  accept_host_key: string | null;
+  confirmed: boolean;
+}
+
+export interface LanOpened {
+  id: number;
+  host: string;
+  port: number;
+  protocol: LanProtocol;
+  /** `admin@10.0.0.2`, `telnet 10.0.0.9:23`, `root on Main House (192.168.1.25)`. */
+  label: string;
+  /** Set when the host is a saved site's controller. */
+  controller: string | null;
+  notes: string[];
+}
+
+export interface LanLogin {
+  host: string;
+  port: number;
+  protocol: LanProtocol;
+  user: string;
+}
+
 export interface TerminalOutputEvent {
   id: number;
   data: string;

@@ -9,6 +9,7 @@
 //!                                soon as it is ready, so a page's first load is one round trip
 //!   GET  /api/events             WebSocket of {"event", "payload"} messages
 //!   /                            the built UI, when OC_UI_DIR names it
+//!   GET  /cam/<token>/…          a camera live view the page opened (camera_live.rs)
 //!
 //! Each site also has a page of its own, `/sites/<id>/`, with the same API under it
 //! (`/sites/<id>/api/…`). Everything there is pinned to that site ([`opencomposer_core::scope`]):
@@ -80,7 +81,11 @@ pub fn router(app: Arc<App>, dir: Option<PathBuf>) -> Router {
             app,
             opencomposer_mcp::require_token,
         ));
-    let mut r = api.with_state(ui.clone());
+    // Camera live views: the token in the path is the gate (an <img> sends no bearer token).
+    let mut r = api
+        .with_state(ui.clone())
+        .merge(opencomposer_core::camera_live::router())
+        .merge(opencomposer_core::camera_live::site_router());
     if let Some(dir) = dir {
         r = r.merge(
             Router::new()

@@ -21,9 +21,10 @@ import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMi
 import { mockProposalPlan, summarize } from "./mockProposal.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { mockLibrary } from "./mockLibrary.ts";
-import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
+import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
+import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
   BACKUPS, DIRECTORS, DRIVERS, SDDP, ZIGBEE, agentApproval, historyApprovals, seedConversations, seedLibrary, seedProject, showcaseApproval,
@@ -65,6 +66,8 @@ const config: Config = {
   reports: { dealer: "Northline Home Systems", contact: "(303) 555-0142 · service@northline.example", logo: null },
   driver_updates: { auto: false, every_hours: 24, last_run: null },
   service_status: true,
+  // `?fresh` is a first launch: the setup opens.
+  setup_done: !fresh,
 };
 const update: UpdateStatus = {
   current: "0.3.11", channel: "stable", supported: true, checking: false, installing: false,
@@ -1992,6 +1995,7 @@ function ensureSession(): string {
 
 async function act(name: string, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
+  if (CAMERA_ACTIONS.has(name)) return camerasAct(name, a, sleep);
   switch (name) {
     case "controller_action":
       // A restart applies a broker chain change that's waiting for one.
@@ -2015,6 +2019,14 @@ async function act(name: string, a: Args): Promise<unknown> {
       return speedAct(name, a, sleep, config.speed_test?.endpoint ?? "cloudflare", config.directors.find((d) => d.id === config.active_director)?.name ?? null);
     case "wifi_channels":
       return wifiAct(sleep, zigbeeOverview(undefined).meshes.map((m) => ({ server: m.server, name: m.name, channel: m.channel })).filter((z): z is { server: number; name: string; channel: number } => z.channel != null));
+    case "lan_terminal_open":
+    case "lan_terminal_input":
+    case "lan_terminal_resize":
+    case "lan_terminal_close":
+    case "lan_logins":
+    case "forget_lan_login":
+    case "forget_host_key":
+      return lanAct(name, a, (e) => emit("lan-terminal-output", e), (e) => emit("lan-terminal-exit", e));
     case "mqtt_watch":
     case "mqtt_snapshot":
     case "mqtt_subscribe":
@@ -2868,6 +2880,10 @@ async function handle(cmd: string, a: Args): Promise<unknown> {
       emit("director", { id, connected: true, info: info(id) });
       return { id, mode: d.mode, info: info(id) };
     }
+    case "finish_setup":
+      config.setup_done = !!a.done;
+      emit("config", config);
+      return null;
     case "disconnect_director":
       connected.delete(String(a.id));
       emit("director", { id: String(a.id), connected: false });

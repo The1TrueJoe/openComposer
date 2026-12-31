@@ -4,9 +4,9 @@ import type {
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
-  FileEdit, FileListing, FileText, TerminalOpened,
+  FileEdit, FileListing, FileText, TerminalOpened, LanLogin, LanOpenArgs, LanOpened,
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
-  LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange,
+  LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
 import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
@@ -43,6 +43,19 @@ const backend: Promise<{ invoke: Invoke; listen: Listen }> = inTauri
     : import("../lib/mock").then((m) => ({ invoke: m.invoke, listen: m.listen }));
 
 export const isMock = !inTauri && !server;
+
+/** Where a path on openComposer's local server is, from this page: the app's window reaches
+ *  it on loopback at `port`; a browser page on opencomposer-server, next to the page. */
+export function localUrl(path: string, port: number): string {
+  if (/^(data|blob):/.test(path)) return path;
+  if (inTauri) return `http://127.0.0.1:${port}/${path}`;
+  if (server) {
+    const base = new URL(server.url ?? ".", document.baseURI);
+    if (!base.pathname.endsWith("/")) base.pathname += "/";
+    return new URL(path, base).href;
+  }
+  return path;
+}
 /** In a browser against openComposer's server: files and folders are the server's. */
 export const onServer = !!server;
 
@@ -93,6 +106,8 @@ export const api = {
   connect: (id: string) => call<{ id: string; mode: AccessMode; info: DirectorInfo }>("connect_director", { id }),
   disconnect: (id: string) => call<void>("disconnect_director", { id }),
   discoverControllers: () => call<Announcement[]>("discover_controllers"),
+  /** The first-run setup was finished or skipped (`true`), or should run again (`false`). */
+  finishSetup: (done: boolean) => call<void>("finish_setup", { done }),
 
   approvals: () => call<Approval[]>("approvals"),
   decide: (id: string, approve: boolean, note?: string) => call<boolean>("decide_approval", { id, approve, note: note ?? null }),
@@ -131,6 +146,18 @@ export const api = {
     action<CameraSnapshot>("camera_snapshot", { id, stream: "snapshot", width, height }),
   setLightLeds: (id: number, changes: LightLedChanges) =>
     action<Outcome>("set_light_leds", { id, ...changes }),
+  /** Every camera in the project, for the Cameras page. */
+  cameras: () => action<{ cameras: CameraEntry[] }>("cameras"),
+  /** Start a live view of one stream; stop it with `cameraLiveStop`. */
+  cameraLive: (id: number, stream: CameraStream, width?: number, height?: number, fps?: number) =>
+    action<CameraLive>("camera_live", { id, stream, width, height, fps }),
+  cameraLiveStop: (token: string) => action<{ status: string }>("camera_live_stop", { token }),
+  /** Check a camera from the driver to the video, read-only. */
+  cameraCheck: (id: number) => action<CameraCheck>("camera_check", { id }),
+  /** Use this login for the camera; `save` keeps it in the system keyring. */
+  cameraLogin: (id: number, username: string, password: string, save: boolean) =>
+    action<{ status: string; saved: boolean; warning: string | null }>("camera_login", { id, username, password, save }),
+  cameraForgetLogin: (id: number) => action<{ status: string }>("camera_forget_login", { id }),
   /** Change camera settings in one approval (Composer's Camera Properties Set buttons). */
   setCamera: (id: number, changes: CameraChange[], reason?: string) => action<Outcome>("set_camera", { id, changes, reason }),
   connections: (f: ConnectionsFilter = {}) => action<{ connections: ConnectionRow[] }>("list_connections", { ...f }),
@@ -193,6 +220,16 @@ export const api = {
   terminalInput: (id: number, data: string) => call<void>("terminal_input", { id, data }),
   terminalResize: (id: number, cols: number, rows: number) => call<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: number) => call<void>("terminal_close", { id }),
+  /** A terminal to a LAN device; output arrives as `lan-terminal-output` events. Rejects with
+   *  "HOST_KEY_UNKNOWN:{json}", "HOST_KEY_CHANGED:{json}", "NEEDS_LOGIN: …" or
+   *  "CONFIRM_ROOT_SHELL: …" when the window has to ask first. */
+  lanOpen: (a: LanOpenArgs, cols: number, rows: number) => action<LanOpened>("lan_terminal_open", { ...a, cols, rows }),
+  lanInput: (id: number, data: string) => action<null>("lan_terminal_input", { id, data }),
+  lanResize: (id: number, cols: number, rows: number) => action<null>("lan_terminal_resize", { id, cols, rows }),
+  lanClose: (id: number) => action<null>("lan_terminal_close", { id }),
+  lanLogins: () => action<{ logins: LanLogin[] }>("lan_logins"),
+  forgetLanLogin: (l: LanLogin) => action<{ logins: LanLogin[] }>("forget_lan_login", { ...l }),
+  forgetHostKey: (host: string, port: number) => action<{ forgotten: boolean }>("forget_host_key", { host, port }),
   searchDrivers: (q: { text?: string; search_type?: string; rows?: number }) =>
     action<{ total: number; sources: Partial<Record<DriverSource, { total?: number; shown?: number; error?: string }>>; drivers: DriverDoc[] }>(
       "search_drivers", { ...q, text: q.text ?? "" }),
