@@ -11,6 +11,8 @@ use std::future::Future;
 
 use serde_json::Value;
 
+use crate::registry::Scope;
+
 tokio::task_local! {
     static PINNED: String;
 }
@@ -56,190 +58,6 @@ const SERVER_COMMANDS: &[&str] = &[
     "set_report_branding",
     "get_logs",
     "bug_report",
-];
-
-/// Actions that work on one site. An action in neither list is refused under a pin, so a new
-/// one stays closed until it is put in one (the test below checks every action is).
-const SITE_ACTIONS: &[&str] = &[
-    "director_info",
-    "project_overview",
-    "project_tree",
-    "find_items",
-    "get_item",
-    "list_connections",
-    "get_programming",
-    "get_variables",
-    "network_status",
-    "check_reach",
-    "zigbee",
-    "zigbee_overview",
-    "search_drivers",
-    "service_status",
-    "registry_driver",
-    "list_backups",
-    "backup_project",
-    "zwave",
-    "zwave_control",
-    "zwave_bind",
-    "diagnostics_ignore",
-    "reset_zigbee_counters",
-    "compare_projects",
-    "director_read",
-    "propose_changes",
-    "load_backup",
-    "undo_change",
-    "export_scenes",
-    "import_scenes",
-    "plan_driver_swap",
-    "apply_driver_swap",
-    "match_plan",
-    "load_plan",
-    "clear_project",
-    "plan_migration",
-    "apply_migration",
-    "driver_status",
-    "install_driver",
-    "update_driver",
-    "check_driver_updates",
-    "update_drivers",
-    "lua_output",
-    "keypad_buttons",
-    "watch_variables",
-    "controller_drivers",
-    "download_logs",
-    "os_updates",
-    "start_os_update",
-    "os_update_check",
-    "cancel_os_update",
-    "os_update_status",
-    "log_sources",
-    "media_channels",
-    "media_scan_settings",
-    "log_level",
-    "project_report",
-    "controller_system",
-    "controller_action",
-    "controller_net_test",
-    "list_controller_files",
-    "read_controller_file",
-    "change_controller_file",
-    "controller_shell",
-    "controller_shell_session",
-    "mqtt_watch",
-    "mqtt_snapshot",
-    "mqtt_subscribe",
-    "mqtt_publish",
-    "takeover_health",
-    "trust_broker",
-    "doctor",
-    "project_handover_check",
-    "speed_test",
-    "speed_test_history",
-    "add_driver",
-    // The server's driver library: shared driver files, no site's data.
-    "library_drivers",
-    "browse_drivers",
-    "driver_icons",
-    "send_command",
-    "device_state",
-    "driver_tabs",
-    "driver_docs",
-    "refresh_project",
-    "agent_view",
-    "agent_catalog",
-    "room_navigator",
-    "room_wallpaper",
-    "room_live_menus",
-    "room_touch_screen",
-    "list_source_content",
-    "source_artwork",
-    "play_source_content",
-    "room_remote_info",
-    "copy_room_navigator",
-    "refresh_navigators",
-    "favorites",
-    "update_favorites",
-    "reset_favorites",
-    "clear_user_favorites",
-    "custom_buttons",
-    "wallpapers",
-    "wallpaper_image",
-    "set_room_wallpaper",
-    "add_wallpaper",
-    "remove_wallpaper",
-    "history",
-    "camera",
-    "camera_url",
-    "camera_snapshot",
-    "cameras",
-    "camera_live",
-    "camera_live_stop",
-    "camera_check",
-    "camera_login",
-    "camera_forget_login",
-    "set_keypad_leds",
-    "set_light_leds",
-    "set_camera",
-];
-
-/// Actions about this computer or the whole server: its network, relay, driver library and
-/// driver projects, and files it writes.
-#[cfg(test)]
-const SERVER_ACTIONS: &[&str] = &[
-    "discover_sddp",
-    "detect_sidecar",
-    "relay_status",
-    "relay_init",
-    "relay_enrol",
-    "relay_unenrol",
-    "network_scan",
-    "network_scan_stop",
-    "speed_test_settings",
-    "wifi_channels",
-    "lan_terminal_open",
-    "lan_terminal_input",
-    "lan_terminal_resize",
-    "lan_terminal_close",
-    "lan_logins",
-    "forget_lan_login",
-    "forget_host_key",
-    "import_driver",
-    "download_drivers",
-    "driver_downloads",
-    "doctor_export",
-    "project_handover_export",
-    "download_controller_file",
-    // A proposal PDF on the server, and a plan written next to it.
-    "plan_from_proposal",
-    "export_plan",
-    "driver_projects",
-    "driver_dev_tools",
-    "new_driver_project",
-    "add_driver_project",
-    "remove_driver_project",
-    "build_driver",
-    "driver_build_log",
-    "push_driver",
-    "watch_driver",
-    "driver_event_tap",
-    "driver_bench",
-    "driver_tests",
-    "add_driver_test_step",
-    "save_driver_tests",
-    "run_driver_tests",
-    "work_on_registry_driver",
-    "prepare_driver_pull_request",
-    "open_driver_pull_request",
-];
-
-/// Arguments of site actions that name a file on the server, or an address it would dial
-/// directly: under a pin they must be left out.
-const SERVER_ARGS: &[(&str, &str)] = &[
-    ("check_reach", "host"),
-    ("export_scenes", "path"),
-    ("import_scenes", "path"),
-    ("download_logs", "path"),
-    ("add_wallpaper", "file"),
 ];
 
 /// What changing a site's own settings can't touch under a pin: where its controller is and
@@ -311,13 +129,15 @@ fn refusal_for(site: &str, hosts: &[String], cmd: &str, args: &Value) -> Option<
         }
         "action" => {
             let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
-            if !SITE_ACTIONS.contains(&name) {
+            // An unknown action is refused too.
+            let Some(def) = crate::registry::ui_action(name).filter(|d| d.scope == Scope::Site) else {
                 return Some(whole_server(&format!("“{name}”")));
-            }
+            };
             let a = args.get("args").unwrap_or(&Value::Null);
-            if let Some((_, key)) = SERVER_ARGS
+            if let Some(key) = def
+                .server_args
                 .iter()
-                .find(|(n, k)| *n == name && a.get(*k).is_some_and(|v| !v.is_null() && v != ""))
+                .find(|k| a.get(**k).is_some_and(|v| !v.is_null() && v != ""))
             {
                 return Some(whole_server(&format!("“{key}” on {name}")));
             }
@@ -376,32 +196,6 @@ mod tests {
         assert_eq!(current(), None);
         pinned("a", async { assert_eq!(current().as_deref(), Some("a")) }).await;
         assert_eq!(current(), None);
-    }
-
-    #[test]
-    fn every_action_is_a_site_or_a_server_one() {
-        // A Windows checkout has CRLF line ends.
-        let src = include_str!("commands.rs").replace("\r\n", "\n");
-        let body = src.split("async fn run_action").nth(1).unwrap();
-        let body = &body[..body.find("\n}\n").unwrap()];
-        let names: Vec<&str> = body
-            .lines()
-            .filter_map(|l| l.trim().strip_prefix('"')?.split('"').next())
-            .filter(|n| {
-                !n.is_empty()
-                    && n.chars()
-                        .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit())
-            })
-            .collect();
-        assert!(names.len() > 100, "found {} actions", names.len());
-        for n in names {
-            let site = SITE_ACTIONS.contains(&n);
-            let server = SERVER_ACTIONS.contains(&n);
-            assert!(
-                site != server,
-                "{n}: put it in exactly one of SITE_ACTIONS and SERVER_ACTIONS"
-            );
-        }
     }
 
     fn refusal(site: &str, cmd: &str, args: &Value) -> Option<String> {
