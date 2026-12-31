@@ -13,7 +13,15 @@ import { pathToFileURL } from "node:url";
 import { WebSocketServer } from "ws";
 
 const [dist, mockPath, port = "4801"] = process.argv.slice(2);
-const mock = await import(pathToFileURL(mockPath).href);
+// A fresh copy of the fixtures per run (`POST /__reset`): a run that connected or changed
+// something must not leave the next one a different app to walk.
+let mock = await import(pathToFileURL(mockPath).href);
+let copies = 0;
+const sockets = new Set();
+async function reset() {
+  mock = await import(`${pathToFileURL(mockPath).href}?copy=${++copies}`);
+  for (const ws of sockets) ws.terminate();
+}
 // The event names, from the UI's own list (api/types.ts `Events`), so every one is forwarded as
 // the server forwards all of the app's.
 const types = await readFile(join(dist, "..", "src", "api", "types.ts"), "utf8");
@@ -67,6 +75,7 @@ const server = createServer((req, res) => {
   const path = url.pathname;
   const m = path.match(/^\/api\/invoke\/([^/]+)$/);
   if (m && req.method === "POST") return void invoke(req, res, decodeURIComponent(m[1]));
+  if (path === "/__reset" && req.method === "POST") return void reset().then(() => res.writeHead(204).end());
   if (req.method !== "GET" && req.method !== "HEAD") return void res.writeHead(405).end();
   if (path === "/" || path === "/index.html") return void index(res);
   return void file(res, path);
@@ -76,10 +85,11 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => {
   if (new URL(req.url, "http://x").pathname !== "/api/events") return socket.destroy();
   wss.handleUpgrade(req, socket, head, async (ws) => {
+    sockets.add(ws);
     const offs = await Promise.all(EVENTS.map((event) => mock.listen(event, (payload) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ event, payload }));
     })));
-    ws.on("close", () => offs.forEach((off) => off()));
+    ws.on("close", () => { sockets.delete(ws); offs.forEach((off) => off()); });
   });
 });
 

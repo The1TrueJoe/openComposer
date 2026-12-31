@@ -62,6 +62,8 @@ async function once(t, trace) {
     }
   };
   try {
+    const r = await fetch(new URL("__reset", t.url), { method: "POST" });
+    if (!r.ok) throw new Error(`reset: ${r.status}`);
     await page.goto(t.url, { waitUntil: "commit" });
     await page.waitForFunction(() => !!window.__ocPerf, null, { timeout: 60_000 });
     await take("startup");
