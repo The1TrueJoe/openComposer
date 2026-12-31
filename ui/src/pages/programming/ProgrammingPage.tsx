@@ -10,8 +10,8 @@
  *  into any event (`copy_code`). An If's test takes AND/OR parts (`add_condition_part`): the
  *  next conditional picked in Actions joins it. */
 
-import { ArrowLeft, ClipboardPaste, Copy, GitMerge, Info, Lock, Search, Trash2, X, Zap } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ClipboardPaste, Copy, GitMerge, Info, List, Lock, Search, Trash2, Workflow, X, Zap } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText, type CodeLineView, type CodePart, type CommandParam, type EditedLine, type Joiner, type Op, type ProgrammingEvent, type ShortItem, type TreeNode } from "../../api";
 import { Tabs } from "../../components/controls";
 import { CodeRow } from "../../components/DiffView";
@@ -28,6 +28,11 @@ import { displayFor, editDraft, editProblem, elseSlot, nestedUnder, nodeIndex, r
 import { draftLabel, LineDialog, ready, type Draft, type LineInit, type LineSpec } from "./Lines";
 import { ParamsDialog } from "./Params";
 import { Script } from "./Script";
+
+// The chart brings the layout engine with it: fetched the first time it's shown.
+const ScriptChart = lazy(() => import("./ScriptChart").then((m) => ({ default: m.ScriptChart })));
+type Shape = "list" | "chart";
+const SHAPE_KEY = "oc.programming.shape";
 
 type Mode = "devices" | "programmed";
 /** An open event: `owner` is the item that fires it (a proxy, for most devices' events). */
@@ -70,6 +75,8 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
   // Why the last thing picked couldn't go where it was meant to.
   const [note, setNote] = useState<string | null>(null);
   const [clip, setClip] = useState<Clip | null>(memory.clip);
+  const [shape, setShapeState] = useState<Shape>(() => (localStorage.getItem(SHAPE_KEY) === "chart" ? "chart" : "list"));
+  const setShape = (v: Shape) => { setShapeState(v); localStorage.setItem(SHAPE_KEY, v); };
   useEffect(() => { Object.assign(memory, { mode, node, ev, target, clip }); }, [mode, node, ev, target, clip]);
 
   const open = useCallback((e: Ev, at?: number) => {
@@ -315,6 +322,15 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
                 <b>{opened.name}</b>
                 <span className="grow" />
                 <span className="dim small">{plural(lines.length, "line")}</span>
+                <span className="seg" role="radiogroup" aria-label="Show the script as">
+                  {([["list", List, "List", "The script's lines, to edit"], ["chart", Workflow, "Chart", "Where each If, Else and While leads (read-only)"]] as const).map(([v, Icon, label, tip]) => (
+                    <Tip key={v} text={tip}>
+                      <button className={cx("act small", shape === v && "on")} role="radio" aria-checked={shape === v} onClick={() => setShape(v)}>
+                        <Icon size={12} strokeWidth={1.8} />{label}
+                      </button>
+                    </Tip>
+                  ))}
+                </span>
                 <Tip text={!lines.length ? "Nothing to copy yet" : selIndex < 0 ? "Copy every line of this event (⌘C)" : "Copy the selected line, with what's inside it (⌘C)"}>
                   <span><button className="act small" disabled={!lines.length} onClick={() => copy(selIndex)}>
                     <Copy size={12} strokeWidth={1.8} />Copy
@@ -360,7 +376,11 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
               <button className="icon-btn" aria-label="Dismiss" onClick={() => setNote(null)}><X size={12} strokeWidth={1.9} /></button></div>
           )}
           <div className="panel-body">
-            {ev && opened ? (
+            {ev && opened && shape === "chart" ? (
+              <Suspense fallback={<Loading what="Drawing the chart" />}>
+                <ScriptChart lines={lines} eventName={opened.name} selected={line} onSelect={setLine} />
+              </Suspense>
+            ) : ev && opened ? (
               <Script owner={ownerNode} ownerName={ownerName} eventName={opened.name} lines={lines} nodes={nodes}
                       selected={line} onSelect={setLine} slot={slot} onSlot={(s) => { setPlace({ parent: s.parent, before: s.before }); setNote(null); }}
                       dragging={dragging ? (dragging.kind === "else" ? "else" : "line") : null} onDrop={(s) => dragging && add(dragging, s)}

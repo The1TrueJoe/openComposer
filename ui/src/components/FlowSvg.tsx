@@ -8,7 +8,7 @@ import { HEAD, ROW, WIDTH, height, portY, type Box, type Placed, type Sheet, typ
 import { cx } from "../lib/ui";
 
 /** Cut to roughly what fits `px` at `size` px type; SVG text doesn't wrap or ellipsize. */
-function fit(s: string, px: number, size: number): string {
+export function fit(s: string, px: number, size: number): string {
   const n = Math.floor(px / (size * 0.56));
   return s.length > n ? `${s.slice(0, Math.max(1, n - 1)).trimEnd()}…` : s;
 }

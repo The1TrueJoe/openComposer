@@ -174,3 +174,30 @@
 .sl.sel.r-else .sl-text, .sl.sel.r-comment .sl-text { color: inherit; }
 .prog-join { display: inline-flex; gap: 4px; }
 .sl-op.on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 12%, var(--btn)); }
+
+/* Script flowchart (ScriptChart.tsx) */
+.sc-wrap { overflow: auto; height: 100%; padding: 8px 12px 16px; }
+.sc { display: block; margin: 0 auto; font-family: inherit; }
+.sc-step rect { fill: var(--side); stroke: var(--rule); stroke-width: 1; }
+.sc-step text { font-size: 12px; fill: var(--text); }
+.sc-step[role="button"] { cursor: pointer; }
+.sc-step[role="button"]:hover rect { stroke: var(--accent); }
+.sc-step:focus-visible { outline: none; }
+.sc-step:focus-visible rect { stroke: var(--accent); stroke-width: 2; }
+.sc-step.if rect, .sc-step.while rect { fill: color-mix(in srgb, var(--accent) 8%, var(--side)); stroke: color-mix(in srgb, var(--accent) 55%, var(--rule)); }
+.sc-step.start rect, .sc-step.end rect { fill: var(--bar); stroke: var(--line); }
+.sc-step.start text, .sc-step.end text { fill: var(--dim); font-weight: 600; }
+.sc-step.comment rect { fill: none; stroke-dasharray: 4 3; }
+.sc-step.comment text { fill: var(--dim); font-style: italic; }
+.sc-step.stop rect, .sc-step.break rect { stroke: var(--warn); }
+.sc-step.sel rect { fill: var(--sel); stroke: var(--accent); stroke-width: 1.5; }
+.sc-step.off { opacity: .5; }
+.sc-arrow path { fill: none; stroke: var(--subtle); stroke-width: 1.4; }
+.sc-arrow.yes path { stroke: var(--on); }
+.sc-arrow.no path { stroke: var(--bad-soft); }
+.sc-arrow.again path { stroke-dasharray: 5 3; }
+.sc-arrow text { font-size: 10.5px; font-weight: 600; fill: var(--dim); }
+.sc-arrow.yes text { fill: var(--on); }
+.sc-arrow.no text { fill: var(--bad-soft); }
+.sc-arrow.off { opacity: .45; }
+.sc-head { fill: var(--subtle); }
