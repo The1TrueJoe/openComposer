@@ -16,6 +16,7 @@ pub mod commands;
 pub mod config;
 pub mod doctor;
 pub mod driver_dev;
+pub mod driver_library;
 pub mod driver_updates;
 pub mod events;
 pub mod files;

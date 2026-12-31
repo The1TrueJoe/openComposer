@@ -484,6 +484,9 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "doctor_export" => crate::doctor::export(app, req(a)?).await,
         "library_drivers" => Ok(actions::library_drivers(app)),
         "import_driver" => actions::import_driver(app, req(a)?),
+        "browse_drivers" => crate::driver_library::browse(app, self::args(a)?).await,
+        "download_drivers" => crate::driver_library::download(app, self::args(a)?).await,
+        "driver_downloads" => crate::driver_library::status(app, self::args(a)?).await,
         "add_driver" => actions::add_driver(app, req(a)?, UI_SOURCE).await,
         "driver_icons" => actions::driver_icons(app, self::args(a)?).await,
         "send_command" => actions::send_command(app, req(a)?, UI_SOURCE).await,
@@ -580,6 +583,7 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
             | "trust_broker"
             | "add_driver"
             | "import_driver"
+            | "download_drivers"
             | "send_command"
             | "set_keypad_leds"
             | "set_light_leds"

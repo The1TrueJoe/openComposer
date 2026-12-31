@@ -888,8 +888,9 @@ async fn driver_update_agent(s: &crate::state::Session) -> AppResult<u32> {
 }
 
 /// Fetch one new driver file and ask the Driver Update agent about it (no change): the op to
-/// propose, the agent's answer and the new `<version>`, or the answer to give instead when the
-/// agent refuses or the new file isn't newer (and `force` is off).
+/// propose, the agent's answer, the new `<version>` and the `<minimum_os_version>` it asks for,
+/// or the answer to give instead when the agent refuses or the new file isn't newer (and `force`
+/// is off).
 async fn prepare_update(
     app: &Arc<App>,
     s: &crate::state::Session,
@@ -897,7 +898,7 @@ async fn prepare_update(
     filename: &str,
     from: &str,
     force: bool,
-) -> AppResult<Result<(Op, c4_updates::driver_update::Evaluation, String), Value>> {
+) -> AppResult<Result<(Op, c4_updates::driver_update::Evaluation, String, Option<String>), Value>> {
     let (bytes, from) = driver_bytes(app, filename, from).await?;
     let new_xml = c4_updates::driver_update::driver_xml(&bytes)
         .ok_or_else(|| AppError::Other(format!("{filename} has no driver.xml inside; update_driver needs a .c4z package")))?;
@@ -913,13 +914,17 @@ async fn prepare_update(
             "evaluation": ev,
         })));
     }
-    let version = new_xml
-        .split_once("<version>")
-        .and_then(|(_, rest)| rest.split_once("</version>"))
-        .map(|(v, _)| v.trim().to_string())
-        .unwrap_or_default();
+    let version = xml_tag(&new_xml, "version").unwrap_or_default();
+    let min_os = xml_tag(&new_xml, "minimum_os_version").filter(|v| !v.is_empty());
     let op = Op::UpdateDriver { filename: filename.to_string(), source: from, agent, restart: ev.requires_restart, bytes };
-    Ok(Ok((op, ev, version)))
+    Ok(Ok((op, ev, version, min_os)))
+}
+
+/// The text of the first `<tag>` in a driver.xml, trimmed.
+fn xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let (_, rest) = xml.split_once(&format!("<{tag}>"))?;
+    let (v, _) = rest.split_once(&format!("</{tag}>"))?;
+    Some(v.trim().to_string())
 }
 
 /// Replace a driver that devices already run, as Composer's "Update Driver" does: ask the
@@ -929,7 +934,7 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
     let s = app.session(a.director.as_deref()).await?;
     app.ensure_writable(&app.resolve_director(a.director.as_deref())?)?;
     let agent = driver_update_agent(&s).await?;
-    let (op, ev, version) = match prepare_update(app, &s, agent, &a.filename, &a.from, a.force).await? {
+    let (op, ev, version, _) = match prepare_update(app, &s, agent, &a.filename, &a.from, a.force).await? {
         Ok(p) => p,
         Err(answer) => return Ok(answer),
     };
@@ -980,15 +985,11 @@ pub async fn update_driver(app: &Arc<App>, a: UpdateDriverArgs, source: &str) ->
     Ok(out)
 }
 
-/// Each device running one of `files` (all devices with a driver when empty): its name, room,
-/// driver file, the version Director reports, and the named properties' values. Reads fresh.
-/// Look up every driver the project's devices run in Control4's database and the Open C4
-/// Drivers registry, and list the ones with a newer version. Changes nothing.
-pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
-    let s = app.session(a.director.as_deref()).await?;
-    let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+/// Each driver file the project's devices run (Control4's built-in ones left out), with the
+/// oldest version any of its devices reports and the devices.
+fn installed_drivers(p: &Project, cat: &c4_project::catalog::Catalog) -> Vec<c4_drivers::updates::Installed> {
     let mut by_file: std::collections::BTreeMap<String, c4_drivers::updates::Installed> = Default::default();
-    for it in snap.project.items.values() {
+    for it in p.items.values() {
         let Some(driver) = it.driver.as_deref().filter(|d| !c4_project::c4p::is_builtin_driver(d)) else { continue };
         let info = cat.devices.get(&it.id);
         let e = by_file.entry(driver.to_ascii_lowercase()).or_insert_with(|| c4_drivers::updates::Installed {
@@ -1005,7 +1006,15 @@ pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<V
             e.version = Some(e.version.map_or(v, |old| old.min(v)));
         }
     }
-    let installed: Vec<c4_drivers::updates::Installed> = by_file.into_values().collect();
+    by_file.into_values().collect()
+}
+
+/// Look up every driver the project's devices run in Control4's database and the Open C4
+/// Drivers registry, and list the ones with a newer version. Changes nothing.
+pub async fn check_driver_updates(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    let installed = installed_drivers(&snap.project, &cat);
     let files: Vec<String> = installed.iter().map(|i| i.filename.clone()).collect();
     let (c4r, regr) = tokio::join!(c4_drivers::latest_versions(&app.http, &files), c4_drivers::registry::latest_versions(&app.http, &files));
     let mut offers = Vec::new();
@@ -1062,39 +1071,169 @@ pub struct UpdateDriversArgs {
     pub force: bool,
     #[serde(default)]
     pub reason: Option<String>,
+    /// Only show the batch: each driver's current and new version, the devices it moves, and
+    /// what is flagged (a Director restart, a newer controller OS needed, a forced overwrite).
+    /// Fetches and checks the files; changes nothing and asks no one.
+    #[serde(default)]
+    pub preview: bool,
+    /// Seconds to wait after the change, through any Director restart, for each driver's devices
+    /// to report the new version before the per-driver report is made (max 1800). 0 (default):
+    /// one look a few seconds after.
+    #[serde(default)]
+    pub wait_secs: u64,
+}
+
+/// Something about one driver in a batch the person should see before approving.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct BatchFlag {
+    /// `restart`, `newer_os`, `forced` or `unknown_version`.
+    pub kind: &'static str,
+    pub message: String,
+    /// Could leave devices not working: the batch preview leaves these unticked.
+    pub risky: bool,
+}
+
+/// One driver in a batch update.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct BatchRow {
+    pub filename: String,
+    pub name: String,
+    /// The oldest version a device runs now.
+    pub current: Option<i64>,
+    /// The new file's `<version>`.
+    pub new_version: String,
+    pub from: String,
+    /// Where the file came from, as the approval card says it.
+    pub source: String,
+    /// `{id, name, room}` of each device running it.
+    pub devices: Vec<Value>,
+    pub restart: bool,
+    pub flags: Vec<BatchFlag>,
+}
+
+/// What to flag about one driver: a Director restart, an OS newer than the controller's, a
+/// forced overwrite, or no device saying which version it runs.
+pub fn batch_flags(ev: &c4_updates::driver_update::Evaluation, current: Option<i64>, os: &str, min_os: Option<&str>) -> Vec<BatchFlag> {
+    let mut f = Vec::new();
+    if ev.requires_restart {
+        f.push(BatchFlag { kind: "restart", message: "Director restarts to load it; every device drops off for a minute or so".into(), risky: false });
+    }
+    if let Some(min) = min_os.filter(|m| c4_drivers::updates::os_older_than(os, m)) {
+        f.push(BatchFlag { kind: "newer_os", message: format!("needs OS {min} or later; this controller runs {}", os.split('-').next().unwrap_or(os)), risky: true });
+    }
+    if ev.prompt_overwrite {
+        let m = ev.prompt_overwrite_message.trim();
+        f.push(BatchFlag { kind: "forced", message: if m.is_empty() { "the new file isn't newer; updating anyway".into() } else { format!("forced: {m}") }, risky: true });
+    }
+    if current.is_none() {
+        f.push(BatchFlag { kind: "unknown_version", message: "no device says which version it runs, so how far it moves can't be shown".into(), risky: false });
+    }
+    f
+}
+
+/// The note `approvals::apply_all` leaves for a file in a batch that couldn't be uploaded.
+pub(crate) fn not_updated_note(filename: &str, why: &str) -> String {
+    format!("{filename} wasn't updated: it couldn't be uploaded ({why})")
+}
+
+/// Per driver, what went and what didn't, from the approval's outcome and the versions the
+/// devices report afterwards (`versions`: lowercase file name → each device's version).
+pub fn batch_report(rows: &[BatchRow], status: Status, notes: &[String], error: Option<&str>, versions: &std::collections::BTreeMap<String, Vec<String>>) -> Vec<Value> {
+    rows.iter()
+        .map(|r| {
+            let line = |status: &str, message: String, updated: usize| {
+                json!({ "filename": r.filename, "name": r.name, "from_version": r.current, "to_version": r.new_version,
+                    "status": status, "message": message, "devices": r.devices.len(), "devices_updated": updated })
+            };
+            if !matches!(status, Status::Applied | Status::Failed) {
+                return line("not_sent", "The change wasn't approved, so nothing was sent.".into(), 0);
+            }
+            if let Some(n) = notes.iter().find(|n| n.starts_with(&format!("{} wasn't updated", r.filename))) {
+                return line("failed", n.clone(), 0);
+            }
+            let have = versions.get(&r.filename.to_ascii_lowercase()).map(Vec::as_slice).unwrap_or(&[]);
+            let on_new = have.iter().filter(|v| !r.new_version.is_empty() && v.trim() == r.new_version).count();
+            if !have.is_empty() && on_new == have.len() {
+                return line("updated", format!("every device runs version {}", r.new_version), on_new);
+            }
+            if status == Status::Failed {
+                return line("failed", error.unwrap_or("the change failed").to_string(), on_new);
+            }
+            if on_new > 0 {
+                return line("waiting", format!("{on_new} of {} devices report version {} so far", have.len(), r.new_version), on_new);
+            }
+            line("waiting", format!("handed to the Driver Update agent; no device reports version {} yet", r.new_version), 0)
+        })
+        .collect()
 }
 
 /// Update several drivers in one approval: each new file is fetched and put to the Driver
-/// Update agent (no change), the ones it accepts go on one card, and the agent applies them in
-/// one call. Files it refuses, or can't be updated in place, are listed and left alone.
+/// Update agent (no change), the ones it accepts go on one card with what is flagged about them,
+/// and the agent applies them in one call after a restore point is saved. Files it refuses, or
+/// that can't be updated in place, are listed and left alone; one that won't upload is left out
+/// and the rest carry on. With `preview` it stops before the card and only lists the batch.
 pub async fn update_drivers(app: &Arc<App>, a: UpdateDriversArgs, source: &str) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
-    app.ensure_writable(&app.resolve_director(Some(&s.id))?)?;
+    if !a.preview {
+        app.ensure_writable(&app.resolve_director(Some(&s.id))?)?;
+    }
     let mut skipped: Vec<Value> = Vec::new();
+    // What the check said about each file (its source's minimum OS), when it ran.
+    let mut offered: std::collections::BTreeMap<String, c4_drivers::updates::Available> = Default::default();
     let picks = if a.drivers.is_empty() {
         let check = check_driver_updates(app, DirectorArg { director: Some(s.id.clone()) }).await?;
         let updates: Vec<c4_drivers::updates::Available> = serde_json::from_value(check["updates"].clone()).unwrap_or_default();
         let mut picks = Vec::new();
         for u in updates {
             if u.in_place {
-                picks.push(DriverPick { filename: u.filename, from: u.from });
+                picks.push(DriverPick { filename: u.filename.clone(), from: u.from.clone() });
             } else {
                 skipped.push(json!({ "filename": u.filename, "status": "not_in_place", "message": format!("version {} is out, but a .c4i driver can't be updated in place; add the new version and swap it in", u.latest) }));
             }
+            offered.insert(u.filename.to_ascii_lowercase(), u);
         }
         picks
     } else {
         a.drivers.clone()
     };
     if picks.is_empty() {
-        return Ok(json!({ "status": "nothing_to_update", "message": "Every driver is up to date.", "skipped": skipped }));
+        return Ok(json!({ "status": "nothing_to_update", "message": "Every driver is up to date.", "skipped": skipped, "drivers": [], "report": [] }));
     }
     let agent = driver_update_agent(&s).await?;
+    let (snap, cat) = (s.snapshot(false).await?, s.catalog(false).await?);
+    let installed: std::collections::BTreeMap<String, c4_drivers::updates::Installed> =
+        installed_drivers(&snap.project, &cat).into_iter().map(|i| (i.filename.to_ascii_lowercase(), i)).collect();
+    let os = s.director.info.version.clone();
     let mut ops = Vec::new();
+    let mut rows: Vec<BatchRow> = Vec::new();
     let mut evaluations = Vec::new();
     for p in &picks {
         match prepare_update(app, &s, agent, &p.filename, &p.from, a.force).await {
-            Ok(Ok((op, ev, version))) => {
+            Ok(Ok((op, ev, version, min_os))) => {
+                let key = p.filename.to_ascii_lowercase();
+                let inst = installed.get(&key);
+                let current = inst.and_then(|i| i.version);
+                // The file's own minimum OS, else what its source lists.
+                let min_os = min_os.or_else(|| offered.get(&key).and_then(|o| o.min_os.clone()));
+                let devices = inst
+                    .map(|i| i.devices.iter().map(|d| json!({ "id": d, "name": snap.project.name_of(*d), "room": snap.project.room_of(*d).map(|r| r.name.clone()) })).collect::<Vec<Value>>())
+                    .unwrap_or_default();
+                let name = inst.map(|i| i.name.clone()).or_else(|| offered.get(&key).map(|o| o.name.clone())).unwrap_or_else(|| p.filename.clone());
+                let from_text = match &op {
+                    Op::UpdateDriver { source, .. } => source.clone(),
+                    _ => String::new(),
+                };
+                rows.push(BatchRow {
+                    filename: p.filename.clone(),
+                    name,
+                    current,
+                    new_version: version.clone(),
+                    from: p.from.clone(),
+                    source: from_text,
+                    devices,
+                    restart: ev.requires_restart,
+                    flags: batch_flags(&ev, current, &os, min_os.as_deref()),
+                });
                 evaluations.push(json!({ "filename": p.filename, "from": p.from, "version": version, "evaluation": ev }));
                 ops.push(op);
             }
@@ -1102,18 +1241,75 @@ pub async fn update_drivers(app: &Arc<App>, a: UpdateDriversArgs, source: &str) 
             Err(e) => skipped.push(json!({ "filename": p.filename, "status": "error", "message": e.to_string() })),
         }
     }
+    let risky: Vec<&BatchRow> = rows.iter().filter(|r| r.flags.iter().any(|f| f.risky)).collect();
+    let restart = rows.iter().any(|r| r.restart);
+    if a.preview {
+        let n = rows.len();
+        return Ok(json!({
+            "status": "preview",
+            "message": format!("{n} driver{} can be updated; nothing was changed. Call again without preview to propose them.", if n == 1 { "" } else { "s" }),
+            "controller_os": os,
+            "drivers": rows,
+            "restart": restart,
+            "risky": risky.len(),
+            "skipped": skipped,
+        }));
+    }
     if ops.is_empty() {
-        return Ok(json!({ "status": "nothing_to_update", "message": "None of the drivers could be updated; see skipped.", "skipped": skipped }));
+        return Ok(json!({ "status": "nothing_to_update", "message": "None of the drivers could be updated; see skipped.", "skipped": skipped, "drivers": rows, "report": [] }));
     }
     let n = ops.len();
-    let reason = a.reason.or_else(|| Some(format!("Update {n} driver{} to the newest version.", if n == 1 { "" } else { "s" })));
-    let r = approvals::propose(app, Some(&s.id), ops, reason, source).await?;
+    // The card says what is flagged, so the batch is approved knowing it.
+    let mut why = a.reason.unwrap_or_else(|| format!("Update {n} driver{} to the newest version.", if n == 1 { "" } else { "s" }));
+    if restart {
+        why.push_str(" Director restarts to load some of them.");
+    }
+    for r in &risky {
+        let flagged: Vec<&str> = r.flags.iter().filter(|f| f.risky).map(|f| f.message.as_str()).collect();
+        why.push_str(&format!(" {}: {}.", r.name, flagged.join("; ")));
+    }
+    let r = approvals::propose(app, Some(&s.id), ops, Some(why), source).await?;
     let mut out = outcome(&r);
+    let notes: Vec<String> = r.applied.iter().flat_map(|x| x.notes.clone()).collect();
+    let files: Vec<String> = rows.iter().map(|r| r.filename.clone()).collect();
+    let mut versions: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    if matches!(r.status, Status::Applied | Status::Failed) {
+        // The agent applies them after the call returns; look at what the devices report.
+        let wait = a.wait_secs.min(1800);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(wait.max(5));
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            // A Director restart closes the connection; a new session reconnects once it is back.
+            if let Ok(found) = instances(app, Some(s.id.as_str()), &files, &[]).await {
+                versions.clear();
+                for d in found.as_array().into_iter().flatten() {
+                    let (Some(f), v) = (d["driver"].as_str(), d["version"].as_str().unwrap_or_default()) else { continue };
+                    versions.entry(f.to_ascii_lowercase()).or_default().push(v.to_string());
+                }
+            }
+            let report = batch_report(&rows, r.status, &notes, r.error.as_deref(), &versions);
+            let settled = report.iter().all(|x| x["status"] != "waiting");
+            if settled || tokio::time::Instant::now() >= deadline {
+                break;
+            }
+        }
+    }
+    let mut report = batch_report(&rows, r.status, &notes, r.error.as_deref(), &versions);
+    for k in &skipped {
+        report.push(json!({ "filename": k["filename"], "status": "skipped", "message": k["message"], "skipped_because": k["status"] }));
+    }
     out["updates"] = json!(evaluations);
+    out["drivers"] = json!(rows);
     out["skipped"] = json!(skipped);
+    out["report"] = json!(report);
+    if report.iter().any(|x| x["status"] == "waiting") {
+        out["note"] = json!("Some drivers were handed to the Driver Update agent but their devices don't report the new version yet; check again with driver_instances or check_driver_updates in a minute.");
+    }
     Ok(out)
 }
 
+/// Each device running one of `files` (all devices with a driver when empty): its name, room,
+/// driver file, the version Director reports, and the named properties' values. Reads fresh.
 async fn instances(app: &Arc<App>, director: Option<&str>, files: &[String], properties: &[String]) -> AppResult<Value> {
     let s = app.session(director).await?;
     let (snap, cat) = (s.snapshot(true).await?, s.catalog(true).await?);
@@ -3336,5 +3532,75 @@ mod log_source_tests {
         assert!(got[0].controller && got[0].address.is_empty());
         assert_eq!((got[1].address.as_str(), got[1].uuid.as_str(), got[1].online), ("192.168.1.41", "c4:uidevice_ts_t4-000fff000041", true));
         assert!(!got[2].online);
+    }
+}
+
+#[cfg(test)]
+mod batch_update_tests {
+    use super::*;
+    use c4_updates::driver_update::Evaluation;
+
+    fn ev(restart: bool, overwrite: bool) -> Evaluation {
+        Evaluation {
+            driver_name: "x".into(),
+            update_code: "0".into(),
+            can_update_driver: true,
+            prompt_overwrite: overwrite,
+            prompt_overwrite_message: if overwrite { "Versions are equal".into() } else { String::new() },
+            requires_restart: restart,
+        }
+    }
+
+    fn row(f: &str, new: &str, devices: usize) -> BatchRow {
+        BatchRow {
+            filename: f.into(),
+            name: f.into(),
+            current: Some(1),
+            new_version: new.into(),
+            from: "online".into(),
+            source: "Control4's driver database".into(),
+            devices: (0..devices).map(|d| json!({ "id": d })).collect(),
+            restart: false,
+            flags: vec![],
+        }
+    }
+
+    #[test]
+    fn flags_say_what_to_look_at() {
+        assert!(batch_flags(&ev(false, false), Some(3), "3.3.3.1-res", Some("2.9.0")).is_empty());
+        let f = batch_flags(&ev(true, true), None, "3.3.3.1-res", Some("3.4.0"));
+        let kinds: Vec<(&str, bool)> = f.iter().map(|x| (x.kind, x.risky)).collect();
+        assert_eq!(kinds, [("restart", false), ("newer_os", true), ("forced", true), ("unknown_version", false)]);
+        assert_eq!(f[1].message, "needs OS 3.4.0 or later; this controller runs 3.3.3.1");
+        assert_eq!(f[2].message, "forced: Versions are equal");
+    }
+
+    #[test]
+    fn report_per_driver_continues_past_a_failure() {
+        let rows = [row("a.c4z", "5", 2), row("b.c4z", "9", 1), row("c.c4z", "3", 2)];
+        let notes = vec!["uploaded a.c4z".to_string(), not_updated_note("b.c4z", "timed out")];
+        let mut versions = std::collections::BTreeMap::new();
+        versions.insert("a.c4z".to_string(), vec!["5".to_string(), "5".to_string()]);
+        versions.insert("b.c4z".to_string(), vec!["8".to_string()]);
+        versions.insert("c.c4z".to_string(), vec!["3".to_string(), "2".to_string()]);
+        let r = batch_report(&rows, Status::Applied, &notes, None, &versions);
+        let got: Vec<(&str, u64)> = r.iter().map(|x| (x["status"].as_str().unwrap(), x["devices_updated"].as_u64().unwrap())).collect();
+        assert_eq!(got, [("updated", 2), ("failed", 0), ("waiting", 1)]);
+        assert!(r[1]["message"].as_str().unwrap().contains("timed out"));
+
+        // The agent call failed: nothing moved, and each driver says so.
+        let r = batch_report(&rows[..1], Status::Failed, &[], Some("the agent didn't take it"), &Default::default());
+        assert_eq!((r[0]["status"].as_str(), r[0]["message"].as_str()), (Some("failed"), Some("the agent didn't take it")));
+        // Declined: nothing was sent.
+        let r = batch_report(&rows[..1], Status::Denied, &[], None, &versions);
+        assert_eq!(r[0]["status"], "not_sent");
+    }
+
+    #[test]
+    fn xml_tags_read_from_driver_xml() {
+        let x = "<devicedata><version>12</version><minimum_os_version> 3.1.0 </minimum_os_version></devicedata>";
+        assert_eq!(xml_tag(x, "version").as_deref(), Some("12"));
+        assert_eq!(xml_tag(x, "minimum_os_version").as_deref(), Some("3.1.0"));
+        assert_eq!(xml_tag(x, "creator"), None);
     }
 }

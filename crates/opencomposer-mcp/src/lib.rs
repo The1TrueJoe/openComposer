@@ -378,8 +378,13 @@ impl OpenComposerMcp {
 
     #[tool(description = "Update several drivers in one approval through the controller's Driver Update agent, as \
         update_driver does for one. `drivers` lists {filename, from} (from check_driver_updates); empty updates every \
-        driver check_driver_updates finds that can be updated in place. Files the agent refuses, or that aren't newer \
-        (unless force), are listed in `skipped` and left alone. Needs approval (a restore point is made).",
+        driver check_driver_updates finds that can be updated in place. Call it with preview=true first: that fetches \
+        and checks each file and lists, per driver, the current and new version, the devices it moves and what is flagged \
+        (`restart`: Director restarts; risky ones: `newer_os` needs a newer controller OS, `forced` isn't newer), and changes \
+        nothing. Without preview it is one approval card for the whole batch (a restore point is made first); a file that \
+        won't upload is left out and the rest carry on. Returns `report`: per driver updated, waiting (devices don't report \
+        the new version yet), failed, skipped or not_sent, with why; wait_secs waits up to that long for devices to report. \
+        Files the agent refuses, or that aren't newer (unless force), are in `skipped` and left alone.",
         annotations(read_only_hint = false, destructive_hint = true))]
     async fn update_drivers(&self, Parameters(a): Parameters<actions::UpdateDriversArgs>) -> Result<CallToolResult, McpError> {
         let s = if a.drivers.is_empty() { "all".to_string() } else { a.drivers.iter().map(|d| d.filename.as_str()).collect::<Vec<_>>().join(", ") };
@@ -708,6 +713,38 @@ impl OpenComposerMcp {
     async fn import_driver(&self, Parameters(a): Parameters<ImportDriverArgs>) -> Result<CallToolResult, McpError> {
         let s = a.path.clone();
         self.run("import_driver", s, async { actions::import_driver(&self.app, a) }).await
+    }
+
+    #[tool(description = "Browse Control4's driver database and the Open C4 Drivers registry by manufacturer, category \
+        and model (and free text), a page at a time (`page` from 0, `rows` per source). Each result says whether the \
+        driver library already has it (`in_library`, `library_version`) and, for Control4's, whether that copy is \
+        `current`. facets=true also lists the manufacturers and categories to filter by, with counts per source; the two \
+        sources' category names match each other (Audio/Video = av). Read-only.",
+        annotations(read_only_hint = true))]
+    async fn browse_drivers(&self, Parameters(a): Parameters<opencomposer_core::driver_library::BrowseArgs>) -> Result<CallToolResult, McpError> {
+        let s = [a.manufacturer.as_str(), a.category.as_str(), a.model.as_str(), a.text.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
+        self.run("browse_drivers", s, opencomposer_core::driver_library::browse(&self.app, a)).await
+    }
+
+    #[tool(description = "Download drivers into openComposer's driver library on this computer: the browse_drivers results \
+        named in `drivers` ({source, filename, id, version, md5} as the results give them), or with all=true every result \
+        of the filter (manufacturer, category, model, text, source; at most 5000 a run). Runs in the background, two \
+        downloads at a time per source, paced, and backing off when a source is busy. Files the library already has at \
+        the listed version are skipped, and each file is checked against its source's checksum. Writes nothing to a \
+        controller. Follow it with driver_downloads.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn download_drivers(&self, Parameters(a): Parameters<opencomposer_core::driver_library::DownloadArgs>) -> Result<CallToolResult, McpError> {
+        let s = if a.all { format!("all of {} {} {}", a.manufacturer, a.category, a.model).trim().to_string() } else { format!("{} driver(s)", a.drivers.len()) };
+        self.run("download_drivers", s, opencomposer_core::driver_library::download(&self.app, a)).await
+    }
+
+    #[tool(description = "The driver library download's progress: counts (done, skipped, pending, failed) and what failed \
+        with why. action=cancel stops after the downloads in flight; action=resume runs what is pending or failed again \
+        (after a cancel, a dropped network or a restart). items=true lists every driver in the job.",
+        annotations(read_only_hint = false, destructive_hint = false))]
+    async fn driver_downloads(&self, Parameters(a): Parameters<opencomposer_core::driver_library::StatusArgs>) -> Result<CallToolResult, McpError> {
+        let s = a.action.clone().unwrap_or_default();
+        self.run("driver_downloads", s, opencomposer_core::driver_library::status(&self.app, a)).await
     }
 
     #[tool(description = "Add a device to a room from a driver file, installing the file first when the controller \

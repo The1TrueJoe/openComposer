@@ -19,6 +19,7 @@ const SHOTS = [
   { name: "programming", go: (p) => tab(p, "Programming") },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers-library", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Library$/ }).click(); await p.locator(".dl-lib tbody tr").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-new", go: async (p) => {
     await tab(p, "Drivers");

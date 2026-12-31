@@ -6,7 +6,7 @@
  *  `?fresh` in the URL starts with no certificate and no Directors, to see onboarding. */
 
 import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, ConnectionRow, DriverDocs, LuaLine, ReportKind, MigrationArgs, MigrationOutcome, MigrationStep,
-  AccessMode, Activity, Announcement, Approval, BackupInfo, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
+  AccessMode, Activity, Announcement, Approval, BackupInfo, BatchReportRow, BatchRow, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
 } from "../api/types";
@@ -19,6 +19,7 @@ import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { logStart, logStop, systemAct } from "./mockSystem.ts";
+import { mockLibrary } from "./mockLibrary.ts";
 import { filesAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
 import { toolsAct } from "./mockTools.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
@@ -93,6 +94,10 @@ let nextId = 1000;
 /** Driver files on the mock controller: everything the project uses, plus what gets installed. */
 const installed = new Set([...project.items.values()].flatMap((i) => (i.driver ? [i.driver] : [])));
 let library: LibraryDriver[] = fresh ? [] : seedLibrary();
+/** browse_drivers and the download job, filling `library` as it goes. */
+const online = mockLibrary(DRIVERS, () => library, (d) => {
+  library = [...library.filter((x) => x.filename.toLowerCase() !== d.filename.toLowerCase()), d];
+}, (j) => emit("driver-downloads", j));
 /** MCP sign-ins: `?auth` in the URL has a client ask a few seconds after load. */
 const authPending: AuthRequest[] = [];
 /** The takeover CA, once generated or adopted (mock only). */
@@ -2036,6 +2041,15 @@ async function act(name: string, a: Args): Promise<unknown> {
       await sleep(900);
       return driverUpdateCheck();
     }
+    case "browse_drivers":
+      await sleep(300);
+      return online.browse(a);
+    case "download_drivers":
+      await sleep(200);
+      log("You (openComposer)", "download_drivers", a.all ? "every result" : `${(a.drivers as unknown[] | undefined)?.length ?? 0} drivers`);
+      return online.download(a);
+    case "driver_downloads":
+      return online.status(String(a.action ?? "status"));
     case "update_drivers": {
       await sleep(600);
       const all = driverUpdateCheck().updates;
@@ -2043,6 +2057,21 @@ async function act(name: string, a: Args): Promise<unknown> {
         ? (a.drivers as { filename: string; from: string }[]) : all.filter((u) => u.in_place).map((u) => ({ filename: u.filename, from: u.from }));
       const skipped = all.filter((u) => !u.in_place && picks.some((p) => p.filename === u.filename))
         .map((u) => ({ filename: u.filename, status: "not_in_place", message: `version ${u.latest} is out, but a .c4i driver can't be updated in place; add the new version and swap it in` }));
+      // The batch as the backend lists it: the LG one restarts Director, the ecobee one wants a
+      // newer OS than the fixture controller's, so it starts unticked.
+      const rows: BatchRow[] = all.filter((u) => u.in_place && picks.some((p) => p.filename === u.filename)).map((u): BatchRow => ({
+        filename: u.filename, name: u.name, current: u.current, new_version: String(u.latest), from: u.from,
+        source: u.from === "online" ? "Control4's driver database (checksum verified)" : `the open registry (${u.from.slice(9)}, checksum verified)`,
+        devices: u.devices.map((id) => ({ id, name: project.items.get(id)?.name ?? `#${id}`, room: null })),
+        restart: u.filename.startsWith("lg_"),
+        flags: u.filename.startsWith("lg_")
+          ? [{ kind: "restart", message: "Director restarts to load it; every device drops off for a minute or so", risky: false }]
+          : u.filename.startsWith("ecobee") ? [{ kind: "newer_os", message: "needs OS 3.4.0 or later; this controller runs 3.3.3", risky: true }] : [],
+      }));
+      if (a.preview) {
+        return { status: rows.length ? "preview" : "nothing_to_update", message: `${rows.length} drivers can be updated; nothing was changed.`, controller_os: "3.3.3.665830-res",
+          drivers: rows, restart: rows.some((r) => r.restart), risky: rows.filter((r) => r.flags.some((f) => f.risky)).length, skipped };
+      }
       const ops: Op[] = picks.filter((p) => !skipped.some((k) => k.filename === p.filename)).map((p) => ({
         op: "update_driver", filename: p.filename, agent: 100004, restart: false,
         source: p.from === "online" ? "Control4's driver database (checksum verified)" : `the open registry (${p.from.slice(9)}, checksum verified)`,
@@ -2051,7 +2080,13 @@ async function act(name: string, a: Args): Promise<unknown> {
       log("You (openComposer)", "update_drivers", picks.map((p) => p.filename).join(", "));
       const o = await propose(ops, (a.reason as string) ?? `Update ${ops.length} driver${ops.length === 1 ? "" : "s"} to the newest version.`, "You (openComposer)");
       if (o.status === "applied") updatedDrivers.push(...picks.map((p) => p.filename));
-      return { ...o, skipped };
+      const report: BatchReportRow[] = [
+        ...rows.map((r) => o.status === "applied"
+          ? { filename: r.filename, name: r.name, from_version: r.current, to_version: r.new_version, status: "updated" as const, message: `every device runs version ${r.new_version}`, devices: r.devices.length, devices_updated: r.devices.length }
+          : { filename: r.filename, name: r.name, from_version: r.current, to_version: r.new_version, status: "not_sent" as const, message: "The change wasn't approved, so nothing was sent.", devices: r.devices.length, devices_updated: 0 }),
+        ...skipped.map((k) => ({ filename: k.filename, status: "skipped" as const, message: k.message, skipped_because: k.status })),
+      ];
+      return { ...o, skipped, drivers: rows, report };
     }
     case "list_backups":
       return { backups: backups() };
