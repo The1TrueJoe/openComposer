@@ -142,6 +142,15 @@ impl Approvals {
         }
     }
 
+    /// Decline every change still waiting on `site` (a site that is going away), with `why`.
+    pub fn decline_site(&self, site: &str, why: &str) {
+        let waiting: Vec<String> =
+            self.all.lock().unwrap().iter().filter(|a| a.director_id == site && a.status == Status::Pending).map(|a| a.id.clone()).collect();
+        for id in waiting {
+            self.decide(&id, false, Some(why.to_string()));
+        }
+    }
+
     /// Keep what undoing an applied change needs, and say what an undo would do.
     fn keep_for_undo(&self, id: &str, ops: &[Op], before: Arc<Snapshot>, after: Arc<Snapshot>) -> UndoInfo {
         let plan = c4_ops::undo::plan(
@@ -554,7 +563,17 @@ async fn propose_with(
         a.note = note.clone();
     });
 
-    let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes, &new_items).await;
+    let (applied, error, ops) = if session.demo {
+        // The demo house: the prediction is the change. Nothing is sent anywhere.
+        session.demo_store(Snapshot { project: predicted.clone(), agents: predicted_agents.clone(), xml: before.xml.clone() }).await;
+        let applied = new_items
+            .iter()
+            .map(|made| Applied { created: made.iter().copied().collect(), notes: vec!["made in the demo house only".into()] })
+            .collect();
+        (applied, None, ops)
+    } else {
+        apply_all(app, &session, ops, &new_scenes, &new_items).await
+    };
     let ok = error.is_none();
     if !applied.is_empty() || ok {
         session.invalidate().await;

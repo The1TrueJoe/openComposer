@@ -21,6 +21,8 @@ import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
 import { prefetch, prefetchPages } from "./lib/prefetch";
+import { DEMO_ID, inDemo } from "./lib/demo";
+import { DemoBanner } from "./components/DemoBanner";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
@@ -181,6 +183,10 @@ export default function App() {
       writable: director?.mode === "approve" || director?.mode === "auto" || director?.mode === "bypass",
       rev, approvals, propose, addDriver, settle, refreshStatus,
       openApprovals: () => setDrawer(true),
+      runSetup: () => {
+        void api.finishSetup(false).then(refreshStatus, (e) => toast.error(errText(e)));
+        setEntered(false);
+      },
       go: setView,
       selected, select: setSelected, inspectorTab, setInspectorTab, shownTab, reportShownTab, reportFocus: setFocus, chat, openChat, programFocus, program,
     };
@@ -359,9 +365,24 @@ export default function App() {
           <ApprovalsBell pending={pending} onClick={() => setDrawer(true)} />
         </div>
 
+        {entered && inDemo(shell.status.config) && (
+          <DemoBanner onLeave={async () => {
+            try {
+              await api.leaveDemo();
+              toast.success("Left the demo house; its changes were dropped");
+            } catch (e) {
+              toast.error(errText(e));
+            }
+            refreshStatus();
+            setEntered(false);
+            setRev((r) => r + 1);
+          }} />
+        )}
+
         <div className="work">
           {!entered ? (
             <ConnectScreen status={shell.status} info={info} onChanged={refreshStatus}
+              firstRun={!shell.status.config.setup_done && !shell.status.config.directors.some((d) => d.id !== DEMO_ID)}
               onEnter={() => { setEntered(true); setView("design"); setRev((r) => r + 1); }} />
           ) : (
             <PageBoundary key={view}>
