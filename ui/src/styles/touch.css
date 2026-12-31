@@ -1,0 +1,117 @@
+/* A room's touch screen (pages/design/TouchScreen.tsx): the navigator screen at its largest, the
+   Practice/Live switch and its banner, tap markers, and the tiles a menu draws once opened.
+   Inside the screen everything is sized from the screen's width (cqw), like navigator.css. */
+
+.dlg.control.touch { width: min(1200px, calc(100vw - 40px)); height: min(92vh, 860px); }
+.dlg.control.touch:focus { outline: none; }
+.dlg.control.touch.large { width: calc(100vw - 20px); height: calc(100vh - 20px); max-width: none; }
+
+.ts-ic { color: var(--text-2); }
+.ts-modes { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ts-mode { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; font-size: 12.5px; font-weight: 600;
+  color: var(--text-2); cursor: pointer; transition: background .12s, color .12s; }
+.ts-mode-wrap { display: inline-flex; }
+.ts-mode.live { border-left: 1px solid var(--line); }
+.ts-mode:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.ts-mode.on { background: var(--sel); color: var(--sel-fg, var(--text)); }
+.ts-mode.live.on { background: var(--danger); color: var(--on-danger); }
+.ts-mode:disabled { opacity: .5; cursor: default; }
+.ts-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ts-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+
+.ts-banner { flex: none; display: flex; align-items: center; gap: 7px; padding: 7px 16px; font-size: 12px; color: var(--text-2); border-bottom: 1px solid var(--line); }
+.ts-banner b { color: var(--text); }
+.ts-banner.practice { background: var(--fill); }
+.ts-banner.live { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--text); }
+.ts-banner.live svg { color: var(--danger); flex: none; }
+.ts-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+
+.control-body.ts-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; overflow: hidden; }
+.control-body.ts-body.solo { grid-template-columns: minmax(0, 1fr); }
+.ts-stage { container-type: size; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.ts-stage > p { align-self: stretch; text-align: center; }
+/* As big as the space allows, both ways (the screen is 16:10). */
+.ts-frame { position: relative; flex: none; width: min(100cqw, calc((100cqh - 30px) * 1.6)); border-radius: 18px; }
+.ts-frame .nav-screen { border-radius: 18px; }
+.ts-frame.live { outline: 3px solid var(--danger); outline-offset: 3px; }
+.ts-side { min-height: 0; overflow-y: auto; }
+.ts-side .control-log { max-height: none; }
+.navtab-touch { align-self: flex-start; }
+
+/* Live, on the screen itself, for anyone looking at a shared screen. */
+.ts-live-tag { position: absolute; z-index: 6; top: 8px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 9px; border-radius: 5px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--on-danger, #fff);
+  background: var(--danger); box-shadow: 0 2px 10px rgba(0,0,0,.35); pointer-events: none; }
+
+.ts-tap { position: absolute; z-index: 7; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; pointer-events: none;
+  border: 3px solid rgba(255,255,255,.95); background: rgba(255,255,255,.22); box-shadow: 0 0 0 2px rgba(0,0,0,.35);
+  animation: ts-tap .75s ease-out forwards; }
+@keyframes ts-tap { from { transform: scale(.45); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+@keyframes ts-tap-fade { from { opacity: 1; } to { opacity: 0; } }
+
+.ts-frame:fullscreen { display: flex; align-items: center; justify-content: center; width: 100vw; height: 100vh; border-radius: 0; outline: none; background: #000; }
+.ts-frame:fullscreen .nav-screen { width: min(100vw, 160vh); border-radius: 0; border: 0; box-shadow: none; }
+
+/* ---- on the screen -------------------------------------------------------------------------- */
+
+.ts-glass { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: .6cqw; color: #fff; cursor: pointer;
+  background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.24); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  transition: background .12s, border-color .12s; }
+.ts-glass:hover:not(:disabled) { background: rgba(255,255,255,.28); border-color: rgba(255,255,255,.4); }
+.ts-glass:disabled { opacity: .45; cursor: default; }
+.ts-glass:focus-visible, .ts-tile-main:focus-visible, .ts-seg-btn:focus-visible, .ts-level:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ts-off { padding: .8cqw 1.7cqw; border-radius: 1.2cqw; font-size: 1.8cqw; font-weight: 600; }
+.ts-off svg { width: 2.1cqw; height: 2.1cqw; }
+.ts-off:hover:not(:disabled) { background: rgba(220,38,38,.6); }
+.ts-off.on { background: rgba(255,255,255,.08); color: rgba(255,255,255,.75); }
+.ts-round { width: 4.6cqw; height: 4.6cqw; border-radius: 50%; }
+.ts-round.small { width: 3.6cqw; height: 3.6cqw; }
+.ts-round svg { width: 2.4cqw; height: 2.4cqw; }
+.ts-round.on { background: rgba(255,255,255,.9); color: #111; }
+
+.ts-vol { flex: 1; display: flex; align-items: center; gap: 1.2cqw; min-width: 0; }
+.ts-now { display: flex; flex-direction: column; min-width: 0; max-width: 40%; }
+.ts-now b { font-size: 1.9cqw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-now small { font-size: 1.45cqw; opacity: .75; }
+.ts-vol-bar { flex: none; width: 16cqw; height: .8cqw; border-radius: .4cqw; overflow: hidden; background: rgba(255,255,255,.22); }
+.ts-vol-bar span { display: block; height: 100%; background: #fff; transition: width .2s; }
+
+.ts-tiles { min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(25cqw, 1fr)); gap: 1.3cqw; align-content: start; scrollbar-width: none; }
+.ts-tiles.wide { grid-template-columns: repeat(auto-fill, minmax(38cqw, 1fr)); }
+.ts-tile { box-sizing: border-box; display: flex; flex-direction: column; gap: 1.1cqw; padding: 1.3cqw 1.6cqw; border-radius: 1.6cqw; min-width: 0;
+  background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.2); backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 8px 22px -14px rgba(0,0,0,.6); transition: background .15s, border-color .15s; }
+.ts-tile.on { background: color-mix(in srgb, #f3c15a 42%, rgba(255,255,255,.12)); border-color: rgba(255,255,255,.45); }
+.ts-tile-main { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 1.4cqw; min-width: 0; cursor: pointer; border-radius: 1cqw; }
+.ts-tile-main.static, .ts-tile-main:disabled { cursor: default; }
+.ts-tile-ic { flex: none; display: grid; place-items: center; width: 4.6cqw; height: 4.6cqw; border-radius: 1.1cqw; background: rgba(255,255,255,.9); color: #1f2937; }
+.ts-tile-ic svg { width: 3cqw; height: 3cqw; }
+.ts-tile.on .ts-tile-ic { background: #fff; color: #a96a10; }
+.ts-tile-text { display: flex; flex-direction: column; min-width: 0; }
+.ts-tile-text b { font-size: 1.95cqw; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-tile-text small { font-size: 1.5cqw; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-tile-text .ts-where { opacity: .6; }
+.ts-level { width: 100%; height: 1.8cqw; margin: 0; accent-color: #fff; cursor: pointer; }
+
+.ts-tstat-head { display: flex; align-items: center; gap: 1.4cqw; min-width: 0; }
+.ts-temp { margin-left: auto; font-size: 4.4cqw; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.ts-temp small { font-size: 1.8cqw; font-weight: 500; opacity: .75; }
+.ts-tstat.heat .ts-temp { color: #ffc09b; }
+.ts-tstat.cool .ts-temp { color: #a9d8ff; }
+.ts-set { display: flex; align-items: center; gap: 1cqw; font-size: 1.75cqw; }
+.ts-set-label { flex: 1; display: inline-flex; align-items: center; gap: .6cqw; opacity: .85; }
+.ts-set-label svg { width: 1.9cqw; height: 1.9cqw; }
+.ts-set-v { min-width: 7cqw; text-align: center; font-size: 2.2cqw; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.ts-seg { display: flex; flex-wrap: wrap; gap: .6cqw; }
+.ts-seg-btn { all: unset; box-sizing: border-box; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: .5cqw; padding: .7cqw 1cqw;
+  border-radius: .9cqw; font-size: 1.6cqw; font-weight: 600; color: #fff; cursor: pointer; white-space: nowrap;
+  background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); transition: background .12s; }
+.ts-seg-btn:hover { background: rgba(255,255,255,.24); }
+.ts-seg-btn.on { background: rgba(255,255,255,.9); color: #111; }
+.ts-seg-btn svg { width: 1.8cqw; height: 1.8cqw; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ts-tap { animation-name: ts-tap-fade; }
+  .ts-glass, .ts-tile, .ts-seg-btn, .ts-vol-bar span { transition: none; }
+}
