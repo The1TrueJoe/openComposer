@@ -559,7 +559,8 @@ impl OpenComposerMcp {
         OS version, clock, load, memory, disks, services and the busiest processes), `live` (load, memory, every \
         process with its memory and CPU), `about`, `services` (boot state, possible symptom and restart impact for each installed service), \
         `system` (disks, interfaces, sockets, process details, installed packages, kernel log), `timezones`, or \
-        `logs` (loggers and log files). Use `driver_memory` for driver growth trends from a log snapshot (can take a minute). Reads only.",
+        `logs` (loggers and log files). Use `driver_memory` for driver growth trends from a log snapshot (can take a minute), with memory \
+        totals, shares and 14-day history per category and per room (`group`: `category` or `room` for one). Reads only.",
         annotations(read_only_hint = true))]
     async fn controller_system(&self, Parameters(a): Parameters<opencomposer_core::system::SystemArgs>) -> Result<CallToolResult, McpError> {
         let s = a.part.clone().unwrap_or_default();
@@ -677,6 +678,17 @@ impl OpenComposerMcp {
     async fn network_scan(&self, Parameters(a): Parameters<opencomposer_core::netscan::ScanArgs>) -> Result<CallToolResult, McpError> {
         let s = a.subnets.join(", ");
         self.run("network_scan", s, opencomposer_core::netscan::scan(&self.app, a)).await
+    }
+
+    #[tool(description = "Measure how well this computer reaches the controller and the internet. target \
+        `controller`: latency from timed TCP connects to Director's port, and download/upload throughput over \
+        openComposer's SSH login (read-only commands: `head -c` from /dev/zero, `wc -c`; nothing installed or \
+        written), latency only without that login. target `internet`: HTTP latency, download and upload against \
+        the public endpoint chosen in Settings (no account). Default both. Results (ms, Mbit/s) are kept in a \
+        short history per site and returned with it. Takes 20-40 s.", annotations(read_only_hint = true))]
+    async fn speed_test(&self, Parameters(a): Parameters<opencomposer_core::speedtest::SpeedTestArgs>) -> Result<CallToolResult, McpError> {
+        let s = format!("{:?}", a.target).to_lowercase();
+        self.run("speed_test", s, opencomposer_core::speedtest::speed_test(&self.app, a)).await
     }
 
     #[tool(description = "Health checks for the controller and openComposer, each pass, warn, fail or skip with a \

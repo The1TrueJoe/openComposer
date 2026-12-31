@@ -31,27 +31,7 @@ pub struct BugReport {
 pub async fn collect(app: &Arc<App>, version: &str, include_log: bool) -> BugReport {
     let os = os_description();
     let config = app.config();
-    let mut r = Redactor::new();
-    // Names the person chose: controllers and this computer. Longest first so a name that
-    // contains another is replaced whole.
-    let mut names: Vec<(String, &'static str)> = vec![];
-    for d in &config.directors {
-        names.push((d.name.clone(), "controller"));
-        names.push((d.host.clone(), "controller"));
-        names.extend(d.address.clone().map(|a| (a, "controller")));
-        if let Ok(c4_net::Route::Socks5(p)) = d.route() {
-            names.push((p.host, "proxy"));
-        }
-    }
-    if let Some(h) = hostname() {
-        names.push((h, "computer"));
-    }
-    if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
-        r.home = Some(home.to_string_lossy().into_owned());
-    }
-    for (n, kind) in names {
-        r.name(&n, kind);
-    }
+    let mut r = redactor(&config.directors, hostname());
 
     let connected = app.connected().await;
     let mut controller = None;
@@ -106,9 +86,39 @@ pub async fn collect(app: &Arc<App>, version: &str, include_log: bool) -> BugRep
     BugReport { text, version: version.to_string(), os, controller, removed: r.counts() }
 }
 
+/// The anonymizer with every name the person chose (controllers, proxies, this computer)
+/// and their home folder loaded. Crash records use it too, so both say the same things.
+pub(crate) fn redactor(directors: &[c4_site::Site], host: Option<String>) -> Redactor {
+    let mut r = Redactor::new();
+    // Longest first (`Redactor::name` sorts) so a name that contains another is replaced whole.
+    let mut names: Vec<(String, &'static str)> = vec![];
+    for d in directors {
+        names.push((d.name.clone(), "controller"));
+        names.push((d.host.clone(), "controller"));
+        names.extend(d.address.clone().map(|a| (a, "controller")));
+        if let Ok(c4_net::Route::Socks5(p)) = d.route() {
+            names.push((p.host, "proxy"));
+        }
+    }
+    if let Some(h) = host {
+        names.push((h, "computer"));
+    }
+    if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
+        r.home = Some(home.to_string_lossy().into_owned());
+    }
+    for (n, kind) in names {
+        r.name(&n, kind);
+    }
+    r
+}
+
 fn log_tail(app: &App, n: usize) -> String {
-    let dir = app.paths.logs();
-    let mut files: Vec<_> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect()).unwrap_or_default();
+    log_tail_in(&app.paths.logs(), n)
+}
+
+/// The last `n` lines of the newest two rolling log files in `dir`.
+pub(crate) fn log_tail_in(dir: &std::path::Path, n: usize) -> String {
+    let mut files: Vec<_> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect()).unwrap_or_default();
     files.sort();
     let mut text = String::new();
     for p in files.iter().rev().take(2).rev() {
@@ -123,14 +133,14 @@ fn log_tail(app: &App, n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }
 
-fn hostname() -> Option<String> {
+pub(crate) fn hostname() -> Option<String> {
     let out = std::process::Command::new("hostname").output().ok()?;
     let h = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let short = h.split('.').next().unwrap_or("").to_string();
     (short.len() > 1).then_some(short)
 }
 
-fn os_description() -> String {
+pub(crate) fn os_description() -> String {
     let arch = std::env::consts::ARCH;
     let version = || -> Option<String> {
         if cfg!(target_os = "macos") {

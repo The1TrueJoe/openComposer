@@ -4,6 +4,9 @@ import { Toaster, toast } from "sonner";
 import { api, errText, type AddDriverArgs, type AppStatus, type Approval, type DirectorInfo, type Op, type Outcome, type UiContext } from "./api";
 import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
 import { BugButton, BugReportDialog } from "./components/BugReport";
+import { CommandPalette, type PaletteEntry, type PaletteMode } from "./components/CommandPalette";
+import { CrashOffer } from "./components/CrashReport";
+import { ShortcutsSheet } from "./components/Shortcuts";
 import { Dialogs } from "./components/Dialogs";
 import { ConnectScreen } from "./components/connect";
 import { McpAuthPrompt } from "./components/McpAuth";
@@ -11,7 +14,10 @@ import { UpdateToasts, useLaunchUpdate, useWhatsNew } from "./components/updates
 import { DirectorPicker, Failure, Loading, Logo, StatusBar } from "./components/shell";
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
-import { useBackendEvent } from "./lib/ui";
+import { isMac, typing, useBackendEvent } from "./lib/ui";
+import { COMMANDS, commandFor, formatCombo, keysOf, type CommandId } from "./lib/keymap";
+import { redoTarget, undoTarget } from "./lib/history";
+import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
@@ -67,6 +73,8 @@ export default function App() {
   const shownTab = shownTabReport ?? inspectorTab;
   const [focus, setFocus] = useState<FocusItem | null>(null);
   const [chat, setChat] = useState<string | null>(null);
+  const [palette, setPalette] = useState<{ open: boolean; mode: PaletteMode }>({ open: false, mode: "all" });
+  const [sheet, setSheet] = useState(false);
 
   const refreshStatus = useCallback(() => {
     api.status().then((s) => { setStatus(s); setError(null); }, (e) => setError(errText(e)));
@@ -195,6 +203,115 @@ export default function App() {
     return () => clearTimeout(t);
   }, [context]);
 
+  // What each command in lib/keymap does now. `enabled`: its keys work; `hidden`: the palette
+  // leaves it out (Undo with nothing to undo still answers its key, with a note).
+  const undoT = undoTarget(approvals, activeId);
+  const redoT = redoTarget(approvals, activeId);
+  const connected = !!shell?.connected;
+  const handlers = useMemo(() => {
+    const onProject = (what: string, f: () => void) => () => {
+      if (!connected) toast.message(`Connect to the controller to ${what}.`);
+      else f();
+    };
+    const undoLike = (target: typeof undoT, none: string) => onProject("undo changes", () => {
+      if (!target) return void toast.message(none);
+      if (!shell?.writable) return void toast.message("This controller is read-only in openComposer: nothing to undo here.");
+      void settle(api.undoChange(target.id));
+    });
+    const h: Record<CommandId, { run: () => void; enabled: boolean; hidden?: boolean }> = {
+      palette: { enabled: true, run: () => setPalette((p) => ({ open: !(p.open && p.mode === "all"), mode: "all" })) },
+      find: { enabled: entered, run: () => setPalette((p) => ({ open: !(p.open && p.mode === "project"), mode: "project" })) },
+      shortcuts: { enabled: true, run: () => setSheet((o) => !o) },
+      settings: { enabled: entered, run: () => setView("settings") },
+      bug: { enabled: true, run: () => setBug(true) },
+      switch: { enabled: entered, run: () => setEntered(false) },
+      undo: { enabled: entered, hidden: !undoT || !shell?.writable, run: undoLike(undoT, "Nothing to undo.") },
+      redo: { enabled: entered, hidden: !redoT || !shell?.writable, run: undoLike(redoT, "Nothing to redo.") },
+      backup: {
+        enabled: entered, hidden: !connected, run: onProject("back up", () => {
+          toast.promise(api.backupNow(false), {
+            loading: "Backing up the project…",
+            success: (b) => (b.note ? `Saved ${b.file} (project only): ${b.note}` : `Saved ${b.file}`),
+            error: (e) => errText(e),
+          });
+        }),
+      },
+      refresh: {
+        enabled: entered, hidden: !connected, run: onProject("refresh", () => {
+          toast.promise(api.refreshProject().then((r) => { setRev((x) => x + 1); return r; }), {
+            loading: "Reading the project again…",
+            success: (r) => `Read ${r.items} items of ${r.project}`,
+            error: (e) => errText(e),
+          });
+        }),
+      },
+      approvals: { enabled: true, run: () => setDrawer(true) },
+      "page:design": { enabled: entered, run: () => setView("design") },
+      "page:network": { enabled: entered, run: () => setView("network") },
+      "page:system": { enabled: entered, run: () => setView("system") },
+      "page:programming": { enabled: entered, run: () => setView("programming") },
+      "page:drivers": { enabled: entered, run: () => setView("drivers") },
+      "page:agent": { enabled: entered, run: () => setView("agent") },
+      "page:backups": { enabled: entered, run: () => setView("backups") },
+      "page:reports": { enabled: entered, run: () => setView("reports") },
+      "page:activity": { enabled: entered, run: () => setView("activity") },
+      "page:settings": { enabled: entered, run: () => setView("settings") },
+    };
+    return h;
+  }, [entered, connected, undoT, redoT, shell?.writable, settle]);
+
+  // One listener for every shortcut. The browser's own meaning of a key we use (Cmd+R reloads,
+  // Cmd+S saves the page) is always suppressed, even when the command can't run right now.
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const c = commandFor(e, isMac);
+      if (!c || (!c.inFields && typing(e))) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (c.id !== "palette" && c.id !== "find") setPalette((p) => (p.open ? { ...p, open: false } : p));
+      const h = handlersRef.current[c.id];
+      if (h.enabled) h.run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // What the palette offers besides the project: commands that can run now, and connecting.
+  const directors = status?.config.directors;
+  const connectedIds = status?.connected;
+  const actions = useMemo<PaletteEntry[]>(() => {
+    const out: PaletteEntry[] = [];
+    for (const c of COMMANDS) {
+      const h = handlers[c.id];
+      if (c.id === "palette" || !h.enabled || h.hidden) continue;
+      const k = keysOf(c, isMac)[0];
+      out.push({
+        key: `cmd:${c.id}`, group: c.group === "Pages" ? "Pages" : "Actions", title: c.title, words: c.keywords,
+        shortcut: k ? formatCombo(k, isMac) : undefined, run: h.run,
+      });
+    }
+    for (const d of directors ?? []) {
+      if (d.id === activeId && connectedIds?.includes(d.id) && entered) continue;
+      out.push({
+        key: `connect:${d.id}`, group: "Actions", title: `Connect to ${d.name}`, sub: d.host, words: "controller director",
+        run: () => {
+          toast.promise((async () => {
+            await api.connect(d.id);
+            await api.setActiveDirector(d.id);
+            refreshStatus();
+            setEntered(true);
+            setView("design");
+            setRev((r) => r + 1);
+          })(), { loading: `Connecting to ${d.name}…`, success: `Connected to ${d.name}`, error: (e) => errText(e) });
+        },
+      });
+    }
+    return out;
+  }, [handlers, directors, connectedIds, activeId, entered, refreshStatus]);
+
   // Before anything else opens: a newer version is put to the person while nothing is
   // connected yet, so updating loses nothing.
   const launch = useLaunchUpdate(status?.config ?? null);
@@ -221,6 +338,9 @@ export default function App() {
             <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>{v.label}</button>
           ))}
           <span className="grow" />
+          <button className="bell" onClick={handlers.palette.run} title={`Search and commands (${formatCombo("Mod+K", isMac)})`} aria-label="Search and commands">
+            <Search size={14} strokeWidth={1.8} /><span className="kbd-tab">{formatCombo("Mod+K", isMac)}</span>
+          </button>
           {entered && <DirectorPicker status={shell.status} info={info} onManage={() => setView("settings")} onSwitch={() => setEntered(false)} />}
           <BugButton onClick={() => setBug(true)} />
           <ApprovalsBell pending={pending} onClick={() => setDrawer(true)} />
@@ -256,6 +376,10 @@ export default function App() {
           installOnQuit={shell.status.config.updates?.install_on_quit ?? true} />
         {whatsNew.news && <Suspense fallback={null}><WhatsNewDialog news={whatsNew.news} onClose={whatsNew.dismiss} /></Suspense>}
           <BugReportDialog open={bug} onOpenChange={setBug} />
+          <CommandPalette open={palette.open} mode={palette.mode} onOpenChange={(open) => setPalette((p) => ({ ...p, open }))}
+            actions={actions} shell={entered ? shell : null} project={entered} />
+          <ShortcutsSheet open={sheet} onOpenChange={setSheet} />
+          <CrashOffer />
           <Toaster theme={mode} richColors position="bottom-right" closeButton />
       </div>
     </Dialogs>

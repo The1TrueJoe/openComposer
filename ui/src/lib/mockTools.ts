@@ -2,7 +2,7 @@
  *  host, address and number here is invented. */
 
 import type { Outcome } from "../api/types";
-import type { DoctorCheck, DoctorResult, MqttMessage, MqttTopic, NetScan, ScanHost } from "../api/toolTypes";
+import type { DoctorCheck, DoctorResult, MqttMessage, MqttTopic, NetScan, ScanHost, SpeedRun } from "../api/toolTypes";
 
 type Sleep = (ms: number) => Promise<unknown>;
 type Log = (what: string, summary: string) => void;
@@ -181,4 +181,47 @@ export async function toolsAct(name: string, a: Record<string, unknown>, sleep: 
     default:
       return undefined;
   }
+}
+
+// ---- Speed test ------------------------------------------------------------------------------
+
+const ENDPOINT_HOST: Record<string, string> = { cloudflare: "speed.cloudflare.com", ovh: "proof.ovh.net", custom: "files.example.net" };
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+let speedHistory: SpeedRun[] = [
+  { at: ago(60 * 26), kind: "internet", against: "speed.cloudflare.com", over: "HTTPS", latency: { sent: 8, answered: 8, min_ms: 11.2, median_ms: 12.8, max_ms: 19.4, jitter_ms: 1.9 },
+    download: { bytes: 352_000_000, seconds: 9, mbps: 312.9 }, upload: { bytes: 46_000_000, seconds: 10, mbps: 36.8 }, notes: [] },
+  { at: ago(60 * 26 + 1), kind: "controller", against: "Main House (192.168.1.50)", over: "TCP connects to port 5021, SSH with openComposer's key", latency: { sent: 10, answered: 10, min_ms: 0.9, median_ms: 1.4, max_ms: 3.1, jitter_ms: 0.4 },
+    download: { bytes: 16_777_216, seconds: 1.86, mbps: 72.2 }, upload: { bytes: 8_388_608, seconds: 1.41, mbps: 47.6 }, notes: [] },
+];
+
+function jiggle(v: number, spread = 0.12) {
+  return Math.round(v * (1 - spread + Math.random() * spread * 2) * 10) / 10;
+}
+
+/** The speed test against the fixture house: plausible numbers, a moment's wait. */
+export async function speedAct(name: string, a: Record<string, unknown>, sleep: Sleep, endpoint: string, director: string | null): Promise<unknown> {
+  const host = ENDPOINT_HOST[endpoint] ?? ENDPOINT_HOST.cloudflare;
+  if (name === "speed_test_history") return { history: speedHistory, endpoint: host, endpoint_error: null };
+  const target = String(a.target ?? "both");
+  const runs: SpeedRun[] = [];
+  if (target !== "internet") {
+    await sleep(1800);
+    const down = jiggle(72);
+    const up = jiggle(48);
+    runs.push({ at: new Date().toISOString(), kind: "controller", against: `${director ?? "Main House"} (192.168.1.50)`, over: "TCP connects to port 5021, SSH with openComposer's key",
+      latency: { sent: 10, answered: 10, min_ms: jiggle(0.9), median_ms: jiggle(1.4), max_ms: jiggle(3.2), jitter_ms: jiggle(0.4) },
+      download: { bytes: 16_777_216, seconds: Math.round(16_777_216 * 8 / down / 1e4) / 100, mbps: down },
+      upload: { bytes: 8_388_608, seconds: Math.round(8_388_608 * 8 / up / 1e4) / 100, mbps: up }, notes: [] });
+  }
+  if (target !== "controller") {
+    await sleep(2400);
+    const downOnly = endpoint === "ovh";
+    runs.push({ at: new Date().toISOString(), kind: "internet", against: host, over: "HTTPS",
+      latency: { sent: 8, answered: 8, min_ms: jiggle(11), median_ms: jiggle(13), max_ms: jiggle(20), jitter_ms: jiggle(2) },
+      download: { bytes: 350_000_000, seconds: 9, mbps: jiggle(310) },
+      upload: downOnly ? null : { bytes: 46_000_000, seconds: 10, mbps: jiggle(37) },
+      notes: downOnly ? [`${host} takes downloads only, so upload wasn't measured.`] : [] });
+  }
+  speedHistory = [...[...runs].reverse(), ...speedHistory].slice(0, 30);
+  return { runs, history: speedHistory };
 }

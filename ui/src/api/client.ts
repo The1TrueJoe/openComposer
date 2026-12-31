@@ -1,16 +1,16 @@
 import type {
-  BugReport, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  BugReport, CrashRecord, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
   FileEdit, FileListing, FileText, TerminalOpened,
-  Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
+  DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
-import type { Appearance } from "./types";
+import type { Appearance, SpeedTestConfig } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs } from "./toolTypes";
+import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun } from "./toolTypes";
 import type { ServerConfig } from "./server";
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -169,7 +169,7 @@ export const api = {
   zigbeeOverview: (server?: number) => action<ZigbeeOverview>("zigbee_overview", { server }),
 
   /** The controller itself, from its system manager (the System page). */
-  driverMemory: () => action<{ drivers: { id: number; name: string; bytes: number; daily: number | null; baseline: number[]; growing: boolean; last: number }[] }>("controller_system", { part: "driver_memory" }),
+  driverMemory: () => action<DriverMemoryReport>("controller_system", { part: "driver_memory" }),
   systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
   systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
   systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),
@@ -189,6 +189,10 @@ export const api = {
   mqttPublish: (topic: string, payload: string, retain: boolean, reason?: string) => action<Outcome>("mqtt_publish", { topic, payload, retain, reason: reason ?? null }),
   networkScan: (a: NetScanArgs) => action<NetScan>("network_scan", { ...a }),
   networkScanStop: () => action<{ stopped: boolean }>("network_scan_stop"),
+  /** This computer to the controller, the internet from here, or both; kept in the site's history. */
+  speedTest: (target: "controller" | "internet" | "both") => action<{ runs: SpeedRun[]; history: SpeedRun[] }>("speed_test", { target }),
+  speedTestHistory: () => action<SpeedHistory>("speed_test_history"),
+  setSpeedTestEndpoint: (c: SpeedTestConfig) => action<{ speed_test: SpeedTestConfig }>("speed_test_settings", { ...c }),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
@@ -375,6 +379,14 @@ export const api = {
   bugReport: (includeLog: boolean) => call<BugReport>("bug_report", { includeLog }),
   /** Save a bug report where the person picks; the path, or null if they cancelled. */
   saveBugReport: (text: string) => call<string | null>("save_bug_report", { text }),
+  /** Crashes from earlier runs not yet offered, newest first. */
+  crashReports: () => call<CrashRecord[]>("crash_reports"),
+  /** Shown once; `never` stops asking at later launches. */
+  crashDismiss: (ids: string[], never = false) => call<void>("crash_dismiss", { ids, never }),
+  crashAsks: () => call<boolean>("crash_asks"),
+  setCrashAsks: (ask: boolean) => call<void>("set_crash_asks", { ask }),
+  recordUiCrash: (message: string, stack: string | null, componentStack: string | null) =>
+    call<CrashRecord | null>("record_ui_crash", { message, stack, componentStack }),
   exportIdentity: () => call<string | null>("export_identity"),
 
   /** Tell the backend what the window shows (for the agent's `ui_context`). */
