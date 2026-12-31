@@ -305,6 +305,7 @@ export const ACTION_INFO: Record<ActionName, ActionInfo> = {
   relay_unenrol: { scope: "server", logged: false, effect: "destructive", tool: true },
   remove_driver_project: { scope: "server", logged: false, effect: "write", tool: true },
   remove_wallpaper: { scope: "site", logged: false, effect: "destructive", tool: true },
+  rename_many: { scope: "site", logged: true, effect: "write", tool: true },
   reset_favorites: { scope: "site", logged: true, effect: "destructive", tool: true },
   reset_zigbee_counters: { scope: "site", logged: true, effect: "destructive", tool: true },
   room_live_menus: { scope: "site", logged: false, effect: "read", tool: true },
