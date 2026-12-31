@@ -464,10 +464,22 @@ async fn run_action(app: &Arc<App>, a: Action) -> R<Value> {
         "match_plan" => Box::pin(crate::proposal::match_plan(app, req(a)?)).await,
         "load_plan" => Box::pin(crate::proposal::load_plan(app, req(a)?, UI_SOURCE)).await,
         "export_plan" => crate::proposal::export_plan(req(a)?),
-        "plan_driver_swap" => actions::plan_driver_swap(app, req(a)?).await,
-        "apply_driver_swap" => actions::apply_driver_swap(app, req(a)?, UI_SOURCE).await,
-        "plan_repoint_programming" => Box::pin(actions::plan_repoint_programming(app, req(a)?)).await,
-        "repoint_programming" => Box::pin(actions::repoint_programming(app, req(a)?, UI_SOURCE)).await,
+        "plan_repoint_programming" => {
+            let a = req(a)?;
+            apart(move || actions::plan_repoint_programming(app, a)).await
+        }
+        "repoint_programming" => {
+            let a = req(a)?;
+            apart(move || actions::repoint_programming(app, a, UI_SOURCE)).await
+        }
+        "plan_driver_swap" => {
+            let a = req(a)?;
+            apart(move || actions::plan_driver_swap(app, a)).await
+        }
+        "apply_driver_swap" => {
+            let a = req(a)?;
+            apart(move || actions::apply_driver_swap(app, a, UI_SOURCE)).await
+        }
         "clear_project" => actions::clear_project(app, self::args(a)?, UI_SOURCE).await,
         "plan_migration" => crate::migration::plan_migration(app, req(a)?).await,
         "apply_migration" => crate::migration::apply_migration(app, req(a)?, UI_SOURCE).await,
