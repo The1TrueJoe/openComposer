@@ -1576,3 +1576,32 @@ pub fn lan_ip() -> Option<String> {
     s.connect("192.0.2.1:9").ok()?;
     Some(s.local_addr().ok()?.ip().to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    /// The tool list every MCP client sees: names, descriptions, input schemas and hints. A
+    /// failure means clients would see something new. If that's meant, rewrite the file with
+    /// `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-mcp tool_list` and commit it.
+    #[test]
+    fn tool_list_is_the_snapshot() {
+        let tools = super::OpenComposerMcp::tool_router().list_all();
+        let now = serde_json::to_string_pretty(&tools).unwrap() + "\n";
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots/tools.json");
+        if std::env::var_os("OC_UPDATE_SNAPSHOT").is_some() {
+            std::fs::create_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
+            std::fs::write(path, &now).unwrap();
+            return;
+        }
+        // A Windows checkout has CRLF line ends.
+        let was = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
+        if was != now {
+            let line = was.lines().zip(now.lines()).position(|(a, b)| a != b).unwrap_or(was.lines().count().min(now.lines().count()));
+            panic!(
+                "the MCP tool list changed from snapshots/tools.json at line {}:\n  was: {}\n  now: {}",
+                line + 1,
+                was.lines().nth(line).unwrap_or("(end)"),
+                now.lines().nth(line).unwrap_or("(end)")
+            );
+        }
+    }
+}
