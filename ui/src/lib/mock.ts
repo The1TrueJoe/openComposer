@@ -9,6 +9,7 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
   AccessMode, Activity, Announcement, Approval, ProposalPlan, LoadPlanOutcome, BackupInfo, BatchReportRow, BatchRow, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
+  FeedEntry,
 } from "../api/types";
 import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
@@ -1236,12 +1237,28 @@ function runMockLua(device: number, code: string) {
 const owner = (id: number) => (item(id).kind === "proxy" ? item(id).parent ?? id : id);
 
 function setVar(device: number, name: string, value: string) {
-  const v = project.variables.find((x) => x.device === device && x.name === name);
+  let v = project.variables.find((x) => x.device === device && x.name === name);
   if (v) v.value = value;
   else {
     const id = 1000 + project.variables.filter((x) => x.device === device).length;
-    project.variables.push({ device, id, name, var_type: 1, readonly: true, hidden: false, description: "", value });
+    v = { device, id, name, var_type: 1, readonly: true, hidden: false, description: "", value };
+    project.variables.push(v);
   }
+  pushVariable(device, v.id, value);
+}
+
+// Director pushes variable changes; so does the fixture, as `event-feed` entries a moment
+// later, once per burst.
+let pushedVars: FeedEntry[] = [];
+function pushVariable(device: number, variable: number, value: string) {
+  if (!pushedVars.length) {
+    setTimeout(() => {
+      const events = pushedVars;
+      pushedVars = [];
+      emit("event-feed", { director: config.active_director ?? "", events, lagged: false });
+    }, 50);
+  }
+  pushedVars.push({ seq: 0, at: new Date().toISOString(), type: "variable", device, variable, value, summary: `variable ${variable} = ${value}` });
 }
 const getVar = (device: number, name: string) => project.variables.find((x) => x.device === device && x.name === name)?.value;
 

@@ -6,7 +6,7 @@ import { Check, ChevronDown, Lock, Plug, PlugZap, RefreshCw, Settings2 } from "l
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, errText, isMock, type AppStatus, type DirectorInfo, type ServiceStatus } from "../api";
-import { cx } from "../lib/ui";
+import { cx, useBackendEvent } from "../lib/ui";
 import { Spinner } from "./controls";
 import { Tip } from "./Dialogs";
 
@@ -108,6 +108,9 @@ export function StatusBar({ status, info, pending, onApprovals, jobs, service, o
   onService: () => void;
 }) {
   const { identity } = status;
+  // Browser mode: the event socket is down and what's shown may be behind; it catches up on its own.
+  const [link, setLink] = useState<"live" | "reconnecting">("live");
+  useBackendEvent("link", (e) => setLink(e.state));
   const active = status.config.directors.find((d) => d.id === status.config.active_director);
   const on = !!active && status.connected.includes(active.id);
   const sum = service?.available ? service.summary : undefined;
@@ -122,6 +125,7 @@ export function StatusBar({ status, info, pending, onApprovals, jobs, service, o
           {active.mode === "read_only" && <ReadOnlyLock name={active.name} size={11} />}
         </span>
       )}
+      {link === "reconnecting" && <span className="status-item warn" role="status"><span className="spin-dot" aria-hidden />Reconnecting</span>}
       {pending > 0 && (
         <button className="status-item status-link warn" onClick={onApprovals}>
           {pending === 1 ? "1 change waits for approval" : `${pending} changes wait for approval`}

@@ -18,7 +18,7 @@ import { placeLabel, resolvePlace, samePlace, type Place } from "./lib/nav";
 import { trackJob, useJobs } from "./lib/jobs";
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
-import { cx, isMac, typing, useBackendEvent } from "./lib/ui";
+import { cx, isMac, typing, useBackendEvent, useFollow } from "./lib/ui";
 import { COMMAND, COMMANDS, commandFor, formatCombo, keysOf, type CommandId } from "./lib/keymap";
 import { redoTarget, undoTarget } from "./lib/history";
 import { useResolvedMode } from "./lib/appearance";
@@ -123,6 +123,13 @@ export default function App() {
     }
   });
   useBackendEvent("mcp", (mcp) => setStatus((s) => s && { ...s, mcp }));
+  // Browser mode, back after the event socket dropped: what changed meanwhile was missed, so
+  // read it once (status, approvals, every page's data), then follow events again.
+  useBackendEvent("resync", () => {
+    refreshStatus();
+    api.approvals().then(setApprovals, () => {});
+    setRev((r) => r + 1);
+  });
   // The stored certificate finished unlocking (after any keychain prompt).
   useBackendEvent("identity", () => refreshStatus());
   useBackendEvent("director", (d) => {
@@ -424,17 +431,14 @@ export default function App() {
     return () => { live = false; };
   }, [entered, connected, activeId]);
 
-  // Snap One's status for the status bar, while it is turned on (the backend caches it).
+  // Snap One's status for the status bar, while it is turned on (the backend caches it). Nothing
+  // pushes it yet, so it is read when the bar appears and again after the event socket reconnects.
   const serviceOn = status?.config.service_status ?? true;
   const [service, setService] = useState<ServiceStatus | null>(null);
-  useEffect(() => {
+  useFollow(() => {
     if (!serviceOn) return void setService(null);
-    let live = true;
-    const read = () => api.serviceStatus().then((r) => { if (live) setService(r); }, () => { if (live) setService(null); });
-    void read();
-    const t = setInterval(read, 5 * 60_000);
-    return () => { live = false; clearInterval(t); };
-  }, [serviceOn]);
+    api.serviceStatus().then(setService, () => setService(null));
+  }, String(serviceOn), []);
 
   // Background work for the status bar: the window's own jobs and the driver library's downloads.
   const jobs = useJobs();

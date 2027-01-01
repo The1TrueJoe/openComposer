@@ -128,6 +128,10 @@ body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; over
   gap: 16px; padding: 0 14px; font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; }
 .status-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .status-item.warn { color: var(--warn); }
+/* Reconnecting: a dot that breathes (opacity only), still under reduced motion. */
+.spin-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: dot-breathe 1.2s ease-in-out infinite; }
+@keyframes dot-breathe { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .spin-dot { animation: none; } }
 
 /* ---- layout helpers ------------------------------------------------------------------------ */
 .grow { flex: 1; }

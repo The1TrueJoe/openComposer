@@ -1862,6 +1862,19 @@ export interface Events {
   /** An item of the Mac's menu bar was chosen: its id (app/src/menu.rs). */
   menu: string;
   "event-feed": { director: string; events: FeedEntry[]; lagged: boolean };
+  /** A controller restart being followed changed state. */
+  recovery: { director: string };
+  /** The MQTT watch has something new, at most 4 times a second. */
+  mqtt: { director: string };
+  /** The shared live reader's reading, about every 5 s while a window watches. */
+  "system-live": { director: string; poll?: ProcPoll; error?: string };
+  /** A driver project's build log grew or its build ended. An empty path: every project. */
+  "build-log": { path: string };
+  /** Browser mode only, from the window's own connection: `reconnecting` while the event
+   *  socket is down, `live` once it is back. */
+  link: { state: "live" | "reconnecting" };
+  /** Browser mode only: the event socket is back after a drop. Read what is shown once. */
+  resync: Record<string, never>;
 }
 
 // ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------
