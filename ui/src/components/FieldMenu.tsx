@@ -8,37 +8,18 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { COMMAND, shortcutOf, type CommandId } from "../lib/keymap";
 import { copy, isMac, NO_PASTE, pasteHere } from "../lib/ui";
+import { fieldClick, type FieldClick } from "../lib/field";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 
-const TEXT = new Set(["text", "search", "url", "tel", "email", "password", "number", ""]);
-type Field = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
-
-function fieldOf(t: EventTarget | null): Field | null {
-  const el = t instanceof Element ? t.closest<HTMLElement>("input, textarea, [contenteditable]") : null;
-  if (!el) return null;
-  if (el instanceof HTMLInputElement && !TEXT.has(el.type)) return null;
-  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.isContentEditable) return null;
-  return el;
-}
-
-function picked(f: Field | null): string {
-  if (f instanceof HTMLInputElement || f instanceof HTMLTextAreaElement) {
-    // A password's text stays in its field, as in any app.
-    if (f instanceof HTMLInputElement && f.type === "password") return "";
-    return f.value.slice(f.selectionStart ?? 0, f.selectionEnd ?? 0);
-  }
-  return window.getSelection()?.toString() ?? "";
-}
-
-export function FieldMenu() {
-  const [at, setAt] = useState<{ x: number; y: number; field: Field | null; text: string } | null>(null);
+/** `first`: the right-click that loaded this code (App listens until then). */
+export function FieldMenu({ first }: { first: FieldClick }) {
+  const [at, setAt] = useState<FieldClick | null>(first);
   useEffect(() => {
     const on = (e: MouseEvent) => {
-      const field = fieldOf(e.target);
-      const text = picked(field);
-      if (!field && !text) return;
+      const c = fieldClick(e);
+      if (!c) return;
       e.preventDefault();
-      setAt({ x: e.clientX, y: e.clientY, field, text });
+      setAt(c);
     };
     document.addEventListener("contextmenu", on);
     return () => document.removeEventListener("contextmenu", on);
