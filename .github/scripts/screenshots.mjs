@@ -22,7 +22,7 @@ const SHOTS = [
     await tab(p, "Programming");
     await p.locator("button.prog-open", { hasText: "Button 2 Pressed" }).first().click({ timeout: 20_000 });
     await p.getByRole("button", { name: /Run now/ }).first().click({ timeout: 20_000 });
-    await p.getByRole("dialog").first().waitFor({ timeout: 10_000 });
+    await p.locator(".dlg").first().waitFor({ timeout: 10_000 });
   }, optional: true },
   { name: "repoint-programming", go: async (p) => {
     await tab(p, "Design");
