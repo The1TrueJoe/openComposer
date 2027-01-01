@@ -61,7 +61,7 @@ pub struct CopySettingsArgs {
     /// The devices to copy to; each must run the same driver. Omit to list what can be copied.
     #[serde(default)]
     pub to: Vec<u32>,
-    /// What to copy. Omit for every group.
+    /// What to copy. Omit for every group but `other`, which has to be asked for.
     #[serde(default)]
     pub groups: Vec<Group>,
     /// Only list what would change; propose nothing.
@@ -97,7 +97,7 @@ const DENY: &[&str] = &[
     "zigbee", "zwave", "network", "debug", "log", "logging", "trace", "version", "firmware", "driver", "name", "email", "location",
     "latitude", "longitude", "timezone", "ssid", "channel", "pan", "eui", "status", "model",
     // Where a device is or what it's called inside the driver: each device's own.
-    "room", "device", "section", "floor", "zone", "area", "label", "title", "node", "house", "building", "site",
+    "room", "device", "section", "number", "index", "floor", "zone", "area", "label", "title", "node", "house", "building", "site",
 ];
 
 fn words(name: &str) -> Vec<String> {
@@ -195,7 +195,8 @@ pub fn plan_one(
         t.skipped = Some("Runs a different driver".into());
         return t;
     }
-    let want = |g: Group| groups.is_empty() || groups.contains(&g);
+    // Other settings only when asked for: they're the likeliest to be a device's own.
+    let want = |g: Group| if groups.is_empty() { g != Group::Other } else { groups.contains(&g) };
 
     // Properties, by name: the same driver declares the same ones.
     let theirs = properties(p, cat, to);
@@ -350,7 +351,7 @@ mod tests {
         assert_eq!(group_of("Preset Level"), Some(Group::Levels));
         assert_eq!(group_of("Minimum On Level"), Some(Group::Levels));
         assert_eq!(group_of("Load Type"), Some(Group::Other));
-        for never in ["IP Address", "Port", "Password", "Device ID", "Zigbee Node", "Debug Mode", "Room Name", "API Key", "Room", "Device", "Section"] {
+        for never in ["IP Address", "Port", "Password", "Device ID", "Zigbee Node", "Debug Mode", "Room Name", "API Key", "Room", "Device", "Section", "Camera Number"] {
             assert_eq!(group_of(never), None, "{never}");
         }
     }

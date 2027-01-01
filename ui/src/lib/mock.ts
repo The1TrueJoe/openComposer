@@ -280,7 +280,7 @@ const short = (id: number) => {
 const COPY_DENY = new Set(["address", "ip", "host", "hostname", "port", "mac", "serial", "url", "uri", "user", "username", "login", "account", "id", "uuid",
   "zigbee", "zwave", "network", "debug", "log", "logging", "trace", "version", "firmware", "driver", "name", "email", "location",
   "latitude", "longitude", "timezone", "ssid", "channel", "pan", "eui", "status", "model",
-  "room", "device", "section", "floor", "zone", "area", "label", "title", "node", "house", "building", "site"]);
+  "room", "device", "section", "number", "index", "floor", "zone", "area", "label", "title", "node", "house", "building", "site"]);
 const GROUP_LABEL: Record<SettingGroup, string> = { led_colors: "LED colours", button_colors: "Button colours", rates: "Ramp and click rates", levels: "Levels", other: "Other settings" };
 function settingGroup(name: string): SettingGroup | null {
   if (/password|passcode|passphrase|secret|token|api ?key|pin code|private key/i.test(name)) return null;
@@ -299,7 +299,7 @@ function mockCopySettings(from: number, to: number[], groups: SettingGroup[]) {
     return g ? [{ group: g, name: x.name, value: String(x.value ?? "") }] : [];
   });
   const mine = props(from);
-  const want = (g: SettingGroup) => !groups.length || groups.includes(g);
+  const want = (g: SettingGroup) => (groups.length ? groups.includes(g) : g !== "other");
   const ops: Op[] = [];
   const targets = to.map((t) => {
     const base = { device: t, name: item(t).name, room: roomOf(t)?.name ?? null, changes: [] as { group: SettingGroup; name: string; from: string; to: string }[] };

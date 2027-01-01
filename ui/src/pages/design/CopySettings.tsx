@@ -44,7 +44,8 @@ export function CopySettings({ shell, idx, from, onClose }: { shell: Shell; idx:
       if (!live) return;
       setPreview(p);
       setError(null);
-      if (!groups) setGroups(new Set(p.groups.map((g) => g.group)));
+      // Other settings start unticked: they're the likeliest to be the device's own.
+      if (!groups) setGroups(new Set(p.groups.map((g) => g.group).filter((g) => g !== "other")));
     }, (e) => { if (live) setError(errText(e)); });
     return () => { live = false; };
   }, [key]);
