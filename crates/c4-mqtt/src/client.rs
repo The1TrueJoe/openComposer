@@ -78,6 +78,8 @@ pub enum MqttError {
 pub enum Phase {
     Connected,
     Subscribed,
+    /// A message went into the store.
+    Message,
 }
 
 pub fn now_ms() -> u64 {
@@ -155,6 +157,7 @@ pub async fn watch(
                     if let Ok(mut s) = store.lock() {
                         s.push(&p.topic, &p.payload, p.retain, p.qos as u8, now_ms());
                     }
+                    on_phase(Phase::Message);
                 }
                 Ok(_) => {}
                 Err(e) => return Err(classify(b, e, connected)),

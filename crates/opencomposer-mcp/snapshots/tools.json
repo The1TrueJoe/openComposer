@@ -536,47 +536,6 @@
     }
   },
   {
-    "name": "apply_lighting_defaults",
-    "description": "Bring dimmers, switches and keypads to the project's lighting defaults: one approval card with the LED and rate commands for those that differ. Omit devices for every one in the project. Newer dimmers (light_v2) take only the rates; Director gives them its own project colours.",
-    "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "properties": {
-        "devices": {
-          "default": null,
-          "description": "Devices (or their proxies); omit for every dimmer, switch and keypad in the project.",
-          "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "director": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "reason": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
-    }
-  },
-  {
     "name": "apply_migration",
     "description": "Move a project to another controller as plan_migration planned it (same arguments; give confirm = the target's name when its project isn't empty). Backs the target up first, then one approval covers the whole move: upload custom drivers, Clear Project and load the project, add the new controller device, move the wiring and identity onto it, copy channel lists, Refresh Navigators. Stops at the first step that fails; `undo` names the target's backup, which load_backup puts back. Returns the steps, what didn't survive the load, and a printable summary.",
     "inputSchema": {
@@ -3144,26 +3103,6 @@
     }
   },
   {
-    "name": "lighting_defaults",
-    "description": "The project's lighting defaults: the LED colours (legacy dimmers' paddles, keypad buttons) and ramp rates new dimmers and keypads get, kept by openComposer per project, beside the colours Director keeps in the project (which it gives newer dimmers itself), and whether they are offered after add_driver.",
-    "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "properties": {
-        "director": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
-    "annotations": {
-      "readOnlyHint": true
-    }
-  },
-  {
     "name": "list_backups",
     "description": "Backups (.c4p) in openComposer's library, including restore points taken before each approved change.",
     "inputSchema": {
@@ -3913,6 +3852,75 @@
       "required": [
         "device"
       ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "media_grid",
+    "description": "Every room against every Watch and Listen source in the house: whether the room can play it, and if not, why (no end-point, no connection path and how far the signal goes, the room hides it, or the controller doesn't offer it). Paths come from the project's connections; when the controller's web API answers, its own menus confirm each cell (`from`). format = text (default: per room, what plays, what's hidden and the gaps with reasons), csv (one menu as a matrix, `menu` = watch or listen) or json (every cell). Read-only.",
+    "inputSchema": {
+      "$defs": {
+        "GridFormat": {
+          "oneOf": [
+            {
+              "const": "text",
+              "description": "Per room: what it plays, hides and can't play, with reasons (default).",
+              "type": "string"
+            },
+            {
+              "const": "csv",
+              "description": "One menu as a matrix, a row per room and a column per source.",
+              "type": "string"
+            },
+            {
+              "const": "json",
+              "description": "Every cell with its status and reason, as the app draws it.",
+              "type": "string"
+            }
+          ]
+        },
+        "Menu": {
+          "enum": [
+            "watch",
+            "listen"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "$ref": "#/$defs/GridFormat",
+          "description": "text (default), csv or json."
+        },
+        "menu": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Menu"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With csv: watch (default) or listen."
+        },
+        "project_only": {
+          "default": false,
+          "description": "Skip the controller's own menus and answer from the project alone.",
+          "type": "boolean"
+        }
+      },
       "type": "object"
     },
     "annotations": {
@@ -11914,6 +11922,91 @@
     }
   },
   {
+    "name": "scene_from_room",
+    "description": "Fill an Advanced Lighting scene from the lights as they are now: reads each light's current level (and color, for color lights) and sets the scene to it, one step each, in one approval. `agent` is the lighting agent, `scene` the scene id (from get_item on the agent). Lights are the scene's own; give `room` to add that room's lights too, or `lights` to choose. skip_off leaves out lights that are off and not in the scene yet. Set preview true first to see each light's level now and in the scene, and why any is skipped; it changes nothing.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "agent": {
+          "description": "The Advanced Lighting agent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lights": {
+          "default": [],
+          "description": "Only these lights (their light proxies). Omit for the scene's lights (and `room`'s).",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only say what each light would be set to; propose nothing.",
+          "type": "boolean"
+        },
+        "rate_ms": {
+          "default": null,
+          "description": "Ramp time (ms) for every light. Omit to keep each light's own (1 s for new ones).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "room": {
+          "default": null,
+          "description": "Also every light in this room the agent can use, besides the scene's own.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "scene": {
+          "description": "The scene to fill (its id, from agent_view).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skip_off": {
+          "default": false,
+          "description": "Leave out lights that are off and not in the scene yet (a scene's own lights that are\noff are set to off).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent",
+        "scene"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "search_drivers",
     "description": "Search for a driver across Control4's online database (~25k drivers) and the open registry (Open C4 Drivers) at once, by text; or by SDDP search type (Control4 only). Returns `drivers` with each result's `source` (control4 | openc4drivers) and `install_from` token to pass to install_driver/add_driver (`online` for Control4, `registry:<id>` for the registry), plus file names, proxies, and for registry drivers the GitHub `repo_url`, `issues_url`, `releases_url` and star count. For a registry driver's full details, version history and bundled docs, call registry_driver with its id.",
     "inputSchema": {
@@ -12328,152 +12421,6 @@
       },
       "required": [
         "id"
-      ],
-      "type": "object"
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
-    }
-  },
-  {
-    "name": "set_lighting_defaults",
-    "description": "Keep new lighting defaults for the project (the whole set; saved on this computer, nothing is sent). Colours are six hex digits; rates are milliseconds, at most 65535, a click rate no longer than the hold rate. offer_on_add puts them on an approval card right after add_driver adds a dimmer or keypad.",
-    "inputSchema": {
-      "$defs": {
-        "ButtonColors": {
-          "properties": {
-            "off": {
-              "type": "string"
-            },
-            "on": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "on",
-            "off"
-          ],
-          "type": "object"
-        },
-        "LightingDefaults": {
-          "properties": {
-            "keypad": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/ButtonColors"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Keypad buttons' LEDs. None leaves them."
-            },
-            "offer_on_add": {
-              "default": false,
-              "description": "Offer them, on an approval card, right after add_driver adds a dimmer or keypad.",
-              "type": "boolean"
-            },
-            "paddle": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/PaddleColors"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Legacy dimmers' and switches' paddle LEDs. None leaves them."
-            },
-            "rates": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/Rates"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Dimmers' ramp rates. None leaves them."
-            }
-          },
-          "type": "object"
-        },
-        "PaddleColors": {
-          "properties": {
-            "bottom_off": {
-              "type": "string"
-            },
-            "bottom_on": {
-              "type": "string"
-            },
-            "top_off": {
-              "type": "string"
-            },
-            "top_on": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "top_on",
-            "top_off",
-            "bottom_on",
-            "bottom_off"
-          ],
-          "type": "object"
-        },
-        "Rates": {
-          "description": "Ramp rates in milliseconds.",
-          "properties": {
-            "click_down": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "click_up": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "hold_down": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "hold_up": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "click_up",
-            "click_down",
-            "hold_up",
-            "hold_down"
-          ],
-          "type": "object"
-        }
-      },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "properties": {
-        "defaults": {
-          "$ref": "#/$defs/LightingDefaults",
-          "description": "The whole set (replaces what was kept). Colours are six hex digits."
-        },
-        "director": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "defaults"
       ],
       "type": "object"
     },

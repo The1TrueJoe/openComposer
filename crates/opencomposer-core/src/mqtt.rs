@@ -189,27 +189,50 @@ pub async fn watch(app: &Arc<App>, a: WatchArgs) -> AppResult<Value> {
     }));
     let store = Arc::new(Mutex::new(Store::new(Limits::default())));
     let (tx, rx) = tokio::sync::watch::channel(false);
+    // The MQTT page hears `mqtt` when there is something new to read, at most 4 times a second.
+    let fresh = Arc::new(tokio::sync::Notify::new());
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (app, id, fresh, done) = (app.clone(), id.clone(), fresh.clone(), done.clone());
+        tokio::spawn(async move {
+            use std::sync::atomic::Ordering;
+            loop {
+                fresh.notified().await;
+                app.emit("mqtt", json!({ "director": id }));
+                if done.load(Ordering::Relaxed) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        });
+    }
     {
         let (state, store) = (state.clone(), store.clone());
         tokio::spawn(async move {
-            let st = state.clone();
+            let (st, heard) = (state.clone(), fresh.clone());
             let r = client::watch(&b, &filter, store, rx, move |p| {
-                st.lock().unwrap().phase = match p {
+                let phase = match p {
                     Phase::Connected => "connected",
                     Phase::Subscribed => "subscribed",
-                }
-                .into()
+                    Phase::Message => return heard.notify_one(),
+                };
+                st.lock().unwrap().phase = phase.into();
+                heard.notify_one();
             })
             .await;
-            let mut s = state.lock().unwrap();
-            match r {
-                Ok(()) => s.phase = "stopped".into(),
-                Err(e) => {
-                    tracing::info!(target: "mqtt", error = %e, "MQTT watch ended");
-                    s.phase = "failed".into();
-                    s.error = Some(explain(e, modern));
+            {
+                let mut s = state.lock().unwrap();
+                match r {
+                    Ok(()) => s.phase = "stopped".into(),
+                    Err(e) => {
+                        tracing::info!(target: "mqtt", error = %e, "MQTT watch ended");
+                        s.phase = "failed".into();
+                        s.error = Some(explain(e, modern));
+                    }
                 }
             }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            fresh.notify_one();
         });
     }
     let st = state.lock().unwrap().clone();
