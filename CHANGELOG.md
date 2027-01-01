@@ -11,6 +11,8 @@ What changed in each openComposer release. Every release gets a section here bef
 - Connection graphs and report figures lay themselves out in the background, so the window keeps responding while a big one is drawn, and the app downloads the layout engine only when a graph is first shown.
 - A project with thousands of rooms and devices scrolls its tree smoothly: only the rows in view are drawn.
 - Panes that are still reading show the outline of what's coming, and only if the answer takes longer than a moment.
+- Saving a backup, listing backups and drivers, and reading a big project no longer hold up everything else openComposer is doing at that moment.
+- In a web browser against opencomposer-server, a page asks for everything it needs in one request and each answer shows as soon as it is ready. Everything the server sends is compressed, and a reload doesn't download the app again.
 - Everything that shows live state now updates the moment it changes instead of checking every few seconds: device control panels, remotes, a room's touch screen, a driver's Lua output, the test bench, a driver build's output, the MQTT page, an OS update in progress and a controller restart in Maintenance.
 - The System page's live readings come from one reader per controller that every open window shares, rather than one per window.
 - In a web browser, when the connection to the server drops, the status bar says "Reconnecting". Once it is back, the window catches up on what changed in between.
