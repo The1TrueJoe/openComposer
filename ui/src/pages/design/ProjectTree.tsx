@@ -94,19 +94,41 @@ export function ProjectTree({ root, sel, onSelect, onMenu, onControl }: {
     showSel();
   }, [rows]);
 
+  // The tree's keys, as in any tree: arrows move and fold, Right goes into an open node and
+  // Left up to the parent, Home and End go to the ends, Page keys a screenful.
   const onKey = (e: React.KeyboardEvent) => {
     const i = rows.findIndex((r) => r.node.id === sel);
     const r = rows[i];
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
+    const go = (j: number) => {
+      const next = rows[Math.max(0, Math.min(rows.length - 1, j))];
       if (next) onSelect(next.node.id);
+    };
+    const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? 240) / 24) - 1);
+    const moves: Record<string, () => void> = {
+      ArrowDown: () => go(i + 1),
+      ArrowUp: () => go(i - 1),
+      Home: () => go(0),
+      End: () => go(rows.length - 1),
+      PageDown: () => go(i + page),
+      PageUp: () => go(i - page),
+    };
+    if (moves[e.key]) {
+      e.preventDefault();
+      moves[e.key]();
     } else if (r && e.key === "Enter" && controllable(r.node)) {
       e.preventDefault();
       onControl(r.node.id);
-    } else if (r && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    } else if (r && e.key === "ArrowRight") {
       e.preventDefault();
-      if (r.hasKids && r.open !== (e.key === "ArrowRight")) fold(r.node.id);
+      if (r.hasKids && !r.open) fold(r.node.id);
+      else if (r.hasKids) go(i + 1);
+    } else if (r && e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (r.hasKids && r.open) fold(r.node.id);
+      else {
+        // Up to the parent: the nearest row above that sits one level out.
+        for (let j = i - 1; j >= 0; j--) if (rows[j].depth < r.depth) { go(j); break; }
+      }
     }
   };
 

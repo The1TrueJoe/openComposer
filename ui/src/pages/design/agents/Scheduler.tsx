@@ -213,8 +213,10 @@ function EntryDetail({ e, why, busy, onProgram, onEdit, onRemove }: {
   );
 }
 
+// New events start off: an event with nothing programmed yet, or a time not checked yet,
+// shouldn't fire in the house. The installer switches it on once it does the right thing.
 const BLANK = (): ScheduleSpec => ({
-  name: "", enabled: true, time_base: "clock", minutes: 18 * 60, randomize_minutes: 0, start_date: today(), start_on: null,
+  name: "", enabled: false, time_base: "clock", minutes: 18 * 60, randomize_minutes: 0, start_date: today(), start_on: null,
   repeat: "daily", every: 1, days: [], end_date: null,
 });
 
@@ -252,6 +254,7 @@ function EntryEditor({ entry, sun, busy, taken, onCancel, onSave }: {
         <span className="spread" />
         <label className="ag-switch"><Switch checked={s.enabled} onCheckedChange={(v) => set({ enabled: v })} label="Enabled" /><span>Enabled</span></label>
       </div>
+      {!entry && !s.enabled && <p className="dim small">Starts off, so it doesn't run before it's programmed. Switch it on when it's ready.</p>}
 
       <div className="ag-form">
         <label>Name</label>

@@ -46,14 +46,21 @@ pub struct Section {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intro: Option<String>,
     pub blocks: Vec<Block>,
+    /// One room's section: printed on a page of its own when each room starts a new page.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub room: bool,
 }
 
 impl Section {
     pub fn new(title: impl Into<String>) -> Self {
-        Self { title: title.into(), intro: None, blocks: vec![] }
+        Self { title: title.into(), intro: None, blocks: vec![], room: false }
     }
     pub fn intro(mut self, text: impl Into<String>) -> Self {
         self.intro = Some(text.into());
+        self
+    }
+    pub fn room(mut self) -> Self {
+        self.room = true;
         self
     }
     pub fn block(mut self, b: Block) -> Self {
