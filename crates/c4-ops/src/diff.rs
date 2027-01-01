@@ -130,6 +130,9 @@ impl Change {
     /// A stable identity used to compare a predicted diff with what actually happened.
     pub fn key(&self) -> String {
         match self {
+            // Different agent packages can share the same display name at the project root.
+            Change::ItemAdded { item, driver: Some(file), .. } if item.item_kind == ItemKind::Agent && crate::is_agent_file_name(file) =>
+                format!("agent+:{}:{}", file.to_ascii_lowercase(), item.name),
             Change::ItemAdded { item, .. } => format!("item+:{}:{}", item.name, item.location.join("/")),
             Change::ItemRemoved { item, .. } => format!("item-:{}", item.id),
             Change::ItemRenamed { item, to, .. } => format!("rename:{}:{to}", item.id),

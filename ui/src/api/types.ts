@@ -1263,6 +1263,7 @@ export interface ControllerDriver {
   proxies?: unknown[];
   primaryProxy?: string;
   isAgent?: boolean;
+  isProxy?: boolean;
   isCombo?: boolean;
   md5sum?: string;
   created?: string;
@@ -2122,7 +2123,7 @@ export type AgentKind =
 export interface AgentCatalogEntry { kind: AgentKind; title: string; driver: string; id: number | null }
 export interface AgentCatalog {
   agents: AgentCatalogEntry[];
-  driver_agents?: { title: string; driver: string; from_library: boolean; id: number | null }[];
+  driver_agents?: { title: string; driver: string; source?: "library" | "composer" | "controller"; from_library: boolean; id: number | null }[];
   driver_error?: string;
 }
 

@@ -66,7 +66,7 @@ function AtHand({ shell, search }: { shell: Shell; search: boolean }) {
   const [query, setQuery] = useState<Query>({ text: "", type: null });
   const importFiles = async (expect?: string) => {
     const done = await importDriverFiles(await pickDriverFiles(expect));
-    if (done.length) { setLibRev((n) => n + 1); setPicked(done[0]); }
+    if (done.changed) { setLibRev((n) => n + 1); setPicked(done.rooms[0] ?? null); }
   };
   return (
     <div className="panel drivers-at-hand">

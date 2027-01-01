@@ -74,10 +74,10 @@ export function ItemsPane({ shell, idx, sel, room, rooms, focus, onAdded }: {
   /** Copy files into the library, then show them there. */
   const importPaths = useCallback(async (paths: string[]) => {
     const done = await importDriverFiles(paths);
-    if (!done.length) return;
+    if (!done.changed) return;
     setLibRev((n) => n + 1);
-    setTab("drivers");
-    setPicked(done[0]);
+    if (done.rooms.length) setTab("drivers");
+    setPicked(done.rooms[0] ?? null);
   }, []);
   const pickAndImport = async (expect?: string) => importPaths(await pickDriverFiles(expect));
 

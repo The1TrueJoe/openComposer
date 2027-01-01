@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { AgentCatalog } from "../api/types.ts";
-import { agentChoices } from "./agentChoices.ts";
+import { agentChoices, importedDrivers, roomDrivers } from "./agentChoices.ts";
 
 const catalog: AgentCatalog = {
   agents: [
@@ -24,4 +24,20 @@ assert.deepEqual(choices.map((c) => c.change), [
 ]);
 assert.deepEqual(agentChoices({ agents: catalog.agents, driver_error: "offline" }), [choices[1]]);
 assert.deepEqual(agentChoices({ agents: [] }), []);
+const [folder] = agentChoices({ agents: [], driver_agents: [
+  { title: "Activity", driver: "activity.c4z", source: "composer", from_library: true, id: null },
+] });
+assert.match(folder.detail, /Composer folder/);
+const lamp = { filename: "lamp.c4z" };
+const agent = { filename: "Service.c4z", is_agent: true };
+const room = { filename: "service.c4z" };
+assert.deepEqual(roomDrivers([{ filename: "SERVICE.c4z", isAgent: true }, lamp], [agent, room, lamp]), {
+  agents: new Set(["service.c4z"]), controller: [lamp], library: [lamp],
+});
+assert.deepEqual(roomDrivers([], [agent, lamp]), { agents: new Set(["service.c4z"]), controller: [], library: [lamp] });
+assert.deepEqual(roomDrivers([room], [agent]), { agents: new Set(), controller: [room], library: [] });
+assert.deepEqual(importedDrivers([]), { changed: false, rooms: [] });
+assert.deepEqual(importedDrivers([agent]), { changed: true, rooms: [] });
+assert.deepEqual(importedDrivers([room, agent, lamp]), { changed: true, rooms: ["lamp.c4z"] });
+assert.deepEqual(importedDrivers([agent, room]), { changed: true, rooms: ["service.c4z"] });
 console.log("Agent picker checks passed.");

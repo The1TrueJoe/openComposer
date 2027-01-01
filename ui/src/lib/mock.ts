@@ -734,8 +734,9 @@ function predict(ops: Op[]): Change[] {
   const changes: Change[] = [];
   // Director assigns real ids; a preview only needs distinct ones.
   let guess = nextId;
-  // `add_driver` identifies the device it adds as device 0: the one added just before.
-  let added: ItemRef | null = null;
+  // Only a device can be the implicit target of an identify in this batch.
+  let lastDevice: ItemRef | null = null;
+  const agents = new Set([...project.items.values()].filter((i) => i.kind === "agent").map((i) => i.driver?.toLowerCase()));
   const scratch: Map<string, CodeLineView[]> = new Map(project.programming);
   for (const op of ops) {
     switch (op.op) {
@@ -744,15 +745,20 @@ function predict(ops: Op[]): Change[] {
       case "add_location": {
         const parent = op.op === "add_device" ? op.room : op.op === "add_room" ? op.floor : op.parent;
         const kind: ItemKind = op.op === "add_device" ? "device" : op.op === "add_room" ? "room" : op.kind;
-        added = { id: guess++, name: op.name, item_kind: kind, location: [...ancestors(parent).map((a) => a.name), item(parent).name] };
+        const added = { id: guess++, name: op.name, item_kind: kind, location: [...ancestors(parent).map((a) => a.name), item(parent).name] };
+        if (op.op === "add_device") {
+          if (agents.has(op.driver.toLowerCase()) || exampleAgents.some((a) => a.filename === op.driver.toLowerCase())) throw "Use Add agent for project agents.";
+          lastDevice = added;
+        }
         changes.push({ kind: "item_added", driver: op.op === "add_device" ? op.driver : "roomdevice.c4i", descendants: 0, item: added });
         break;
       }
       case "add_agent":
       case "add_driver_agent": {
         const driver = op.op === "add_agent" ? agentDriver(op.kind) : op.driver;
-        if ([...project.items.values()].some((i) => i.kind === "agent" && i.driver === driver)) throw `the project already has that agent`;
-        added = { id: guess++, name: op.name, item_kind: "agent", location: [item(1).name] };
+        if (agents.has(driver.toLowerCase())) throw "the project already has that agent";
+        agents.add(driver.toLowerCase());
+        const added: ItemRef = { id: guess++, name: op.name, item_kind: "agent", location: [item(1).name] };
         changes.push({ kind: "item_added", driver, descendants: 0, item: added });
         break;
       }
@@ -788,7 +794,8 @@ function predict(ops: Op[]): Change[] {
         break;
       }
       case "add_network_binding":
-        changes.push({ kind: "network_added", item: op.device === 0 && added ? added : itemRef(op.device), binding: op.binding, address_type: op.address_type,
+        if (!op.device && !lastDevice) throw "Identify needs a device added earlier in the same change.";
+        changes.push({ kind: "network_added", item: op.device === 0 && lastDevice ? lastDevice : itemRef(op.device), binding: op.binding, address_type: op.address_type,
           address: op.address, uuid: op.address, search_type: op.search_type });
         break;
       case "remove_network_binding": {
@@ -1808,6 +1815,16 @@ const NOT_CAPTURED: Partial<Record<Op["op"], string>> = {
   set_favorites: "a way to store one room's favorites (Composer only adds or resets them for every room)",
 };
 
+function checkDriverAgent(op: Extract<Op, { op: "add_driver_agent" }>, webApi: boolean) {
+  if (!webApi) throw "DriverWorks agents require the controller web API.";
+  if ([...project.items.values()].some((i) => i.driver?.toLowerCase() === op.driver.toLowerCase())) throw "The project already has that agent.";
+  const known = exampleAgents.some((a) => a.filename === op.driver);
+  const available = op.from_library
+    ? !installed.has(op.driver) && library.some((f) => f.has_agent_proxy && f.filename === op.driver)
+    : installed.has(op.driver);
+  if (!known || !available) throw "Refresh the agent list.";
+}
+
 function propose(ops: Op[], reason: string | null, source: string, label?: string, undoOf?: string, review = false): Promise<Outcome> {
   if (!ops.length) throw "no changes were given";
   const uncaptured = ops.map((o) => NOT_CAPTURED[o.op]).find(Boolean);
@@ -1816,8 +1833,9 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
   if (!d) throw "no Director is set up: add one in Directors";
   if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to allow changes`;
   ops = ops.flatMap((op): Op[] => {
-    if (op.op !== "add_driver_agent" || !op.from_library) return [op];
-    if (installed.has(op.driver) || !library.some((d) => d.is_agent && d.filename === op.driver)) throw "Refresh the agent list.";
+    if (op.op !== "add_driver_agent") return [op];
+    checkDriverAgent(op, d.web_api);
+    if (!op.from_library) return [op];
     if (d.mode === "approve") review = true;
     return [{ op: "install_driver", filename: op.driver, source: "the driver library" }, op];
   });
@@ -1825,7 +1843,7 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
   const summary = { added: 0, removed: 0, changed: 0 };
   for (const c of changes) summary[c.kind.endsWith("_added") ? "added" : c.kind.endsWith("_removed") ? "removed" : "changed"]++;
   const a: Approval = {
-    id: `ap-${Date.now().toString(36)}`, created: now(), decided: null, director_id: d.id, director_name: d.name, project: project.name,
+    id: `ap-${Date.now().toString(36)}-${approvals.length}`, created: now(), decided: null, director_id: d.id, director_name: d.name, project: project.name,
     source, reason, ops, descriptions: label ? [label] : ops.map(describe), diff: { changes, summary }, status: "pending",
     note: null, error: null, applied: [], restore_point: null, verification: null, undo: null, undo_of: undoOf ?? null,
     drivers: ops.flatMap((o) => o.op === "install_driver" || o.op === "update_driver" ? [mockDriverFile(o.filename, o.source)] : []),
@@ -1870,11 +1888,15 @@ async function decide(id: string, approve: boolean, note: string | null): Promis
     const back = a.ops.flatMap((op): Op[] => (op.op === "rename_item" ? [{ op: "rename_item", id: op.id, name: item(op.id).name }] : []));
     const left = a.ops.filter((op) => op.op !== "rename_item").map(describe);
     try {
+      // Another card may already have installed or added this agent.
+      for (const op of a.ops) {
+        if (op.op === "add_driver_agent") checkDriverAgent(op, !!config.directors.find((d) => d.id === a.director_id)?.web_api);
+      }
       // Device 0 in an identify is the device this same approval just added.
       let made: number | undefined;
       a.applied = a.ops.map((op) => {
         const created = apply(op.op === "add_network_binding" && op.device === 0 && made != null ? { ...op, device: made } : op);
-        made = created[0] ?? made;
+        if (op.op === "add_device") made = created[0];
         return { created, notes: [] };
       });
       a.status = "applied";
@@ -2280,13 +2302,13 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       const file = path.split(/[\\/]/).pop() ?? path;
       if (!/\.(c4z|c4i)$/i.test(file)) throw `${file} isn't a driver file (.c4z or .c4i)`;
       const doc = DRIVERS.find((d) => d.filename.toLowerCase() === file.toLowerCase());
-      const d: LibraryDriver = {
+      const d: LibraryDriver = exampleAgents.find((x) => x.filename === file.toLowerCase()) ?? {
         filename: file, name: doc?.name ?? file.replace(/\.c4[zi]$/i, "").replace(/[_-]+/g, " "), manufacturer: doc?.manufacturer ?? "",
         model: doc?.model ?? "", version: doc?.version ?? 1, creator: doc?.creator ?? "", control_method: doc?.control_method ?? "",
         search_types: doc?.search_types ?? [], proxies: doc?.proxies ?? [], network_bindings: [6001], size: 96_512,
         path: `~/Library/Application Support/com.openComposer.openComposer/drivers/${file}`, source: "library",
       };
-      library = [...library.filter((x) => x.filename !== file), d];
+      library = [...library.filter((x) => x.filename.toLowerCase() !== file.toLowerCase()), d];
       log("You (openComposer)", "import_driver", path);
       return d;
     }
@@ -2855,8 +2877,11 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       const it = item(Number(a.id));
       return agentView(it.id, it.driver, it.name, agentCtx);
     }
-    case "agent_catalog":
-      return agentCatalog((driver) => [...project.items.values()].find((i) => i.kind === "agent" && i.driver === driver)?.id ?? null, installed, library);
+    case "agent_catalog": {
+      const d = config.directors.find((x) => x.id === config.active_director);
+      const catalog = agentCatalog((driver) => [...project.items.values()].find((i) => i.kind === "agent" && i.driver === driver)?.id ?? null, installed, library);
+      return d?.web_api ? catalog : { agents: catalog.agents, driver_agents: [], driver_error: "DriverWorks agents require the controller web API." };
+    }
     case "scene_from_room": {
       await sleep(250);
       // Mock lights report LIGHT_LEVEL when the project has it, else a level from their id.
@@ -3008,14 +3033,16 @@ function controllerDrivers(): ControllerDriver[] {
     if (user && (user.kind === "proxy" || user.kind === "room")) return [];
     const doc = DRIVERS.find((d) => d.filename === f);
     const cat = user ? project.catalog.get(user.id) : undefined;
+    const agent = exampleAgents.find((a) => a.filename === f);
+    const isAgent = user?.kind === "agent" || !!agent;
     return [{
-      filename: f, name: doc?.name ?? cat?.driver_name ?? f, manufacturer: doc?.manufacturer ?? cat?.manufacturer ?? "",
-      model: doc?.model ?? cat?.model ?? "", version: doc?.version ?? cat?.version ?? null,
-      searchTypes: doc?.search_types ?? (cat?.search_type ? [cat.search_type] : []), proxies: doc?.proxies ?? cat?.proxies ?? [],
-      primaryProxy: doc?.primary_proxy ?? cat?.proxies[0] ?? "",
-      isAgent: user?.kind === "agent" || exampleAgents.some((x) => x.filename === f), isCombo: false, md5sum: "",
+      filename: f, name: agent?.name ?? doc?.name ?? cat?.driver_name ?? f, manufacturer: agent?.manufacturer ?? doc?.manufacturer ?? cat?.manufacturer ?? "",
+      model: agent?.model ?? doc?.model ?? cat?.model ?? "", version: agent?.version ?? doc?.version ?? cat?.version ?? null,
+      searchTypes: doc?.search_types ?? (cat?.search_type ? [cat.search_type] : []), proxies: agent?.proxies ?? doc?.proxies ?? cat?.proxies ?? [],
+      primaryProxy: agent?.proxies[0] ?? doc?.primary_proxy ?? cat?.proxies[0] ?? "",
+      isAgent, isProxy: false, isCombo: !!agent, md5sum: agent ? "0123456789abcdef0123456789abcdef" : "",
       created: "2026-03-02T10:14:00Z", modified: "2026-09-30T14:03:44Z", certified: doc?.certified ?? true,
-      category: user?.kind === "agent" ? "agent" : "device",
+      category: isAgent ? "agent" : "device",
     }];
   });
 }

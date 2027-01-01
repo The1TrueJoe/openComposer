@@ -131,6 +131,17 @@ fn devices_running(p: &c4_project::Project, filename: &str) -> Vec<(u32, String)
     v
 }
 
+/// Director matches project entries without case, but the file store uses
+/// the exact package name. The build path remains the upload source.
+fn push_target(p: &c4_project::Project, filename: String) -> (String, Vec<(u32, String)>) {
+    let devices = devices_running(p, &filename);
+    let running = match devices.as_slice() {
+        [(id, _)] => p.item(*id).filter(|it| it.kind == c4_project::ItemKind::Agent).and_then(|it| it.driver.clone()),
+        _ => None,
+    };
+    (running.unwrap_or(filename), devices)
+}
+
 /// What's needed to develop drivers on this computer: the tools found and where to get the
 /// missing ones, and the template's credit and licence.
 pub fn driver_dev_tools() -> Value {
@@ -726,7 +737,7 @@ pub async fn push_driver(app: &Arc<App>, a: PushArgs, source: &str) -> AppResult
         return Err(AppError::Other("the build has no package to push".into()));
     };
     let s = app.session(Some(&saved.id)).await?;
-    let devices = devices_running(&s.snapshot(true).await?.project, &filename);
+    let (filename, devices) = push_target(&s.snapshot(true).await?.project, filename);
     let reason = a
         .reason
         .or_else(|| Some(format!("Push {filename} from {}", p.name)));
@@ -1512,13 +1523,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pushing_an_instantiated_agent_selects_an_update() {
+    fn push_targets_the_instantiated_agents_exact_filename() {
         let p = c4_project::Project::parse(r#"<currentstate><systemitems>
             <item><id>1</id><name>Home</name><type>1</type><subitems>
               <item><id>7</id><name>Reports</name><type>9</type><c4i>reports.c4z</c4i></item>
             </subitems></item></systemitems></currentstate>"#).unwrap();
-        assert_eq!(devices_running(&p, "Reports.c4z"), [(7, "Reports".to_string())]);
-        assert!(devices_running(&p, "different.c4z").is_empty());
+        assert_eq!(push_target(&p, "Reports.c4z".into()), ("reports.c4z".into(), vec![(7, "Reports".into())]));
+        assert_eq!(push_target(&p, "New.c4z".into()), ("New.c4z".into(), vec![]));
     }
 
     #[test]

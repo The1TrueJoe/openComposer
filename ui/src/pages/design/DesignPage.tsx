@@ -126,11 +126,11 @@ export function DesignPage({ shell }: { shell: Shell }) {
       const options = agentChoices(catalog);
       if (!options.length) {
         if (catalog.driver_error) toast.error(catalog.driver_error);
-        else toast.info("All available agents are in the project. Import a .c4z in Drivers to add another.");
+        else toast.info("All available agents are in the project. Import a .c4z from Drivers in the main openComposer window to add another.");
         return;
       }
       const id = await choose({ title: `Add an agent to ${site.name}`, options,
-        description: catalog.driver_error ?? "Add each agent once per project. To list another package, import its .c4z in Drivers." });
+        description: catalog.driver_error ?? "Add each agent once per project. To list another package, import its .c4z from Drivers in the main openComposer window." });
       const pick = options.find((a) => a.id === id);
       if (pick && active.current === site.id) {
         await shell.settle(api.propose([pick.change], `Add “${pick.label}” to ${site.name}.`, site.id));

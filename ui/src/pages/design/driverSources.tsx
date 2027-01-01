@@ -3,7 +3,8 @@
 
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { api, errText } from "../../api";
+import { api, errText, type LibraryDriver } from "../../api";
+import { importedDrivers, roomDrivers } from "../../lib/agentChoices";
 import { baseName, pickFiles } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
 import { plural, useLoad } from "../../lib/ui";
@@ -15,11 +16,10 @@ import type { Add } from "./ItemsPane";
 export function useDriverSources(shell: Shell, libRev: number) {
   const controller = useLoad(() => api.controllerDrivers(), [shell.rev, shell.director?.id]);
   const library = useLoad(() => api.libraryDrivers(), [libRev]);
-  const local: Local = useMemo(() => ({
-    // The project-level Add agent picker lists these files separately.
-    controller: controller.data ? controller.data.drivers.filter((d) => !d.isAgent).map(fromController) : null,
-    library: (library.data?.drivers ?? []).filter((d) => !d.is_agent).map(fromLibrary),
-  }), [controller.data, library.data]);
+  const local: Local = useMemo(() => {
+    const rooms = roomDrivers(controller.data?.drivers ?? [], library.data?.drivers ?? []);
+    return { agents: rooms.agents, controller: controller.data ? rooms.controller.map(fromController) : null, library: rooms.library.map(fromLibrary) };
+  }, [controller.data, library.data]);
   return { controller, local };
 }
 
@@ -45,19 +45,19 @@ export function useAddDriver(shell: Shell, rooms: Room[], room: { id: number; na
   return { add, element };
 }
 
-/** Import files, returning only the ones the room picker can select. */
-export async function importDriverFiles(paths: string[]): Promise<string[]> {
+export async function importDriverFiles(paths: string[]) {
   const files = paths.filter(isDriverFile);
   if (!files.length) {
     if (paths.length) toast.error("Only driver files (.c4z or .c4i) can be imported.");
-    return [];
+    return importedDrivers([]);
   }
-  const done: string[] = [];
+  const done: LibraryDriver[] = [];
   for (const p of files) {
     try {
       const file = await api.importDriver(p);
-      if (!file.is_agent) done.push(file.filename);
-      else if (file.has_agent_proxy && /\.c4z$/i.test(file.filename)) {
+      done.push(file);
+      if (!file.is_agent) continue;
+      if (file.has_agent_proxy && /\.c4z$/i.test(file.filename)) {
         toast.success(`${file.filename} is in the library. Check availability in Design by right-clicking the project and choosing Add agent…`);
       } else {
         toast.warning(`${file.filename} is in the library. Add agent requires a .c4z agent with a single self proxy.`);
@@ -66,8 +66,10 @@ export async function importDriverFiles(paths: string[]): Promise<string[]> {
       toast.error(`${baseName(p)}: ${errText(e)}`);
     }
   }
-  if (done.length) toast.success(done.length === 1 ? `${done[0]} is in the library` : `${plural(done.length, "driver file")} are in the library`);
-  return done;
+  const result = importedDrivers(done);
+  const { rooms } = result;
+  if (rooms.length) toast.success(rooms.length === 1 ? `${rooms[0]} is in the library` : `${plural(rooms.length, "driver file")} are in the library`);
+  return result;
 }
 
 /** Ask for driver files: one named file (`expect`), or any number. */

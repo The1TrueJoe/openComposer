@@ -345,8 +345,13 @@ pub fn lan_ip() -> Option<String> {
 mod tests {
     #[test]
     fn agent_instructions_cover_discovery_add_and_update() {
-        for term in ["agent_catalog", "driver_agents", "add_agent", "add_driver_agent", "from_library", "update_driver"] {
-            assert!(super::INSTRUCTIONS.contains(term), "missing MCP guidance for {term}");
+        for step in [
+            "start with agent_catalog. Only add an entry with a null id",
+            "add_agent {kind, name} for a built-in, or add_driver_agent {driver, name, from_library}",
+            "Copy driver and from_library from driver_agents",
+            "Check the new id with agent_catalog and get_item. Use update_driver for an existing agent",
+        ] {
+            assert!(super::INSTRUCTIONS.contains(step), "missing MCP guidance for {step}");
         }
     }
 

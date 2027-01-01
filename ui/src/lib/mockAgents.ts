@@ -190,7 +190,7 @@ export const exampleAgents: LibraryDriver[] = [
 export const agentCatalog = (has: (driver: string) => number | null, installed: Set<string>, library: LibraryDriver[]): AgentCatalog => ({
   agents: CATALOG.map(([kind, title, driver]) => ({ kind, title, driver, id: has(driver) })),
   driver_agents: exampleAgents.filter((f) => installed.has(f.filename) || library.some((d) => d.filename === f.filename))
-    .map(({ name, filename }) => ({ title: name, driver: filename, from_library: !installed.has(filename), id: has(filename) })),
+    .map(({ name, filename }) => ({ title: name, driver: filename, source: installed.has(filename) ? "controller" : "library", from_library: !installed.has(filename), id: has(filename) })),
 });
 
 /** What Programming lists for the Macros agent: each macro is an event; EXECUTE_MACRO runs one. */

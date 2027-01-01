@@ -25,6 +25,12 @@ pub struct LibraryDriver {
     pub source: &'static str,
 }
 
+impl LibraryDriver {
+    pub(crate) fn source_label(&self) -> &'static str {
+        if self.source == "composer" { "Composer's driver folder" } else { "the driver library" }
+    }
+}
+
 fn is_driver(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("c4z") || e.eq_ignore_ascii_case("c4i"))
 }
@@ -81,31 +87,35 @@ fn scan(root: &Path, source: &'static str, out: &mut BTreeMap<String, LibraryDri
                 stack.push(p);
             } else if is_driver(&p) {
                 let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                // openComposer's own copy wins over Composer's; the first one found otherwise.
-                if out.contains_key(&name) {
+                // Director compares filenames without case. Our folder is scanned first.
+                let key = name.to_ascii_lowercase();
+                if out.contains_key(&key) {
                     continue;
                 }
                 let Ok(md) = e.metadata() else { continue };
                 if let Some(meta) = read_once(&p, &name, &md) {
-                    out.insert(name, LibraryDriver { meta, path: p.display().to_string(), source });
+                    out.insert(key, LibraryDriver { meta, path: p.display().to_string(), source });
                 }
             }
         }
     }
 }
 
-pub fn list(app: &App) -> Vec<LibraryDriver> {
+pub(crate) fn index(app: &App) -> BTreeMap<String, LibraryDriver> {
     let mut out = BTreeMap::new();
     scan(&dir(app), "library", &mut out);
     for d in composer_dirs() {
         scan(&d, "composer", &mut out);
     }
-    out.into_values().collect()
+    out
+}
+
+pub fn list(app: &App) -> Vec<LibraryDriver> {
+    index(app).into_values().collect()
 }
 
 pub fn find(app: &App, filename: &str) -> Option<(Vec<u8>, LibraryDriver)> {
-    let hit = list(app).into_iter().filter(|d| d.meta.filename.eq_ignore_ascii_case(filename))
-        .min_by_key(|d| d.meta.filename != filename)?;
+    let hit = index(app).remove(&filename.to_ascii_lowercase())?;
     Some((std::fs::read(&hit.path).ok()?, hit))
 }
 
@@ -116,17 +126,64 @@ pub fn import(app: &App, path: &Path) -> anyhow::Result<LibraryDriver> {
         anyhow::bail!("{name} isn't a driver file (.c4z or .c4i)");
     }
     let bytes = std::fs::read(path)?;
-    store(app, &name, &bytes)
+    import_into(&dir(app), &name, &bytes)
+}
+
+// Reuse the spelling of our existing file on case-sensitive filesystems.
+// Only consider our import folder, never a read-only Composer folder.
+fn import_into(root: &Path, name: &str, bytes: &[u8]) -> anyhow::Result<LibraryDriver> {
+    let mut existing = None;
+    for entry in std::fs::read_dir(root)? {
+        let file = entry?.file_name().to_string_lossy().into_owned();
+        if file.eq_ignore_ascii_case(name) && existing.replace(file).is_some() {
+            anyhow::bail!("There are several copies of {name} with different capitalization. Keep one in the library and import again.");
+        }
+    }
+    store_in(root, existing.as_deref().unwrap_or(name), bytes)
 }
 
 /// Keep a driver file (downloaded from a controller, or taken from a backup).
 pub fn store(app: &App, filename: &str, bytes: &[u8]) -> anyhow::Result<LibraryDriver> {
+    store_in(&dir(app), filename, bytes)
+}
+
+fn store_in(root: &Path, filename: &str, bytes: &[u8]) -> anyhow::Result<LibraryDriver> {
     let meta = LocalDriver::read(filename, bytes).ok_or_else(|| anyhow::anyhow!("{filename} doesn't contain a readable driver definition"))?;
-    let dest = dir(app).join(filename);
+    let dest = root.join(filename);
     // Written beside and renamed over, so a download cut short never leaves half a driver file
     // that a later scan would read (`.part` isn't a driver extension, so it's never listed).
-    let part = dir(app).join(format!("{filename}.part"));
+    let part = root.join(format!("{filename}.part"));
     std::fs::write(&part, bytes)?;
     std::fs::rename(&part, &dest)?;
+    seen().lock().unwrap().remove(&dest);
     Ok(LibraryDriver { meta, path: dest.display().to_string(), source: "library" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imported_files_take_precedence_across_filename_case() {
+        let root = std::env::temp_dir().join(format!("oc-library-{}", uuid::Uuid::new_v4().simple()));
+        let mut files = BTreeMap::new();
+        for (source, file) in [("library", "reports.c4i"), ("composer", "Reports.c4i"), ("composer", "one.c4i")] {
+            let folder = root.join(source);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(file), "<devicedata><name>Reports</name></devicedata>").unwrap();
+            scan(&folder, source, &mut files);
+        }
+        assert_eq!(files.len(), 2);
+        assert_eq!(files["reports.c4i"].source_label(), "the driver library");
+        assert_eq!(files["one.c4i"].source_label(), "Composer's driver folder");
+        let folder = root.join("library");
+        let latest = import_into(&folder, "Reports.c4i", b"<devicedata><name>New</name><agent>true</agent></devicedata>").unwrap();
+        assert_eq!(latest.meta.filename, "reports.c4i");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        files.clear();
+        scan(&folder, "library", &mut files);
+        assert!(files["reports.c4i"].meta.is_agent);
+        assert_eq!(std::fs::read_to_string(root.join("composer/Reports.c4i")).unwrap(), "<devicedata><name>Reports</name></devicedata>");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

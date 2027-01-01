@@ -3030,7 +3030,6 @@ mod device_label_tests {
 pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let mut ops = Vec::new();
-    let mut meta = crate::library::find(app, &a.filename).map(|(_, d)| d.meta);
     let installed = match app.broker(&s).await {
         Ok(b) => b.driver_info(&a.filename).await.map_err(|e| AppError::Other(e.to_string()))?,
         // Without the web API we can't install; Director will say if the file is missing.
@@ -3039,14 +3038,12 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
     if installed.as_ref().is_some_and(|info| info["isAgent"] == true) {
         return Err(crate::driver_agents::in_room(&a.filename));
     }
-    if installed.is_none() {
+    let meta = if installed.is_none() {
         let named = match a.from.as_deref() {
             Some(from) => Some(driver_bytes(app, &a.filename, from).await?),
             None => None,
         };
-        let (bytes, from) = match named.or_else(|| crate::library::find(app, &a.filename).map(|(bytes, d)| {
-            (bytes, if d.source == "composer" { "Composer's driver folder".to_string() } else { "the driver library".to_string() })
-        })) {
+        let (bytes, from) = match named.or_else(|| crate::library::find(app, &a.filename).map(|(bytes, d)| (bytes, d.source_label().into()))) {
             Some(found) => found,
             None => match from_other_director(app, &s.id, &a.filename).await {
                 Some(found) => found,
@@ -3059,11 +3056,13 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
             },
         };
         let parsed = c4_drivers::LocalDriver::read(&a.filename, &bytes);
-        if parsed.as_ref().is_some_and(|d| d.is_agent) {
-            return Err(crate::driver_agents::in_room(&a.filename));
-        }
-        meta = parsed.or(meta);
         ops.push(Op::InstallDriver { filename: a.filename.clone(), source: from, bytes });
+        parsed
+    } else {
+        crate::library::index(app).remove(&a.filename.to_ascii_lowercase()).map(|d| d.meta)
+    };
+    if meta.as_ref().is_some_and(|d| d.is_agent) && installed.as_ref().is_none_or(Value::is_null) {
+        return Err(crate::driver_agents::in_room(&a.filename));
     }
     let name = device_label(&a, installed.as_ref(), meta.as_ref().map(|m| m.name.as_str()));
     ops.push(Op::AddDevice { room: a.room, name, driver: a.filename.clone() });
@@ -3757,14 +3756,17 @@ pub async fn agent_catalog(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
         })
         .collect();
     let mut result = json!({ "agents": rows, "driver_agents": [] });
-    match crate::driver_agents::catalog(app, &s, p).await {
-        Ok((rows, conflicts)) => {
+    // Bound the optional lookup like the handover driver check. The broker's
+    // transfer timeout would leave the built-in picker waiting for minutes.
+    match tokio::time::timeout(Duration::from_secs(10), crate::driver_agents::catalog(app, &s, p)).await {
+        Ok(Ok((rows, conflicts))) => {
             result["driver_agents"] = Value::Array(rows);
             if !conflicts.is_empty() {
-                result["driver_error"] = json!(format!("Check project items for {}. Expected one agent at the project root.", conflicts.join(", ")));
+                result["driver_error"] = json!(conflicts.join(" "));
             }
         }
-        Err(e) => result["driver_error"] = json!(format!("Couldn't list DriverWorks agents. {e}")),
+        Ok(Err(e)) => result["driver_error"] = json!(format!("Couldn't list DriverWorks agents. {e}")),
+        Err(_) => result["driver_error"] = json!("DriverWorks agent lookup timed out. Check the controller web API and try again."),
     }
     Ok(result)
 }

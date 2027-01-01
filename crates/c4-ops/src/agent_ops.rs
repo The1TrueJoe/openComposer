@@ -99,6 +99,22 @@ fn drop_programming(p: &mut Project, agent: u32, events: &[u32]) {
     }
 }
 
+/// Preview and preflight check the same project without adding a temporary item.
+pub fn driver_agent_root(p: &Project, project: u32, driver: &str) -> Result<u32, OpError> {
+    if !crate::is_agent_file_name(driver) {
+        return Err(OpError::BadDriverFile(driver.into()));
+    }
+    if let Some(have) = p.devices_running(driver).next() {
+        return Err(bad(format!("{driver} is already in the project as #{} “{}”", have.id, have.name)));
+    }
+    let root = p.root.ok_or(OpError::NoSuchItem(0))?;
+    if project != 0 && project != root {
+        return Err(bad("The project changed. Refresh the agent list."));
+    }
+    crate::expect_kind(p, root, &[ItemKind::Project], "an agent", "project")?;
+    Ok(root)
+}
+
 /// Both kinds of agent are system components. Built-ins name their control
 /// in item XML. A DriverWorks agent uses a separate package parameter.
 pub(crate) fn add_call(project: u32, name: &str) -> Call {
@@ -1418,6 +1434,7 @@ mod tests {
         assert!(op.creates_item());
         prepare(&mut op, &p, &ag);
         let root = p.root.unwrap();
+        assert!(matches!(op, Op::AddDriverAgent { project, .. } if project == root));
         // Composer on OS 4.3 used this single request, including the empty string.
         let calls = op.calls(None);
         assert_eq!(calls.len(), 1);
@@ -1438,6 +1455,9 @@ mod tests {
         assert_eq!(added.name, "Project service");
         assert_eq!(added.driver.as_deref(), Some("A & B.c4z"));
         assert!(!ag.agent_data.contains_key(&id));
+        let room = p.items.values().find(|i| i.kind == ItemKind::Room).unwrap().id;
+        let wrong_kind = Op::AddDevice { room, driver: "a & b.C4Z".into(), name: "Second copy".into() };
+        assert!(matches!(wrong_kind.predict(&mut p, &mut ag), Err(OpError::BadAgentChange(_))));
         for bad in ["a & b.C4Z", "control4_agent_timer.c4z", "folder/device.c4z", r"..\file.c4z", ".c4z", "xm<l.c4z", "file.c4i", "bad\nfile.c4z"] {
             let duplicate = Op::AddDriverAgent { driver: bad.into(), name: "Other".into(), project: 0, from_library: false };
             assert!(apply(&mut p, &mut ag, duplicate).is_err(), "{bad}");

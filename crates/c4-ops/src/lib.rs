@@ -1169,23 +1169,17 @@ impl Op {
             }
             Op::AddDriverAgent { driver, name, project, .. } => {
                 non_empty(name)?;
-                if !is_agent_file_name(driver) {
-                    return Err(OpError::BadDriverFile(driver.clone()));
-                }
-                if let Some(have) = p.devices_running(driver).next() {
-                    return Err(OpError::BadAgentChange(format!("{driver} is already in the project as #{} “{}”", have.id, have.name)));
-                }
-                let parent = p.root.ok_or(OpError::NoSuchItem(0))?;
-                if *project != 0 && parent != *project {
-                    return Err(OpError::BadAgentChange("The project changed. Refresh the agent list.".into()));
-                }
-                expect_kind(p, parent, &[ItemKind::Project], "an agent", "project")?;
+                let parent = agent_ops::driver_agent_root(p, *project, driver)?;
                 let id = next_id(p);
                 insert(p, Item { id, name: name.trim().into(), kind: ItemKind::Agent, parent: Some(parent), children: vec![], driver: Some(driver.clone()), properties: Default::default() });
             }
             Op::AddDevice { room, name, driver } => {
                 expect_kind(p, *room, &[ItemKind::Room], "a device", "room")?;
                 non_empty(name)?;
+                // Project membership remains authoritative when the web API is unavailable.
+                if p.devices_running(driver).any(|i| i.kind == ItemKind::Agent) {
+                    return Err(OpError::BadAgentChange(format!("{driver} is already a project agent. Choose a room driver.")));
+                }
                 let id = next_id(p);
                 insert(p, Item {
                     id,
@@ -1328,8 +1322,7 @@ impl Op {
                 b.address = detected.clone();
             }
             Op::AddNetworkBinding { device, binding, address_type, address, search_type } => {
-                // 0 = the device an earlier op in this batch added (it took the last id).
-                let device = &if *device == 0 { p.next_item_id } else { *device };
+                // The approval runner resolves "the new device" before prediction.
                 p.item(*device).ok_or(OpError::NoSuchItem(*device))?;
                 // An SDDP identify (type 1, a `vendor:model` search type) must carry the device's
                 // USN as the address — the Director stores it and resolves the dial address from it.
@@ -3451,6 +3444,43 @@ mod tests {
             1,
         );
         Project::parse(&xml).unwrap()
+    }
+
+    /// A command to an agent just added can be copied with its existing parent If.
+    /// At the wire level also exercise compound tests for known driver definitions.
+    #[test]
+    fn copying_an_edited_if_uses_the_confirmed_agent_for_its_tests_and_children() {
+        use crate::program::{Condition, LineSpec};
+        let mut p = compound();
+        let agents = &mut AgentState::default();
+        let mut add = Op::AddDriverAgent { driver: "service.c4z".into(), name: "Service".into(), project: 0, from_library: false };
+        add.prepare(&p, agents);
+        add.predict(&mut p, agents).unwrap();
+        let target = p.next_item_id;
+        let mut command = Op::AddCode { device: 20, event: 2, parent: 1, before: 0, target, command: "CHECK".into(), display: "Check NAME".into(), params: vec![] };
+        let copy = Op::CopyCode { device: 20, event: 1, parent: 0, before: 0, from_device: 20, from_event: 2, ids: vec![1], lines: vec![] };
+        crate::program::complete(&mut command, &compound(), &Default::default()).unwrap();
+        check_new_line_refs(&[add, command.clone(), copy.clone()], &compound()).unwrap();
+        command.predict(&mut p, agents).unwrap();
+        let real = target + 1;
+        let check_copy = |p: &Project, expected| {
+            let mut copy = copy.clone();
+            copy.prepare(p, &AgentState::default());
+            copy.predict(&mut p.clone(), &mut AgentState::default()).unwrap();
+            copy.retarget_items(&std::collections::HashMap::from([(target, real), (real, real + 1)]));
+            let calls = copy.calls(None).iter().map(|c| c.encode(false)).collect::<String>();
+            let hits = |id| calls.matches(&format!(r#"<param name="idcmdconddevice" type="number">{id}</param>"#)).count();
+            assert_eq!(hits(real), expected);
+            assert_eq!(hits(target), 0);
+            assert_eq!(hits(crate::program::SYSTEM_DEVICE), 2, "the AND and comment keep their owner");
+        };
+        check_copy(&p, 1);
+        let condition = Condition::Device { target, name: "READY".into(), logic: None, params: vec![] };
+        let line = LineSpec::AddConditional { r#loop: false, condition, display: "NAME is ready".into() };
+        for id in [1, 4] {
+            Op::EditCode { device: 20, event: 2, id, line: line.clone() }.predict(&mut p, agents).unwrap();
+        }
+        check_copy(&p, 3);
     }
 
     #[test]

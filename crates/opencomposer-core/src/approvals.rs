@@ -188,13 +188,17 @@ pub fn redact(mut d: Diff) -> Diff {
     d
 }
 
-/// Propose ops on a Director, wait for a decision, apply, verify.
 /// The source name for clicks in the window itself (those changes skip the card).
 pub const UI_SOURCE: &str = "You (openComposer)";
 
-pub async fn propose(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
+fn ask_for(ops: &[Op]) -> Ask {
     // Show the package we're about to upload with the project addition.
-    let ask = if ops.iter().any(|o| matches!(o, Op::AddDriverAgent { from_library: true, .. })) { Ask::EvenFromUi } else { Ask::Normal };
+    if ops.iter().any(|o| matches!(o, Op::AddDriverAgent { from_library: true, .. })) { Ask::EvenFromUi } else { Ask::Normal }
+}
+
+/// Propose ops on a Director, wait for a decision, apply, verify.
+pub async fn propose(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
+    let ask = ask_for(&ops);
     propose_with(app, director, ops, reason, source, None, ask).await
 }
 
@@ -292,7 +296,7 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
     if let Some(r) = reason {
         why = format!("{why}. {r}");
     }
-    let r = propose_with(app, Some(&a.director_id), plan.ops, Some(why), source, Some(id.to_string()), Ask::Always).await?;
+    let r = propose_with(app, Some(&a.director_id), plan.ops, Some(why), source, Some((id, &after)), Ask::Always).await?;
     if r.status == Status::Applied {
         app.approvals.update(app, id, |a| {
             if let Some(u) = a.undo.as_mut() {
@@ -450,7 +454,7 @@ async fn propose_with(
     mut ops: Vec<Op>,
     reason: Option<String>,
     source: &str,
-    undo_of: Option<String>,
+    undo: Option<(&str, &Snapshot)>,
     ask: Ask,
 ) -> AppResult<Approval> {
     if ops.is_empty() {
@@ -467,7 +471,7 @@ async fn propose_with(
     let _turn = session.write_lock.lock().await;
 
     let before = session.snapshot(true).await?;
-    let agent_files = crate::driver_agents::prepare(app, &session, &mut ops).await?;
+    let agent_files = crate::driver_agents::prepare(app, &session, &before, undo.map(|(_, after)| after), &mut ops).await?;
     let catalog = with_runtime_connections(&session, &ops, session.catalog(false).await?).await;
     // Ask only owners whose event the catalog doesn't already name.
     let owners: Vec<u32> = ops
@@ -504,9 +508,7 @@ async fn propose_with(
     // The id each new lighting scene is predicted to get, so later changes to it in the same
     // batch can be pointed at the id the agent really gives it.
     let mut new_scenes: Vec<Option<u32>> = Vec::new();
-    // The id each new room, location, device or agent is predicted to get, so later changes in
-    // the batch that name it can be pointed at the id Director really gives it.
-    let mut new_items: Vec<Option<u32>> = Vec::new();
+    let mut new_items = CreatedItems::default();
     for (i, op) in ops.iter_mut().enumerate() {
         // Against the project as the earlier changes leave it, as they will be applied.
         op.prepare(&predicted, &predicted_agents);
@@ -516,29 +518,25 @@ async fn propose_with(
             _ => None,
         };
         new_scenes.push(free);
-        op.predict(&mut predicted, &mut predicted_agents).map_err(|e| AppError::Other(format!("change {} of {n} can't be applied: {e}", i + 1)))?;
-        // `predict` numbers a new item as the project's next id and leaves it there.
-        new_items.push(op.creates_item().then_some(predicted.next_item_id));
+        new_items.predict(op, &mut predicted, &mut predicted_agents)
+            .map_err(|e| AppError::Other(format!("change {} of {n} can't be applied: {e}", i + 1)))?;
     }
     let predicted_diff = redact(diff(&base, &predicted, &before.agents, &predicted_agents, &names, DiffOptions { runtime: true }));
     // An undo puts things back as they were before the change; anything edited since then is
     // overwritten (or, for an added device, removed with what was wired to it). Say which.
     let mut reason = reason;
-    if let Some(of) = &undo_of {
-        let after = app.approvals.bases.lock().unwrap().iter().find(|b| &b.id == of).map(|b| b.after.clone());
-        if let Some(after) = after {
-            let since = diff(&after.project, &before.project, &after.agents, &before.agents, &names, DiffOptions::default());
-            let clash = conflicts(&since, &predicted_diff);
-            if !clash.is_empty() {
-                let warn = format!(
-                    "Changed since that change, and this undo touches it too: {}. Check the diff: undoing puts these back",
-                    clash.join(", ")
-                );
-                reason = Some(match reason {
-                    Some(r) => format!("{r}. {warn}"),
-                    None => warn,
-                });
-            }
+    if let Some((_, after)) = undo {
+        let since = diff(&after.project, &before.project, &after.agents, &before.agents, &names, DiffOptions::default());
+        let clash = conflicts(&since, &predicted_diff);
+        if !clash.is_empty() {
+            let warn = format!(
+                "Changed since that change, and this undo touches it too: {}. Check the diff: undoing puts these back",
+                clash.join(", ")
+            );
+            reason = Some(match reason {
+                Some(r) => format!("{r}. {warn}"),
+                None => warn,
+            });
         }
     }
 
@@ -562,7 +560,7 @@ async fn propose_with(
         restore_point: None,
         verification: None,
         undo: None,
-        undo_of,
+        undo_of: undo.map(|(id, _)| id.to_owned()),
         drivers: driver_files(app, &session, &ops, &before.project).await,
         files: crate::files::previews(app, &saved, &ops).await,
     };
@@ -578,10 +576,14 @@ async fn propose_with(
         a.note = note.clone();
     });
 
-    let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes, &new_items, &agent_files).await;
+    let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes, &mut new_items, &agent_files).await;
     let ok = error.is_none();
+    // The last agent add just fetched the complete project and refreshed the session.
+    let verified_tail = ok && matches!(ops.last(), Some(Op::AddDriverAgent { .. }));
     if !applied.is_empty() || ok {
-        session.invalidate().await;
+        if !verified_tail {
+            session.invalidate().await;
+        }
         // Show the applied project right away. The restore point and the verification below are
         // bookkeeping; holding the view until they finish is what makes every edit feel laggy.
         app.emit("project-changed", serde_json::json!({ "director": saved.id }));
@@ -599,7 +601,7 @@ async fn propose_with(
         });
     }
     let mut undo = None;
-    let verification = match session.snapshot(true).await {
+    let verification = match session.snapshot(!verified_tail).await {
         Ok(after) => {
             let names = session.names().await.unwrap_or(names);
             // Compare like with like: the prediction named the live variables of the devices
@@ -609,7 +611,7 @@ async fn propose_with(
             if ok {
                 undo = Some(app.approvals.keep_for_undo(&id, &ops, before.clone(), after));
             }
-            Some(verify(&predicted_diff, actual))
+            Some(verify(new_items.for_verification(predicted_diff), actual))
         }
         Err(e) => {
             tracing::warn!("could not re-read project after applying: {e}");
@@ -711,16 +713,18 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
     if let Some(d) = removing.iter().find(|d| !c4_ops::is_driver_file_name(d)) {
         return Err(AppError::Other(c4_ops::OpError::BadDriverFile(d.to_string()).to_string()));
     }
+    // Older Directors without the web API can still add a room driver. Once
+    // connected, an unreadable reply cannot establish the file's presence or type.
     let Ok(broker) = app.broker(session).await else { return Ok(()) };
     for d in removing {
-        if let Ok(None) = broker.driver_info(d).await {
+        if broker.driver_info(d).await.map_err(|e| AppError::Other(e.to_string()))?.is_none() {
             return Err(AppError::Other(format!("{d} isn't on this controller (controller_drivers lists the files it has)")));
         }
     }
     for d in wanted {
-        match broker.driver_info(d).await {
-            Ok(Some(info)) if info["isAgent"] == true => return Err(crate::driver_agents::in_room(d)),
-            Ok(None) => return Err(AppError::Other(format!(
+        match broker.driver_info(d).await.map_err(|e| AppError::Other(e.to_string()))? {
+            Some(info) if info["isAgent"] == true => return Err(crate::driver_agents::in_room(d)),
+            None => return Err(AppError::Other(format!(
                 "{d} isn't on this controller yet; install it first with install_driver \
                  (from a file on this computer, a backup that contains it, or another Director)"
             ))),
@@ -999,9 +1003,62 @@ fn check_connections(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_proj
     Ok(())
 }
 
+/// Director also allocates IDs for proxies. Keep one mapping for the outgoing
+/// changes and their verification, preserving the original approval preview.
+#[derive(Default)]
+struct CreatedItems {
+    predicted: Vec<Option<u32>>,
+    last_device: Option<u32>,
+    confirmed: HashMap<u32, u32>,
+}
+
+impl CreatedItems {
+    fn predict(&mut self, op: &mut Op, p: &mut c4_project::Project, agents: &mut c4_ops::agents::AgentState) -> Result<(), String> {
+        // A zero identify target means the most recent AddDevice, even if a room
+        // or agent has been created since. Refuse an orphan before any write.
+        if let Op::AddNetworkBinding { device, .. } = op && *device == 0 {
+            *device = self.last_device.ok_or("identify needs a device added earlier in the same change")?;
+        }
+        op.predict(p, agents).map_err(|e| e.to_string())?;
+        let id = op.creates_item().then_some(p.next_item_id);
+        if matches!(op, Op::AddDevice { .. }) {
+            self.last_device = id;
+        }
+        self.predicted.push(id);
+        Ok(())
+    }
+
+    fn record(&mut self, at: usize, applied: &Applied) {
+        if let (Some(predicted), Some(&real)) = (self.predicted[at], applied.created.first()) {
+            self.confirmed.insert(predicted, real);
+        }
+    }
+
+    fn retarget(&self, op: &mut Op) -> Result<(), String> {
+        if let Op::AddNetworkBinding { device, .. } = op
+            && !self.confirmed.contains_key(device) && self.predicted.contains(&Some(*device))
+        {
+            return Err("Director did not return the new device ID. Check the project before identifying it.".into());
+        }
+        op.retarget_items(&self.confirmed);
+        Ok(())
+    }
+
+    fn for_verification(&self, mut diff: Diff) -> Diff {
+        for change in &mut diff.changes {
+            if let Change::ProgrammingChanged { owner, .. } = change
+                && let Some(&real) = self.confirmed.get(&owner.id)
+            {
+                owner.id = real;
+            }
+        }
+        diff
+    }
+}
+
 /// Apply the ops in order. Returns the ops as sent (a new scene's id corrected to the agent's).
 async fn apply_all(
-    app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scenes: &[Option<u32>], new_items: &[Option<u32>],
+    app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scenes: &[Option<u32>], new_items: &mut CreatedItems,
     agent_files: &crate::driver_agents::AgentFiles,
 ) -> (Vec<Applied>, Option<String>, Vec<Op>) {
     let catalog = if ops.iter().any(|o| matches!(o, Op::AddRoom { .. } | Op::AddLocation { .. })) {
@@ -1020,27 +1077,16 @@ async fn apply_all(
             return (applied, Some(e.to_string()), ops);
         }
     }
-    let mut last_device: Option<u32> = None;
     let total = ops.len();
     // Ops already pointed at a real scene id, so a later new scene's prediction can't catch them.
     let mut retargeted = vec![false; total];
     // Driver files uploaded and waiting for the agent call that applies them together.
     let mut pending_updates: Vec<(String, bool)> = Vec::new();
-    // Predicted id → the id Director gave, for items created so far. Applied to each change
-    // just before it is sent, never ahead, so a real id equal to a later prediction is safe.
-    let mut made: HashMap<u32, u32> = HashMap::new();
     // Files in the current run of updates that couldn't be uploaded, with why.
     let mut failed_uploads: Vec<(String, String)> = Vec::new();
     for i in 0..total {
-        ops[i].retarget_items(&made);
-        // Resolve "the device added earlier in this batch" now that Director has its id.
-        if let Op::AddNetworkBinding { device, .. } = &mut ops[i] {
-            if *device == 0 {
-                match last_device {
-                    Some(d) => *device = d,
-                    None => return (applied, Some("identify refers to a new device, but none was added before it".into()), ops),
-                }
-            }
+        if let Err(e) = new_items.retarget(&mut ops[i]) {
+            return (applied, Some(e), ops);
         }
         // The scenes before a new one is added, so its id is the one that wasn't there.
         let scenes_before = match (&ops[i], new_scenes.get(i)) {
@@ -1048,7 +1094,7 @@ async fn apply_all(
             _ => None,
         };
         let op = &ops[i];
-        if let Err(e) = crate::driver_agents::before_apply(app, session, op, ops.get(i + 1), agent_files).await {
+        if let Err(e) = crate::driver_agents::before_apply(app, session, &ops, i, agent_files).await {
             return (applied, Some(e.to_string()), ops);
         }
         // A channel change as sent, with the id Director gave it or what it was, for undo.
@@ -1222,28 +1268,18 @@ async fn apply_all(
         };
         match result {
             Ok(mut a) => {
-                if let Op::AddDriverAgent { driver, project, .. } = op {
-                    // Only publish a confirmed id, even if other changes in this batch succeeded.
-                    let reported = std::mem::take(&mut a.created);
-                    match crate::driver_agents::verify_added(session, *project, driver, &reported).await {
-                        Ok(id) => a.created = vec![id],
-                        Err(e) => {
-                            applied.push(a);
-                            return (applied, Some(e.to_string()), ops);
-                        }
-                    }
+                if let Op::AddDriverAgent { driver, project, from_library, .. } = op
+                    && let Err(e) = crate::driver_agents::confirm_added(agent_files, *project, driver, &mut a, session.snapshot(true).await)
+                {
+                    applied.push(a);
+                    let installed = if *from_library { format!("Installed {driver}. ") } else { String::new() };
+                    let msg = format!("{installed}Could not verify the agent addition. {e} No further changes were attempted.");
+                    return (applied, Some(msg), ops);
                 }
                 if let Some(note) = room_group_landed(session, op).await {
                     a.notes.push(note);
                 }
-                if matches!(op, Op::AddDevice { .. }) {
-                    last_device = a.created.first().copied();
-                }
-                if let (Some(Some(predicted)), Some(real)) = (new_items.get(i), a.created.first()) {
-                    if predicted != real {
-                        made.insert(*predicted, *real);
-                    }
-                }
+                new_items.record(i, &a);
                 if let (Op::AddLightingScene { agent, name }, Some(Some(predicted))) = (op, new_scenes.get(i)) {
                     let (agent, predicted) = (*agent, *predicted);
                     let real = scene_list(session, agent).await.and_then(|now| new_scene_id(scenes_before.as_deref(), &now, name));
@@ -1424,7 +1460,7 @@ fn retarget_scene(ops: &mut [Op], done: &mut [bool], start: usize, on: u32, from
     }
 }
 
-fn verify(predicted: &Diff, actual: Diff) -> Verification {
+fn verify(predicted: Diff, actual: Diff) -> Verification {
     let want: BTreeSet<String> = predicted.changes.iter().map(Change::key).collect();
     let got: BTreeSet<String> = actual.changes.iter().map(Change::key).collect();
     let mut side_effects = actual.clone();
@@ -1458,6 +1494,88 @@ mod tests {
     use c4_project::{Item, ItemKind, Project};
     use serde_json::json;
 
+    fn agent(driver: &str, from_library: bool) -> Op {
+        Op::AddDriverAgent { driver: driver.into(), name: "Service".into(), project: 0, from_library }
+    }
+
+    #[test]
+    fn mixed_batch_identifies_the_device_and_verifies_the_assigned_agent() {
+        let base = Project::parse("<currentstate><systemitems><item><id>1</id><type>1</type><name>Sample</name>
+            <subitems><item><id>40</id><type>8</type><name>Room</name></item></subitems></item></systemitems></currentstate>").unwrap();
+        let mut p = base.clone();
+        let mut agents = Default::default();
+        let mut created = CreatedItems::default();
+        let mut ops = [
+            Op::AddDevice { room: 40, driver: "lights.c4z".into(), name: "Combo".into() },
+            agent("service.c4z", false),
+            Op::AddNetworkBinding { device: 0, binding: 6001, address_type: 1, address: "192.0.2.1".into(), search_type: String::new() },
+            Op::AddControl { device: 42, event: 7, parent: 0, before: 0, control: c4_ops::program::Control::Delay { ms: 1000 } },
+        ];
+        assert!(created.predict(&mut ops[2], &mut p, &mut agents).is_err());
+        for op in &mut ops {
+            op.prepare(&p, &agents);
+            created.predict(op, &mut p, &mut agents).unwrap();
+        }
+        assert_eq!(p.network_bindings[0].device, 41);
+        let changes = |p: &Project| diff(&base, p, &agents, &agents, &Default::default(), Default::default());
+        let preview = changes(&p);
+        assert!(created.retarget(&mut ops[2]).is_err(), "no ID was returned yet");
+        // A combo driver's proxy took 42. Director gave the new agent 43.
+        for (index, id) in [41, 43].into_iter().enumerate() {
+            created.record(index, &Applied { created: vec![id], notes: vec![] });
+        }
+        created.retarget(&mut ops[2]).unwrap();
+        created.retarget(&mut ops[3]).unwrap();
+        assert!(matches!(ops[2], Op::AddNetworkBinding { device: 41, .. }));
+        assert!(matches!(ops[3], Op::AddControl { device: 43, .. }));
+        let mut p = Project::parse("<currentstate><systemitems><item><id>1</id><type>1</type><name>Sample</name><subitems>
+            <item><id>40</id><type>8</type><name>Room</name><subitems>
+            <item><id>41</id><type>6</type><name>Combo</name><c4i>lights.c4z</c4i><subitems>
+            <item><id>42</id><type>7</type><name>Lights proxy</name></item></subitems></item></subitems></item>
+            <item><id>43</id><type>9</type><name>Service</name><c4i>service.c4z</c4i></item>
+            </subitems></item></systemitems></currentstate>").unwrap();
+        for op in &ops[2..] {
+            op.predict(&mut p, &mut Default::default()).unwrap();
+        }
+        let result = verify(created.for_verification(preview.clone()), changes(&p));
+        assert!(result.missing.is_empty(), "{:?}", result.missing);
+        assert!(result.side_effects.changes.is_empty());
+        assert!(preview.changes.iter().any(|c| c.key() == "code:42:7"));
+        p.programming.clear();
+        assert_eq!(verify(created.for_verification(preview), changes(&p)).missing, ["code:43:7"]);
+    }
+
+    #[test]
+    fn same_title_does_not_hide_a_missing_agent_package() {
+        let base = Project::parse("<currentstate><systemitems><item><id>1</id><type>1</type><name>Sample</name></item></systemitems></currentstate>").unwrap();
+        let mut p = base.clone();
+        let agents = c4_ops::agents::AgentState::default();
+        let changes = |p: &Project| diff(&base, p, &agents, &agents, &Default::default(), Default::default());
+        let mut add = |file: &str| {
+            let mut op = agent(file, false);
+            op.prepare(&p, &agents);
+            op.predict(&mut p, &mut agents.clone()).unwrap();
+            changes(&p)
+        };
+        let actual = add("one.c4z");
+        let predicted = add("Two.c4z");
+        let result = verify(predicted, actual);
+        assert_eq!(result.matched, 1);
+        assert_eq!(result.missing, ["agent+:two.c4z:Service"]);
+    }
+
+    #[test]
+    fn built_in_agent_readback_accepts_equivalent_driver_extensions() {
+        let project = |ext| Project::parse(&format!("<currentstate><systemitems><item><id>1</id><type>1</type>
+            <name>Sample</name><subitems><item><id>7</id><type>9</type><name>Buttons</name>
+            <c4i>control4_agent_custombuttons.{ext}</c4i></item></subitems></item></systemitems></currentstate>")).unwrap();
+        let base = Project::parse("<currentstate><systemitems><item><id>1</id><type>1</type><name>Sample</name></item></systemitems></currentstate>").unwrap();
+        let changes = |ext| diff(&base, &project(ext), &Default::default(), &Default::default(), &Default::default(), Default::default());
+        let result = verify(changes("c4w"), changes("c4i"));
+        assert_eq!(result.matched, 1);
+        assert!(result.missing.is_empty() && result.side_effects.changes.is_empty());
+    }
+
     #[test]
     fn plans_check_the_uploaded_file_before_putting_it_in_a_room() {
         let add = Op::AddDevice { room: 11, name: "Service".into(), driver: "Service.c4i".into() };
@@ -1474,6 +1592,8 @@ mod tests {
     #[test]
     fn who_gets_a_card() {
         use AccessMode::*;
+        assert_eq!(ask_for(&[agent("one.c4z", false)]), Ask::Normal);
+        assert_eq!(ask_for(&[agent("one.c4z", false), agent("two.c4z", true)]), Ask::EvenFromUi);
         // (mode, from the UI, ask) → applies without a card
         let cases = [
             (Approve, false, Ask::Normal, false),

@@ -155,17 +155,33 @@ fn summary(plan: Plan) -> Value {
 async fn match_items(app: &Arc<App>, director: Option<&str>, plan: &mut Plan, only: &[String]) {
     let wanted = |i: &Item| (only.is_empty() || only.contains(&i.id)) && !i.kind.needs_no_driver() && i.kind != Kind::Controller;
     let mut local: Vec<(DriverPick, Vec<String>)> = Vec::new();
-    for d in crate::library::list(app).into_iter().filter(|d| !d.meta.is_agent) {
+    let mut agent_files = HashSet::new();
+    let library = { let app = app.clone(); crate::scope::blocking(move || crate::library::list(&app)) };
+    let (library, installed) = tokio::join!(library, actions::controller_drivers(app, actions::DirectorArg { director: director.map(String::from) }));
+    for d in library {
         let m = d.meta;
+        if m.is_agent {
+            agent_files.insert(m.filename.to_ascii_lowercase());
+            continue;
+        }
         local.push((DriverPick { filename: m.filename, name: m.name, manufacturer: m.manufacturer, model: m.model, source: "library".into(), ..Default::default() }, m.proxies));
     }
-    if let Ok(v) = actions::controller_drivers(app, actions::DirectorArg { director: director.map(String::from) }).await {
-        for d in v["drivers"].as_array().into_iter().flatten().filter(|d| d["isAgent"] != true) {
+    if let Ok(v) = installed {
+        for d in v["drivers"].as_array().into_iter().flatten() {
             let s = |k: &str| d[k].as_str().unwrap_or_default().to_string();
+            if d["isAgent"] == true {
+                agent_files.insert(s("filename").to_ascii_lowercase());
+                continue;
+            }
+            agent_files.remove(&s("filename").to_ascii_lowercase());
             let proxies = d["proxies"].as_array().into_iter().flatten().filter_map(|p| p.as_str().or_else(|| p["name"].as_str()).map(String::from)).collect();
             local.push((DriverPick { filename: s("filename"), name: s("name"), manufacturer: s("manufacturer"), model: s("model"), source: "controller".into(), ..Default::default() }, proxies));
         }
     }
+    // An agent at hand also blocks room drivers with the same filename from an online database.
+    let room_file = |f: &str| !f.is_empty() && !agent_files.contains(&f.to_ascii_lowercase());
+    local.retain(|(pick, _)| room_file(&pick.filename));
+    let here: HashSet<_> = local.iter().map(|(d, _)| d.filename.to_ascii_lowercase()).collect();
     let queries: Vec<String> = {
         let mut q: Vec<String> = plan.rooms.iter().flat_map(|r| &r.items).filter(|i| wanted(i)).flat_map(c4_proposal::matching::queries).collect();
         q.sort();
@@ -194,7 +210,7 @@ async fn match_items(app: &Arc<App>, director: Option<&str>, plan: &mut Plan, on
             let pick = DriverPick { filename: s("filename"), name: s("name"), manufacturer: s("manufacturer"), model: s("model"), install_from: d["install_from"].as_str().map(String::from), source, ..Default::default() };
             (pick, proxies)
         });
-        online.insert(q, hits.filter(|(p, _): &(DriverPick, Vec<String>)| !p.filename.is_empty()).collect());
+        online.insert(q, hits.filter(|(p, _): &(DriverPick, Vec<String>)| room_file(&p.filename)).collect());
     }
     for item in plan.rooms.iter_mut().flat_map(|r| r.items.iter_mut()).filter(|i| wanted(i)) {
         let mut found = local.clone();
@@ -202,9 +218,8 @@ async fn match_items(app: &Arc<App>, director: Option<&str>, plan: &mut Plan, on
             found.extend(online.get(&q).cloned().unwrap_or_default());
         }
         // A file already on the controller or in the library needs no install.
-        let here: HashSet<String> = local.iter().map(|(d, _)| d.filename.to_lowercase()).collect();
         for (d, _) in found.iter_mut() {
-            if here.contains(&d.filename.to_lowercase()) && d.install_from.is_some() {
+            if here.contains(&d.filename.to_ascii_lowercase()) && d.install_from.is_some() {
                 d.install_from = None;
             }
         }
@@ -492,7 +507,7 @@ async fn missing_driver(app: &Arc<App>, s: &Session, filename: &str, from: Optio
         return actions::driver_bytes(app, filename, from).await.map(Some);
     }
     if let Some((bytes, d)) = crate::library::find(app, filename) {
-        return Ok(Some((bytes, if d.source == "composer" { "Composer's driver folder".into() } else { "the driver library".into() })));
+        return Ok(Some((bytes, d.source_label().into())));
     }
     if let Some(found) = actions::from_other_director(app, &s.id, filename).await {
         return Ok(Some(found));

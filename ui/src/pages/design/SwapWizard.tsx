@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type ControllerDriver, type LibraryDriver, type SwapConn, type SwapMapping, type SwapOverride, type SwapPlan } from "../../api";
 import { Spinner } from "../../components/controls";
+import { roomDrivers } from "../../lib/agentChoices";
 import type { Shell } from "../../lib/shell";
 import { cx, plural } from "../../lib/ui";
 
@@ -56,8 +57,9 @@ function PickTarget({ shell, device, onPicked, onCancel }: {
       const out = new Map<string, Source>();
       const ctl: ControllerDriver[] = c.status === "fulfilled" ? c.value.drivers : [];
       const lib: LibraryDriver[] = l.status === "fulfilled" ? l.value.drivers : [];
-      for (const d of ctl) if (!d.isAgent) out.set(d.filename.toLowerCase(), { filename: d.filename, label: d.name ?? d.filename, detail: `on the controller${d.version != null ? ` · v${d.version}` : ""}` });
-      for (const d of lib) if (!d.is_agent && !out.has(d.filename.toLowerCase())) out.set(d.filename.toLowerCase(), { filename: d.filename, label: d.name || d.filename, detail: "in the library · installed with the device" });
+      const rooms = roomDrivers(ctl, lib);
+      for (const d of rooms.controller) out.set(d.filename.toLowerCase(), { filename: d.filename, label: d.name ?? d.filename, detail: `on the controller${d.version != null ? ` · v${d.version}` : ""}` });
+      for (const d of rooms.library) if (!out.has(d.filename.toLowerCase())) out.set(d.filename.toLowerCase(), { filename: d.filename, label: d.name || d.filename, detail: "in the library · installed with the device" });
       setFiles([...out.values()].sort((a, b) => a.label.localeCompare(b.label)));
     });
     return () => { live = false; };

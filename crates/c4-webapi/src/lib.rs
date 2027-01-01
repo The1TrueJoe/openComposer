@@ -29,8 +29,8 @@ pub enum BrokerError {
     Route(#[from] c4_net::RouteError),
     #[error("controller web API unreachable at {addr}: {source}")]
     Http { addr: String, source: reqwest::Error },
-    #[error("could not read {what} from the controller: {source}")]
-    Metadata { what: String, source: reqwest::Error },
+    #[error("the controller returned invalid metadata for {what}")]
+    Metadata { what: String },
     #[error("controller refused {what}: HTTP {status} {body}")]
     Status { what: String, status: u16, body: String },
     #[error("controller did not issue a token: {0}")]
@@ -49,6 +49,25 @@ pub struct Broker {
     token: String,
     /// SHA-256 of the HTTPS certificate presented (separate from the port 5021 one).
     pub fingerprint: String,
+}
+
+// File presence determines whether an upload is safe. Never interpret a bad
+// response or a partial inventory as permission to install over another file.
+fn driver_info_reply(name: &str, status: u16, body: &[u8]) -> Result<Option<serde_json::Value>> {
+    let what = format!("info for {name}");
+    match status {
+        404 => Ok(None),
+        200..=299 => serde_json::from_slice::<serde_json::Value>(body).ok()
+            .filter(|v| v["filename"].as_str().is_some_and(|f| f.eq_ignore_ascii_case(name)))
+            .map(Some).ok_or(BrokerError::Metadata { what }),
+        _ => Err(BrokerError::Status { what, status, body: trim(&String::from_utf8_lossy(body)) }),
+    }
+}
+
+fn driver_list_reply(body: &[u8]) -> Result<Vec<serde_json::Value>> {
+    serde_json::from_slice::<Vec<serde_json::Value>>(body).ok()
+        .filter(|files| files.iter().all(|f| f["filename"].as_str().is_some_and(|s| !s.trim().is_empty())))
+        .ok_or_else(|| BrokerError::Metadata { what: "the driver list".into() })
 }
 
 impl Broker {
@@ -96,13 +115,7 @@ impl Broker {
     /// Metadata for an installed driver file, or `None` if the controller doesn't have it.
     pub async fn driver_info(&self, name: &str) -> Result<Option<serde_json::Value>> {
         let r = self.http.get(self.url(name, "/info")).bearer_auth(&self.token).send().await.map_err(|e| self.http_err(e))?;
-        match r.status().as_u16() {
-            404 => Ok(None),
-            // Only a 404 means the file can be installed without replacing one.
-            s if (200..300).contains(&s) => r.json().await.map(Some)
-                .map_err(|source| BrokerError::Metadata { what: format!("info for {name}"), source }),
-            s => Err(BrokerError::Status { what: format!("info for {name}"), status: s, body: trim(&r.text().await.unwrap_or_default()) }),
-        }
+        driver_info_reply(name, r.status().as_u16(), &r.bytes().await.map_err(|e| self.http_err(e))?)
     }
 
     /// Every driver file installed on the controller (not proxies), with manufacturer,
@@ -122,9 +135,7 @@ impl Broker {
             if !r.status().is_success() {
                 return Err(BrokerError::Status { what: "the driver list".into(), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) });
             }
-            let files: Vec<serde_json::Value> = r.json().await
-                .map_err(|source| BrokerError::Metadata { what: "the driver list".into(), source })?;
-            out.extend(files);
+            out.extend(driver_list_reply(&r.bytes().await.map_err(|e| self.http_err(e))?)?);
         }
         Ok(out)
     }
@@ -493,7 +504,23 @@ fn snapshot_file_name(disposition: Option<&str>, uuid: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode, room_menus, snapshot_file_name, wallpaper_path};
+    use super::{BrokerError, driver_info_reply, driver_list_reply, encode, room_menus, snapshot_file_name, wallpaper_path};
+
+    #[test]
+    fn only_a_missing_file_is_an_absent_driver() {
+        let info = |status, body: &str| driver_info_reply("timer.c4z", status, body.as_bytes());
+        assert_eq!(info(404, "missing").unwrap(), None);
+        assert!(matches!(info(503, "busy"), Err(BrokerError::Status { status: 503, .. })));
+        assert!(info(200, r#"{"filename":"Timer.c4z"}"#).unwrap().is_some());
+        for bad in ["", "{", "null", "[]", "{}", r#"{"filename":"other.c4z"}"#] {
+            assert!(matches!(info(200, bad), Err(BrokerError::Metadata { .. })), "{bad}");
+        }
+        assert!(driver_list_reply(b"[]").unwrap().is_empty());
+        assert_eq!(driver_list_reply(br#"[{"filename":"a.c4z"}]"#).unwrap().len(), 1);
+        for bad in ["{}", "[", "[null]", r#"[{"filename":"a.c4z"},{}]"#] {
+            assert!(matches!(driver_list_reply(bad.as_bytes()), Err(BrokerError::Metadata { .. })), "{bad}");
+        }
+    }
 
     #[test]
     fn a_rooms_wallpaper_is_served_from_the_wallpaper_folder() {
