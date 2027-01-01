@@ -8,7 +8,6 @@ import { BugButton, BugReportDialog } from "./components/BugReport";
 import type { AgentBarHandle } from "./components/AgentBar";
 import type { PaletteEntry, PaletteMode } from "./components/CommandPalette";
 import { CrashOffer } from "./components/CrashReport";
-import { ShortcutsSheet } from "./components/Shortcuts";
 import { Dialogs } from "./components/Dialogs";
 import { ConnectScreen } from "./components/connect";
 import { McpAuthPrompt } from "./components/McpAuth";
@@ -32,6 +31,8 @@ import { setScope } from "./lib/query";
 const HomePage = lazy(() => import("./pages/home/HomePage").then((m) => ({ default: m.HomePage })));
 // The agent bar shows only inside a project, never on the connect screen.
 const AgentBar = lazy(() => import("./components/AgentBar").then((m) => ({ default: m.AgentBar })));
+// F1's sheet: it reads every list of keys, the item commands' action facts included.
+const ShortcutsSheet = lazy(() => import("./components/Shortcuts").then((m) => ({ default: m.ShortcutsSheet })));
 // A text field's right-click menu: after the first screen, nothing there needs it sooner.
 const FieldMenu = lazy(() => import("./components/FieldMenu").then((m) => ({ default: m.FieldMenu })));
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
@@ -537,7 +538,7 @@ export default function App() {
               onAsk={entered ? askAgent : undefined} onAskClosed={focusBar}
               actions={actions} shell={entered ? shell : null} project={entered} />
           </Suspense>
-          <ShortcutsSheet open={sheet} onOpenChange={setSheet} />
+          {sheet && <Suspense fallback={null}><ShortcutsSheet open onOpenChange={setSheet} /></Suspense>}
           <Suspense fallback={null}><FieldMenu /></Suspense>
           <CrashOffer />
           <Toaster theme={mode} richColors position="bottom-right" closeButton />
