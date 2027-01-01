@@ -115,6 +115,24 @@ export type ReportKind = "connections" | "programming" | "lighting" | "system";
 
 export interface ReportFact { label: string; value: string }
 
+// ---- the media grid (crates/opencomposer-core/src/media_grid.rs) ------------------------------------------------
+
+export type MediaMenu = "watch" | "listen";
+/** plays; hidden: a path, but the room hides it; no_path: a source in this room that can't play
+ *  here; controller_missing: a path, but the controller doesn't offer it; none: no path. */
+export type MediaCellStatus = "plays" | "hidden" | "no_path" | "controller_missing" | "none";
+export interface MediaCell { source: number; status: MediaCellStatus; reason: string; silent?: boolean }
+export interface MediaGridSource { id: number; name: string; room: string | null; driver: string | null; connected: boolean; rooms: number }
+export interface MediaGridRoom {
+  id: number; name: string; floor: string; hidden: boolean;
+  endpoints: { id: number; name: string }[];
+  /** "No video end-point", "Nothing reaches …". */
+  note: string | null;
+  cells: MediaCell[];
+}
+export interface MediaGridMenu { sources: MediaGridSource[]; rooms: MediaGridRoom[]; counts: { plays: number; hidden: number; gaps: number } }
+export interface MediaGrid { project: string; from: "project" | "project and controller"; watch: MediaGridMenu; listen: MediaGridMenu }
+
 export interface ReportTable {
   id: string;
   title: string;
@@ -1871,6 +1889,19 @@ export interface Events {
   migration: { director: string; outcome: MigrationOutcome };
   "driver-downloads": DownloadJob;
   "event-feed": { director: string; events: FeedEntry[]; lagged: boolean };
+  /** A controller restart being followed changed state. */
+  recovery: { director: string };
+  /** The MQTT watch has something new, at most 4 times a second. */
+  mqtt: { director: string };
+  /** The shared live reader's reading, about every 5 s while a window watches. */
+  "system-live": { director: string; poll?: ProcPoll; error?: string };
+  /** A driver project's build log grew or its build ended. An empty path: every project. */
+  "build-log": { path: string };
+  /** Browser mode only, from the window's own connection: `reconnecting` while the event
+   *  socket is down, `live` once it is back. */
+  link: { state: "live" | "reconnecting" };
+  /** Browser mode only: the event socket is back after a drop. Read what is shown once. */
+  resync: Record<string, never>;
 }
 
 // ---- built-in agents' own views (crates/opencomposer-core/src/agent_views.rs, crates/c4-ops/src/agents.rs) --------------
@@ -1925,6 +1956,15 @@ export type LightColor = { kelvin: number } | { hue: number; saturation: number 
 /** One step of a light in an Advanced Lighting scene: after `delay_ms`, go to `level` (0–100)
  *  and/or `color`, ramping over `rate_ms`. null = leave it alone in this step. */
 export interface LightStep { delay_ms: number; level: number | null; rate_ms: number; color: LightColor | null }
+
+/** `scene_from_room`: lights to read and how (crates/opencomposer-core/src/scene_fill.rs). */
+export interface SceneFromRoomArgs { agent: number; scene: number; lights?: number[]; room?: number; skip_off?: boolean; rate_ms?: number }
+/** One light as read: what the scene does with it now, what it's at, what it becomes; `skipped` says why it stays. */
+export interface SceneCapture {
+  light: number; name: string; room: string | null; member: boolean; was: LightStep[];
+  level: number | null; color: LightColor | null; steps: LightStep[]; skipped?: string;
+}
+export interface ScenePreview { scene: { id: number; name: string }; lights: SceneCapture[]; changing: number }
 
 /** Keypad LED colours, `rrggbb`. */
 export interface SceneLeds {

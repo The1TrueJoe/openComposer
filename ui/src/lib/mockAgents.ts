@@ -135,6 +135,26 @@ const ACCESS_FEATURES = ["control4_home", "experience_menu", "back_button", "fav
   "intercom", "settings", "edit_lighting_scenes", "thermostat_schedule", "thermostat_presets", "lock_screen"];
 const label = (f: string) => f.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
+/** `scene_from_room` (crates/opencomposer-core/src/scene_fill.rs `plan`): `read` is a light's
+ *  level now. Returns the lights and the ops that would set them. */
+export function sceneCapture(scene: number, lightIds: number[], skipOff: boolean, rateMs: number | undefined, read: (id: number) => number | null, ctx: Ctx) {
+  const s = sceneOf(scene);
+  const ids = lightIds.length ? [...new Set(lightIds)] : s.members.map((m) => m.device);
+  if (!ids.length) throw `“${s.name}” has no lights yet: pick a room to capture.`;
+  const rows = ids.map((light) => {
+    const m = s.members.find((x) => x.device === light);
+    const was = m ? structuredClone(m.steps) : [];
+    const level = read(light);
+    const steps: LightStep[] = [{ delay_ms: 0, level, rate_ms: rateMs ?? was[0]?.rate_ms ?? 1000, color: null }];
+    const same = JSON.stringify(was) === JSON.stringify(steps);
+    const skipped = level == null ? "It doesn't report a level" : level === 0 && skipOff && !m ? "Off, and not in the scene" : same ? "The scene has it like this already" : undefined;
+    const r = ctx.ref(light);
+    return { light, name: r.name, room: r.room, member: !!m, was, level, color: null, steps, ...(skipped ? { skipped } : {}) };
+  });
+  const ops: Op[] = rows.filter((r) => !r.skipped).map((r) => ({ op: "set_scene_light", agent: LIGHTING, scene, light: r.light, steps: r.steps }));
+  return { scene: { id: s.id, name: s.name }, lights: rows, changing: ops.length, ops };
+}
+
 /** The agents `agent_catalog` lists (crates/c4-ops/src/agents.rs `AgentKind::ALL`). */
 const CATALOG: [AgentKind, string, string][] = [
   ["scheduler", "Scheduler", "control4_agent_scheduler.c4i"], ["advanced_lighting", "Advanced Lighting", "control4_agent_adv_lighting.c4i"],
