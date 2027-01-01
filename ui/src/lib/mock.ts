@@ -10,7 +10,7 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
   FeedEntry,
-  RenameRow, RenameRule,
+  RenameRow, RenameRule, SettingGroup,
 } from "../api/types";
 import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
@@ -318,6 +318,55 @@ function mockRenames(items: number[] = [], room: number | undefined, rule: Renam
     const next = tidyName(it.name.replace(re, () => rule.with ?? ""));
     return next ? row(next) : row(null, "Nothing would be left of the name");
   });
+}
+
+// ---- copying settings (mirrors crates/opencomposer-core/src/copy_settings.rs) -------------------
+
+const COPY_DENY = new Set(["address", "ip", "host", "hostname", "port", "mac", "serial", "url", "uri", "user", "username", "login", "account", "id", "uuid",
+  "zigbee", "zwave", "network", "debug", "log", "logging", "trace", "version", "firmware", "driver", "name", "email", "location",
+  "latitude", "longitude", "timezone", "ssid", "channel", "pan", "eui", "status", "model",
+  "room", "device", "section", "number", "index", "floor", "zone", "area", "label", "title", "node", "house", "building", "site"]);
+const GROUP_LABEL: Record<SettingGroup, string> = { led_colors: "LED colours", button_colors: "Button colours", rates: "Ramp and click rates", levels: "Levels", other: "Other settings" };
+function settingGroup(name: string): SettingGroup | null {
+  if (/password|passcode|passphrase|secret|token|api ?key|pin code|private key/i.test(name)) return null;
+  const w = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const has = (l: string[]) => w.some((x) => l.includes(x));
+  if (w.some((x) => COPY_DENY.has(x))) return null;
+  if (has(["led", "leds", "color", "colour", "colors", "colours", "backlight"])) return "led_colors";
+  if (has(["rate", "rates", "ramp", "click", "hold", "fade", "delay", "time", "timeout", "duration", "speed"])) return "rates";
+  if (has(["level", "levels", "preset", "trim", "min", "minimum", "max", "maximum", "brightness", "dim", "dimming", "low", "high"])) return "levels";
+  return "other";
+}
+
+function mockCopySettings(from: number, to: number[], groups: SettingGroup[]) {
+  const props = (id: number) => itemDetail(id).properties.filter((x) => !x.readonly).flatMap((x) => {
+    const g = settingGroup(x.name);
+    return g ? [{ group: g, name: x.name, value: String(x.value ?? "") }] : [];
+  });
+  const mine = props(from);
+  const want = (g: SettingGroup) => (groups.length ? groups.includes(g) : g !== "other");
+  const ops: Op[] = [];
+  const targets = to.map((t) => {
+    const base = { device: t, name: item(t).name, room: roomOf(t)?.name ?? null, changes: [] as { group: SettingGroup; name: string; from: string; to: string }[] };
+    if (t === from) return { ...base, skipped: "It's the one being copied from" };
+    if ((item(t).driver ?? "").toLowerCase() !== (item(from).driver ?? "").toLowerCase()) return { ...base, skipped: "Runs a different driver" };
+    const theirs = props(t);
+    for (const s of mine) {
+      if (!want(s.group)) continue;
+      const now = theirs.find((x) => x.name === s.name);
+      if (now && now.value !== s.value) {
+        base.changes.push({ group: s.group, name: s.name, from: now.value, to: s.value });
+        ops.push({ op: "set_property", device: t, name: s.name, value: s.value });
+      }
+    }
+    return base.changes.length ? base : { ...base, skipped: "Matches already" };
+  });
+  const offered = (Object.keys(GROUP_LABEL) as SettingGroup[]).flatMap((g) => {
+    const settings = mine.filter((s) => s.group === g).map((s) => s.name);
+    return settings.length ? [{ group: g, label: GROUP_LABEL[g], settings }] : [];
+  });
+  const changing = targets.filter((t) => !("skipped" in t)).length;
+  return { ops, preview: { from: { id: from, name: item(from).name }, groups: offered, targets, changing } };
 }
 
 // ---- a room's navigator menus ------------------------------------------------------------------
@@ -2810,6 +2859,13 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       if (a.preview) return { renames: rows, changing: changing.length };
       if (!changing.length) return { status: "unchanged", message: "None of the names would change.", renames: rows };
       return propose(changing.map((r) => ({ op: "rename_item", id: r.id, name: r.new })), `Rename ${changing.length} ${changing.length === 1 ? "item" : "items"}`, "You (openComposer)");
+    }
+    case "copy_settings": {
+      await sleep(120);
+      const r = mockCopySettings(Number(a.from), (a.to as number[] | undefined) ?? [], (a.groups as SettingGroup[] | undefined) ?? []);
+      if (a.preview || !(a.to as number[] | undefined)?.length) return r.preview;
+      if (!r.ops.length) return { status: "unchanged", message: "Every target matches already.", targets: r.preview.targets };
+      return propose(r.ops, `Copy ${item(Number(a.from)).name}'s settings to ${r.preview.changing} ${r.preview.changing === 1 ? "device" : "devices"}`, "You (openComposer)");
     }
     case "device_state":
       await sleep(90);

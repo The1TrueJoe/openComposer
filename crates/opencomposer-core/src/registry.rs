@@ -1882,6 +1882,17 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, via| crate::rename::rename_many(&app, a, via.source()).await),
     );
     r.add(
+        Def::<crate::copy_settings::CopySettingsArgs>::new("copy_settings")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Copy one device's settings to other devices running the same driver, in one approval. `from` is the \
+        source device, `to` the targets, `groups` any of led_colors, button_colors, rates, levels, other (omit for all but other). \
+        Addresses, names, ids, rooms, network settings and values that name the device itself are never copied. Call with preview true (or no `to`) to list the groups the \
+        source has, with their settings, and for each target what would change and why any is skipped; it changes nothing.")
+            .summary(|a| format!("#{} to {} devices", a.from, a.to.len())),
+        run!(|app, a, via| crate::copy_settings::copy_settings(&app, a, via.source()).await),
+    );
+    r.add(
         Def::<crate::cameras::SetCameraArgs>::new("set_camera")
             .ui(Site)
             .tool(Writes, "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \

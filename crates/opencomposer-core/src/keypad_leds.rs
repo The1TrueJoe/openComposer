@@ -81,6 +81,15 @@ fn changes(a: &KeypadLedArgs, buttons: &[ButtonLed]) -> AppResult<Vec<Op>> {
     Ok(ops)
 }
 
+/// The commands that make button `now` on `keypad` look like `want` (copying between keypads).
+pub fn match_ops(keypad: u32, want: &ButtonLed, now: &ButtonLed) -> Vec<Op> {
+    let a = KeypadLedArgs {
+        director: None, id: keypad, button: now.button, on_color: Some(want.on_color.clone()), off_color: Some(want.off_color.clone()),
+        follow_bound_color: Some(want.follow_bound_color), reason: None,
+    };
+    changes(&a, std::slice::from_ref(now)).unwrap_or_default()
+}
+
 pub async fn set_keypad_leds(app: &Arc<App>, a: KeypadLedArgs, source: &str) -> AppResult<Value> {
     let saved = app.resolve_director(a.director.as_deref())?;
     app.ensure_writable(&saved)?;

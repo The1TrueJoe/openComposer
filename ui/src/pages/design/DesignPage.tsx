@@ -16,6 +16,7 @@ import { ProjectTree } from "./ProjectTree";
 import { ProposalPlanDialog } from "./ProposalPlan";
 import { RemoteControl, RemoteIcon } from "./RemoteControl";
 import { RenameMany } from "./RenameMany";
+import { CopySettings } from "./CopySettings";
 import { SwapWizard } from "./SwapWizard";
 import { RepointDialog } from "./RepointDialog";
 import { TabletIcon, TouchScreen } from "./TouchScreen";
@@ -38,6 +39,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
   const [swap, setSwap] = useState<number | null>(null);
   const [repoint, setRepoint] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<{ room: number | null } | null>(null);
+  const [copyFrom, setCopyFrom] = useState<number | null>(null);
   const [proposal, setProposal] = useState(false);
   const menu = useContextMenu<TreeNode>();
   const { ask, confirm, choose } = useDialog();
@@ -102,6 +104,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
     control: (id) => setControl(id),
     remote: (id) => setRemote(id),
     touch: (id) => setTouch(id),
+    copySettings: (id) => setCopyFrom(id),
   }), [ask, confirm, choose, idx, shell, setSel]);
 
   // Control4's built-in agents the project doesn't have yet; one of each.
@@ -159,6 +162,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
         items.push({ label: n.kind === "room" ? "Rename its devices…" : "Rename many…", icon: <TextCursorInput size={14} strokeWidth={1.8} />, disabled: !w,
           onSelect: () => setRenaming({ room: roomId }) });
       }
+      if (n.kind === "device") items.push({ label: "Copy settings to…", icon: <Copy size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setCopyFrom(n.id) });
       if (n.kind === "device") items.push({ label: "Swap driver…", icon: <Repeat2 size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setSwap(n.id) });
       if (n.kind === "device" || n.kind === "proxy") items.push({ label: "Re-point programming…", icon: <GitBranch size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setRepoint(n.id) });
       if (parentKindFor(n.kind)) items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(n.id, n.name, n.kind) });
@@ -220,6 +224,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
       {repoint != null && <RepointDialog shell={shell} device={{ id: repoint, name: idx.get(repoint)?.node.name ?? `#${repoint}` }}
                                          onClose={() => setRepoint(null)} />}
       {renaming && <RenameMany shell={shell} idx={idx} room={renaming.room} picked={[]} onClose={() => setRenaming(null)} />}
+      {copyFrom != null && <CopySettings shell={shell} idx={idx} from={copyFrom} onClose={() => setCopyFrom(null)} />}
       {swap != null && (() => {
         const roomNode = chain(idx, swap).reverse().find((x) => x.kind === "room");
         const siblings = roomNode ? (idx.get(roomNode.id)?.node.children ?? []).filter((c) => c.kind === "device" && c.id !== swap).map((c) => ({ id: c.id, name: c.name })) : [];

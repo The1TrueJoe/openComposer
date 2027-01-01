@@ -16,6 +16,7 @@ pub mod cameras;
 pub mod certs;
 pub mod commands;
 pub mod config;
+pub mod copy_settings;
 pub mod doctor;
 pub mod driver_dev;
 pub mod driver_library;

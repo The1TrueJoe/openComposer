@@ -28,6 +28,16 @@ const SHOTS = [
     await part.waitFor({ timeout: 20_000 });
     await part.scrollIntoViewIfNeeded();
   }, optional: true },
+  // Copy one dimmer's settings to another running the same driver.
+  { name: "copy-settings", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /^Kitchen Lights/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /Copy settings to/ }).click();
+    const d = p.locator(".dlg.cs");
+    await d.locator(".cs-pick input").first().waitFor({ timeout: 20_000 });
+    await d.locator(".cs-target", { hasText: "Bedroom Lights" }).getByRole("checkbox").check();
+    await d.locator(".cs-changes li").first().waitFor({ timeout: 20_000 });
+  } },
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },

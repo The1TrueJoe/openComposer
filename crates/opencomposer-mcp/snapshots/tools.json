@@ -1776,6 +1776,99 @@
     }
   },
   {
+    "name": "copy_settings",
+    "description": "Copy one device's settings to other devices running the same driver, in one approval. `from` is the source device, `to` the targets, `groups` any of led_colors, button_colors, rates, levels, other (omit for all but other). Addresses, names, ids, rooms, network settings and values that name the device itself are never copied. Call with preview true (or no `to`) to list the groups the source has, with their settings, and for each target what would change and why any is skipped; it changes nothing.",
+    "inputSchema": {
+      "$defs": {
+        "Group": {
+          "description": "A kind of setting, ticked to copy.",
+          "oneOf": [
+            {
+              "const": "led_colors",
+              "description": "LED colours: a paddle's LEDs, and properties about an LED or colour.",
+              "type": "string"
+            },
+            {
+              "const": "button_colors",
+              "description": "A keypad's button LED colours, button by button.",
+              "type": "string"
+            },
+            {
+              "const": "rates",
+              "description": "Ramp, click, hold, fade and delay rates and times.",
+              "type": "string"
+            },
+            {
+              "const": "levels",
+              "description": "Levels: presets, trims, minimum and maximum.",
+              "type": "string"
+            },
+            {
+              "const": "other",
+              "description": "Every other writable property (never secrets, addresses or names).",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The device to copy from (a dimmer, switch or keypad; any device works).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "groups": {
+          "default": [],
+          "description": "What to copy. Omit for every group but `other`, which has to be asked for.",
+          "items": {
+            "$ref": "#/$defs/Group"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only list what would change; propose nothing.",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "default": [],
+          "description": "The devices to copy to; each must run the same driver. Omit to list what can be copied.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "custom_buttons",
     "description": "The Custom Buttons agent (custom menus of up to six buttons on navigators, up to four per room, for one room or every room): its id and its menus, each button with its press_event and release_event (events of the agent that programming can use; add_code with device = the agent). Change them with the add_button_menu {agent, menu: {room (null: every room), name, buttons: [up to six names, \"\" leaves a place empty]}}, modify_button_menu {agent, room, name, menu} (buttons keep their events by place; a cleared one goes with its programming) and remove_button_menu {agent, room, name} ops. Names are up to 30 characters. To add the agent, propose add_agent with kind custom_buttons. `agent` is null when the project has none.",
     "inputSchema": {
