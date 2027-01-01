@@ -14,6 +14,7 @@ pub mod agent_ops;
 pub mod agents;
 pub mod camera;
 pub mod diff;
+pub mod handover;
 pub mod intercom;
 pub mod keypad;
 pub mod location;

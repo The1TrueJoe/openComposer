@@ -26,6 +26,7 @@ import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { mockLibrary } from "./mockLibrary.ts";
 import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
+import { handover } from "./mockHandover.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
 import { PROJECT_ACTIONS, applyLocation, describeLocation, lightingOps, projectAct, projectChanges } from "./mockProject.ts";
@@ -104,6 +105,8 @@ let seq = 0;
 let nextId = 1000;
 /** Driver files on the mock controller: everything the project uses, plus what gets installed. */
 const installed = new Set([...project.items.values()].flatMap((i) => (i.driver ? [i.driver] : [])));
+/** Driver files left on the controller with no device: the project check finds them. */
+const leftover = new Set(["sonos_amp_v2.c4z", "lutron_caseta_old.c4z"]);
 let library: LibraryDriver[] = fresh ? [] : seedLibrary();
 /** browse_drivers and the download job, filling `library` as it goes. */
 const online = mockLibrary(DRIVERS, () => library, (d) => {
@@ -866,6 +869,7 @@ function apply(op: Op): number[] {
       return [];
     case "remove_driver_file":
       installed.delete(op.filename);
+      leftover.delete(op.filename);
       return [];
     case "send_command":
       command(op.device, op.command, op.params ?? []);
@@ -2061,6 +2065,12 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
     case "forget_lan_login":
     case "forget_host_key":
       return lanAct(name, a, (e) => emit("lan-terminal-output", e), (e) => emit("lan-terminal-exit", e));
+    case "project_handover_check":
+      await sleep(700);
+      return handover(path, [...leftover], (a.checks as string[] | undefined) ?? []);
+    case "project_handover_export":
+      await sleep(300);
+      return { path: a.path, format: a.format ?? "markdown" };
     case "mqtt_watch":
     case "mqtt_snapshot":
     case "mqtt_subscribe":

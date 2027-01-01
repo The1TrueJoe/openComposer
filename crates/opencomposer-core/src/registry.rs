@@ -1246,6 +1246,29 @@ pub fn register(r: &mut impl Registrar) {
             .summary(|a| a.path.clone()),
         run!(|app, a, _via| crate::doctor::export(&app, a).await),
     );
+    r.add(
+        Def::<crate::handover::HandoverArgs>::new("project_handover_check")
+            .ui_defaults(Site)
+            .tool(ReadOnly, "The project handover check: what is unfinished in the project before it goes to the \
+        homeowner, each check pass, warn, fail or skip with every finding, the items it is about and where to fix it \
+        (an item in Design and its inspector tab, an event in Programming, or a change to propose): network_address \
+        (network devices with no address), control_inputs (wired devices whose IR, serial, relay or contact input isn't \
+        connected), room_sources (rooms with nothing to watch or listen to), removed_devices (programming lines that \
+        use a device no longer in the project), empty_programming (events where nothing runs, empty If/While/Else), \
+        unused_drivers (.c4z files no device uses; each finding carries a remove_driver_file op), keypad_buttons \
+        (buttons with no programming and no button link). Separate from doctor, which checks the controller. Runs \
+        all, or the ones named in `checks`. Reads only.")
+            .summary(|a| a.checks.join(", ")),
+        run!(|app, a, _via| crate::handover::handover(&app, a).await),
+    );
+    r.add(
+        Def::<crate::handover::ExportArgs>::new("project_handover_export")
+            .ui(Server)
+            .tool(Writes, "Run the project handover check (all, or the named checks) and save the report at `path` \
+        on this computer: Markdown, CSV (one row per finding) or JSON. Reads the project only; writes just that file.")
+            .summary(|a| a.path.clone()),
+        run!(|app, a, _via| crate::handover::export(&app, a).await),
+    );
     // The server's driver library: shared driver files, no site's data.
     r.bare(
         Def::bare("library_drivers")
