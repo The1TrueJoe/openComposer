@@ -11,6 +11,7 @@ import { Spinner } from "../../components/controls";
 import { chain, type Indexed } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
 import { cx, plural } from "../../lib/ui";
+import "../../styles/copy-settings.css";
 
 export function CopySettings({ shell, idx, from, onClose }: { shell: Shell; idx: Map<number, Indexed>; from: number; onClose: () => void }) {
   const source = idx.get(from)?.node;

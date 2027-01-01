@@ -1,0 +1,16 @@
+/* Copy settings. Imported by CopySettings.tsx, so it loads with that page, not on the first screen. */
+.dlg.cs { width: min(760px, calc(100vw - 40px)); gap: 12px; }
+.dlg.cs .dlg-title { display: flex; align-items: center; gap: 8px; }
+.cs-cols { display: grid; grid-template-columns: minmax(200px, .8fr) minmax(0, 1.4fr); gap: 16px; min-height: 0; flex: 1; }
+.cs-cols section { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.cs-cols h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.cs-cols h4 .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.cs-pick { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text); cursor: pointer; }
+.cs-pick input { margin-top: 2px; }
+.cs-pick .spread-left { margin-left: auto; white-space: nowrap; }
+.cs-targets { overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; max-height: 52vh; }
+.cs-target.dimmed { opacity: .6; }
+.cs-changes { list-style: none; margin: 2px 0 6px 24px; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; }
+.cs-changes li { display: grid; grid-template-columns: minmax(0, 1fr) auto 12px auto; gap: 6px; align-items: center; }
+.dlg.cs .dlg-row { align-items: center; margin-top: 0; }
+@media (max-width: 640px) { .cs-cols { grid-template-columns: 1fr; } }
