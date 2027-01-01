@@ -24,12 +24,10 @@ import {
   isBuiltIn, levelPress, lightOf, lightTap, modePresses, NO_PRACTICE, relayPresses, scenePress, setpointPress, shadePress, simDevice, simLight, simOff, simPick,
   stateLine, tapKindOf, thermostatOf, type DeviceSim, type Practice, type Press, type ShadeMove, type TapKind,
 } from "../../lib/touch";
-import { cx, useLoad } from "../../lib/ui";
-import { POLL_MS, SentLog, useHeld, useRoomMenus, useSender } from "./DeviceControl";
+import { cx, useLiveVariables, useLoad } from "../../lib/ui";
+import { SentLog, useHeld, useRoomMenus, useSender } from "./DeviceControl";
 import { NavigatorScreen, useWallpaper, type ScreenItem, type ScreenMenu } from "./RoomNavigator";
 
-/** Tiles read every device in the open menu; a little slower than one panel's state. */
-const TILE_POLL_MS = 5000;
 /** How long a tap marker stays. */
 const MARK_MS = 750;
 /** A menu lists at most this many devices with live state; the rest are drawn without it. */
@@ -86,17 +84,8 @@ function Stage({ room, shell, large, setLarge, onClose }: { room: ItemDetail; sh
       setRoomVars(parseVariables((await api.deviceState(room.id)).variables, room.id));
     } catch { /* drawn as not reported */ }
   }, [room.id]);
-  useEffect(() => {
-    void readRoom();
-    if (!live) return;
-    const t = setInterval(() => { if (!document.hidden) void readRoom(); }, POLL_MS);
-    return () => clearInterval(t);
-  }, [readRoom, live]);
-
-  // Reads after a send: the room now, the open menu's tiles on their next tick.
-  const [tick, setTick] = useState(0);
-  const afterSend = useCallback(() => { void readRoom(); setTick((t) => t + 1); }, [readRoom]);
-  const { log, setLog, send } = useSender(afterSend);
+  useLiveVariables([room.id], () => void readRoom());
+  const { log, setLog, send } = useSender();
   const practiceSeq = useRef(0);
   const press: PressFn = useCallback((p, picture) => {
     if (!p) return;
@@ -145,7 +134,7 @@ function Stage({ room, shell, large, setLarge, onClose }: { room: ItemDetail; sh
   const menus: ScreenMenu[] = rm.menus.map((m): ScreenMenu => {
     const kind = tapKindOf(m.list);
     if (kind === "watch" || kind === "listen") return live ? m : { ...m, play: (it: ScreenItem, c: SourceContentItem) => practicePlay(kind, it, c) };
-    return { ...m, body: <Tiles key={m.list} kind={kind} items={m.items} live={live} tick={tick} sims={sim.devices} onSim={onSim} press={press} /> };
+    return { ...m, body: <Tiles key={m.list} kind={kind} items={m.items} sims={sim.devices} onSim={onSim} press={press} /> };
   });
   const playing = !on ? null : watching ? rm.nameOf(watching) : listening ? rm.nameOf(listening) : null;
   const status = on == null ? "State not reported" : !on ? "Off" : playing ? `${watching ? "Watching" : "Listening to"} ${playing}` : "On";
@@ -293,8 +282,8 @@ interface Loaded {
 
 /** Lights, thermostats, shades, relays and the rest: a tile per device, with its state and the
  *  taps it takes. Read while the menu is open; every few seconds in Live. */
-function Tiles({ kind, items, live, tick, sims, onSim, press }: {
-  kind: TapKind; items: ScreenItem[]; live: boolean; tick: number; sims: Record<number, DeviceSim>;
+function Tiles({ kind, items, sims, onSim, press }: {
+  kind: TapKind; items: ScreenItem[]; sims: Record<number, DeviceSim>;
   onSim: (id: number, c: DeviceSim) => void; press: PressFn;
 }) {
   const ids = useMemo(() => items.filter((it) => !isBuiltIn(it.id)).slice(0, MAX_TILES).map((it) => it.id), [items]);
@@ -320,23 +309,22 @@ function Tiles({ kind, items, live, tick, sims, onSim, press }: {
   }, [key]);
 
   const [vars, setVars] = useState<Record<number, LiveVar[]>>({});
-  useEffect(() => {
+  // Every tile's devices and proxies, re-read when Director says one of them changed.
+  const watched = useMemo(() => Object.values(loaded ?? {}).flatMap((x) => x?.ids ?? []), [loaded]);
+  const asked = useRef(0);
+  const readTiles = useCallback(async () => {
     if (!loaded) return;
-    let gone = false;
-    const read = async () => {
-      const out: Record<number, LiveVar[]> = {};
-      await Promise.all(Object.entries(loaded).map(async ([id, x]) => {
-        if (!x) return;
-        try {
-          out[Number(id)] = (await Promise.all(x.ids.map(async (i) => parseVariables((await api.deviceState(i)).variables, i)))).flat();
-        } catch { /* drawn as not reported */ }
-      }));
-      if (!gone) setVars(out);
-    };
-    void read();
-    const t = live ? setInterval(() => { if (!document.hidden) void read(); }, TILE_POLL_MS) : undefined;
-    return () => { gone = true; clearInterval(t); };
-  }, [loaded, live, tick]);
+    const n = ++asked.current;
+    const out: Record<number, LiveVar[]> = {};
+    await Promise.all(Object.entries(loaded).map(async ([id, x]) => {
+      if (!x) return;
+      try {
+        out[Number(id)] = (await Promise.all(x.ids.map(async (i) => parseVariables((await api.deviceState(i)).variables, i)))).flat();
+      } catch { /* drawn as not reported */ }
+    }));
+    if (n === asked.current) setVars(out);
+  }, [loaded]);
+  useLiveVariables(watched, () => void readTiles());
 
   return (
     <div className={cx("ts-tiles", kind === "thermostat" && "wide")}>

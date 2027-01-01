@@ -118,19 +118,35 @@ export function connect(cfg: ServerConfig) {
   }
 
   const handlers = new Map<string, Set<(payload: unknown) => void>>();
+  const fire = (event: string, payload: unknown) => handlers.get(event)?.forEach((h) => h(payload));
   let ws: WebSocket | null = null;
+  // Events missed while the socket was down are gone: after a reconnect the window hears
+  // `resync` and reads what it shows once, then follows events again. `link` drives the
+  // quiet "reconnecting" in the window.
+  let dropped = false;
+  let wait = 1000;
   function open() {
     const u = new URL("api/events", base);
     u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
     if (token) u.searchParams.set("token", token);
     ws = new WebSocket(u);
+    ws.onopen = () => {
+      wait = 1000;
+      fire("link", { state: "live" });
+      if (dropped) fire("resync", {});
+      dropped = false;
+    };
     ws.onmessage = (m) => {
       const { event, payload } = JSON.parse(String(m.data)) as { event: string; payload: unknown };
-      handlers.get(event)?.forEach((h) => h(payload));
+      fire(event, payload);
     };
     ws.onclose = () => {
       ws = null;
-      if (handlers.size) setTimeout(() => ws || open(), 2000);
+      if (!handlers.size) return;
+      if (!dropped) fire("link", { state: "reconnecting" });
+      dropped = true;
+      setTimeout(() => ws || open(), wait);
+      wait = Math.min(wait * 2, 15_000);
     };
   }
 

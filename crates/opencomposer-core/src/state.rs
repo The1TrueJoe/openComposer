@@ -22,9 +22,11 @@ use c4_site::Site;
 type Emitter = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 pub(crate) type SharedEmitter = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
-/// How often a session in use re-reads its project in the background, to notice changes made
-/// elsewhere (Composer, a touchscreen, another openComposer).
 const LIVE_EVENTS_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How often a session in use re-reads its project in the background, to notice changes made
+/// elsewhere (Composer, a touchscreen, another openComposer). Polled because Director sends no
+/// event when the project changes; variables, driver output and agent messages are pushed
+/// (`event_feed`).
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// A session nobody has read from for this long isn't watched: no Uploads while idle.
 const WATCH_IDLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
