@@ -952,7 +952,9 @@ pub fn register(r: &mut impl Registrar) {
             .tool(ReadOnly, "A printable report of the project, as Composer Pro's Reports: kind = connections (every \
         device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every \
         programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap \
-        engraving list, scenes) or system (controllers, OS version, devices and drivers with versions, Zigbee, agents). \
+        engraving list, scenes), system (controllers, OS version, devices and drivers with versions, Zigbee, agents) \
+        or homeowner (a guide for the people who live there, in plain words: room by room what's there and what each \
+        keypad button does, then lighting scenes and schedules). \
         format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). \
         Reads only.")
             .summary(|a| format!("{:?} {:?}", a.kind, a.format)),

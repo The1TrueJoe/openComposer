@@ -4783,7 +4783,7 @@
   },
   {
     "name": "project_report",
-    "description": "A printable report of the project, as Composer Pro's Reports: kind = connections (every device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap engraving list, scenes) or system (controllers, OS version, devices and drivers with versions, Zigbee, agents). format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). Reads only.",
+    "description": "A printable report of the project, as Composer Pro's Reports: kind = connections (every device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap engraving list, scenes), system (controllers, OS version, devices and drivers with versions, Zigbee, agents) or homeowner (a guide for the people who live there, in plain words: room by room what's there and what each keypad button does, then lighting scenes and schedules). format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). Reads only.",
     "inputSchema": {
       "$defs": {
         "ReportFormat": {
@@ -4823,6 +4823,11 @@
               "const": "system",
               "description": "Controllers, OS version, devices and drivers with versions, Zigbee, agents.",
               "type": "string"
+            },
+            {
+              "const": "homeowner",
+              "description": "For the homeowner, in plain words: room by room what's there and what each keypad button\ndoes, then the house's lighting scenes and schedules.",
+              "type": "string"
             }
           ]
         }
@@ -4845,7 +4850,7 @@
         },
         "table": {
           "default": null,
-          "description": "With csv: only this table, by id (connections, network, events, loads, paddle_leds, keypad_buttons,\nengraving, scenes, controllers, devices, drivers, zigbee, agents). Without it, every table of the report.",
+          "description": "With csv: only this table, by id (connections, network, events, loads, paddle_leds, keypad_buttons,\nengraving, scenes, controllers, devices, drivers, zigbee, agents; the home guide's scenes, schedules and\nroom_<id>_things / _buttons / _automatic). Without it, every table of the report.",
           "type": [
             "string",
             "null"

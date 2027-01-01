@@ -111,7 +111,7 @@ export interface ReportBranding {
   logo: string | null;
 }
 
-export type ReportKind = "connections" | "programming" | "lighting" | "system";
+export type ReportKind = "connections" | "programming" | "lighting" | "system" | "homeowner";
 
 export interface ReportFact { label: string; value: string }
 
@@ -155,7 +155,8 @@ export type ReportBlock =
   | ({ type: "script" } & ReportScript)
   | { type: "facts"; facts: ReportFact[] };
 
-export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[] }
+/** `room`: one room of the home guide, on a page of its own with "Each room on a new page". */
+export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[]; room?: boolean }
 
 export interface Report {
   /** "migration" is the project move's summary (crates/opencomposer-core/src/migration.rs), not a Reports tab report. */
