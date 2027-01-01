@@ -58,7 +58,8 @@ pub struct CopySettingsArgs {
     pub director: Option<String>,
     /// The device to copy from (a dimmer, switch or keypad; any device works).
     pub from: u32,
-    /// The devices to copy to; each must run the same driver.
+    /// The devices to copy to; each must run the same driver. Omit to list what can be copied.
+    #[serde(default)]
     pub to: Vec<u32>,
     /// What to copy. Omit for every group.
     #[serde(default)]
@@ -95,6 +96,8 @@ const DENY: &[&str] = &[
     "address", "ip", "host", "hostname", "port", "mac", "serial", "url", "uri", "user", "username", "login", "account", "id", "uuid",
     "zigbee", "zwave", "network", "debug", "log", "logging", "trace", "version", "firmware", "driver", "name", "email", "location",
     "latitude", "longitude", "timezone", "ssid", "channel", "pan", "eui", "status", "model",
+    // Where a device is or what it's called inside the driver: each device's own.
+    "room", "device", "section", "floor", "zone", "area", "label", "title", "node", "house", "building", "site",
 ];
 
 fn words(name: &str) -> Vec<String> {
@@ -334,7 +337,7 @@ mod tests {
         assert_eq!(group_of("Preset Level"), Some(Group::Levels));
         assert_eq!(group_of("Minimum On Level"), Some(Group::Levels));
         assert_eq!(group_of("Load Type"), Some(Group::Other));
-        for never in ["IP Address", "Port", "Password", "Device ID", "Zigbee Node", "Debug Mode", "Room Name", "API Key"] {
+        for never in ["IP Address", "Port", "Password", "Device ID", "Zigbee Node", "Debug Mode", "Room Name", "API Key", "Room", "Device", "Section"] {
             assert_eq!(group_of(never), None, "{never}");
         }
     }

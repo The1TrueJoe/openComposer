@@ -1807,7 +1807,8 @@
           ]
         },
         "to": {
-          "description": "The devices to copy to; each must run the same driver.",
+          "default": [],
+          "description": "The devices to copy to; each must run the same driver. Omit to list what can be copied.",
           "items": {
             "format": "uint32",
             "minimum": 0,
@@ -1817,8 +1818,7 @@
         }
       },
       "required": [
-        "from",
-        "to"
+        "from"
       ],
       "type": "object"
     },
