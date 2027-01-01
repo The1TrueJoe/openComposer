@@ -659,6 +659,9 @@ function describe(op: Op): string {
     case "remove_variable": return `Remove variable #${op.id}`;
     case "controller_file": return describeFile(op.change);
     case "controller_shell": return `Run on the controller as root${op.cwd ? `, in ${op.cwd}` : ""}: ${op.command}`;
+    case "run_script": return op.line != null
+      ? `Run line #${op.line} of ${n(op.device)} programming now. It moves the device it names`
+      : `Run ${n(op.device)} programming for event ${op.event} now, each command in turn. It moves the devices it names`;
     case "broker_trust": return op.trust
       ? "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up). It takes effect when the controller next restarts"
       : "Put back the controller's MQTT broker chain without openComposer's certificate authority. It takes effect when the controller next restarts";
@@ -2824,6 +2827,31 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       const reply = command(id, String(a.command), params);
       log("You (openComposer)", "send_command", `${a.command} → #${id}`);
       return { status: "sent", reply };
+    }
+    case "run_programming": {
+      // The backend's runner (run_programming.rs): commands and delays in order, If/While/variables refused.
+      const d = config.directors.find((x) => x.id === config.active_director)!;
+      if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to control devices`;
+      const code = project.programming.get(`${Number(a.device)}:${Number(a.event)}`) ?? [];
+      if (!code.length) throw `Nothing is programmed under event ${a.event} of ${item(Number(a.device)).name}.`;
+      const picked = a.line != null ? code.filter((l) => l.id === Number(a.line)) : code;
+      const steps: { text: string; status: "sent" | "waited" }[] = [];
+      let skipBelow: number | null = null;
+      for (const l of picked) {
+        if (skipBelow != null && l.depth > skipBelow) continue;
+        skipBelow = null;
+        if (!l.enabled) { skipBelow = l.depth; continue; }
+        if (l.role === "comment") continue;
+        if (l.role === "stop") break;
+        if (l.role === "delay") { await sleep(Math.min(1500, l.control?.type === "delay" ? l.control.ms : 0)); steps.push({ text: l.text, status: "waited" }); continue; }
+        if (l.role !== "command") throw `Nothing was sent: it tests something (“${l.text}”), and openComposer runs only scripts without If or While; run its lines one at a time instead.`;
+        await sleep(120);
+        command(l.target ?? 0, l.command ?? "", l.params ?? []);
+        steps.push({ text: l.text, status: "sent" });
+      }
+      log("You (openComposer)", "run_programming", `#${a.device} event ${a.event}${a.line != null ? ` line ${a.line}` : ""}`);
+      return { status: "applied", message: "Approved and applied.", approval_id: `run-${Date.now()}`, changes: [], created_item_ids: [], restore_point: null, verification: null,
+        steps, planned: steps.length, note: "Run by openComposer one command at a time, as Director has no call that runs a script." };
     }
     case "undo_change":
       log("You (openComposer)", "undo_change", String(a.approval_id));

@@ -23,6 +23,13 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  // An opened event with Run now and each line's run button, then the question Run now asks.
+  { name: "programming-run", go: async (p) => {
+    await tab(p, "Programming");
+    await p.locator("button.prog-open", { hasText: "Button 2 Pressed" }).first().click({ timeout: 20_000 });
+    await p.getByRole("button", { name: /Run now/ }).first().click({ timeout: 20_000 });
+    await p.locator(".dlg").first().waitFor({ timeout: 10_000 });
+  }, optional: true },
   { name: "repoint-programming", go: async (p) => {
     await tab(p, "Design");
     await p.getByRole("treeitem", { name: /Living TV/ }).first().click({ button: "right" });
