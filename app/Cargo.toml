@@ -29,6 +29,7 @@ tauri-plugin-dialog = { version = "2" }
 tauri-plugin-notification = { version = "2" }
 tauri-plugin-single-instance = { version = "2" }
 tauri-plugin-updater = { version = "2.14.1" }
+tauri-plugin-window-state = { version = "2" }
 tokio = { version = "1.54.0", features = ["full"] }
 tracing = "0.1.44"
 uuid = { version = "1.28.0", features = ["v4", "serde"] }

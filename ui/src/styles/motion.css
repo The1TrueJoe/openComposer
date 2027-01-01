@@ -1,0 +1,73 @@
+/* ---- motion ---- one set of durations and curves for everything that moves: pages, panels,
+   menus, popovers, dialogs, the palette, toasts and the chat bar. Entering eases out; leaving is
+   quicker and eases in. Only opacity and the individual `translate` / `scale` properties move
+   (they compose with a rule's own `transform`, such as a dialog's centring), so it stays on the
+   compositor. Under prefers-reduced-motion things still fade, but nothing travels or grows.
+
+   Use the tokens in a component's own CSS, or the m-* classes below:
+     transition: opacity var(--dur-quick) var(--ease-out);
+     animation: oc-rise var(--dur-enter) var(--ease-out) backwards;               */
+:root {
+  --dur-quick: 90ms;    /* hover, press, a small state change */
+  --dur-enter: 180ms;   /* something appearing: a page, a menu, a dialog, a row */
+  --dur-leave: 120ms;   /* something going away */
+  --dur-move: 200ms;    /* a panel sliding, a thumb moving between two places */
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-in: cubic-bezier(.5, 0, .75, 0);
+  --ease-move: cubic-bezier(.65, 0, .35, 1);
+  --rise: 4px;          /* how far a page, menu or row travels as it enters */
+  --slide: 24px;        /* how far a side panel travels */
+  --pop-from: .97;      /* the scale a popover or dialog grows from */
+  --press: .97;         /* the scale of a button while it is pressed */
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --rise: 0px; --slide: 0px; --pop-from: 1; --press: 1; --dur-move: 0ms; }
+}
+
+@keyframes oc-rise { from { opacity: 0; translate: 0 var(--rise); } }
+@keyframes oc-pop { from { opacity: 0; scale: var(--pop-from); } }
+@keyframes oc-pop-out { to { opacity: 0; scale: var(--pop-from); } }
+@keyframes oc-fade { from { opacity: 0; } }
+@keyframes oc-fade-out { to { opacity: 0; } }
+@keyframes oc-slide-in { from { opacity: 0; translate: var(--slide) 0; } }
+@keyframes oc-slide-out { to { opacity: 0; translate: var(--slide) 0; } }
+
+/* For any component: a thing that rises in as it mounts, pops from its anchor, or fades. */
+.m-rise { animation: oc-rise var(--dur-enter) var(--ease-out) backwards; }
+.m-pop { animation: oc-pop var(--dur-enter) var(--ease-out) backwards; }
+.m-fade { animation: oc-fade var(--dur-enter) var(--ease-out) backwards; }
+
+/* ---- where the shell uses it ---- */
+
+/* A page switch: the new page rises in (it mounts fresh, keyed by view). */
+.work > * { animation: oc-rise var(--dur-enter) var(--ease-out) backwards; }
+
+/* Popovers and menus pop from their anchor; Radix waits for the closing animation. */
+.pop[data-state="open"] { transform-origin: var(--radix-popover-content-transform-origin); animation: oc-pop var(--dur-enter) var(--ease-out); }
+.pop[data-state="closed"] { transform-origin: var(--radix-popover-content-transform-origin); animation: oc-pop-out var(--dur-leave) var(--ease-in) forwards; }
+.ctx { transform-origin: top left; animation: oc-pop var(--dur-enter) var(--ease-out) backwards; }
+
+/* Dialogs and the palette: the scrim fades, the box pops. */
+.dlg-overlay[data-state="open"] { animation: oc-fade var(--dur-enter) var(--ease-out); }
+.dlg-overlay[data-state="closed"] { animation: oc-fade-out var(--dur-leave) var(--ease-in) forwards; }
+.dlg[data-state="open"] { animation: oc-pop var(--dur-enter) var(--ease-out); }
+.dlg[data-state="closed"] { animation: oc-pop-out var(--dur-leave) var(--ease-in) forwards; }
+
+/* The approvals drawer slides in from its edge. */
+.drawer { animation: oc-slide-in var(--dur-move) var(--ease-out) backwards; }
+.drawer-scrim { animation: oc-fade var(--dur-enter) var(--ease-out) backwards; }
+
+/* A new approval card rises into the list. */
+.ac { animation: oc-rise var(--dur-enter) var(--ease-out) backwards; }
+
+/* Toasts come and go on the same clock (sonner animates transform, opacity and height). */
+:root [data-sonner-toaster] [data-sonner-toast] { transition-duration: var(--dur-enter); transition-timing-function: var(--ease-out); }
+
+/* Every control answers a press within a frame. */
+button:is(.act, .icon-btn, .chip, .bell, .dpick):not(:disabled) { transition: scale var(--dur-quick) var(--ease-out), background-color var(--dur-quick), border-color var(--dur-quick), color var(--dur-quick); }
+button:is(.act, .icon-btn, .chip, .bell, .dpick):active:not(:disabled) { scale: var(--press); }
+
+/* ---- crisp details ---- */
+
+/* Numbers line up in tables and counters. */
+table, .dt, .grid-table, .num, .count, kbd.kbd { font-variant-numeric: tabular-nums; }

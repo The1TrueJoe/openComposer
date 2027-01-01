@@ -17,6 +17,7 @@ pub mod diff;
 pub mod intercom;
 pub mod keypad;
 pub mod program;
+pub mod repoint;
 pub mod retarget;
 pub mod scenes;
 pub mod snapshot;
@@ -967,7 +968,7 @@ impl Op {
             Op::MoveCode { device, event, id, .. } => format!("Move “{}” in {} programming", code_text(p, *device, *event, *id), n(*device)),
             Op::EditCode { device, event, id, line } => {
                 let (_, target, display, _) = line.parts();
-                format!("Change “{}” to “{}” in {} programming", code_text(p, *device, *event, *id), crate::program::render(&display, target, p), n(*device))
+                format!("Change “{}” to “{}” in {} programming", own_text(p, *device, *event, *id), crate::program::render(&display, target, p), n(*device))
             }
             Op::AddConditionPart { device, event, id, operator, condition, display, .. } => {
                 let shown = if display.is_empty() { condition.display("", None) } else { display.clone() };
@@ -2202,6 +2203,15 @@ fn code_text(p: &Project, device: u32, event: u32, id: u32) -> String {
         .get(&c4_project::event_key(device, event))
         .and_then(|code| crate::program::find(code, id))
         .map(|c| crate::program::code_text(c, p))
+        .unwrap_or_else(|| format!("line #{id}"))
+}
+
+/// A line's or AND/OR part's own text: an edit changes only that, the parts after it stay.
+fn own_text(p: &Project, device: u32, event: u32, id: u32) -> String {
+    p.programming
+        .get(&c4_project::event_key(device, event))
+        .and_then(|code| crate::program::find(code, id).or_else(|| crate::program::find_part(code, id).map(|(owner, at)| &owner.expression[at])))
+        .map(|c| crate::program::render(&c.display, c.device, p))
         .unwrap_or_else(|| format!("line #{id}"))
 }
 

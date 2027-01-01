@@ -60,7 +60,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null
           npm i --no-audit --no-fund playwright@^1.49 ws@^8
           npx playwright install --with-deps chromium
-          cp "$GITHUB_WORKSPACE"/head/.github/scripts/perf*.mjs "$GITHUB_WORKSPACE"/head/.github/scripts/bundle-budget.mjs .
+          cp "$GITHUB_WORKSPACE"/head/.github/scripts/{perf*,tour,bundle-budget}.mjs .
       - name: Trace
         run: |
           cd "$RUNNER_TEMP/pw"
@@ -78,6 +78,8 @@ jobs:
           fi
           for t in $targets; do for i in $(seq 30); do curl -sf "${t#*=}" >/dev/null && break; sleep 1; done; done
           node perf.mjs "$GITHUB_WORKSPACE/perf" $targets
+          # A recording of head at a person's pace, motion on, for the PR (perf artifact).
+          node tour.mjs "$GITHUB_WORKSPACE/perf" head=http://127.0.0.1:4801/ || echo "::warning::The tour recording failed"
       - name: Report
         if: always()
         run: |

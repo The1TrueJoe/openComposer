@@ -17,6 +17,12 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  { name: "repoint-programming", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living TV/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /^Re-point programming/ }).click();
+    await p.locator(".repoint-table .repoint-row:not(.head)").first().waitFor({ timeout: 20_000 });
+  }, optional: true },
   // Programming › Live events: what the house pushed, a pinned volume and an opened light change.
   { name: "programming-live", go: async (p) => {
     await tab(p, "Programming");
@@ -351,13 +357,14 @@ for (const scheme of ["light", "dark"]) {
       await page.keyboard.press("Escape");
       await page.waitForTimeout(500);
       await tab(page, "Reports");
-      for (const kind of ["Connections", "Programming", "Lighting", "System"]) {
+      for (const [kind, heading] of [["Connections"], ["Programming"], ["Lighting"], ["System"], ["Home guide", "Your home guide"]]) {
         await page.getByRole("option", { name: new RegExp(`^${kind}`) }).click();
-        await page.locator(".report-print h1", { hasText: `${kind} report` }).waitFor({ state: "attached", timeout: 20_000 });
+        await page.locator(".report-print h1", { hasText: heading ?? `${kind} report` }).waitFor({ state: "attached", timeout: 20_000 });
         if (kind === "Connections") await page.locator(".report-print .r-figure").first().waitFor({ state: "attached", timeout: 20_000 });
         await settle(page, 1000);
-        await page.pdf({ path: join(out, `report-${kind.toLowerCase()}.pdf`), format: "Letter", printBackground: true, preferCSSPageSize: true });
-        made.push(`report-${kind.toLowerCase()}.pdf`);
+        const file = `report-${kind.toLowerCase().replace(/ /g, "-")}.pdf`;
+        await page.pdf({ path: join(out, file), format: "Letter", printBackground: true, preferCSSPageSize: true });
+        made.push(file);
       }
     } catch (e) {
       console.error(`[${scheme}] report PDFs: ${e.message}`);

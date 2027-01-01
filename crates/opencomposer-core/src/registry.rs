@@ -672,7 +672,8 @@ pub fn register(r: &mut impl Registrar) {
             .tool(ReadOnly, "Plan replacing one device with another that runs a different driver (an IR .c4i \
         with an IP .c4z, one maker's driver with another's): how each wired connection maps across, by \
         meaning rather than id, with a confidence and reason; settings that carry; the names; programming \
-        lines that name the old device (not moved). Add the new device to the same room first (add_driver). \
+        lines that name the old device (not moved; plan_repoint_programming moves them afterwards when the two \
+        share a proxy type). Add the new device to the same room first (add_driver). \
         Read-only; apply_driver_swap proposes it.")
             .summary(|a| format!("{} -> {}", a.old, a.new)),
         run!(|app, a, _via| actions::plan_driver_swap(&app, a).await),
@@ -686,6 +687,33 @@ pub fn register(r: &mut impl Registrar) {
         the old one's name and rename the old one \"(old)\". The old device stays in the project.")
             .summary(|a| format!("{} -> {}", a.old, a.new)),
         run!(|app, a, via| actions::apply_driver_swap(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<RepointArgs>::new("plan_repoint_programming")
+            .ui(Site)
+            .tool(ReadOnly, "Plan re-pointing programming from one device to another of the same type (same driver \
+        or proxy, e.g. two light_v2 dimmers): every line that acts on `from` or its proxies (commands, If and While \
+        tests, AND/OR parts, lines that set, copy or test its variables) with the event it sits under, its text now \
+        and after, or why it stays (the new device lacks that command, test or variable; the line only names the \
+        device as a value). Refused when the two share no type. Leave `to` out to list the devices that share a \
+        type with `from` (`candidates`). The old device's own events keep their scripts. Read-only; \
+        repoint_programming proposes it.")
+            .summary(|a| match a.to {
+                Some(to) => format!("{} -> {to}", a.from),
+                None => format!("{} -> ?", a.from),
+            }),
+        run!(|app, a, _via| actions::plan_repoint_programming(&app, a).await),
+    );
+    r.add(
+        Def::<RepointArgs>::new("repoint_programming")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Propose re-pointing programming from one device to another of the same type, as \
+        plan_repoint_programming plans it, as one approval: each line changes in place (same id, place, nesting \
+        and enabled state) and undo_change puts every line back. Lines that can't move stay as they are and are \
+        listed under `skipped`.")
+            .summary(|a| format!("{} -> {}", a.from, a.to.unwrap_or_default())),
+        run!(|app, a, via| actions::repoint_programming(&app, a, via.source()).await),
     );
     r.add(
         Def::<ClearProjectArgs>::new("clear_project")
@@ -942,7 +970,9 @@ pub fn register(r: &mut impl Registrar) {
             .tool(ReadOnly, "A printable report of the project, as Composer Pro's Reports: kind = connections (every \
         device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every \
         programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap \
-        engraving list, scenes) or system (controllers, OS version, devices and drivers with versions, Zigbee, agents). \
+        engraving list, scenes), system (controllers, OS version, devices and drivers with versions, Zigbee, agents) \
+        or homeowner (a guide for the people who live there, in plain words: room by room what's there and what each \
+        keypad button does, then lighting scenes and schedules). \
         format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). \
         Reads only.")
             .summary(|a| format!("{:?} {:?}", a.kind, a.format)),

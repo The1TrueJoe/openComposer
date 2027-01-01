@@ -442,6 +442,13 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
   Not done: moving programming (listed only) and agent references. The planner's ops equal a
   hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.
+- Re-point programming (`crates/c4-ops/src/repoint.rs`, `plan_repoint_programming`/`repoint_programming`,
+  Design → device → Re-point programming…): every line acting on a device or its proxies moves to the
+  item of another device running the same driver or proxy file (paired by file, in order). One
+  `EditCode` per line with `LineSpec::Stored` (the stored `cmdcond` kept, only ids changed: the
+  line's device, a variable line's `owneriditem` and `deviceid`/`variableid` mapped by variable
+  name, `VNAME:`/`VAR:` in `#!` templates), so undo is the ordinary EditCode undo. Lines that only
+  name the device as a value (`DEV:` templates, DEVICE-typed params) are listed, not changed.
 - Zigbee (`crates/c4-zigbee` reads the answers, `crates/opencomposer-core/src/zigbee_status.rs` names devices, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
   every controller running a Zigbee server owns a mesh; `GetZservers` lists their device ids and
   each async read (`GetZigbeeMeshInfo`, `GetZigbeeZaps`, `GetAllZigbeeNodes`,

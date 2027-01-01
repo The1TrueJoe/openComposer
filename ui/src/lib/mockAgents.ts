@@ -46,6 +46,9 @@ const clock = (m: number) => {
 };
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 
+/** The entries people made, for the home guide report. */
+export const peopleSchedules = () => entries.filter((e) => !e.hidden && e.creator === 0).map((e) => ({ id: e.id, spec: e.spec }));
+
 export function timeText(s: ScheduleSpec): string {
   const sun = (w: string) => (s.minutes === 0 ? w[0].toUpperCase() + w.slice(1) : s.minutes < 0 ? `${-s.minutes} min before ${w}` : `${s.minutes} min after ${w}`);
   const base = s.time_base === "clock" ? clock(s.minutes) : sun(s.time_base);
