@@ -9830,6 +9830,39 @@
               "type": "object"
             },
             {
+              "description": "Run one event's programming now, or only its line `line`, with openComposer's own runner:\neach command goes to its device in order (Director has no call that runs a script). Does\nwhatever the script does to the equipment; changes no project data, so there is no undo.",
+              "properties": {
+                "device": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "event": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "op": {
+                  "const": "run_script",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op",
+                "device",
+                "event"
+              ],
+              "type": "object"
+            },
+            {
               "description": "Publish one message on the controller's MQTT broker (see [`c4_mqtt`]), with `retain` to\nkeep it as the topic's retained message. Changes no project data, and a sent message\ncan't be taken back, so there is no undo.",
               "properties": {
                 "op": {
@@ -11998,6 +12031,61 @@
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": false
+    }
+  },
+  {
+    "name": "run_programming",
+    "description": "Run programming now, as if its event had fired: one line (`line`, a command) or the whole script of an event (device + event, from get_programming). It really moves the devices the script names, so say so before running it. openComposer runs it itself, one command after another (Director has no call that runs a script): Delays wait, comments and switched-off lines are skipped, Stop ends the run. A script with If/While, a variable being set, a parameter taken from a variable, or more than 120 s of delays is refused with the line named and nothing is sent; run its lines one at a time instead. On an Approve controller it waits for the user's approval card. Returns each step and whether it was sent; the run stops at the first command a driver refuses.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "device": {
+          "description": "The device or agent whose event holds the programming (get_programming → events[].device.id).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event": {
+          "description": "The event (get_programming → events[].event).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "line": {
+          "default": null,
+          "description": "Run only this line (get_programming → lines[].id), a command; without it, the whole script.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "description": "Why, shown on the approval card.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "device",
+        "event"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {
