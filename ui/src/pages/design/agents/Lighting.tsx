@@ -6,11 +6,11 @@
  *  tracking options, go the same way (set_scene_settings, set_scene_member_options). */
 
 import { createColumnHelper } from "@tanstack/react-table";
-import { FileDown, FileUp, Lightbulb, Plus, Settings2, Trash2, Type } from "lucide-react";
-import { useMemo, useState } from "react";
+import { FileDown, FileUp, Lightbulb, Plus, RefreshCw, ScanLine, Settings2, Trash2, Type } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-  api, errText, type LightColor, type LightStep, type LightingData, type LightingSceneView, type MemberOptions, type NamedRef, type Op, type SceneLeds, type SceneSettings,
+  api, errText, type LightColor, type LightStep, type LightingData, type ScenePreview, type LightingSceneView, type MemberOptions, type NamedRef, type Op, type SceneLeds, type SceneSettings,
 } from "../../../api";
 import { DataTable } from "../../../components/DataTable";
 import { Tip, useDialog } from "../../../components/Dialogs";
@@ -18,6 +18,7 @@ import { WithDetail } from "../../../components/Panes";
 import { pickFiles, pickSavePath } from "../../../lib/files";
 import type { Shell } from "../../../lib/shell";
 import { cx, plural } from "../../../lib/ui";
+import { Select, Spinner } from "../../../components/controls";
 import { AgentSplit, DetailPane, EditorCard, IconAct, MultiPick, ProgramLink, Ref, RemoveIcon, ms, useWrites } from "./common";
 
 /** A rough sRGB for a light's colour, for swatches only. */
@@ -160,6 +161,7 @@ function SceneDetail({ agent, scene: s, data, w, shell, onSelect, light, onLight
 }) {
   const member = s.members.find((m) => m.device.id === light) ?? null;
   const [settings, setSettings] = useState(false);
+  const [capturing, setCapturing] = useState(false);
   const columns = useMemo(() => [
     lightCol.accessor((m) => m.device.name, {
       id: "light", header: "Light",
@@ -190,6 +192,7 @@ function SceneDetail({ agent, scene: s, data, w, shell, onSelect, light, onLight
           <ProgramLink key={n} lines={0} label={label} onClick={() => shell.program({ device: agent, event: s.id * 5 + n })} />
         ))}
         <IconAct label="Scene settings: keypad LEDs, hold rates, toggle, tracking" why={w.why} disabled={w.busy} onClick={() => setSettings(!settings)}><Settings2 size={13} strokeWidth={1.8} /></IconAct>
+        <IconAct label="Set it from the room as it is now" why={w.why} disabled={w.busy} onClick={() => setCapturing(!capturing)}><ScanLine size={13} strokeWidth={1.8} /></IconAct>
         <IconAct label="Add lights" why={w.why} disabled={w.busy} onClick={() => onAdding(!adding)}><Plus size={13} strokeWidth={1.8} /></IconAct>
         <IconAct label="Rename" why={w.why} disabled={w.busy} onClick={onRename}><Type size={13} strokeWidth={1.8} /></IconAct>
         <IconAct label="Remove the scene" why={w.why} disabled={w.busy} danger onClick={onRemove}><RemoveIcon /></IconAct>
@@ -199,6 +202,10 @@ function SceneDetail({ agent, scene: s, data, w, shell, onSelect, light, onLight
           onSave={async (next) => {
             if (await w.propose([{ op: "set_scene_settings", agent, scene: s.id, settings: next }], `Change the settings of the lighting scene “${s.name}”.`)) setSettings(false);
           }} />
+      )}
+      {capturing && (
+        <CaptureRoom agent={agent} scene={s} lights={data.lights} shell={shell} onCancel={() => setCapturing(false)}
+          onDone={() => { setCapturing(false); w.reload(); }} />
       )}
       {adding && (
         <AddLights scene={s} lights={data.lights} busy={w.busy} onCancel={() => onAdding(false)}
@@ -468,5 +475,96 @@ function StepRow({ i, n, s, set, remove }: { i: number; n: number; s: LightStep;
         </div>
       </div>
     </>
+  );
+}
+
+const RAMPS: { value: string; label: string }[] = [
+  { value: "keep", label: "Keep each light's ramp" }, { value: "0", label: "Instant" }, { value: "1000", label: "1 s" },
+  { value: "3000", label: "3 s" }, { value: "10000", label: "10 s" },
+];
+
+/** Set a scene to how the room is now: each light's level and colour read live, shown next to
+ *  what the scene holds, then proposed together. The scene's own lights, and optionally every
+ *  light in a room. */
+function CaptureRoom({ agent, scene, lights, shell, onCancel, onDone }: {
+  agent: number; scene: LightingSceneView; lights: NamedRef[]; shell: Shell; onCancel: () => void; onDone: () => void;
+}) {
+  const rooms = useMemo(() => [...new Set(lights.map((l) => l.room).filter((r): r is string => !!r))].sort(), [lights]);
+  // The room most of the scene's lights are in, if it has any.
+  const home = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const m of scene.members) if (m.device.room) n.set(m.device.room, (n.get(m.device.room) ?? 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? rooms[0] ?? "";
+  }, [scene, rooms]);
+  const [room, setRoom] = useState(scene.members.length ? "" : home);
+  const [skipOff, setSkipOff] = useState(true);
+  const [ramp, setRamp] = useState("keep");
+  const [preview, setPreview] = useState<ScenePreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ids = useMemo(() => [...new Set([...scene.members.map((m) => m.device.id), ...lights.filter((l) => room && l.room === room).map((l) => l.id)])], [scene, lights, room]);
+  const args = { agent, scene: scene.id, lights: ids, skip_off: skipOff, rate_ms: ramp === "keep" ? undefined : Number(ramp) };
+  const key = JSON.stringify(args);
+
+  const read = () => {
+    if (!ids.length) { setPreview(null); return; }
+    setReading(true);
+    api.scenePreview(args).then((p) => { setPreview(p); setError(null); }, (e) => setError(errText(e))).finally(() => setReading(false));
+  };
+  useEffect(read, [key]);
+
+  const propose = async () => {
+    setBusy(true);
+    try {
+      const o = await shell.settle(api.sceneFromRoom(args));
+      if (o?.status === "applied" || o?.status === "unchanged") onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const changing = preview?.changing ?? 0;
+  const first = (st: LightStep[]) => (st.length ? <><StepText step={st[0]} />{st.length > 1 && <span className="dim"> +{st.length - 1} more</span>}</> : <span className="dim">not in it</span>);
+
+  return (
+    <div className="ag-card ag-capture">
+      <div className="ag-editor-head">
+        <ScanLine size={15} strokeWidth={1.8} />
+        <b>Set “{scene.name}” from the room as it is</b>
+        <span className="spread" />
+        <Tip text="Read the lights again"><button type="button" className="icon-btn" aria-label="Read again" disabled={reading} onClick={read}>
+          {reading ? <Spinner /> : <RefreshCw size={13} strokeWidth={1.8} />}</button></Tip>
+      </div>
+      <p className="dim small ag-pad">Set the lights by hand, then read them here. Each light becomes one step at the level and colour it's at now.</p>
+      <div className="ag-row ag-pad">
+        <Select value={room || "-"} onValueChange={(v) => setRoom(v === "-" ? "" : v)} label="Lights"
+                options={[...(scene.members.length ? [{ value: "-", label: "Only the scene's lights" }] : []),
+                  ...rooms.map((r) => ({ value: r, label: scene.members.length ? `Its lights and all of ${r}` : `Every light in ${r}` }))]} />
+        <Select value={ramp} onValueChange={setRamp} label="Ramp" options={RAMPS} />
+        <label className="row small nowrap"><input type="checkbox" checked={skipOff} onChange={(e) => setSkipOff(e.target.checked)} />Leave out new lights that are off</label>
+      </div>
+      {error ? <p className="err small ag-pad">{error}</p> : !preview ? <p className="dim small ag-pad">{ids.length ? "Reading the lights…" : "Pick a room."}</p> : (
+        <table className="grid-table">
+          <thead><tr><th>Light</th><th>In the scene now</th><th>Now in the room</th></tr></thead>
+          <tbody>
+            {preview.lights.map((c) => (
+              <tr key={c.light} className={cx(c.skipped && "dimmed")}>
+                <td>{c.name}{c.room && <span className="dim"> · {c.room}</span>}</td>
+                <td>{first(c.was)}</td>
+                <td>{c.skipped ? <span className="dim small">{c.level != null && <>{c.level === 0 ? "off" : `${c.level}%`} · </>}{c.skipped}</span> : <StepText step={c.steps[0]} />}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="ag-editor-foot">
+        <span className="dim small">{preview ? `${plural(changing, "light")} to set, as one approval` : ""}</span>
+        <span className="spread" />
+        <button type="button" className="act small" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" className="act small primary" disabled={!changing || busy || reading} onClick={() => void propose()}>
+          {busy && <Spinner />}Propose {changing ? plural(changing, "light") : ""}
+        </button>
+      </div>
+    </div>
   );
 }

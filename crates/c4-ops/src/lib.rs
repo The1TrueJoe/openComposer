@@ -14,9 +14,12 @@ pub mod agent_ops;
 pub mod agents;
 pub mod camera;
 pub mod diff;
+pub mod handover;
 pub mod intercom;
 pub mod keypad;
+pub mod location;
 pub mod program;
+pub mod repoint;
 pub mod retarget;
 pub mod scenes;
 pub mod routine;
@@ -560,6 +563,14 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before: Option<String>,
     },
+    /// One part of the project's location (see [`location`]), which sunrise and sunset follow.
+    /// `before` is what it was, for undo.
+    SetProjectLocation {
+        field: crate::location::LocationField,
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
     /// Replace a driver devices already use: put the file on the controller, then have its
     /// Driver Update agent swap it in (see [`c4_updates::driver_update`]). `agent` is that agent's
     /// item id; `restart` is what its evaluation said about a Director restart.
@@ -604,6 +615,15 @@ pub enum Op {
         command: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
+    },
+    /// Run one event's programming now, or only its line `line`, with openComposer's own runner:
+    /// each command goes to its device in order (Director has no call that runs a script). Does
+    /// whatever the script does to the equipment; changes no project data, so there is no undo.
+    RunScript {
+        device: u32,
+        event: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
     },
     /// Publish one message on the controller's MQTT broker (see [`c4_mqtt`]), with `retain` to
     /// keep it as the topic's retained message. Changes no project data, and a sent message
@@ -768,6 +788,8 @@ pub enum OpError {
     NotACamera { id: u32, name: String },
     #[error("{0}")]
     BadCameraSetting(String),
+    #[error("{0}")]
+    BadLocation(String),
     #[error("the project has no variable #{0} (get_variables with device 100001 lists them)")]
     NoSuchVariable(u32),
     #[error("{0}")]
@@ -827,6 +849,7 @@ impl Op {
                 | Op::RelayUnenrol
                 | Op::ControllerFile { .. }
                 | Op::ControllerShell { .. }
+                | Op::RunScript { .. }
                 | Op::MqttPublish { .. }
                 | Op::BrokerTrust { .. }
                 | Op::RemoveDriverFile { .. }
@@ -835,6 +858,8 @@ impl Op {
                 | Op::SetRoomWallpaper { .. }
                 // Kept in the proxy's state, which a snapshot doesn't model; undo uses `before`.
                 | Op::SetCameraSetting { .. }
+                // The root item's data, which the model doesn't keep; undo uses `before`.
+                | Op::SetProjectLocation { .. }
                 | Op::RefreshNavigators
                 // Kept by the controller's web API, not the project; undo uses `before`.
                 | Op::SetFavorites { .. }
@@ -958,7 +983,7 @@ impl Op {
             Op::MoveCode { device, event, id, .. } => format!("Move “{}” in {} programming", code_text(p, *device, *event, *id), n(*device)),
             Op::EditCode { device, event, id, line } => {
                 let (_, target, display, _) = line.parts();
-                format!("Change “{}” to “{}” in {} programming", code_text(p, *device, *event, *id), crate::program::render(&display, target, p), n(*device))
+                format!("Change “{}” to “{}” in {} programming", own_text(p, *device, *event, *id), crate::program::render(&display, target, p), n(*device))
             }
             Op::AddConditionPart { device, event, id, operator, condition, display, .. } => {
                 let shown = if display.is_empty() { condition.display("", None) } else { display.clone() };
@@ -1051,6 +1076,11 @@ impl Op {
                     format!("Set the camera {label} of {} to {}{was}", n(*camera), shown(value))
                 }
             }
+            Op::SetProjectLocation { field, value, before } => {
+                let shown = |v: &str| if v.is_empty() { "none".to_string() } else { field.normalize(v).unwrap_or_else(|_| v.to_string()) };
+                let was = before.as_deref().map(|b| format!(" (was {})", shown(b))).unwrap_or_default();
+                format!("Set the project's {} to {}{was}", field.label(), shown(value))
+            }
             Op::UpdateDriver { filename, source, bytes, restart, .. } => {
                 let using = p.devices_running(filename).count();
                 format!(
@@ -1083,6 +1113,12 @@ impl Op {
             Op::ControllerFile { change } => change.describe(),
             Op::ControllerShell { command, cwd: Some(d) } => format!("Run on the controller as root, in {d}: {command}"),
             Op::ControllerShell { command, cwd: None } => format!("Run on the controller as root: {command}"),
+            Op::RunScript { device, event, line: None } => {
+                format!("Run {} programming for event {event} now, each command in turn. It moves the devices it names", n(*device))
+            }
+            Op::RunScript { device, event, line: Some(id) } => {
+                format!("Run “{}” from {} programming now. It moves the device it names", code_text(p, *device, *event, *id), n(*device))
+            }
             Op::MqttPublish { topic, payload, retain } => {
                 let shown: String = payload.chars().take(200).collect();
                 let more = if payload.chars().count() > 200 { "…" } else { "" };
@@ -1595,6 +1631,16 @@ impl Op {
             }
             Op::RelayUnenrol => {}
             Op::ControllerFile { change } => change.clone().check().map_err(OpError::BadAgentChange)?,
+            Op::RunScript { device, event, line } => {
+                let code = p
+                    .programming
+                    .get(&c4_project::event_key(*device, *event))
+                    .filter(|c| !c.is_empty())
+                    .ok_or_else(|| OpError::BadAgentChange(format!("nothing is programmed under event {event} of {}", p.name_of(*device))))?;
+                if let Some(id) = line {
+                    crate::program::find(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
+                }
+            }
             Op::ControllerShell { command, .. } => {
                 if command.trim().is_empty() {
                     return Err(OpError::BadAgentChange("no command was given".into()));
@@ -1620,6 +1666,9 @@ impl Op {
                     return Err(OpError::NotACamera { id: c.id, name: c.name.clone() });
                 }
                 setting.normalize(value).map_err(OpError::BadCameraSetting)?;
+            }
+            Op::SetProjectLocation { field, value, .. } => {
+                field.normalize(value).map_err(OpError::BadLocation)?;
             }
             Op::SetRoomWallpaper { room, agent, wallpaper, .. } => {
                 let r = p.item(*room).ok_or(OpError::NoSuchItem(*room))?;
@@ -1939,6 +1988,9 @@ impl Op {
                 let v = setting.normalize(value).unwrap_or_else(|_| value.clone());
                 vec![Call::new("SendToDevice").num("iddevice", *camera).xml("data", setting.device_command(&v))]
             }
+            Op::SetProjectLocation { field, value, .. } => {
+                vec![field.call(&field.normalize(value).unwrap_or_else(|_| value.clone()))]
+            }
             // What Composer's UI Configuration agent sends the Identity agent: the file, then
             // where to crop it (1920×1080; portrait shows the middle 608 columns).
             Op::SetRoomWallpaper { room, agent, wallpaper, .. } => {
@@ -1987,6 +2039,8 @@ impl Op {
             Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
             // Not Director's: the app runs these over SSH.
             Op::ControllerFile { .. } | Op::ControllerShell { .. } => vec![],
+            // Not one call: the app sends each command of the script itself (run_programming).
+            Op::RunScript { .. } => vec![],
             // Not Director's: the app publishes on the controller's MQTT broker.
             Op::MqttPublish { .. } => vec![],
             // Not Director's: the app changes the broker's chain over SSH.
@@ -2175,6 +2229,15 @@ fn code_text(p: &Project, device: u32, event: u32, id: u32) -> String {
         .get(&c4_project::event_key(device, event))
         .and_then(|code| crate::program::find(code, id))
         .map(|c| crate::program::code_text(c, p))
+        .unwrap_or_else(|| format!("line #{id}"))
+}
+
+/// A line's or AND/OR part's own text: an edit changes only that, the parts after it stay.
+fn own_text(p: &Project, device: u32, event: u32, id: u32) -> String {
+    p.programming
+        .get(&c4_project::event_key(device, event))
+        .and_then(|code| crate::program::find(code, id).or_else(|| crate::program::find_part(code, id).map(|(owner, at)| &owner.expression[at])))
+        .map(|c| crate::program::render(&c.display, c.device, p))
         .unwrap_or_else(|| format!("line #{id}"))
 }
 

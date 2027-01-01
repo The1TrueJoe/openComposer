@@ -158,6 +158,29 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   1-10); `c4_project::catalog::builtin_proxy_events` lists them by driver file, measured on a controller, and
   `Director::catalog` adds them. Their names are the ones Composer shows (Director stores none). Measured on OS
   3.4 only, so a line under an id outside the table is still allowed (`events_partial`). Z-Wave edits not captured.
+- Running programming now (`crates/opencomposer-core/src/run_programming.rs`, `run_programming`, Programming's
+  Run now and a line's Run button): Director has no call that runs a script (FireEvent, ExecuteEvent, RunEvent,
+  ExecuteCodeItem… are unknown methods on 3.3.3), so openComposer sends each command line as `SendToDevice` to
+  its device in order (checked on the Virtual Director: a stored ON line turned the light proxy on), waits Delays,
+  skips comments and switched-off lines, stops at Stop. If/While, variable lines, variable parameters and over
+  120 s of delays are refused before anything is sent. `Op::RunScript` is the approval (no card for the window's
+  own confirmed click; one for assistants on Approve).
+- Project location (`set_project_settings`, `c4_ops::location`): `SetZipCode` {zipcode},
+  `SetLatitude` {latitude}, `SetLongitude` {longitude}, `SetTimeZone` {timezone} and `SetCountry`
+  {country_code, country_name}, read back by `GetZipCode` and friends and in the root item's
+  `<itemdata>`. Checked on the 3.3.3 Virtual Director by raw calls. A call missing its parameter
+  succeeds and blanks the value. No setter found for `city_name`, 24-hour clock, scale, LED
+  colours or keycap finish (`SetCityName`, `SetUse24HourClock`, `SetTopLEDOn`, `SetItemData`
+  and others are unknown), so the town is openComposer's own, with the owner, contact details
+  and notes (`projects/<uuid>.json` in its data folder). Sunrise and sunset shown are our own
+  sunrise-equation figures, not read from the Scheduler.
+- Lighting defaults (`lighting_defaults.rs`): Director's project colours (`top_on`…`toggle_off`
+  in the root item's data) have no setter, and on the 3.3.3 VD only newer dimmers (light_v2) got
+  them when added; a legacy ldz-101 came in with empty paddle LEDs. Rate commands found by raw
+  calls on throwaway devices there: `SET_{CLICK,HOLD}_RAMP_RATE_{UP,DOWN}` {RATE} (legacy) and
+  `SET_{CLICK,HOLD}_RATE_{UP,DOWN}` {RATE} (light_v2 proxy). light_v2 button colours didn't hold
+  without hardware, so they aren't sent. Offered only after `add_driver`, not after a device
+  added by `propose_changes`, a swap or a migration.
 - Project variables (`add_variable`/`remove_variable`): Director's `AddVariable` {name, type,
   value} answers with the new id; `RemoveVariable` {idvariable} (`DeleteVariable` is unknown).
   Checked on a 3.4.3 controller by raw calls. Director stores any `type` and an empty value, but
@@ -435,6 +458,13 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   use, name and id (a ported driver's ids can shift: the Sony STR-DN840's HDMI CD is 1004 → 1005).
   Not done: moving programming (listed only) and agent references. The planner's ops equal a
   hand-made swap of the real garage receiver (unit test); the wizard only seen in the UI preview.
+- Re-point programming (`crates/c4-ops/src/repoint.rs`, `plan_repoint_programming`/`repoint_programming`,
+  Design → device → Re-point programming…): every line acting on a device or its proxies moves to the
+  item of another device running the same driver or proxy file (paired by file, in order). One
+  `EditCode` per line with `LineSpec::Stored` (the stored `cmdcond` kept, only ids changed: the
+  line's device, a variable line's `owneriditem` and `deviceid`/`variableid` mapped by variable
+  name, `VNAME:`/`VAR:` in `#!` templates), so undo is the ordinary EditCode undo. Lines that only
+  name the device as a value (`DEV:` templates, DEVICE-typed params) are listed, not changed.
 - Zigbee (`crates/c4-zigbee` reads the answers, `crates/opencomposer-core/src/zigbee_status.rs` names devices, `zigbee_overview` / `zigbee` tools, Network → Zigbee):
   every controller running a Zigbee server owns a mesh; `GetZservers` lists their device ids and
   each async read (`GetZigbeeMeshInfo`, `GetZigbeeZaps`, `GetAllZigbeeNodes`,

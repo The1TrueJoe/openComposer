@@ -2,19 +2,18 @@ import { ArrowRight, Archive, FileDown, GitCompareArrows, HardDriveUpload, MoveR
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type BackupInfo, type BackupResult, type LogSource } from "../../api";
-import { ContextMenu, type MenuItem } from "../../components/ContextMenu";
+import { ContextMenu, opensMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
+import { itemMenuItems, type Runs } from "../../components/itemMenu";
 import { tally } from "../../lib/diff";
 import { DiffView } from "../../components/DiffView";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
-import { Select, Spinner, Switch, Tabs } from "../../components/controls";
+import { Select, Spinner, Switch } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { pickSavePath } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
-import { bytes, cx, useBackendEvent, useLoad } from "../../lib/ui";
-import { DriverUpdates } from "./DriverUpdates";
+import { bytes, copy, cx, useBackendEvent, useLoad } from "../../lib/ui";
 import { MigrationWizard } from "./MigrationWizard";
-import { OsUpdates } from "./OsUpdates";
 
 /** What a backup holds beyond the project and drivers, in a few words. */
 function extrasLabel(x: BackupInfo["extras"] | undefined): string[] {
@@ -28,13 +27,10 @@ function extrasLabel(x: BackupInfo["extras"] | undefined): string[] {
   ].filter((v): v is string => !!v);
 }
 
-const MAIN_TABS = [{ id: "compare", label: "Compare" }, { id: "drivers", label: "Driver updates" }, { id: "system", label: "System update" }] as const;
-
-/** The .c4p library — backups you took and the restore points taken before every approved
- *  change — a semantic compare between any two projects, live or saved, driver updates and the
- *  system (OS) update. */
+/** The .c4p library (backups you took and the restore points taken before every approved
+ *  change) and a semantic compare between any two projects, live or saved. Driver updates are
+ *  on Drivers › Updates and the system update on System › System update. */
 export function BackupsPage({ shell }: { shell: Shell }) {
-  const [mainTab, setMainTab] = useState<(typeof MAIN_TABS)[number]["id"]>("compare");
   const lib = useLoad(() => api.listBackups().then((r) => r.backups), []);
   const [list, setList] = useState<BackupInfo[] | null>(null);
   const backups = list ?? lib.data ?? [];
@@ -143,6 +139,15 @@ export function BackupsPage({ shell }: { shell: Shell }) {
     }
   };
 
+  // A backup's right-click menu: the row's buttons, and its file name (lib/itemCommands).
+  const rowMenu = useContextMenu<BackupInfo>();
+  const rowRuns = (b: BackupInfo): Runs => ({
+    "backup:compare": () => { setFrom(`backup:${b.file}`); setTo("live"); void compare(`backup:${b.file}`, "live"); },
+    "backup:copyName": () => void copy(b.file),
+    "backup:move": () => setMoving(`backup:${b.file}`),
+    "backup:load": () => void load(b),
+  });
+
   const logItems: MenuItem[] = (logMenu?.sources ?? []).map((src) => ({
     label: src.controller ? `${src.name} (this controller)` : `${src.name}${src.room ? ` · ${src.room}` : ""}${src.online ? "" : " · offline"}`,
     disabled: !src.online,
@@ -154,6 +159,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
     {moving && <MigrationWizard shell={shell} sources={sources} source={moving} onClose={() => setMoving(null)} />}
     <Panes id="backups">
       {logMenu && <ContextMenu x={logMenu.x} y={logMenu.y} items={logItems} onClose={() => setLogMenu(null)} />}
+      {rowMenu.open && <ContextMenu x={rowMenu.open.x} y={rowMenu.open.y} items={itemMenuItems("backup", { writable: shell.writable }, rowRuns(rowMenu.open.target))} onClose={rowMenu.close} />}
       <SidePane id="library" side="left" title="Library" defaultSize={380} minSize={280} maxSize={620}
                 actions={<>
                   <Tip text="The controller builds a zip of its logs, or a touch screen's, as Composer's Device Logs download does; it takes about 20 seconds">
@@ -184,7 +190,8 @@ export function BackupsPage({ shell }: { shell: Shell }) {
           )}
           {lib.data && !backups.length && <p className="empty pad">No backups yet. “Back up now” saves the live project as a .c4p here.</p>}
           {backups.map((b) => (
-            <div key={b.file} className={cx("backup", (from === `backup:${b.file}` || to === `backup:${b.file}`) && "sel")}>
+            <div key={b.file} className={cx("backup", (from === `backup:${b.file}` || to === `backup:${b.file}`) && "sel")}
+                 onContextMenu={(e) => rowMenu.show(e, b)} onKeyDown={(e) => { if (opensMenu(e)) { e.preventDefault(); rowMenu.showAt(e.currentTarget, b); } }}>
               <div className="backup-top">
                 <Archive size={14} strokeWidth={1.8} className="dim" />
                 <b title={b.path}>{b.file.replace(/\.c4p$/i, "")}</b>
@@ -211,9 +218,9 @@ export function BackupsPage({ shell }: { shell: Shell }) {
       <Grip />
       <MainPane id="compare">
         <div className="page">
-        <Tabs className="page-tabs" value={mainTab} onChange={setMainTab} tabs={MAIN_TABS} />
         <div className="page-fill">
-        {mainTab === "drivers" ? <DriverUpdates shell={shell} /> : mainTab === "system" ? <OsUpdates shell={shell} /> : <div className="panel">
+        <div className="panel">
+          <div className="panel-head"><span className="panel-title">Compare</span></div>
           <div className="filters">
             <Select value={from} onValueChange={setFrom} options={sources} label="From" placeholder="From…" />
             <ArrowRight size={14} strokeWidth={1.8} className="dim" />
@@ -236,7 +243,7 @@ export function BackupsPage({ shell }: { shell: Shell }) {
               </>
             )}
           </div>
-        </div>}
+        </div>
         </div>
         </div>
       </MainPane>

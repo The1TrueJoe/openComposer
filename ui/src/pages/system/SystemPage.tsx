@@ -1,14 +1,18 @@
 import { Activity, Clock, Cpu, HardDrive, Pause, Play, Power, RefreshCw, Server } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSysAction } from "./act";
-import { api, type SysInfo } from "../../api";
+import { api, type Events, type SysInfo } from "../../api";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Spinner, Tabs } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
-import { cx, useLoad } from "../../lib/ui";
+import { cx, useFollow, useLoad } from "../../lib/ui";
+import { TABS as NAV_TABS } from "../../lib/nav";
+import { usePageTab } from "../../lib/pageTab";
+import { OsUpdates } from "./OsUpdates";
 import { LIVE_EVERY_MS, useLive } from "./live";
 import { Doctor } from "./Doctor";
+import { ProjectCheck } from "./ProjectCheck";
 import { Logs } from "./Logs";
 import { NetInfo } from "./NetInfo";
 import { Overview } from "./Overview";
@@ -16,23 +20,13 @@ import { Processes } from "./Processes";
 import { Services } from "./Services";
 import { Kernel, Software } from "./Software";
 import { FilesTab } from "./Files";
-import { TerminalTab } from "./Terminal";
+// xterm is only needed once the Terminal tab is opened.
+const TerminalTab = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalTab })));
 
-type Tab = "maintenance" | "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "doctor" | "files" | "terminal";
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "processes", label: "Processes" },
-  { id: "maintenance", label: "Maintenance" },
-  { id: "services", label: "Services" },
-  { id: "logs", label: "Logs" },
-  { id: "network", label: "Network" },
-  { id: "software", label: "Software" },
-  { id: "kernel", label: "Kernel" },
-  { id: "doctor", label: "Doctor" },
-  { id: "files", label: "Files" },
-  { id: "terminal", label: "Terminal" },
-];
+const IDS = ["overview", "processes", "maintenance", "services", "logs", "network", "software", "kernel", "doctor", "project", "update", "files", "terminal"] as const;
+type Tab = (typeof IDS)[number];
+// The order and names are lib/nav's, which the menus and the palette also read.
+const TABS: { id: Tab; label: string }[] = NAV_TABS.system!.filter((t) => (IDS as readonly string[]).includes(t.id)).map((t) => ({ id: t.id as Tab, label: t.label }));
 
 /** The controller itself: how it's doing (memory, load, disks, processes), its services, its
  *  logs as they're written, its network and software. Read from the controller's system
@@ -43,7 +37,7 @@ export function SystemPage({ shell }: { shell: Shell }) {
 }
 
 function SiteSystem({ shell }: { shell: Shell }) {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = usePageTab<Tab>(shell, "system", IDS, "overview");
   const key = shell.director?.id;
   const overview = useLoad(() => api.systemOverview(), [key, shell.rev]);
   const live = useLive(key);
@@ -66,7 +60,7 @@ function SiteSystem({ shell }: { shell: Shell }) {
 
   if (!overview.data) {
     return <div className="page sys"><Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS} />
-      <div className="sys-body">{tab === "maintenance" ? <Maintenance key={key} shell={shell} /> :
+      <div className="sys-body">{tab === "maintenance" ? <Maintenance key={key} shell={shell} /> : tab === "update" ? <OsUpdates shell={shell} /> : tab === "project" ? <ProjectCheck shell={shell} /> :
         overview.error ? <Failure error={overview.error} retry={overview.reload} /> : <Loading what="Reading controller" />}</div></div>;
   }
   const o = overview.data;
@@ -129,8 +123,10 @@ function SiteSystem({ shell }: { shell: Shell }) {
         {tab === "software" && info.data && <Software info={info.data} />}
         {tab === "kernel" && info.data && <Kernel text={info.data.kernel} />}
         {tab === "doctor" && <Doctor shell={shell} />}
+        {tab === "update" && <OsUpdates shell={shell} />}
+        {tab === "project" && <ProjectCheck shell={shell} />}
         {tab === "files" && <FilesTab shell={shell} />}
-        {termSeen && <div className="sys-tab-fill" hidden={tab !== "terminal"}><TerminalTab key={key} shell={shell} /></div>}
+        {termSeen && <div className="sys-tab-fill" hidden={tab !== "terminal"}><Suspense fallback={<Loading />}><TerminalTab key={key} shell={shell} /></Suspense></div>}
       </div>
     </div>
   );
@@ -152,19 +148,17 @@ function Maintenance({ shell }: { shell: Shell }) {
   const inventory = useLoad(() => api.maintenance(), [shell.director?.id]);
   const [progress, setProgress] = useState<Awaited<ReturnType<typeof api.recovery>>>([]);
   const [error, setError] = useState("");
-  useEffect(() => {
-    let gone = false;
-    let timer: number;
-    const poll = async () => {
-      try {
-        const next = await api.recovery();
-        if (!gone) { setProgress(next); setError(""); }
-      } catch (e) { if (!gone) setError(String(e)); }
-      if (!gone) timer = window.setTimeout(poll, 4000);
-    };
-    void poll();
-    return () => { gone = true; clearTimeout(timer); };
-  }, []);
+  // The backend follows a restart (a controller coming back can't say so) and says `recovery`
+  // when its state changes.
+  const site = shell.director?.id;
+  const asked = useRef(0);
+  useFollow(() => {
+    const n = ++asked.current;
+    api.recovery().then(
+      (next) => { if (n === asked.current) { setProgress(next); setError(""); } },
+      (e) => { if (n === asked.current) setError(String(e)); },
+    );
+  }, site ?? "", [["recovery", (e: Events["recovery"]) => e.director === site]]);
   const rows = inventory.data?.controllers ?? [];
   const ready = rows.filter(r => r.reboot && !progress.some(p => p.device === r.device && p.active));
   const locked = busy || !shell.writable || progress.some(p => p.active && !rows.some(r => r.device === p.device));

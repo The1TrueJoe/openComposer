@@ -84,8 +84,18 @@ details.advanced[open] summary { margin-bottom: 6px; }
 .kv > .col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kv > .col .mono { overflow-wrap: anywhere; }
 
-/* Backups › System update */
+/* System › System update */
 .os-summary { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
 .os-progress { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .os-bar { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: none; }
 .os-bar > span { display: block; height: 100%; background: var(--accent); }
+
+/* One section at a time, picked from the list on the left. */
+.settings-layout { display: flex; height: 100%; min-height: 0; }
+.settings-nav { flex: none; width: 200px; display: flex; flex-direction: column; gap: 1px; padding: var(--s4) var(--s2); border-right: 1px solid var(--line);
+  background: var(--side); overflow-y: auto; }
+.settings-nav-item { text-align: left; background: none; border: 0; color: var(--dim); font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.settings-nav-item:hover { color: var(--text); background: var(--hover-strong); }
+.settings-nav-item.on { color: var(--text); background: var(--sel); font-weight: 600; }
+.settings-disclaimer { margin: var(--s3) 6px 0; font-size: 11px; color: var(--muted); }
+.settings-layout .pane.settings { flex: 1; min-width: 0; }

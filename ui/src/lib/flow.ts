@@ -1,8 +1,9 @@
 /** The connection flowchart's data and layout, shared by the Connections tab's graph (xyflow)
  *  and the Connections report's diagram (static SVG): which devices and wires to draw, and where
- *  ELK puts them, optionally grouped into rooms (and floors) as compound nodes. No drawing here. */
+ *  ELK puts them, optionally grouped into rooms (and floors) as compound nodes. Also `layoutSteps`,
+ *  the same engine top to bottom for plain boxes and arrows (a script's flowchart). No drawing here. */
 
-import ELK from "elkjs/lib/elk.bundled.js";
+import type ElkApi from "elkjs/lib/elk-api.js";
 import type { ConnectionRow, TreeNode } from "../api/types.ts";
 import { classRank, kindOf, type ConnKind } from "./connections.ts";
 
@@ -123,7 +124,21 @@ export interface Placed {
   height: number;
 }
 
-const elk = new ELK();
+// ELK is large (about 440 KB gzipped) and its layout is heavy work: it is fetched only when a
+// graph is first laid out, and it runs in a worker, so the page keeps drawing meanwhile.
+type Elk = InstanceType<typeof ElkApi>;
+let elk: Promise<Elk> | null = null;
+// Under node (flow.check.ts) there are no workers: the in-process build, out of the bundle.
+const IN_PROCESS = "elkjs/lib/elk.bundled.js";
+function getElk(): Promise<Elk> {
+  elk ??= typeof window === "undefined"
+    ? import(/* @vite-ignore */ IN_PROCESS).then((m: { default: new () => Elk }) => new m.default())
+    : Promise.all([import("elkjs/lib/elk-api.js"), import("elkjs/lib/elk-worker.min.js?url")])
+      .then(([api, worker]) => new api.default({ workerUrl: worker.default }));
+  // A failed fetch (offline, a new build replaced the chunk) is asked for again next time.
+  elk.catch(() => { elk = null; });
+  return elk;
+}
 const AREA_PAD = "[top=36,left=18,bottom=18,right=18]";
 
 // The parts of ELK's answer read back here; positions are relative to the parent node.
@@ -181,7 +196,8 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
     }
     children = top;
   }
-  const g = (await elk.layout({
+  const engine = await getElk();
+  const g = (await engine.layout({
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
@@ -204,7 +220,7 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
     },
     children,
     edges: wires.map((w, i) => ({ id: `e${i}`, sources: [`${w.from}:o:${w.out}`], targets: [`${w.to}:i:${w.inp}`] })),
-  } as Parameters<typeof elk.layout>[0])) as Laid;
+  } as Parameters<Elk["layout"]>[0])) as Laid;
 
   const at = new Map<number, { x: number; y: number }>();
   const areas: Area[] = [];
@@ -325,4 +341,47 @@ export async function paginate(boxes: Box[], wires: Wire[], where?: Map<number, 
     }
   }
   return out;
+}
+
+// ---- plain steps --------------------------------------------------------------------------------
+
+export interface StepNode { id: string; width: number; height: number }
+export interface StepPlaced {
+  at: Map<string, { x: number; y: number }>;
+  /** Each arrow's route (same order as the arrows), when ELK gave one. */
+  routes: ({ x: number; y: number }[] | null)[];
+  width: number;
+  height: number;
+}
+
+/** Boxes and arrows top to bottom, arrows routed at right angles round the boxes: for a flowchart
+ *  that has no ports (lib/scriptFlow.ts). Arrows back up (a loop) are routed like any other. */
+export async function layoutSteps(nodes: StepNode[], arrows: { from: string; to: string }[]): Promise<StepPlaced> {
+  const engine = await getElk();
+  const g = (await engine.layout({
+    id: "root",
+    layoutOptions: {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN",
+      "elk.edgeRouting": "ORTHOGONAL",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "36",
+      "elk.spacing.nodeNode": "40",
+      "elk.spacing.edgeNode": "16",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "16",
+      "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+      // Keep the script's own order across a layer (yes to the left of no), not ELK's.
+      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+      "elk.padding": "[top=12,left=12,bottom=12,right=12]",
+    },
+    children: nodes.map((n) => ({ id: n.id, width: n.width, height: n.height })),
+    edges: arrows.map((a, i) => ({ id: `e${i}`, sources: [a.from], targets: [a.to] })),
+  } as Parameters<Elk["layout"]>[0])) as Laid;
+  const at = new Map<string, { x: number; y: number }>();
+  for (const c of g.children ?? []) at.set(c.id, { x: c.x ?? 0, y: c.y ?? 0 });
+  const edges = new Map((g.edges ?? []).map((e) => [e.id, e]));
+  const routes = arrows.map((_, i) => {
+    const ss = edges.get(`e${i}`)?.sections ?? [];
+    return ss.length ? ss.flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]) : null;
+  });
+  return { at, routes, width: g.width ?? 0, height: g.height ?? 0 };
 }

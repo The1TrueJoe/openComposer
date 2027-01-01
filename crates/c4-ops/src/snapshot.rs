@@ -19,7 +19,11 @@ pub struct Snapshot {
 impl Snapshot {
     /// The whole project, as a backup would capture it.
     pub async fn read(director: &Director) -> Result<Self, DirectorError> {
-        let xml = director.upload().await?;
+        Self::from_xml(director.upload().await?)
+    }
+
+    /// A project from its XML. Blocking: a big project takes a while to parse.
+    pub fn from_xml(xml: String) -> Result<Self, DirectorError> {
         Ok(Self { project: Project::parse(&xml)?, agents: AgentState::parse(&xml), xml })
     }
 }

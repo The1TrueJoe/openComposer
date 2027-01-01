@@ -9,6 +9,7 @@ import { startup } from "./lib/perf";
 
 // Base first — everything after it overrides. Each of the rest belongs to one area of the app.
 import "./styles/base.css";
+import "./styles/shell.css";
 import "./styles/dialogs.css";
 import "./styles/panes.css";
 import "./styles/diff.css";
@@ -17,7 +18,6 @@ import "./styles/design.css";
 import "./styles/programming.css";
 import "./styles/tables.css";
 import "./styles/network.css";
-import "./styles/cameras.css";
 import "./styles/system.css";
 import "./styles/drivers.css";
 import "./styles/agent.css";
@@ -28,9 +28,11 @@ import "./styles/navigator.css";
 import "./styles/touch.css";
 import "./styles/sources.css";
 import "./styles/remote.css";
-import "./styles/reports.css";
 import "./styles/tools.css";
 import "./styles/palette.css";
+import "./styles/agentbar.css";
+// Last: the shared motion tokens and where the shell uses them override older one-off animations.
+import "./styles/motion.css";
 
 // Suppress the webview's built-in context menu (Reload, Inspect Element, Back/Forward…) so the
 // app feels native. The app's own right-click menus (components/ContextMenu) open from their own

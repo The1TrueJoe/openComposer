@@ -228,11 +228,12 @@ mod tests {
         let doc = xml(&json!({"Setting":object("list")}));
         assert!(fields(&doc, 41).is_none());
         assert!(fields(&doc.replace("routine-", "other-"), 42).is_none());
-        let conflicting = doc.replace(
-            "<id>42</id>",
-            "<id>42</id><itemdata><config_data_file>other.c4z</config_data_file></itemdata>",
+        // The installed copy (c4i) decides, not the original name an edit leaves in itemdata.
+        let edited = doc.replace(
+            "<c4i>routine-demo.c4z</c4i>",
+            "<c4i>other.c4z</c4i><itemdata><config_data_file>routine-demo.c4z</config_data_file></itemdata>",
         );
-        assert!(fields(&conflicting, 42).is_none());
+        assert!(fields(&edited, 42).is_none());
         assert!(fields(&doc.replace("systemitems", "unrelated"), 42).is_none());
         let f = fields(&doc, 42).unwrap().remove(0);
         for bad in ["", "1,1", "2,3", "1,", "1,2,1"] {

@@ -13,6 +13,8 @@ import { Failure, Loading } from "../../components/shell";
 import { canPlay, h265Hint, mimeOf, playLive, type PlayerState } from "../../lib/livePlayer";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+// With the page, not the first load: nothing else uses it.
+import "../../styles/cameras.css";
 
 type Camera = CameraEntry & CameraInfo;
 const working = (c: CameraEntry): c is Camera => !("error" in c && c.error);

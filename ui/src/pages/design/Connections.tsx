@@ -8,7 +8,9 @@ import { createColumnHelper, flexRender, getCoreRowModel, getSortedRowModel, use
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, ChevronDown, ChevronRight, ChevronUp, Link2, Rows3, Search, Unlink, Workflow, X } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ConnectionDef, type ConnectionRow, type ItemDetail, type KindLabel, type Op, type Peer } from "../../api";
+import { ContextMenu, useContextMenu } from "../../components/ContextMenu";
 import { DataTable } from "../../components/DataTable";
+import { itemMenuItems } from "../../components/itemMenu";
 import { Tip } from "../../components/Dialogs";
 import { CollapsibleBottomPane, Grip, MainPane, Panes } from "../../components/Panes";
 import { Select, Spinner } from "../../components/controls";
@@ -153,6 +155,8 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
 
   const disconnect = (c: Conn, p: Peer) =>
     propose([disconnectOp(c.owner.id, c.def.id, c.def.role, p)], [{ kind: "remove", owner: { device: c.owner.id, binding: c.def.id }, peer: p }]);
+  // A connected end's right-click menu (lib/itemCommands): go to it, or disconnect it.
+  const peerMenu = useContextMenu<{ c: Conn; p: Peer; live: boolean }>();
 
   const col = connCol;
   const columns = useMemo(() => [
@@ -191,7 +195,8 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
                       draggable={live || undefined}
                       title={inFlight ? "Applying…" : live ? "Drag onto another binding to move this connection" : undefined}
                       onDragStart={live ? (e) => { setDrag({ from: c, peer: p }); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.key); } : undefined}
-                      onDragEnd={live ? () => setDrag(null) : undefined}>
+                      onDragEnd={live ? () => setDrag(null) : undefined}
+                      onContextMenu={(e) => peerMenu.show(e, { c, p, live })}>
                   {p.classes[0] && <ConnIcon cls={p.classes[0]} size={12} />}
                   <button className="link" onClick={(e) => { e.stopPropagation(); onSelect(p.device.id); }}>{p.device.name} › {p.connection ?? `#${p.binding}`}</button>
                   {live && (
@@ -241,6 +246,14 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
         </CollapsibleBottomPane>
       </Panes>
       )}
+      {peerMenu.open && (() => {
+        const { c, p, live } = peerMenu.open.target;
+        return <ContextMenu x={peerMenu.open.x} y={peerMenu.open.y} onClose={peerMenu.close}
+                            items={itemMenuItems("connection", { writable: shell.writable, label: p.device.name, has: live ? ["settled"] : [] }, {
+                              "conn:goto": () => onSelect(p.device.id),
+                              "conn:disconnect": () => void disconnect(c, p),
+                            })} />;
+      })()}
     </div>
   );
 }
@@ -455,6 +468,8 @@ function Endpoints({ c, room, family, shell, propose, onSelect, why, collapsed, 
     && (classF === ALL || e.row.connection.classes.includes(classF))
     && (!q || `${e.row.device.name} ${e.row.connection.name} ${e.row.device.room ?? ""}`.toLowerCase().includes(q)));
   const filtered = roomF !== ALL || classF !== ALL || !!q;
+  // Enter in the filter joins the first free endpoint in the list's order (status, then project order).
+  const top = !full && !why && shell.writable ? shown.find((e) => e.status === 1) ?? null : null;
 
   const act = (e: End) => {
     if (e.here) return void propose([disconnectOp(c.owner.id, c.def.id, c.def.role, e.here)],
@@ -531,7 +546,9 @@ function Endpoints({ c, room, family, shell, propose, onSelect, why, collapsed, 
         <Select value={roomF} onValueChange={setRoomF} label="Room" options={[{ value: ALL, label: "All rooms" }, ...rooms.map((r) => ({ value: r, label: r }))]} />
         <Select value={classF} onValueChange={setClassF} label="Class" options={[{ value: ALL, label: "All types" }, ...classes.map((k) => ({ value: k, label: `${classLook(k).label} · ${k}` }))]} />
         <span className="search-box inline"><Search size={12} strokeWidth={1.8} />
-          <input placeholder="Filter…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Filter endpoints" />
+          <input placeholder="Filter…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Filter endpoints"
+                 title={top ? `Enter connects ${top.row.device.name} › ${top.row.connection.name}` : undefined}
+                 onKeyDown={(e) => { if (e.key === "Enter" && top) { e.preventDefault(); act(top); } }} />
           {text && <button className="chip-x" aria-label="Clear" onClick={() => setText("")}><X size={11} strokeWidth={1.8} /></button>}
         </span>
         {filtered && <button className="act small quiet" onClick={() => { setRoomF(ALL); setClassF(ALL); setText(""); }}>Clear filters</button>}
@@ -541,7 +558,7 @@ function Endpoints({ c, room, family, shell, propose, onSelect, why, collapsed, 
         : all.error ? <p className="err pad">{all.error}</p>
         : (
           <DataTable data={shown} columns={columns} rowId={(e) => e.key} label="Compatible endpoints" sort={[{ id: "status", desc: false }]}
-                     selected={picked} onSelect={(e) => setPicked(e.key)} onActivate={act} rowClass={(e) => cx(e.here && "linked", e.takenBy && "dimmed")}
+                     selected={picked} onSelect={(e) => setPicked(e.key)} onActivate={act} rowClass={(e) => cx(e.here && "linked", e.takenBy && "dimmed", q && e === top && "top-match")}
                      empty={<p className="empty">{filtered ? "Nothing matches the filters." : `Nothing in the project can ${c.def.role === "input" ? "feed" : "take"} ${c.def.classes.map((k) => classLook(k).label).join("/")}.`}</p>} />
         )}
     </div>

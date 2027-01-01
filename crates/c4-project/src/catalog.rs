@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use c4_soap::xml::{child, child_text, child_u32, inner_xml};
 
-use crate::{Names, event_key};
+use crate::{ItemDriver, Names, event_key, item_driver_file};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ConnectionDef {
@@ -152,8 +152,7 @@ impl Catalog {
                 }
             }
             let (Some(id), Some(dd)) = (child_u32(item, "id"), child(item, "devicedata")) else { continue };
-            let mut info = item_info(id, item, dd);
-            add_builtin_proxy_events(&mut info, item_driver_file(item));
+            let info = item_info(id, item, dd);
             if cat.room_template.is_none() && child_u32(item, "type") == Some(8) {
                 let itemdata = child(item, "itemdata").map(|n| inner_xml(n, raw)).unwrap_or_default();
                 cat.room_template = Some(format!(
@@ -386,25 +385,22 @@ pub fn builtin_proxy_events(driver: &str) -> &'static [(u32, &'static str)] {
     }
 }
 
-/// The driver file a `GetItems` item runs, read as `Project::add_item_tree` reads it.
-fn item_driver_file<'a>(item: roxmltree::Node<'a, '_>) -> &'a str {
-    child(item, "itemdata").and_then(|d| child_text(d, "config_data_file")).or_else(|| child_text(item, "c4i")).unwrap_or_default()
-}
-
 // Light and keypad proxies can offer gestures outside their event list.
 // Keep them on the proxy. The physical driver can advertise the same capabilities.
 fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo {
     let mut info = device_info_from_devicedata(id, dd);
     let image = |tag: &str| child(item, "itemdata").and_then(|d| child_text(d, tag)).map(str::trim).filter(|t| !t.is_empty()).map(String::from);
     info.item_image = image("large_image").or_else(|| image("small_image"));
-    let driver = Some(item_driver_file(item));
+    let driver = match item_driver_file(item) {
+        ItemDriver::Named(file) => file,
+        _ => "",
+    };
+    add_builtin_proxy_events(&mut info, driver);
     if child_u32(item, "type") != Some(7) {
         return info;
     }
     let enabled = |key: &str| info.capabilities.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    if driver.is_some_and(|f| f.eq_ignore_ascii_case("light_v2.c4i")) &&
-        enabled("has_button_events") && !enabled("hide_proxy_events")
-    {
+    if driver.eq_ignore_ascii_case("light_v2.c4i") && enabled("has_button_events") && !enabled("hide_proxy_events") {
         // Director uses different IDs here than on legacy lights.
         for (id, label) in [
             (5001, "Top Button Released"),
@@ -420,7 +416,7 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
         ] {
             info.events.entry(id).or_insert_with(|| label.into());
         }
-    } else if driver.is_some_and(|f| f.eq_ignore_ascii_case("light.c4i")) {
+    } else if driver.eq_ignore_ascii_case("light.c4i") {
         // Some proxies supply descriptions but no event names.
         for (id, label) in [
             (1, "Top Button Pushed"),
@@ -661,17 +657,19 @@ mod builtin_event_tests {
     #[test]
     fn an_item_is_keyed_by_its_driver_file() {
         // As GetItems has them: the proxy names lock.c4i in itemdata, the protocol device its own c4z.
-        let xml = "<items>\
-            <item><id>937</id><itemdata><config_data_file>lock.c4i</config_data_file></itemdata></item>\
-            <item><id>936</id><c4i>openable_lock.c4z</c4i><itemdata/></item>\
-            <item><id>5</id><c4i>Lock.c4i</c4i></item>\
-            </items>";
+        let xml = r#"<items>
+            <item><id>937</id><itemdata><config_data_file>lock.c4i</config_data_file></itemdata><devicedata/></item>
+            <item><id>936</id><c4i>openable_lock.c4z</c4i><itemdata/><devicedata/></item>
+            <item><id>5</id><c4i>Lock.c4i</c4i><devicedata/></item>
+            <item><id>6</id><c4i>other.c4i</c4i><itemdata><config_data_file>lock.c4i</config_data_file></itemdata><devicedata/></item>
+        </items>"#;
         let doc = roxmltree::Document::parse(xml).unwrap();
-        let files: Vec<&str> = doc.descendants().filter(|n| n.has_tag_name("item")).map(item_driver_file).collect();
-        assert_eq!(files, ["lock.c4i", "openable_lock.c4z", "Lock.c4i"]);
-        let mut protocol = DeviceInfo::default();
-        add_builtin_proxy_events(&mut protocol, files[1]);
-        assert!(protocol.events.is_empty() && !protocol.events_partial);
+        let cat = Catalog::from_items(&doc, xml);
+        assert_eq!(cat.devices[&937].events[&1], "Locked");
+        assert_eq!(cat.devices[&5].events[&1], "Locked");
+        for id in [936, 6] {
+            assert!(cat.devices[&id].events.is_empty() && !cat.devices[&id].events_partial);
+        }
     }
 
     #[test]

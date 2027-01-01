@@ -536,6 +536,47 @@
     }
   },
   {
+    "name": "apply_lighting_defaults",
+    "description": "Bring dimmers, switches and keypads to the project's lighting defaults: one approval card with the LED and rate commands for those that differ. Omit devices for every one in the project. Newer dimmers (light_v2) take only the rates; Director gives them its own project colours.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "devices": {
+          "default": null,
+          "description": "Devices (or their proxies); omit for every dimmer, switch and keypad in the project.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "apply_migration",
     "description": "Move a project to another controller as plan_migration planned it (same arguments; give confirm = the target's name when its project isn't empty). Backs the target up first, then one approval covers the whole move: upload custom drivers, Clear Project and load the project, add the new controller device, move the wiring and identity onto it, copy channel lists, Refresh Navigators. Stops at the first step that fails; `undo` names the target's backup, which load_backup puts back. Returns the steps, what didn't survive the load, and a printable summary.",
     "inputSchema": {
@@ -1735,6 +1776,99 @@
     }
   },
   {
+    "name": "copy_settings",
+    "description": "Copy one device's settings to other devices running the same driver, in one approval. `from` is the source device, `to` the targets, `groups` any of led_colors, button_colors, rates, levels, other (omit for all but other). Addresses, names, ids, rooms, network settings and values that name the device itself are never copied. Call with preview true (or no `to`) to list the groups the source has, with their settings, and for each target what would change and why any is skipped; it changes nothing.",
+    "inputSchema": {
+      "$defs": {
+        "Group": {
+          "description": "A kind of setting, ticked to copy.",
+          "oneOf": [
+            {
+              "const": "led_colors",
+              "description": "LED colours: a paddle's LEDs, and properties about an LED or colour.",
+              "type": "string"
+            },
+            {
+              "const": "button_colors",
+              "description": "A keypad's button LED colours, button by button.",
+              "type": "string"
+            },
+            {
+              "const": "rates",
+              "description": "Ramp, click, hold, fade and delay rates and times.",
+              "type": "string"
+            },
+            {
+              "const": "levels",
+              "description": "Levels: presets, trims, minimum and maximum.",
+              "type": "string"
+            },
+            {
+              "const": "other",
+              "description": "Every other writable property (never secrets, addresses or names).",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The device to copy from (a dimmer, switch or keypad; any device works).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "groups": {
+          "default": [],
+          "description": "What to copy. Omit for every group but `other`, which has to be asked for.",
+          "items": {
+            "$ref": "#/$defs/Group"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only list what would change; propose nothing.",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "default": [],
+          "description": "The devices to copy to; each must run the same driver. Omit to list what can be copied.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "custom_buttons",
     "description": "The Custom Buttons agent (custom menus of up to six buttons on navigators, up to four per room, for one room or every room): its id and its menus, each button with its press_event and release_event (events of the agent that programming can use; add_code with device = the agent). Change them with the add_button_menu {agent, menu: {room (null: every room), name, buttons: [up to six names, \"\" leaves a place empty]}}, modify_button_menu {agent, room, name, menu} (buttons keep their events by place; a cleared one goes with its programming) and remove_button_menu {agent, room, name} ops. Names are up to 30 characters. To add the agent, propose add_agent with kind custom_buttons. `agent` is null when the project has none.",
     "inputSchema": {
@@ -2614,6 +2748,34 @@
     }
   },
   {
+    "name": "find_postcode",
+    "description": "Look a ZIP or postcode up in openComposer's built-in table (US, Canada, UK, Australia, New Zealand; no outside service is asked): the town, coordinates and the time zone of the nearest town. UK and Canadian codes match on their first part. Pass what it finds to set_project_settings.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "country": {
+          "default": null,
+          "description": "A two-letter country code (US, CA, GB, AU, NZ); omit to look in all of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "postcode": {
+          "description": "The ZIP or postcode, e.g. 29577, SW1A 1AA or M5V 3L9.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "postcode"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "get_item",
     "description": "Everything about one item: driver/manufacturer/model, properties with their types and options, actions, every connection and what it is connected to, network identity, variables, events with programming, proxies. X4 routines include editable list, integer, time and text settings in routine.",
     "inputSchema": {
@@ -3068,6 +3230,26 @@
     "description": "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC).",
     "inputSchema": {
       "properties": {},
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "lighting_defaults",
+    "description": "The project's lighting defaults: the LED colours (legacy dimmers' paddles, keypad buttons) and ramp rates new dimmers and keypads get, kept by openComposer per project, beside the colours Director keeps in the project (which it gives newer dimmers itself), and whether they are offered after add_driver.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "annotations": {
@@ -3831,6 +4013,75 @@
     }
   },
   {
+    "name": "media_grid",
+    "description": "Every room against every Watch and Listen source in the house: whether the room can play it, and if not, why (no end-point, no connection path and how far the signal goes, the room hides it, or the controller doesn't offer it). Paths come from the project's connections; when the controller's web API answers, its own menus confirm each cell (`from`). format = text (default: per room, what plays, what's hidden and the gaps with reasons), csv (one menu as a matrix, `menu` = watch or listen) or json (every cell). Read-only.",
+    "inputSchema": {
+      "$defs": {
+        "GridFormat": {
+          "oneOf": [
+            {
+              "const": "text",
+              "description": "Per room: what it plays, hides and can't play, with reasons (default).",
+              "type": "string"
+            },
+            {
+              "const": "csv",
+              "description": "One menu as a matrix, a row per room and a column per source.",
+              "type": "string"
+            },
+            {
+              "const": "json",
+              "description": "Every cell with its status and reason, as the app draws it.",
+              "type": "string"
+            }
+          ]
+        },
+        "Menu": {
+          "enum": [
+            "watch",
+            "listen"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "$ref": "#/$defs/GridFormat",
+          "description": "text (default), csv or json."
+        },
+        "menu": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Menu"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With csv: watch (default) or listen."
+        },
+        "project_only": {
+          "default": false,
+          "description": "Skip the controller's own menus and answer from the project alone.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "media_scan_settings",
     "description": "The controller's digital-media scan settings (Composer's Media > Scanning): when it scans, which storage devices, file extensions and options, plus the storage devices it could scan. Change them, scan now or stop with propose_changes op media_scan. Untested on a controller (a Virtual Director doesn't serve it).",
     "inputSchema": {
@@ -4335,7 +4586,7 @@
   },
   {
     "name": "plan_driver_swap",
-    "description": "Plan replacing one device with another that runs a different driver (an IR .c4i with an IP .c4z, one maker's driver with another's): how each wired connection maps across, by meaning rather than id, with a confidence and reason; settings that carry; the names; programming lines that name the old device (not moved). Add the new device to the same room first (add_driver). Read-only; apply_driver_swap proposes it.",
+    "description": "Plan replacing one device with another that runs a different driver (an IR .c4i with an IP .c4z, one maker's driver with another's): how each wired connection maps across, by meaning rather than id, with a confidence and reason; settings that carry; the names; programming lines that name the old device (not moved; plan_repoint_programming moves them afterwards when the two share a proxy type). Add the new device to the same room first (add_driver). Read-only; apply_driver_swap proposes it.",
     "inputSchema": {
       "$defs": {
         "SwapOverride": {
@@ -4553,6 +4804,52 @@
     }
   },
   {
+    "name": "plan_repoint_programming",
+    "description": "Plan re-pointing programming from one device to another of the same type (same driver or proxy, e.g. two light_v2 dimmers): every line that acts on `from` or its proxies (commands, If and While tests, AND/OR parts, lines that set, copy or test its variables) with the event it sits under, its text now and after, or why it stays (the new device lacks that command, test or variable; the line only names the device as a value). Refused when the two share no type. Leave `to` out to list the devices that share a type with `from` (`candidates`). The old device's own events keep their scripts. Read-only; repoint_programming proposes it.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The device whose programming lines move (a device or one of its proxies).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "default": null,
+          "description": "The device they move to: the same type (same driver or proxy), so the commands fit.\nLeave it out of a plan to list the devices that could take them (`candidates`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "play_source_content",
     "description": "Play a source in a room, or an app, channel or station in it, as a navigator does: the room selects the source (an app's minidriver hands the room to its player and opens the app), then a tuner is tuned with SET_CHANNEL. `content` is a key from list_source_content; omit it to just select the source. Like send_command it acts on real equipment at once, without an approval card: play only what the user asked for. Refused when the Director is read-only.",
     "inputSchema": {
@@ -4646,6 +4943,80 @@
     }
   },
   {
+    "name": "project_handover_check",
+    "description": "The project handover check: what is unfinished in the project before it goes to the homeowner, each check pass, warn, fail or skip with every finding, the items it is about and where to fix it (an item in Design and its inspector tab, an event in Programming, or a change to propose): network_address (network devices with no address), control_inputs (wired devices whose IR, serial, relay or contact input isn't connected), room_sources (rooms with nothing to watch or listen to), removed_devices (programming lines that use a device no longer in the project), empty_programming (events where nothing runs, empty If/While/Else), unused_drivers (.c4z files no device uses; each finding carries a remove_driver_file op), keypad_buttons (buttons with no programming and no button link). Separate from doctor, which checks the controller. Runs all, or the ones named in `checks`. Reads only.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "checks": {
+          "default": [],
+          "description": "Run only these checks (ids: network_address, control_inputs, room_sources,\nremoved_devices, empty_programming, unused_drivers, keypad_buttons). Omit for all.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "project_handover_export",
+    "description": "Run the project handover check (all, or the named checks) and save the report at `path` on this computer: Markdown, CSV (one row per finding) or JSON. Reads the project only; writes just that file.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "checks": {
+          "default": [],
+          "description": "Run only these checks (ids: network_address, control_inputs, room_sources,\nremoved_devices, empty_programming, unused_drivers, keypad_buttons). Omit for all.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "default": null,
+          "description": "markdown (the default), csv (one row per finding) or json.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Where to write the report on this computer (a .md, .csv or .json file).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "project_overview",
     "description": "Rooms with their devices (ids, names, driver files), agents, and project counts. Start here.",
     "inputSchema": {
@@ -4668,7 +5039,7 @@
   },
   {
     "name": "project_report",
-    "description": "A printable report of the project, as Composer Pro's Reports: kind = connections (every device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap engraving list, scenes) or system (controllers, OS version, devices and drivers with versions, Zigbee, agents). format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). Reads only.",
+    "description": "A printable report of the project, as Composer Pro's Reports: kind = connections (every device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap engraving list, scenes), system (controllers, OS version, devices and drivers with versions, Zigbee, agents) or homeowner (a guide for the people who live there, in plain words: room by room what's there and what each keypad button does, then lighting scenes and schedules). format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). Reads only.",
     "inputSchema": {
       "$defs": {
         "ReportFormat": {
@@ -4708,6 +5079,11 @@
               "const": "system",
               "description": "Controllers, OS version, devices and drivers with versions, Zigbee, agents.",
               "type": "string"
+            },
+            {
+              "const": "homeowner",
+              "description": "For the homeowner, in plain words: room by room what's there and what each keypad button\ndoes, then the house's lighting scenes and schedules.",
+              "type": "string"
             }
           ]
         }
@@ -4730,7 +5106,7 @@
         },
         "table": {
           "default": null,
-          "description": "With csv: only this table, by id (connections, network, events, loads, paddle_leds, keypad_buttons,\nengraving, scenes, controllers, devices, drivers, zigbee, agents). Without it, every table of the report.",
+          "description": "With csv: only this table, by id (connections, network, events, loads, paddle_leds, keypad_buttons,\nengraving, scenes, controllers, devices, drivers, zigbee, agents; the home guide's scenes, schedules and\nroom_<id>_things / _buttons / _automatic). Without it, every table of the report.",
           "type": [
             "string",
             "null"
@@ -4740,6 +5116,26 @@
       "required": [
         "kind"
       ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "project_settings",
+    "description": "The project's settings: its location as Director keeps it (postcode, latitude, longitude, time zone and country, which the Scheduler's sunrise and sunset follow; today's sunrise and sunset there), and what openComposer keeps beside it: the town, the owner's name, phone, email and address, and notes.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "annotations": {
@@ -6541,6 +6937,35 @@
                 "operator"
               ],
               "type": "object"
+            }
+          ]
+        },
+        "LocationField": {
+          "oneOf": [
+            {
+              "const": "postcode",
+              "description": "The ZIP or postcode; empty clears it.",
+              "type": "string"
+            },
+            {
+              "const": "latitude",
+              "description": "Decimal degrees, −90 to 90.",
+              "type": "string"
+            },
+            {
+              "const": "longitude",
+              "description": "Decimal degrees, −180 to 180.",
+              "type": "string"
+            },
+            {
+              "const": "time_zone",
+              "description": "An IANA zone name, e.g. America/New_York.",
+              "type": "string"
+            },
+            {
+              "const": "country",
+              "description": "A two-letter country code (its name is filled in), e.g. US.",
+              "type": "string"
             }
           ]
         },
@@ -9332,6 +9757,33 @@
               "type": "object"
             },
             {
+              "description": "One part of the project's location (see [`location`]), which sunrise and sunset follow.\n`before` is what it was, for undo.",
+              "properties": {
+                "before": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "field": {
+                  "$ref": "#/$defs/LocationField"
+                },
+                "op": {
+                  "const": "set_project_location",
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op",
+                "field",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
               "description": "Replace a driver devices already use: put the file on the controller, then have its\nDriver Update agent swap it in (see [`c4_updates::driver_update`]). `agent` is that agent's\nitem id; `restart` is what its evaluation said about a Director restart.",
               "properties": {
                 "agent": {
@@ -9528,6 +9980,39 @@
               "required": [
                 "op",
                 "command"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Run one event's programming now, or only its line `line`, with openComposer's own runner:\neach command goes to its device in order (Director has no call that runs a script). Does\nwhatever the script does to the equipment; changes no project data, so there is no undo.",
+              "properties": {
+                "device": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "event": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "op": {
+                  "const": "run_script",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op",
+                "device",
+                "event"
               ],
               "type": "object"
             },
@@ -11298,6 +11783,172 @@
     }
   },
   {
+    "name": "rename_many",
+    "description": "Rename many devices in one approval. Pick them with `items` (device or proxy ids) and/or `room` (every device in that room). `rule` is one of {type: add_room} (put the room's name in front), {type: remove_room} (take the room's name off the front) or {type: replace, find, with, match_case?}. Set preview true first: it answers each item's old and new name, and why any is skipped, and changes nothing. Then call again without preview to propose the renames.",
+    "inputSchema": {
+      "$defs": {
+        "RenameRule": {
+          "description": "What to do to each name.",
+          "oneOf": [
+            {
+              "description": "Put the item's room name in front (\"Kitchen\" + \"Pendant\" = \"Kitchen Pendant\"), unless\nthe name starts with it already.",
+              "properties": {
+                "type": {
+                  "const": "add_room",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Take the item's room name off the front, with the space, dash or colon after it.",
+              "properties": {
+                "type": {
+                  "const": "remove_room",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Replace every `find` in the name with `with` (empty `with` deletes it).",
+              "properties": {
+                "find": {
+                  "type": "string"
+                },
+                "match_case": {
+                  "default": false,
+                  "description": "Only where the letters' case matches too.",
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "replace",
+                  "type": "string"
+                },
+                "with": {
+                  "default": "",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "find"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "default": [],
+          "description": "Items to rename, by id (a device or its only proxy, a room, a floor). Leave empty and\ngive `room` for every device in a room.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only say what the names would become; propose nothing.",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "room": {
+          "default": null,
+          "description": "Every device in this room (added to `items`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rule": {
+          "$ref": "#/$defs/RenameRule"
+        }
+      },
+      "required": [
+        "rule"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "repoint_programming",
+    "description": "Propose re-pointing programming from one device to another of the same type, as plan_repoint_programming plans it, as one approval: each line changes in place (same id, place, nesting and enabled state) and undo_change puts every line back. Lines that can't move stay as they are and are listed under `skipped`.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The device whose programming lines move (a device or one of its proxies).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "default": null,
+          "description": "The device they move to: the same type (same driver or proxy), so the commands fit.\nLeave it out of a plan to list the devices that could take them (`candidates`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "reset_favorites",
     "description": "Clear every user's favorites in every room and put each room's navigator icons back to its defaults, as Composer's Reset Favorites does (RESET_FAVORITES). Needs approval and CAN'T BE UNDONE: say so before proposing it. Accepted by the Virtual Director; the result is unverified.",
     "inputSchema": {
@@ -11537,6 +12188,61 @@
     }
   },
   {
+    "name": "run_programming",
+    "description": "Run programming now, as if its event had fired: one line (`line`, a command) or the whole script of an event (device + event, from get_programming). It really moves the devices the script names, so say so before running it. openComposer runs it itself, one command after another (Director has no call that runs a script): Delays wait, comments and switched-off lines are skipped, Stop ends the run. A script with If/While, a variable being set, a parameter taken from a variable, or more than 120 s of delays is refused with the line named and nothing is sent; run its lines one at a time instead. On an Approve controller it waits for the user's approval card. Returns each step and whether it was sent; the run stops at the first command a driver refuses.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "device": {
+          "description": "The device or agent whose event holds the programming (get_programming → events[].device.id).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event": {
+          "description": "The event (get_programming → events[].event).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "line": {
+          "default": null,
+          "description": "Run only this line (get_programming → lines[].id), a command; without it, the whole script.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "description": "Why, shown on the approval card.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "device",
+        "event"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "save_driver_tests",
     "description": "Replace a project's whole saved test file (tests: {version: 1, tests: [{name, steps}]}).",
     "inputSchema": {
@@ -11746,6 +12452,91 @@
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true
+    }
+  },
+  {
+    "name": "scene_from_room",
+    "description": "Fill an Advanced Lighting scene from the lights as they are now: reads each light's current level (and color, for color lights) and sets the scene to it, one step each, in one approval. `agent` is the lighting agent, `scene` the scene id (from get_item on the agent). Lights are the scene's own; give `room` to add that room's lights too, or `lights` to choose. skip_off leaves out lights that are off and not in the scene yet. Set preview true first to see each light's level now and in the scene, and why any is skipped; it changes nothing.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "agent": {
+          "description": "The Advanced Lighting agent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lights": {
+          "default": [],
+          "description": "Only these lights (their light proxies). Omit for the scene's lights (and `room`'s).",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only say what each light would be set to; propose nothing.",
+          "type": "boolean"
+        },
+        "rate_ms": {
+          "default": null,
+          "description": "Ramp time (ms) for every light. Omit to keep each light's own (1 s for new ones).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "room": {
+          "default": null,
+          "description": "Also every light in this room the agent can use, besides the scene's own.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "scene": {
+          "description": "The scene to fill (its id, from agent_view).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skip_off": {
+          "default": false,
+          "description": "Leave out lights that are off and not in the scene yet (a scene's own lights that are\noff are set to off).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent",
+        "scene"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
     }
   },
   {
@@ -12172,6 +12963,272 @@
     }
   },
   {
+    "name": "set_lighting_defaults",
+    "description": "Keep new lighting defaults for the project (the whole set; saved on this computer, nothing is sent). Colours are six hex digits; rates are milliseconds, at most 65535, a click rate no longer than the hold rate. offer_on_add puts them on an approval card right after add_driver adds a dimmer or keypad.",
+    "inputSchema": {
+      "$defs": {
+        "ButtonColors": {
+          "properties": {
+            "off": {
+              "type": "string"
+            },
+            "on": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "on",
+            "off"
+          ],
+          "type": "object"
+        },
+        "LightingDefaults": {
+          "properties": {
+            "keypad": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ButtonColors"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Keypad buttons' LEDs. None leaves them."
+            },
+            "offer_on_add": {
+              "default": false,
+              "description": "Offer them, on an approval card, right after add_driver adds a dimmer or keypad.",
+              "type": "boolean"
+            },
+            "paddle": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PaddleColors"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Legacy dimmers' and switches' paddle LEDs. None leaves them."
+            },
+            "rates": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Rates"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Dimmers' ramp rates. None leaves them."
+            }
+          },
+          "type": "object"
+        },
+        "PaddleColors": {
+          "properties": {
+            "bottom_off": {
+              "type": "string"
+            },
+            "bottom_on": {
+              "type": "string"
+            },
+            "top_off": {
+              "type": "string"
+            },
+            "top_on": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "top_on",
+            "top_off",
+            "bottom_on",
+            "bottom_off"
+          ],
+          "type": "object"
+        },
+        "Rates": {
+          "description": "Ramp rates in milliseconds.",
+          "properties": {
+            "click_down": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "click_up": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "hold_down": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "hold_up": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "click_up",
+            "click_down",
+            "hold_up",
+            "hold_down"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "defaults": {
+          "$ref": "#/$defs/LightingDefaults",
+          "description": "The whole set (replaces what was kept). Colours are six hex digits."
+        },
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "defaults"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "set_project_settings",
+    "description": "Change the project's settings. Location fields (postcode, latitude, longitude, time_zone, country) are Director's: those that differ go on one approval card, and undo puts back the old values. They move the Scheduler's sunrise and sunset times; the controller's own clock zone is controller_action's set_timezone. town, owner and notes are openComposer's, saved on this computer at once. Omit what stays.",
+    "inputSchema": {
+      "$defs": {
+        "Owner": {
+          "properties": {
+            "address": {
+              "default": "",
+              "description": "The house's address, as it would go on a letter.",
+              "type": "string"
+            },
+            "email": {
+              "default": "",
+              "type": "string"
+            },
+            "name": {
+              "default": "",
+              "type": "string"
+            },
+            "phone": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "country": {
+          "default": null,
+          "description": "Director's: a two-letter country code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latitude": {
+          "default": null,
+          "description": "Director's: decimal degrees, north positive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "longitude": {
+          "default": null,
+          "description": "Director's: decimal degrees, east positive (the Americas are negative).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "default": null,
+          "description": "openComposer's: notes about the project (replaces them).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Owner"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "openComposer's: the owner and their contact details (replaces them all)."
+        },
+        "postcode": {
+          "default": null,
+          "description": "Director's: the ZIP or postcode (\"\" clears it).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "time_zone": {
+          "default": null,
+          "description": "Director's: an IANA zone name, e.g. America/New_York.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "town": {
+          "default": null,
+          "description": "openComposer's: the town.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "set_property_from_file",
     "description": "Set a driver property to a secret (a token, a password) read from a private file (absolute path, mode 0600, optionally one JSON string field), so the value is never typed into a call or shown in a reply. Approved like set_property.",
     "inputSchema": {
@@ -12575,14 +13632,14 @@
           ]
         },
         "tab": {
-          "description": "Inspector tab: properties, navigator (rooms), channels (tuners), connections, network, variables,\nevents, documentation (the driver's own) or lua (its output and console).",
+          "description": "With `item`, the inspector tab: properties, navigator (rooms), channels (tuners), connections,\nnetwork, variables, events, documentation (the driver's own) or lua (its output and console).\nWith `view`, a page tab: programming (editor, live), drivers (mine, search, library, updates,\ndevelop), system (overview, processes, maintenance, services, logs, network, software, kernel,\ndoctor, project, update, files, terminal), network (project, sddp, scan, speed, wifi, mqtt, zigbee, zwave,\nterminal), history (changes, calls) or settings (directors, setup, takeover, appearance,\nshortcuts, agent, mcp, updates, service-status, speed-test, server, help).",
           "type": [
             "string",
             "null"
           ]
         },
         "view": {
-          "description": "design, cameras, network, system, programming, drivers, agent, backups, reports, activity or settings.",
+          "description": "home, design, programming, drivers, system, network, cameras, backups, agent, reports,\nhistory or settings. Old names still work (activity opens history).",
           "type": [
             "string",
             "null"

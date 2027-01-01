@@ -23,6 +23,7 @@ kbd.kbd + kbd.kbd { margin-left: 3px; }
 .palette-item kbd.kbd { margin-left: auto; flex: none; }
 .palette-more { padding: 4px 10px; font-size: 11.5px; color: var(--muted); }
 .palette-empty { padding: 22px 12px; text-align: center; color: var(--dim); }
+.palette-note { padding: 6px 12px 2px; text-align: left; font-size: 12px; }
 .palette-foot { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted);
   flex: none; }
 .palette-foot kbd.kbd { margin-right: 4px; }
@@ -42,3 +43,7 @@ kbd.kbd + kbd.kbd { margin-left: 3px; }
 /* ---- crashes ------------------------------------------------------------------------------ */
 .crash-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .page-error p.dim { font-family: inherit; }
+
+/* ---- the Ask row (its motion is motion.css's .dlg pop) ---------------------------------- */
+.palette-ask .palette-title { color: var(--accent-text); }
+.palette-item.palette-ask[data-selected="true"] .palette-title { color: var(--sel-fg); }

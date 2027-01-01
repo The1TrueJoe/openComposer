@@ -13,16 +13,19 @@
  *  The Live events tab (LiveEvents.tsx) shows what Director pushes as the house runs, and opens
  *  an entry's programming here. */
 
-import { ArrowLeft, ClipboardPaste, Copy, GitMerge, Info, Lock, Search, Trash2, X, Zap } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ClipboardPaste, Copy, GitMerge, Info, List, Lock, Play, Search, Trash2, Workflow, X, Zap } from "lucide-react";
+import { toast } from "sonner";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText, type CodeLineView, type CodePart, type CommandParam, type EditedLine, type Joiner, type Op, type ProgrammingEvent, type ShortItem, type TreeNode } from "../../api";
 import { Tabs } from "../../components/controls";
 import { CodeRow } from "../../components/DiffView";
-import { Tip } from "../../components/Dialogs";
+import { Tip, useDialog } from "../../components/Dialogs";
 import { DriverIcon, KindIcon } from "../../components/icons";
 import { BottomPane, Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Failure, Loading, ReadOnlyLock } from "../../components/shell";
 import type { Available } from "../../lib/control";
+import { TABS } from "../../lib/nav";
+import { usePageTab } from "../../lib/pageTab";
 import type { ProgramFocus, Shell } from "../../lib/shell";
 import { cx, plural, useLoad } from "../../lib/ui";
 import { ProjectTree } from "../design/ProjectTree";
@@ -32,6 +35,11 @@ import { draftLabel, LineDialog, ready, type Draft, type LineInit, type LineSpec
 import { ParamsDialog } from "./Params";
 import { LiveEvents } from "./LiveEvents";
 import { Script } from "./Script";
+
+// The chart brings the layout engine with it: fetched the first time it's shown.
+const ScriptChart = lazy(() => import("./ScriptChart").then((m) => ({ default: m.ScriptChart })));
+type Shape = "list" | "chart";
+const SHAPE_KEY = "oc.programming.shape";
 
 type Mode = "devices" | "programmed";
 /** An open event: `owner` is the item that fires it (a proxy, for most devices' events). */
@@ -48,11 +56,13 @@ const memory: { dir: string | null; mode: Mode; node: number | null; ev: Ev | nu
 const sameEv = (a: Ev | null, b: Ev | null) => !!a && !!b && a.owner === b.owner && a.event === b.event;
 
 /** The page's two tabs: the editor, and the feed of what the house pushes as it runs. */
-type PageTab = "editor" | "live";
+const IDS = ["editor", "live"] as const;
+type PageTab = (typeof IDS)[number];
 const pageMemory: { tab: PageTab; focus: ProgramFocus | null } = { tab: "editor", focus: null };
 
 export function ProgrammingPage({ shell }: { shell: Shell }) {
-  const [tab, setTab] = useState<PageTab>(pageMemory.tab);
+  // A rail click asks for no tab: the one open last time comes back.
+  const [tab, setTab] = usePageTab(shell, "programming", IDS, pageMemory.tab);
   useEffect(() => { pageMemory.tab = tab; }, [tab]);
   // An event opened from elsewhere (Design, the feed) shows in the editor.
   useEffect(() => {
@@ -60,7 +70,7 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
   }, [shell.programFocus]);
   return (
     <div className="page prog-page">
-      <Tabs className="page-tabs" value={tab} onChange={setTab} tabs={[{ id: "editor", label: "Editor" }, { id: "live", label: "Live events" }]} />
+      <Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS.programming!.map((t) => ({ id: t.id as PageTab, label: t.label }))} />
       <div className="page-fill">
         {tab === "editor" ? <Editor shell={shell} /> : <LiveEvents key={shell.director?.id ?? ""} shell={shell} onProgram={(f) => { shell.program(f); setTab("editor"); }} />}
       </div>
@@ -81,6 +91,8 @@ function Editor({ shell }: { shell: Shell }) {
   const [node, setNode] = useState<number | null>(memory.node);
   const [ev, setEv] = useState<Ev | null>(memory.ev);
   const [target, setTarget] = useState<number | null>(memory.target);
+  const [running, setRunning] = useState(false);
+  const dialog = useDialog();
   const [line, setLine] = useState<number | null>(null);
   // Where new lines go, in add_code's terms; the marker's row follows from the lines.
   const [place, setPlace] = useState<Place>({ parent: 0, before: 0 });
@@ -95,6 +107,8 @@ function Editor({ shell }: { shell: Shell }) {
   // Why the last thing picked couldn't go where it was meant to.
   const [note, setNote] = useState<string | null>(null);
   const [clip, setClip] = useState<Clip | null>(memory.clip);
+  const [shape, setShapeState] = useState<Shape>(() => (localStorage.getItem(SHAPE_KEY) === "chart" ? "chart" : "list"));
+  const setShape = (v: Shape) => { setShapeState(v); localStorage.setItem(SHAPE_KEY, v); };
   useEffect(() => { Object.assign(memory, { mode, node, ev, target, clip }); }, [mode, node, ev, target, clip]);
 
   const open = useCallback((e: Ev, at?: number) => {
@@ -269,6 +283,33 @@ function Editor({ shell }: { shell: Shell }) {
     await shell.propose([{ op: "set_code_enabled", device: ev.owner, event: ev.event, id: l.id, enabled: !l.enabled }],
       `${l.enabled ? "Disable" : "Enable"} “${l.text}” in ${ownerName} › ${opened.name}`);
   };
+  /** Run line `i` now, or with null the whole script. It moves real equipment, so it asks first;
+   *  that answer is the approval for the user's own click. */
+  const run = async (i: number | null) => {
+    if (!ev || !opened || !writable || running) return;
+    const l = i == null ? null : lines[i];
+    const ok = await dialog.confirm({
+      title: l ? "Run this line now?" : `Run “${opened.name}” now?`,
+      description: (l
+        ? `“${l.text}” goes to the device right away.`
+        : "Every command in this script is sent now, in order, with its delays, as if the event had just happened.")
+        + " This really moves the equipment it names: lights, shades, locks, whatever the line controls.",
+      confirmLabel: "Run now", danger: true,
+    });
+    if (!ok) return;
+    setRunning(true);
+    try {
+      const r = await api.runProgramming(ev.owner, ev.event, l?.id);
+      const sent = r.steps.filter((s) => s.status === "sent").length;
+      if (r.status === "applied") toast.success(l ? "Sent" : `Ran ${plural(sent, "command")}`, { description: r.note });
+      else if (r.status === "failed") toast.error(r.message, { description: `${plural(sent, "command")} sent before it stopped.` });
+      else toast(r.message);
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setRunning(false);
+    }
+  };
   /** Copy line `i` (with what's inside it, and an If's Else), or with no line the whole script. */
   const copy = (i: number | null) => {
     if (!ev || !opened || !lines.length) return;
@@ -340,6 +381,20 @@ function Editor({ shell }: { shell: Shell }) {
                 <b>{opened.name}</b>
                 <span className="grow" />
                 <span className="dim small">{plural(lines.length, "line")}</span>
+                <Tip text={roWhy ?? (!lines.length ? "Nothing to run yet" : "Run this script now: each command goes to its device in turn")}>
+                  <span><button className="act small" disabled={!writable || !lines.length || running} onClick={() => void run(null)}>
+                    <Play size={12} strokeWidth={1.8} />Run now
+                  </button></span>
+                </Tip>
+                <span className="seg" role="radiogroup" aria-label="Show the script as">
+                  {([["list", List, "List", "The script's lines, to edit"], ["chart", Workflow, "Chart", "Where each If, Else and While leads (read-only)"]] as const).map(([v, Icon, label, tip]) => (
+                    <Tip key={v} text={tip}>
+                      <button className={cx("act small", shape === v && "on")} role="radio" aria-checked={shape === v} onClick={() => setShape(v)}>
+                        <Icon size={12} strokeWidth={1.8} />{label}
+                      </button>
+                    </Tip>
+                  ))}
+                </span>
                 <Tip text={!lines.length ? "Nothing to copy yet" : selIndex < 0 ? "Copy every line of this event (⌘C)" : "Copy the selected line, with what's inside it (⌘C)"}>
                   <span><button className="act small" disabled={!lines.length} onClick={() => copy(selIndex)}>
                     <Copy size={12} strokeWidth={1.8} />Copy
@@ -385,12 +440,16 @@ function Editor({ shell }: { shell: Shell }) {
               <button className="icon-btn" aria-label="Dismiss" onClick={() => setNote(null)}><X size={12} strokeWidth={1.9} /></button></div>
           )}
           <div className="panel-body">
-            {ev && opened ? (
+            {ev && opened && shape === "chart" ? (
+              <Suspense fallback={<Loading what="Drawing the chart" />}>
+                <ScriptChart lines={lines} eventName={opened.name} selected={line} onSelect={setLine} />
+              </Suspense>
+            ) : ev && opened ? (
               <Script owner={ownerNode} ownerName={ownerName} eventName={opened.name} lines={lines} nodes={nodes}
                       selected={line} onSelect={setLine} slot={slot} onSlot={(s) => { setPlace({ parent: s.parent, before: s.before }); setNote(null); }}
                       dragging={dragging ? (dragging.kind === "else" ? "else" : "line") : null} onDrop={(s) => dragging && add(dragging, s)}
                       canWrite={writable} why={roWhy} onDelete={(i) => void remove(i)} onMove={(i, to) => void move(i, to)}
-                      onToggle={(i) => void toggle(i)} onAddElse={addElse} onCopy={copy} onPaste={clip ? () => void paste() : undefined}
+                      onToggle={(i) => void toggle(i)} onRun={writable && !running ? (i) => void run(i) : undefined} onAddElse={addElse} onCopy={copy} onPaste={clip ? () => void paste() : undefined}
                       onEdit={(i) => void edit(i)}
                       joining={joining ? lines.findIndex((l) => l.id === joining.id) : null}
                       onJoin={(i) => { setJoining(i == null ? null : { id: lines[i].id, operator: joining?.operator ?? "and" }); setNote(null); }}

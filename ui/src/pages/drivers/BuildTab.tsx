@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { devApi, errText, type BuildPlan, type DriverProject } from "../../api";
 import { Spinner } from "../../components/controls";
-import { ago, plural } from "../../lib/ui";
+import { ago, plural, useFollow } from "../../lib/ui";
 
 export function planText(b: BuildPlan): string {
   switch (b.kind) {
@@ -17,34 +17,38 @@ export function planText(b: BuildPlan): string {
   }
 }
 
-/** The project's build output, followed while a build runs. */
+/** The project's build output, read as the backend says it grows (`build-log`). */
 export function useBuildLog(path: string) {
   const [lines, setLines] = useState<{ seq: number; text: string }[]>([]);
   const [running, setRunning] = useState(false);
   const last = useRef(0);
   const [tick, setTick] = useState(0);
   useEffect(() => { last.current = 0; setLines([]); }, [path]);
-  useEffect(() => {
-    let gone = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = async () => {
-      try {
+  const reading = useRef({ busy: false, again: false });
+  const read = async () => {
+    const me = reading.current;
+    if (me.busy) { me.again = true; return; }
+    me.busy = true;
+    try {
+      do {
+        me.again = false;
         const r = await devApi.buildLog(path, last.current || undefined);
-        if (gone) return;
         // A new run starts the log again: its first line is numbered after the old ones, but
         // the old ones are gone, so start from what the backend has.
         if (r.lines.length && last.current && r.lines[0].seq > last.current + 1) setLines(r.lines);
         else if (r.lines.length) setLines((l) => [...l, ...r.lines].slice(-2000));
         last.current = r.last_seq;
         setRunning(r.running);
-        if (r.running) timer = setTimeout(read, 600);
-      } catch {
-        // The project went away; nothing to follow.
-      }
-    };
-    void read();
-    return () => { gone = true; clearTimeout(timer); };
-  }, [path, tick]);
+      } while (me.again);
+    } catch {
+      // The project went away; nothing to follow.
+    } finally {
+      me.busy = false;
+    }
+  };
+  // Paths are compared as the backend spells them; a build is rare enough that any project's
+  // log growing is reason to look.
+  useFollow(() => void read(), `${path}:${tick}`, [["build-log"]]);
   return { lines, running, follow: () => setTick((t) => t + 1) };
 }
 
@@ -59,7 +63,6 @@ export function BuildTab({ p, connected, reload }: { p: DriverProject; connected
 
   const build = async () => {
     setBuilding(true);
-    const t = setTimeout(log.follow, 300);
     try {
       const r = await devApi.build(p.path);
       if (r.build.ok) toast.success(`Built ${r.build.filename}`, { description: r.build.version ? `Version ${r.build.version}` : undefined });
@@ -67,7 +70,6 @@ export function BuildTab({ p, connected, reload }: { p: DriverProject; connected
     } catch (e) {
       toast.error(errText(e));
     } finally {
-      clearTimeout(t);
       setBuilding(false);
       log.follow();
       reload();

@@ -1,23 +1,27 @@
-import { Copy, FileText, FolderInput, Gamepad2, MousePointerClick, Pencil, Plus, RefreshCw, Repeat2, Trash2 } from "lucide-react";
+import { FileText, MousePointerClick, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type TreeNode } from "../../api";
-import { ContextMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
+import { ContextMenu, opensMenu, useContextMenu } from "../../components/ContextMenu";
+import { itemMenuItems, runItemKey } from "../../components/itemMenu";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Failure, Loading } from "../../components/shell";
 import { chain, indexTree, ofKind, parentKindFor } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
-import { copy, plural, useLoad } from "../../lib/ui";
-import { AskBar } from "./AskBar";
+import { plural, useLoad } from "../../lib/ui";
 import { DeviceControl } from "./DeviceControl";
 import { Inspector, type ItemActions } from "./Inspector";
 import { ItemsPane } from "./ItemsPane";
 import { ProjectTree } from "./ProjectTree";
 import { ProposalPlanDialog } from "./ProposalPlan";
-import { RemoteControl, RemoteIcon } from "./RemoteControl";
+import { RemoteControl } from "./RemoteControl";
+import { RenameMany } from "./RenameMany";
+import { CopySettings } from "./CopySettings";
 import { SwapWizard } from "./SwapWizard";
-import { TabletIcon, TouchScreen } from "./TouchScreen";
+import { RepointDialog } from "./RepointDialog";
+import { TouchScreen } from "./TouchScreen";
+import { TREE_ICONS, treeCtx, treeRuns } from "./treeMenu";
 
 /** Composer's System Design: the project tree, the selected item, and adding devices — plus
  *  the ask bar, which talks to the agent about whatever is selected. Every change made here
@@ -35,6 +39,9 @@ export function DesignPage({ shell }: { shell: Shell }) {
   const [touch, setTouch] = useState<number | null>(null);
   // The device the swap wizard is replacing.
   const [swap, setSwap] = useState<number | null>(null);
+  const [repoint, setRepoint] = useState<number | null>(null);
+  const [renaming, setRenaming] = useState<{ room: number | null } | null>(null);
+  const [copyFrom, setCopyFrom] = useState<number | null>(null);
   const [proposal, setProposal] = useState(false);
   const menu = useContextMenu<TreeNode>();
   const { ask, confirm, choose } = useDialog();
@@ -99,6 +106,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
     control: (id) => setControl(id),
     remote: (id) => setRemote(id),
     touch: (id) => setTouch(id),
+    copySettings: (id) => setCopyFrom(id),
   }), [ask, confirm, choose, idx, shell, setSel]);
 
   // Control4's built-in agents the project doesn't have yet; one of each.
@@ -133,37 +141,28 @@ export function DesignPage({ shell }: { shell: Shell }) {
     }
   };
 
-  const menuItems = (n: TreeNode): MenuItem[] => {
-    const w = shell.writable;
-    const items: MenuItem[] = [];
-    if (n.kind === "device" || n.kind === "proxy" || n.kind === "room") {
-      items.push({ label: n.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => setControl(n.id) });
-      if (n.kind === "room") items.push({ label: "Remote…", icon: <RemoteIcon size={14} strokeWidth={1.8} />, onSelect: () => setRemote(n.id) });
-      if (n.kind === "room") items.push({ label: "Touch screen…", icon: <TabletIcon size={14} />, onSelect: () => setTouch(n.id) });
-      items.push({ divider: true });
+  // The tree's right-click menu and its keys (F2, Delete…): lib/itemCommands, as in the inspector.
+  const runsFor = (n: TreeNode) => treeRuns(n, {
+    ...actions,
+    renameMany: (room) => setRenaming({ room }),
+    swap: setSwap,
+    repoint: setRepoint,
+    addAgent: () => void addAgent(),
+    proposal: () => setProposal(true),
+    clear: () => void clearProject(),
+  }, n.kind === "room" ? n.id : chain(idx, n.id).reverse().find((x) => x.kind === "room")?.id ?? null);
+  const menuItems = (n: TreeNode) => itemMenuItems("tree-item", treeCtx(n, shell.writable), runsFor(n), TREE_ICONS);
+  const treeKey = (e: React.KeyboardEvent, n: TreeNode, row: Element | null) => {
+    if (opensMenu(e)) {
+      e.preventDefault();
+      if (row) menu.showAt(row, n);
+      return true;
     }
-    if (n.kind === "project") items.push(
-      { label: "Add agent…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => void addAgent() },
-      { label: "Plan from a proposal…", icon: <FileText size={14} strokeWidth={1.8} />, onSelect: () => setProposal(true) },
-      { divider: true },
-    );
-    if (n.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(n.id) });
-    if (n.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(n.id) });
-    if (n.kind !== "project") {
-      items.push({ label: "Rename…", icon: <Pencil size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.rename(n.id, n.name) });
-      if (n.kind === "device") items.push({ label: "Swap driver…", icon: <Repeat2 size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setSwap(n.id) });
-      if (parentKindFor(n.kind)) items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(n.id, n.name, n.kind) });
-    }
-    items.push({ divider: true }, { label: `Copy id (#${n.id})`, icon: <Copy size={14} strokeWidth={1.8} />, onSelect: () => void copy(String(n.id)) });
-    if (n.kind === "project") items.push({ divider: true }, { label: "Clear project…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => void clearProject() });
-    if (n.kind !== "project" && n.kind !== "proxy") {
-      items.push({ divider: true }, { label: "Remove…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => actions.remove(n.id, n.name, n.kind) });
-    }
-    return items;
+    return runItemKey("tree-item", e, treeCtx(n, shell.writable), runsFor(n));
   };
 
   const treeBody = tree.data?.tree
-    ? <ProjectTree root={tree.data.tree} sel={sel} onSelect={setSel} onMenu={menu.show} onControl={setControl} />
+    ? <ProjectTree root={tree.data.tree} sel={sel} onSelect={setSel} onMenu={menu.show} onControl={setControl} onKey={treeKey} />
     : tree.error ? <Failure error={tree.error} retry={tree.reload} /> : <Loading what="Reading the project" />;
 
   // The path to the selection, as one bar level with the panes' heads.
@@ -196,7 +195,6 @@ export function DesignPage({ shell }: { shell: Shell }) {
             {selected
               ? <Inspector id={selected.id} shell={shell} onSelect={setSel} actions={actions} />
               : <div className="placeholder"><MousePointerClick size={22} strokeWidth={1.5} /><p>Select a room, device or agent to see its properties, connections and programming. Double-click a device or room to control it.</p></div>}
-            <AskBar shell={shell} focus={focus} project={tree.data?.project ?? "This project"} />
           </div>
         </MainPane>
         <Grip />
@@ -209,6 +207,10 @@ export function DesignPage({ shell }: { shell: Shell }) {
       <RemoteControl room={remote} shell={shell} onClose={() => setRemote(null)} />
       <TouchScreen room={touch} shell={shell} onClose={() => setTouch(null)} />
       {proposal && <ProposalPlanDialog shell={shell} project={tree.data?.project ?? "this project"} onClose={() => { setProposal(false); tree.reload(); }} />}
+      {repoint != null && <RepointDialog shell={shell} device={{ id: repoint, name: idx.get(repoint)?.node.name ?? `#${repoint}` }}
+                                         onClose={() => setRepoint(null)} />}
+      {renaming && <RenameMany shell={shell} idx={idx} room={renaming.room} picked={[]} onClose={() => setRenaming(null)} />}
+      {copyFrom != null && <CopySettings shell={shell} idx={idx} from={copyFrom} onClose={() => setCopyFrom(null)} />}
       {swap != null && (() => {
         const roomNode = chain(idx, swap).reverse().find((x) => x.kind === "room");
         const siblings = roomNode ? (idx.get(roomNode.id)?.node.children ?? []).filter((c) => c.kind === "device" && c.id !== swap).map((c) => ({ id: c.id, name: c.name })) : [];

@@ -1,7 +1,8 @@
-import { AppWindow, FolderInput, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, Plus, RefreshCw, Trash2, Wifi } from "lucide-react";
+import { AppWindow, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, RefreshCw, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText, type AgentView, type ItemDetail, type KindLabel, type PropertyView } from "../../api";
-import { ContextMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
+import { ContextMenu, useContextMenu } from "../../components/ContextMenu";
+import { itemMenuItems } from "../../components/itemMenu";
 import { CodeRow } from "../../components/DiffView";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Select, Spinner, Tabs } from "../../components/controls";
@@ -11,12 +12,14 @@ import type { InspectorTab, Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { RoutineEditor } from "./RoutineEditor";
 import { PaddleLeds } from "./PaddleLeds";
+import { ProjectSettings } from "./ProjectSettings";
 import { CameraPanel, isCamera } from "./CameraPanel";
 import { ChannelsTab } from "./Channels";
 import { Connections } from "./Connections";
 import { RoomNavigatorTab } from "./RoomNavigator";
 import { RemoteIcon } from "./RemoteControl";
 import { TabletIcon } from "./TouchScreen";
+import { TREE_ICONS, treeCtx, treeRuns } from "./treeMenu";
 import { AgentPanel, type NativeAgentView } from "./agents/AgentPanel";
 import { DocsTab, LuaTab } from "./DriverDev";
 
@@ -32,6 +35,8 @@ export interface ItemActions {
   remote: (room: number) => void;
   /** Open a room's touch screen. */
   touch: (room: number) => void;
+  /** Copy a device's settings to others of its kind. */
+  copySettings: (id: number) => void;
 }
 
 const TABS: { id: InspectorTab; label: string }[] = [
@@ -50,7 +55,7 @@ const TABS: { id: InspectorTab; label: string }[] = [
  *  no connections (or that isn't on the network), has nothing to show there. */
 function tabsOf(d: ItemDetail): Record<InspectorTab, boolean> {
   return {
-    properties: d.properties.length > 0 || !!d.actions?.length || isCamera(d) || !!d.light_leds || !!d.routine,
+    properties: d.kind === "project" || d.properties.length > 0 || !!d.actions?.length || isCamera(d) || !!d.light_leds || !!d.routine,
     navigator: d.kind === "room",
     channels: !!d.channels,
     connections: d.connections.length > 0 || d.children.some((c) => c.connections.length > 0),
@@ -131,24 +136,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
 
   // Rename / Move / Remove (and Add) live in a right-click menu off the header and its ⋮ button,
   // so the header stays one slim row; Control is the one action kept in reach.
-  const headerMenu = (): MenuItem[] => {
-    const items: MenuItem[] = [];
-    if (controllable) items.push({ label: d.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => actions.control(d.id) });
-    if (d.kind === "room") items.push({ label: "Remote…", icon: <RemoteIcon size={14} strokeWidth={1.8} />, onSelect: () => actions.remote(d.id) });
-    if (d.kind === "room") items.push({ label: "Touch screen…", icon: <TabletIcon size={14} />, onSelect: () => actions.touch(d.id) });
-    if (d.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(d.id) });
-    if (d.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(d.id) });
-    if (d.kind !== "project") {
-      if (items.length) items.push({ divider: true });
-      items.push({ label: "Rename…", icon: <Pencil size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.rename(d.id, d.name) });
-      if (d.kind !== "proxy" && d.kind !== "agent" && d.kind !== "site")
-        items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(d.id, d.name, d.kind) });
-      if (d.kind !== "proxy")
-        items.push({ divider: true }, { label: "Remove…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => actions.remove(d.id, d.name, d.kind) });
-    }
-    return items;
-  };
-  const items = headerMenu();
+  const items = itemMenuItems("tree-item", treeCtx(d, w), treeRuns(d, actions, null), TREE_ICONS);
 
   return (
     <div className="panel insp">
@@ -293,6 +281,7 @@ function Properties({ d, shell, reload }: { d: ItemDetail; shell: Shell; reload:
   const camera = isCamera(d);
   return (
     <>
+      {d.kind === "project" && <ProjectSettings shell={shell} />}
       {d.routine && <RoutineEditor key={d.id} id={d.id} fields={d.routine} shell={shell} reload={reload} />}
       {d.light_leds && <PaddleLeds key={d.id} leds={d.light_leds} shell={shell} reload={reload} />}
       {camera && <CameraPanel d={d} shell={shell} />}
@@ -321,7 +310,7 @@ function Properties({ d, shell, reload }: { d: ItemDetail; shell: Shell; reload:
             })}
           </tbody>
         </table>
-      ) : !camera && !d.light_leds && !d.routine && <p className="empty pad">No properties.</p>}
+      ) : !camera && !d.light_leds && !d.routine && d.kind !== "project" && <p className="empty pad">No properties.</p>}
       {!!d.actions?.length && (
         <>
           <div className="section">Driver actions</div>

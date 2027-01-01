@@ -9,14 +9,17 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
   AccessMode, Activity, Announcement, Approval, ProposalPlan, LoadPlanOutcome, BackupInfo, BatchReportRow, BatchRow, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
+  FeedEntry,
+  RenameRow, RenameRule, SettingGroup,
 } from "../api/types";
 import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
-import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
+import { agentCatalog, agentDriver, sceneCapture, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, peopleSchedules, predictAgentOp, predictSchedule, repeatText, timeText, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
+import { mockMediaGrid } from "./mockMediaGrid.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { mockProposalPlan, summarize } from "./mockProposal.ts";
@@ -24,8 +27,11 @@ import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { mockLibrary } from "./mockLibrary.ts";
 import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
+import { handover } from "./mockHandover.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
+import { PROJECT_ACTIONS, applyLocation, describeLocation, lightingOps, projectAct, projectChanges } from "./mockProject.ts";
+import { repointCandidates, repointOps, repointPlan } from "./mockRepoint.ts";
 import { feedAct } from "./mockFeed.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -100,6 +106,8 @@ let seq = 0;
 let nextId = 1000;
 /** Driver files on the mock controller: everything the project uses, plus what gets installed. */
 const installed = new Set([...project.items.values()].flatMap((i) => (i.driver ? [i.driver] : [])));
+/** Driver files left on the controller with no device: the project check finds them. */
+const leftover = new Set(["sonos_amp_v2.c4z", "lutron_caseta_old.c4z"]);
 let library: LibraryDriver[] = fresh ? [] : seedLibrary();
 /** browse_drivers and the download job, filling `library` as it goes. */
 const online = mockLibrary(DRIVERS, () => library, (d) => {
@@ -273,6 +281,93 @@ const short = (id: number) => {
   const it = project.items.get(id);
   return it ? { id, name: it.name, kind: it.kind, driver: it.driver } : { id, name: `#${id}` };
 };
+
+// ---- renaming many (mirrors crates/opencomposer-core/src/rename.rs) ------------------------------
+
+const SEPS = /^[\s\-–:_·|,]+/;
+function stripRoom(name: string, room: string): string | null {
+  const r = room.trim();
+  if (!r || name.slice(0, r.length).toLowerCase() !== r.toLowerCase()) return null;
+  const rest = name.slice(r.length);
+  if (rest && !SEPS.test(rest)) return null;
+  return rest.replace(SEPS, "");
+}
+const tidyName = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
+
+function mockRenames(items: number[] = [], room: number | undefined, rule: RenameRule): RenameRow[] {
+  const ids = [...new Set(items)];
+  if (room != null) for (const c of item(room).children) if (item(c).kind === "device" && !ids.includes(c)) ids.push(c);
+  if (!ids.length) throw "Choose the items to rename, or a room.";
+  return ids.map((id) => {
+    const it = item(id);
+    const roomName = it.kind === "room" ? null : roomOf(id)?.name ?? null;
+    const row = (next: string | null, skipped?: string): RenameRow =>
+      ({ item: id, id, room: roomName, old: it.name, new: next ?? it.name, ...(skipped || next === it.name ? { skipped: skipped ?? "Stays the same" } : {}) });
+    if (rule.type !== "replace" && it.kind !== "device") return row(null, "Only devices take their room's name");
+    if (rule.type === "add_room") {
+      if (!roomName) return row(null, "Not in a room");
+      return stripRoom(it.name, roomName) != null ? row(null, "Starts with the room's name already") : row(tidyName(`${roomName} ${it.name}`));
+    }
+    if (rule.type === "remove_room") {
+      if (!roomName) return row(null, "Not in a room");
+      const rest = stripRoom(it.name, roomName);
+      return rest == null ? row(null, "Doesn't start with the room's name") : !rest.trim() ? row(null, "Nothing would be left of the name") : row(tidyName(rest));
+    }
+    if (!rule.find) return row(null, "Say what to find");
+    const re = new RegExp(rule.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), rule.match_case ? "g" : "gi");
+    const next = tidyName(it.name.replace(re, () => rule.with ?? ""));
+    return next ? row(next) : row(null, "Nothing would be left of the name");
+  });
+}
+
+// ---- copying settings (mirrors crates/opencomposer-core/src/copy_settings.rs) -------------------
+
+const COPY_DENY = new Set(["address", "ip", "host", "hostname", "port", "mac", "serial", "url", "uri", "user", "username", "login", "account", "id", "uuid",
+  "zigbee", "zwave", "network", "debug", "log", "logging", "trace", "version", "firmware", "driver", "name", "email", "location",
+  "latitude", "longitude", "timezone", "ssid", "channel", "pan", "eui", "status", "model",
+  "room", "device", "section", "number", "index", "floor", "zone", "area", "label", "title", "node", "house", "building", "site"]);
+const GROUP_LABEL: Record<SettingGroup, string> = { led_colors: "LED colours", button_colors: "Button colours", rates: "Ramp and click rates", levels: "Levels", other: "Other settings" };
+function settingGroup(name: string): SettingGroup | null {
+  if (/password|passcode|passphrase|secret|token|api ?key|pin code|private key/i.test(name)) return null;
+  const w = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const has = (l: string[]) => w.some((x) => l.includes(x));
+  if (w.some((x) => COPY_DENY.has(x))) return null;
+  if (has(["led", "leds", "color", "colour", "colors", "colours", "backlight"])) return "led_colors";
+  if (has(["rate", "rates", "ramp", "click", "hold", "fade", "delay", "time", "timeout", "duration", "speed"])) return "rates";
+  if (has(["level", "levels", "preset", "trim", "min", "minimum", "max", "maximum", "brightness", "dim", "dimming", "low", "high"])) return "levels";
+  return "other";
+}
+
+function mockCopySettings(from: number, to: number[], groups: SettingGroup[]) {
+  const props = (id: number) => itemDetail(id).properties.filter((x) => !x.readonly).flatMap((x) => {
+    const g = settingGroup(x.name);
+    return g ? [{ group: g, name: x.name, value: String(x.value ?? "") }] : [];
+  });
+  const mine = props(from);
+  const want = (g: SettingGroup) => (groups.length ? groups.includes(g) : g !== "other");
+  const ops: Op[] = [];
+  const targets = to.map((t) => {
+    const base = { device: t, name: item(t).name, room: roomOf(t)?.name ?? null, changes: [] as { group: SettingGroup; name: string; from: string; to: string }[] };
+    if (t === from) return { ...base, skipped: "It's the one being copied from" };
+    if ((item(t).driver ?? "").toLowerCase() !== (item(from).driver ?? "").toLowerCase()) return { ...base, skipped: "Runs a different driver" };
+    const theirs = props(t);
+    for (const s of mine) {
+      if (!want(s.group)) continue;
+      const now = theirs.find((x) => x.name === s.name);
+      if (now && now.value !== s.value) {
+        base.changes.push({ group: s.group, name: s.name, from: now.value, to: s.value });
+        ops.push({ op: "set_property", device: t, name: s.name, value: s.value });
+      }
+    }
+    return base.changes.length ? base : { ...base, skipped: "Matches already" };
+  });
+  const offered = (Object.keys(GROUP_LABEL) as SettingGroup[]).flatMap((g) => {
+    const settings = mine.filter((s) => s.group === g).map((s) => s.name);
+    return settings.length ? [{ group: g, label: GROUP_LABEL[g], settings }] : [];
+  });
+  const changing = targets.filter((t) => !("skipped" in t)).length;
+  return { ops, preview: { from: { id: from, name: item(from).name }, groups: offered, targets, changing } };
+}
 
 // ---- a room's navigator menus ------------------------------------------------------------------
 
@@ -462,8 +557,13 @@ const MOCK_TUNERS = new Map<number, Channel[]>([[22, [
   { id: 1, device: 22, kind: "audio", name: "KQED", channel: "88.5", genre: "News", description: "Public radio", audio_only: true },
   { id: 2, device: 22, kind: "audio", name: "KFOG", channel: "104.5", genre: "Rock", description: "", audio_only: true },
   { id: 3, device: 22, kind: "audio", name: "KDFC", channel: "90.3", genre: "Classical", description: "", audio_only: true },
+]], [42, [
+  { id: 4, device: 42, kind: "audio", name: "KQED", channel: "88.5", genre: "News", description: "Public radio", audio_only: true },
+  { id: 5, device: 42, kind: "audio", name: "KCSM", channel: "91.1", genre: "Jazz", description: "", audio_only: true },
+  { id: 6, device: 42, kind: "audio", name: "KALW", channel: "91.7", genre: "Talk", description: "", audio_only: true },
+  { id: 7, device: 42, kind: "audio", name: "KSAN", channel: "107.7", genre: "Rock", description: "", audio_only: true },
 ]]]);
-let nextMediaId = 4;
+let nextMediaId = 8;
 const channelNumber = (c: string) => c.split(/[.-]/).map((p) => Number(p) || 0);
 function sortedChannels(device: number): Channel[] {
   return [...(MOCK_TUNERS.get(device) ?? [])].sort((a, b) => {
@@ -529,6 +629,7 @@ function describe(op: Op): string {
     case "add_wallpaper": return `Add wallpaper ${op.name} to the controller`;
     case "remove_wallpaper": return `Delete wallpaper ${op.name} from the controller`;
     case "set_room_wallpaper": return op.wallpaper ? `Show wallpaper ${wallpaperLabel(op.wallpaper)} in ${n(op.room)}` : `Clear the wallpaper of ${n(op.room)}`;
+    case "set_project_location": return describeLocation(op);
     case "set_camera_setting": return op.setting === "password" ? `Change the camera password of ${n(op.camera)}`
       : `Set the camera ${CAMERA_LABELS[op.setting]} of ${n(op.camera)} to ${op.value}${op.before != null ? ` (was ${op.before})` : ""}`;
     case "set_room_visibility": {
@@ -612,6 +713,9 @@ function describe(op: Op): string {
     case "remove_variable": return `Remove variable #${op.id}`;
     case "controller_file": return describeFile(op.change);
     case "controller_shell": return `Run on the controller as root${op.cwd ? `, in ${op.cwd}` : ""}: ${op.command}`;
+    case "run_script": return op.line != null
+      ? `Run line #${op.line} of ${n(op.device)} programming now. It moves the device it names`
+      : `Run ${n(op.device)} programming for event ${op.event} now, each command in turn. It moves the devices it names`;
     case "broker_trust": return op.trust
       ? "Add openComposer's certificate authority to the controller's MQTT broker chain (the original is backed up). It takes effect when the controller next restarts"
       : "Put back the controller's MQTT broker chain without openComposer's certificate authority. It takes effect when the controller next restarts";
@@ -861,6 +965,7 @@ function apply(op: Op): number[] {
       return [];
     case "remove_driver_file":
       installed.delete(op.filename);
+      leftover.delete(op.filename);
       return [];
     case "send_command":
       command(op.device, op.command, op.params ?? []);
@@ -907,6 +1012,9 @@ function apply(op: Op): number[] {
       return [id];
     }
     case "load_project":
+      return [];
+    case "set_project_location":
+      applyLocation(op);
       return [];
     case "add_schedule_entry":
     case "modify_schedule_entry":
@@ -1235,12 +1343,28 @@ function runMockLua(device: number, code: string) {
 const owner = (id: number) => (item(id).kind === "proxy" ? item(id).parent ?? id : id);
 
 function setVar(device: number, name: string, value: string) {
-  const v = project.variables.find((x) => x.device === device && x.name === name);
+  let v = project.variables.find((x) => x.device === device && x.name === name);
   if (v) v.value = value;
   else {
     const id = 1000 + project.variables.filter((x) => x.device === device).length;
-    project.variables.push({ device, id, name, var_type: 1, readonly: true, hidden: false, description: "", value });
+    v = { device, id, name, var_type: 1, readonly: true, hidden: false, description: "", value };
+    project.variables.push(v);
   }
+  pushVariable(device, v.id, value);
+}
+
+// Director pushes variable changes; so does the fixture, as `event-feed` entries a moment
+// later, once per burst.
+let pushedVars: FeedEntry[] = [];
+function pushVariable(device: number, variable: number, value: string) {
+  if (!pushedVars.length) {
+    setTimeout(() => {
+      const events = pushedVars;
+      pushedVars = [];
+      emit("event-feed", { director: config.active_director ?? "", events, lagged: false });
+    }, 50);
+  }
+  pushedVars.push({ seq: 0, at: new Date().toISOString(), type: "variable", device, variable, value, summary: `variable ${variable} = ${value}` });
 }
 const getVar = (device: number, name: string) => project.variables.find((x) => x.device === device && x.name === name)?.value;
 
@@ -1407,6 +1531,13 @@ const CAPS = new Map<number, Record<string, string>>();
     for (const i of f.items) add(i.id, i.name, i.kind as "device" | "proxy", i.parent!, i.driver!, defs.get(i.id));
     project.bindings.push(...f.bindings);
     vars(SRC.playerProxy, { POWER_STATE: "1", CURRENT_APP: "" });
+  }
+
+  // A Blu-ray player in the bedroom with nothing plugged into its HDMI out (the media grid's gap).
+  if (project.items.has(13) && !project.items.has(176)) {
+    add(176, "Bedroom Blu-ray", "device", 13, "sony_bluray.c4z", { manufacturer: "Sony", model: "UBP-X700", driver_name: "Sony Blu-ray (IR)",
+      control_method: "IR", proxies: ["dvd"], connections: [{ id: 2000, name: "HDMI OUT", consumer: false, classes: ["HDMI"] }] });
+    add(177, "Bedroom Blu-ray", "proxy", 176, "dvd.c4i", { model: "Disc Player", driver_name: "DVD" });
   }
 
   // A DVR camera, shaped after a Luma DVR Stream's: snapshot and MJPEG, no H.264.
@@ -1998,6 +2129,7 @@ function ensureSession(): string {
 async function act(name: ActionName, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
   if (CAMERA_ACTIONS.has(name)) return camerasAct(name, a, sleep);
+  if (PROJECT_ACTIONS.has(name)) return projectAct(name, a, sleep, project.name);
   switch (name) {
     case "controller_action":
       // A restart applies a broker chain change that's waiting for one.
@@ -2029,6 +2161,12 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
     case "forget_lan_login":
     case "forget_host_key":
       return lanAct(name, a, (e) => emit("lan-terminal-output", e), (e) => emit("lan-terminal-exit", e));
+    case "project_handover_check":
+      await sleep(700);
+      return handover(path, [...leftover], (a.checks as string[] | undefined) ?? []);
+    case "project_handover_export":
+      await sleep(300);
+      return { path: a.path, format: a.format ?? "markdown" };
     case "mqtt_watch":
     case "mqtt_snapshot":
     case "mqtt_subscribe":
@@ -2224,6 +2362,7 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
         events: ((await act("get_programming", {})) as { events: ReportCtx["events"] }).events,
         scenes: (view as unknown as { data?: { scenes?: ReportCtx["scenes"] } } | null)?.data?.scenes ?? [],
         zigbee: zigbeeOverview(),
+        schedules: peopleSchedules().map((e) => ({ id: e.id, name: e.spec.name, when: `${repeatText(e.spec)}, ${timeText(e.spec)}${e.spec.enabled ? "" : " (switched off for now)"}` })),
         branding: { dealer: config.reports?.dealer || null, contact: config.reports?.contact || null, logo: config.reports?.logo ?? null },
       });
       if (a.format === "json") return { report: r };
@@ -2337,7 +2476,9 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       await sleep(300);
       const device = Number(a.device);
       if (!MOCK_TUNERS.has(device)) throw `“${item(device).name}” keeps no channel list: its driver declares no broadcast search type (tuners do)`;
-      return { device, name: item(device).name, search_type: "FM", default_kind: "audio", channels: sortedChannels(device) };
+      const others = [...MOCK_TUNERS.keys()].filter((t) => t !== device)
+        .map((t) => ({ device: t, name: item(t).name, room: roomOf(t)?.name ?? null, search_type: "FM", kind: "audio" as const }));
+      return { device, name: item(device).name, search_type: "FM", default_kind: "audio", channels: sortedChannels(device), others };
     }
     case "download_logs": {
       await sleep(1500);
@@ -2405,6 +2546,17 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       const plan = mockSwapPlan(Number(a.old), Number(a.new), (a.overrides as SwapOverride[]) ?? []);
       const ops: Op[] = plan.renames.map(([id, name]) => ({ op: "rename_item", id, name }));
       return propose(ops, `Swap “${plan.old_name}” onto “${plan.new_name}”`, "You (openComposer)", undefined, undefined, true);
+    }
+    case "plan_repoint_programming": {
+      await sleep(200);
+      if (a.to == null) return { from: Number(a.from), from_name: item(Number(a.from)).name, candidates: repointCandidates(project, Number(a.from)) };
+      return { ...repointPlan(project, Number(a.from), Number(a.to)), edits: undefined };
+    }
+    case "repoint_programming": {
+      const plan = repointPlan(project, Number(a.from), Number(a.to));
+      if (!plan.edits.length) throw `none of the lines on “${plan.from_name}” can move to “${plan.to_name}”`;
+      const why = `Re-point ${plan.edits.length} programming line${plan.edits.length === 1 ? "" : "s"} from “${plan.from_name}” to “${plan.to_name}”${plan.skipped ? `; ${plan.skipped} stay as they are` : ""}`;
+      return propose(repointOps(plan), why, "You (openComposer)", undefined, undefined, true);
     }
     case "propose_changes": {
       log("You (openComposer)", "propose_changes", `${(a.ops as Op[]).length} ops`);
@@ -2478,6 +2630,15 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
         log("You (openComposer)", "play_source_content", `${st.command} → #${st.device}`);
       }
       return { status: "sent", room: a.room, source: a.source, content: a.content ?? null, sent: steps.map((st) => ({ ...st, reply: [] })) };
+    }
+    case "media_grid": {
+      await sleep(300);
+      const g = mockMediaGrid({
+        project, rows: connectionRows(null), tree: tree(1), detail: itemDetail, roomOf,
+        floorOf: (id) => ancestors(id).map((x) => x.name).join(" › "),
+        hidden: (room, menu, source) => menuOverrides.get(`${room}:${menu === "watch" ? "OrderedWatchList" : "OrderedListenList"}:${source}`) === true,
+      });
+      return g;
     }
     case "room_live_menus": {
       await sleep(200);
@@ -2648,6 +2809,17 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       return { path: a.path, image: wallpaperImage(String(a.path)) };
     case "set_room_wallpaper":
       return propose([{ op: "set_room_wallpaper", room: Number(a.room), agent: 6, wallpaper: (a.wallpaper as string | null) ?? null, before: roomWallpapers.get(Number(a.room)) ?? null }], null, "You (openComposer)");
+    case "apply_lighting_defaults": {
+      const ops = lightingOps();
+      if (!ops.length) return { status: "unchanged", message: "Everything already matches the lighting defaults.", changes: [], notes: [] };
+      return { ...(await propose(ops, "Lighting defaults", "You (openComposer)")), notes: [] };
+    }
+    case "set_project_settings": {
+      const { ops, saved, kept } = projectChanges(a);
+      const out = ops.length ? await propose(ops, (a.reason as string | null) ?? null, "You (openComposer)")
+        : { status: "unchanged", message: saved ? "Saved on this computer; nothing to change on Director." : "Nothing changed.", changes: [] };
+      return { ...out, saved, kept };
+    }
     case "add_wallpaper": {
       const name = String(a.name);
       if (!/^[\w .-]+\.(jpe?g|png)$/i.test(name) || name.startsWith(".")) throw `“${name}” isn't a wallpaper: give a .jpg or .png name`;
@@ -2668,6 +2840,33 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
     }
     case "agent_catalog":
       return agentCatalog((driver) => [...project.items.values()].find((i) => i.kind === "agent" && i.driver === driver)?.id ?? null);
+    case "scene_from_room": {
+      await sleep(250);
+      // Mock lights report LIGHT_LEVEL when the project has it, else a level from their id.
+      const read = (id: number) => {
+        const v = project.variables.find((x) => x.device === id && x.name === "LIGHT_LEVEL");
+        return v ? Number(v.value) : (id * 37) % 101;
+      };
+      const r = sceneCapture(Number(a.scene), (a.lights as number[] | undefined) ?? [], !!a.skip_off, a.rate_ms as number | undefined, read, agentCtx);
+      if (a.preview) return { scene: r.scene, lights: r.lights, changing: r.changing };
+      if (!r.ops.length) return { status: "unchanged", message: "The scene matches the room already.", lights: r.lights };
+      return propose(r.ops, `Set ${r.changing} ${r.changing === 1 ? "light" : "lights"} in “${r.scene.name}” to how the room is now`, "You (openComposer)");
+    }
+    case "rename_many": {
+      await sleep(60);
+      const rows = mockRenames(a.items as number[] | undefined, a.room as number | undefined, a.rule as RenameRule);
+      const changing = rows.filter((r) => !r.skipped);
+      if (a.preview) return { renames: rows, changing: changing.length };
+      if (!changing.length) return { status: "unchanged", message: "None of the names would change.", renames: rows };
+      return propose(changing.map((r) => ({ op: "rename_item", id: r.id, name: r.new })), `Rename ${changing.length} ${changing.length === 1 ? "item" : "items"}`, "You (openComposer)");
+    }
+    case "copy_settings": {
+      await sleep(120);
+      const r = mockCopySettings(Number(a.from), (a.to as number[] | undefined) ?? [], (a.groups as SettingGroup[] | undefined) ?? []);
+      if (a.preview || !(a.to as number[] | undefined)?.length) return r.preview;
+      if (!r.ops.length) return { status: "unchanged", message: "Every target matches already.", targets: r.preview.targets };
+      return propose(r.ops, `Copy ${item(Number(a.from)).name}'s settings to ${r.preview.changing} ${r.preview.changing === 1 ? "device" : "devices"}`, "You (openComposer)");
+    }
     case "device_state":
       await sleep(90);
       return { device: Number(a.device), variables: deviceVariables(Number(a.device)) };
@@ -2696,6 +2895,31 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       const reply = command(id, String(a.command), params);
       log("You (openComposer)", "send_command", `${a.command} → #${id}`);
       return { status: "sent", reply };
+    }
+    case "run_programming": {
+      // The backend's runner (run_programming.rs): commands and delays in order, If/While/variables refused.
+      const d = config.directors.find((x) => x.id === config.active_director)!;
+      if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to control devices`;
+      const code = project.programming.get(`${Number(a.device)}:${Number(a.event)}`) ?? [];
+      if (!code.length) throw `Nothing is programmed under event ${a.event} of ${item(Number(a.device)).name}.`;
+      const picked = a.line != null ? code.filter((l) => l.id === Number(a.line)) : code;
+      const steps: { text: string; status: "sent" | "waited" }[] = [];
+      let skipBelow: number | null = null;
+      for (const l of picked) {
+        if (skipBelow != null && l.depth > skipBelow) continue;
+        skipBelow = null;
+        if (!l.enabled) { skipBelow = l.depth; continue; }
+        if (l.role === "comment") continue;
+        if (l.role === "stop") break;
+        if (l.role === "delay") { await sleep(Math.min(1500, l.control?.type === "delay" ? l.control.ms : 0)); steps.push({ text: l.text, status: "waited" }); continue; }
+        if (l.role !== "command") throw `Nothing was sent: it tests something (“${l.text}”), and openComposer runs only scripts without If or While; run its lines one at a time instead.`;
+        await sleep(120);
+        command(l.target ?? 0, l.command ?? "", l.params ?? []);
+        steps.push({ text: l.text, status: "sent" });
+      }
+      log("You (openComposer)", "run_programming", `#${a.device} event ${a.event}${a.line != null ? ` line ${a.line}` : ""}`);
+      return { status: "applied", message: "Approved and applied.", approval_id: `run-${Date.now()}`, changes: [], created_item_ids: [], restore_point: null, verification: null,
+        steps, planned: steps.length, note: "Run by openComposer one command at a time, as Director has no call that runs a script." };
     }
     case "undo_change":
       log("You (openComposer)", "undo_change", String(a.approval_id));

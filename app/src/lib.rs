@@ -3,6 +3,7 @@
 //! (see `opencomposer_core::proc`).
 
 pub mod commands;
+pub mod menu;
 pub mod updates;
 
 use tauri::{Emitter, Manager};
@@ -26,9 +27,20 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // The window opens where it was and at its last size (not its visibility or decorations).
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         // The saved appearance, in the page before it paints (index.html reads it).
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("appearance").js_init_script(commands::appearance_init_script(&app.config().appearance)).build())
         .manage(app.clone())
+        .on_menu_event(|handle, event| menu::on_event(handle, event.id().as_ref()))
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
             // Crash records name the bundle's version, which CI stamps on dev builds.
@@ -44,6 +56,7 @@ pub fn run() {
                 let _ = handle.emit(event, payload);
             }));
             tauri::async_runtime::spawn(opencomposer_mcp::restart(app.clone()));
+            tauri::async_runtime::spawn(opencomposer_core::driver_dev::forward_build_logs(app.clone()));
             app.unlock_identity();
             tauri_app.manage(updates::Updates::new(tauri_app.handle()));
             updates::spawn_auto_check(tauri_app.handle().clone(), app.clone());
@@ -141,6 +154,7 @@ pub fn run() {
             commands::set_crash_asks,
             commands::record_ui_crash,
             commands::export_identity,
+            menu::set_app_menu,
         ])
         .build(tauri::generate_context!())
         .expect("error while building openComposer")

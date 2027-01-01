@@ -101,6 +101,9 @@ pub struct Ui<T> {
     /// Arguments that name a file on the server or an address it would dial itself: a pinned
     /// page must leave them out.
     pub server_args: &'static [&'static str],
+    /// What an action only the app offers does, as [`Def::does`] says; a tool's hints say it
+    /// for both.
+    pub does: Option<Hints>,
 }
 
 /// How the MCP server offers an action.
@@ -129,7 +132,7 @@ impl<T> Def<T> {
 
     /// The app offers it; its arguments are required.
     pub fn ui(mut self, scope: Scope) -> Self {
-        self.ui = Some(Ui { scope, defaults: None, logged: false, server_args: &[] });
+        self.ui = Some(Ui { scope, defaults: None, logged: false, server_args: &[], does: None });
         self
     }
 
@@ -138,7 +141,7 @@ impl<T> Def<T> {
     where
         T: Default,
     {
-        self.ui = Some(Ui { scope, defaults: Some(T::default as fn() -> T), logged: false, server_args: &[] });
+        self.ui = Some(Ui { scope, defaults: Some(T::default as fn() -> T), logged: false, server_args: &[], does: None });
         self
     }
 
@@ -149,6 +152,14 @@ impl<T> Def<T> {
 
     pub fn server_args(mut self, args: &'static [&'static str]) -> Self {
         self.ui.as_mut().expect("ui() before server_args()").server_args = args;
+        self
+    }
+
+    /// What an action only the app offers does: `ReadOnly`, `Writes` or `Destructive`, as a
+    /// tool's hints would say. Menus grey out what changes something on a read-only controller,
+    /// so when in doubt it `Writes`.
+    pub fn does(mut self, hints: Hints) -> Self {
+        self.ui.as_mut().expect("ui() before does()").does = Some(hints);
         self
     }
 
@@ -237,7 +248,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<DirectorArg>::new("project_tree")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::tree(&app, a).await),
     );
     r.add(
@@ -326,7 +338,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<RelayInitArgs>::new("relay_init")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| actions::relay_init(&app, a)),
     );
     r.add(
@@ -406,7 +419,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::bare("list_backups")
             .ui(Site)
             .tool(ReadOnly, "Backups (.c4p) in openComposer's library, including restore points taken before each approved change."),
-        run!(|app, _via| Ok(actions::list_backups(&app))),
+        // A directory walk and file reads: off the async runtime.
+        run!(|app, _via| Ok(crate::scope::blocking(move || actions::list_backups(&app)).await)),
     );
     r.add(
         Def::<BackupArgs>::new("backup_project")
@@ -540,6 +554,24 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, via| actions::propose(&app, a, via.source()).await),
     );
     r.add(
+        Def::<crate::run_programming::RunProgrammingArgs>::new("run_programming")
+            .ui(Site)
+            .logged()
+            .tool(Destructive, "Run programming now, as if its event had fired: one line (`line`, a command) or the whole \
+        script of an event (device + event, from get_programming). It really moves the devices the script names, so \
+        say so before running it. openComposer runs it itself, one command after another (Director has no call that \
+        runs a script): Delays wait, comments and switched-off lines are skipped, Stop ends the run. A script with \
+        If/While, a variable being set, a parameter taken from a variable, or more than 120 s of delays is refused \
+        with the line named and nothing is sent; run its lines one at a time instead. On an Approve controller it \
+        waits for the user's approval card. Returns each step and whether it was sent; the run stops at the first \
+        command a driver refuses.")
+            .summary(|a| match a.line {
+                Some(l) => format!("#{} event {} line {l}", a.device, a.event),
+                None => format!("#{} event {}", a.device, a.event),
+            }),
+        run!(|app, a, via| crate::run_programming::run_programming(&app, a, via.source()).await),
+    );
+    r.add(
         Def::<LoadBackupArgs>::new("load_backup")
             .ui(Site)
             .logged()
@@ -610,7 +642,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::proposal::MatchPlanArgs>::new("match_plan")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::proposal::match_plan(&app, a).await),
     );
     r.add(
@@ -630,7 +663,8 @@ pub fn register(r: &mut impl Registrar) {
     r.add_ui(
         Def::<crate::proposal::ExportPlanArgs>::new("export_plan")
             .ui(Server)
-            .logged(),
+            .logged()
+            .does(Writes),
         run!(|_app, a, _via| crate::proposal::export_plan(a)),
     );
     r.add(
@@ -639,7 +673,8 @@ pub fn register(r: &mut impl Registrar) {
             .tool(ReadOnly, "Plan replacing one device with another that runs a different driver (an IR .c4i \
         with an IP .c4z, one maker's driver with another's): how each wired connection maps across, by \
         meaning rather than id, with a confidence and reason; settings that carry; the names; programming \
-        lines that name the old device (not moved). Add the new device to the same room first (add_driver). \
+        lines that name the old device (not moved; plan_repoint_programming moves them afterwards when the two \
+        share a proxy type). Add the new device to the same room first (add_driver). \
         Read-only; apply_driver_swap proposes it.")
             .summary(|a| format!("{} -> {}", a.old, a.new)),
         run!(|app, a, _via| actions::plan_driver_swap(&app, a).await),
@@ -653,6 +688,33 @@ pub fn register(r: &mut impl Registrar) {
         the old one's name and rename the old one \"(old)\". The old device stays in the project.")
             .summary(|a| format!("{} -> {}", a.old, a.new)),
         run!(|app, a, via| actions::apply_driver_swap(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<RepointArgs>::new("plan_repoint_programming")
+            .ui(Site)
+            .tool(ReadOnly, "Plan re-pointing programming from one device to another of the same type (same driver \
+        or proxy, e.g. two light_v2 dimmers): every line that acts on `from` or its proxies (commands, If and While \
+        tests, AND/OR parts, lines that set, copy or test its variables) with the event it sits under, its text now \
+        and after, or why it stays (the new device lacks that command, test or variable; the line only names the \
+        device as a value). Refused when the two share no type. Leave `to` out to list the devices that share a \
+        type with `from` (`candidates`). The old device's own events keep their scripts. Read-only; \
+        repoint_programming proposes it.")
+            .summary(|a| match a.to {
+                Some(to) => format!("{} -> {to}", a.from),
+                None => format!("{} -> ?", a.from),
+            }),
+        run!(|app, a, _via| actions::plan_repoint_programming(&app, a).await),
+    );
+    r.add(
+        Def::<RepointArgs>::new("repoint_programming")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Propose re-pointing programming from one device to another of the same type, as \
+        plan_repoint_programming plans it, as one approval: each line changes in place (same id, place, nesting \
+        and enabled state) and undo_change puts every line back. Lines that can't move stay as they are and are \
+        listed under `skipped`.")
+            .summary(|a| format!("{} -> {}", a.from, a.to.unwrap_or_default())),
+        run!(|app, a, via| actions::repoint_programming(&app, a, via.source()).await),
     );
     r.add(
         Def::<ClearProjectArgs>::new("clear_project")
@@ -779,7 +841,9 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, _via| actions::watch_variables(&app, a).await),
     );
     r.add(
-        Def::<crate::event_feed::EventFeedArgs>::new("event_feed").ui_defaults(Site),
+        Def::<crate::event_feed::EventFeedArgs>::new("event_feed")
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::event_feed::event_feed(&app, a).await),
     );
     r.add(
@@ -907,11 +971,24 @@ pub fn register(r: &mut impl Registrar) {
             .tool(ReadOnly, "A printable report of the project, as Composer Pro's Reports: kind = connections (every \
         device's inputs and outputs and what each is wired to, by room, plus network addresses), programming (every \
         programmed event with its script), lighting (loads, keypad buttons with names and LED colours, the keycap \
-        engraving list, scenes) or system (controllers, OS version, devices and drivers with versions, Zigbee, agents). \
+        engraving list, scenes), system (controllers, OS version, devices and drivers with versions, Zigbee, agents) \
+        or homeowner (a guide for the people who live there, in plain words: room by room what's there and what each \
+        keypad button does, then lighting scenes and schedules). \
         format = markdown (default) or csv (every table, or one by `table` id, e.g. engraving for a keycap order). \
         Reads only.")
             .summary(|a| format!("{:?} {:?}", a.kind, a.format)),
         run!(|app, a, _via| crate::reports::project_report(&app, a).await),
+    );
+    r.add(
+        Def::<crate::media_grid::MediaGridArgs>::new("media_grid")
+            .ui(Site)
+            .tool(ReadOnly, "Every room against every Watch and Listen source in the house: whether the room can play it, \
+        and if not, why (no end-point, no connection path and how far the signal goes, the room hides it, or the \
+        controller doesn't offer it). Paths come from the project's connections; when the controller's web API answers, \
+        its own menus confirm each cell (`from`). format = text (default: per room, what plays, what's hidden and the \
+        gaps with reasons), csv (one menu as a matrix, `menu` = watch or listen) or json (every cell). Read-only.")
+            .summary(|a| format!("{:?}", a.format)),
+        run!(|app, a, _via| crate::media_grid::media_grid(&app, a).await),
     );
     r.add(
         Def::<PropertyFromFileArgs>::new("set_property_from_file")
@@ -1028,7 +1105,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::mqtt::WatchArgs>::new("mqtt_watch")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::mqtt::watch(&app, a).await),
     );
     r.add(
@@ -1063,13 +1141,15 @@ pub fn register(r: &mut impl Registrar) {
     // UI only, like the takeover: no assistant tool changes a controller's trust.
     r.add_ui(
         Def::<crate::takeover::HealthArgs>::new("takeover_health")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::takeover::health(&app, a).await),
     );
     r.add_ui(
         Def::<crate::takeover::TrustBrokerArgs>::new("trust_broker")
             .ui_defaults(Site)
-            .logged(),
+            .logged()
+            .does(Writes),
         run!(|app, a, via| crate::takeover::trust_broker(&app, a, via.source()).await),
     );
     r.add(
@@ -1086,7 +1166,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.bare(
         Def::bare("network_scan_stop")
-            .ui(Server),
+            .ui(Server)
+            .does(ReadOnly),
         run!(|_app, _via| Ok(crate::netscan::stop())),
     );
     r.add(
@@ -1103,12 +1184,14 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::speedtest::HistoryArgs>::new("speed_test_history")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::speedtest::history(&app, a)),
     );
     r.add_ui(
         Def::<crate::speedtest::SettingsArgs>::new("speed_test_settings")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| crate::speedtest::settings(&app, a)),
     );
     r.add(
@@ -1123,37 +1206,44 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::lan_terminal::OpenArgs>::new("lan_terminal_open")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| crate::lan_terminal::open(&app, a).await),
     );
     r.add_ui(
         Def::<crate::lan_terminal::InputArgs>::new("lan_terminal_input")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|_app, a, _via| crate::lan_terminal::input(a)),
     );
     r.add_ui(
         Def::<crate::lan_terminal::ResizeArgs>::new("lan_terminal_resize")
-            .ui(Server),
+            .ui(Server)
+            .does(ReadOnly),
         run!(|_app, a, _via| crate::lan_terminal::resize(a)),
     );
     r.add_ui(
         Def::<crate::lan_terminal::CloseArgs>::new("lan_terminal_close")
-            .ui(Server),
+            .ui(Server)
+            .does(ReadOnly),
         run!(|_app, a, _via| crate::lan_terminal::close(a)),
     );
     r.bare(
         Def::bare("lan_logins")
-            .ui(Server),
+            .ui(Server)
+            .does(ReadOnly),
         run!(|app, _via| crate::lan_terminal::logins(&app)),
     );
     r.add_ui(
         Def::<crate::lan_terminal::ForgetLogin>::new("forget_lan_login")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| crate::lan_terminal::forget_login(&app, a)),
     );
     r.add_ui(
         Def::<crate::lan_terminal::ForgetHostKey>::new("forget_host_key")
-            .ui(Server),
+            .ui(Server)
+            .does(Writes),
         run!(|app, a, _via| crate::lan_terminal::forget_host_key(&app, a)),
     );
     r.add(
@@ -1175,12 +1265,36 @@ pub fn register(r: &mut impl Registrar) {
             .summary(|a| a.path.clone()),
         run!(|app, a, _via| crate::doctor::export(&app, a).await),
     );
+    r.add(
+        Def::<crate::handover::HandoverArgs>::new("project_handover_check")
+            .ui_defaults(Site)
+            .tool(ReadOnly, "The project handover check: what is unfinished in the project before it goes to the \
+        homeowner, each check pass, warn, fail or skip with every finding, the items it is about and where to fix it \
+        (an item in Design and its inspector tab, an event in Programming, or a change to propose): network_address \
+        (network devices with no address), control_inputs (wired devices whose IR, serial, relay or contact input isn't \
+        connected), room_sources (rooms with nothing to watch or listen to), removed_devices (programming lines that \
+        use a device no longer in the project), empty_programming (events where nothing runs, empty If/While/Else), \
+        unused_drivers (.c4z files no device uses; each finding carries a remove_driver_file op), keypad_buttons \
+        (buttons with no programming and no button link). Separate from doctor, which checks the controller. Runs \
+        all, or the ones named in `checks`. Reads only.")
+            .summary(|a| a.checks.join(", ")),
+        run!(|app, a, _via| crate::handover::handover(&app, a).await),
+    );
+    r.add(
+        Def::<crate::handover::ExportArgs>::new("project_handover_export")
+            .ui(Server)
+            .tool(Writes, "Run the project handover check (all, or the named checks) and save the report at `path` \
+        on this computer: Markdown, CSV (one row per finding) or JSON. Reads the project only; writes just that file.")
+            .summary(|a| a.path.clone()),
+        run!(|app, a, _via| crate::handover::export(&app, a).await),
+    );
     // The server's driver library: shared driver files, no site's data.
     r.bare(
         Def::bare("library_drivers")
             .ui(Site)
             .tool(ReadOnly, "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC)."),
-        run!(|app, _via| Ok(actions::library_drivers(&app))),
+        // A directory walk and file reads: off the async runtime.
+        run!(|app, _via| Ok(crate::scope::blocking(move || actions::library_drivers(&app)).await)),
     );
     r.add(
         Def::<ImportDriverArgs>::new("import_driver")
@@ -1249,7 +1363,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<IconsArgs>::new("driver_icons")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::driver_icons(&app, a).await),
     );
     r.add(
@@ -1312,7 +1427,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<TabsArgs>::new("driver_tabs")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::driver_tabs(&app, a).await),
     );
     r.add(
@@ -1374,7 +1490,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<ItemArgs>::new("room_wallpaper")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::room_wallpaper(&app, a).await),
     );
     r.add(
@@ -1432,7 +1549,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<crate::remotes::RemoteInfoArgs>::new("room_remote_info")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::remotes::room_remote_info(&app, a).await),
     );
     r.add(
@@ -1538,7 +1656,8 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<WallpaperArgs>::new("wallpaper_image")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| actions::wallpaper_image(&app, a).await),
     );
     r.add(
@@ -1548,6 +1667,60 @@ pub fn register(r: &mut impl Registrar) {
         Configuration agent does: a `path` from wallpapers, or none to clear it. Needs approval; undo puts back the old one.")
             .summary(|a| format!("room #{}", a.room)),
         run!(|app, a, via| actions::set_room_wallpaper(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<crate::project_settings::ProjectSettingsArgs>::new("project_settings")
+            .ui_defaults(Site)
+            .tool(ReadOnly, "The project's settings: its location as Director keeps it (postcode, latitude, longitude, \
+        time zone and country, which the Scheduler's sunrise and sunset follow; today's sunrise and sunset there), and \
+        what openComposer keeps beside it: the town, the owner's name, phone, email and address, and notes."),
+        run!(|app, a, _via| crate::project_settings::project_settings(&app, a).await),
+    );
+    r.add(
+        Def::<crate::project_settings::FindPostcodeArgs>::new("find_postcode")
+            .ui(Site)
+            .tool(ReadOnly, "Look a ZIP or postcode up in openComposer's built-in table (US, Canada, UK, Australia, \
+        New Zealand; no outside service is asked): the town, coordinates and the time zone of the nearest town. UK \
+        and Canadian codes match on their first part. Pass what it finds to set_project_settings.")
+            .summary(|a| a.postcode.clone()),
+        run!(|_app, a, _via| crate::project_settings::find_postcode_action(a).await),
+    );
+    r.add(
+        Def::<crate::project_settings::SetProjectSettingsArgs>::new("set_project_settings")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Change the project's settings. Location fields (postcode, latitude, longitude, time_zone, \
+        country) are Director's: those that differ go on one approval card, and undo puts back the old values. They \
+        move the Scheduler's sunrise and sunset times; the controller's own clock zone is controller_action's \
+        set_timezone. town, owner and notes are openComposer's, saved on this computer at once. Omit what stays."),
+        run!(|app, a, via| crate::project_settings::set_project_settings(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<crate::lighting_defaults::LightingDefaultsArgs>::new("lighting_defaults")
+            .ui_defaults(Site)
+            .tool(ReadOnly, "The project's lighting defaults: the LED colours (legacy dimmers' paddles, keypad buttons) \
+        and ramp rates new dimmers and keypads get, kept by openComposer per project, beside the colours Director keeps \
+        in the project (which it gives newer dimmers itself), and whether they are offered after add_driver."),
+        run!(|app, a, _via| crate::lighting_defaults::lighting_defaults(&app, a).await),
+    );
+    r.add(
+        Def::<crate::lighting_defaults::SetLightingDefaultsArgs>::new("set_lighting_defaults")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Keep new lighting defaults for the project (the whole set; saved on this computer, nothing is \
+        sent). Colours are six hex digits; rates are milliseconds, at most 65535, a click rate no longer than the hold \
+        rate. offer_on_add puts them on an approval card right after add_driver adds a dimmer or keypad."),
+        run!(|app, a, _via| crate::lighting_defaults::set_lighting_defaults(&app, a).await),
+    );
+    r.add(
+        Def::<crate::lighting_defaults::ApplyLightingDefaultsArgs>::new("apply_lighting_defaults")
+            .ui_defaults(Site)
+            .logged()
+            .tool(Writes, "Bring dimmers, switches and keypads to the project's lighting defaults: one approval card with \
+        the LED and rate commands for those that differ. Omit devices for every one in the project. Newer dimmers \
+        (light_v2) take only the rates; Director gives them its own project colours.")
+            .summary(|a| a.devices.as_ref().map_or("every device".into(), |d| format!("{} device(s)", d.len()))),
+        run!(|app, a, via| crate::lighting_defaults::apply_lighting_defaults(&app, a, via.source()).await),
     );
     r.add(
         Def::<AddWallpaperArgs>::new("add_wallpaper")
@@ -1627,32 +1800,38 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add_ui(
         Def::<DirectorArg>::new("cameras")
-            .ui_defaults(Site),
+            .ui_defaults(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::camera_live::cameras(&app, a).await),
     );
     r.add_ui(
         Def::<crate::cameras::CameraStreamArgs>::new("camera_live")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::camera_live::camera_live(&app, a).await),
     );
     r.add_ui(
         Def::<ItemArgs>::new("camera_check")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|app, a, _via| crate::camera_live::camera_check(&app, a).await),
     );
     r.add_ui(
         Def::<crate::camera_live::CameraLoginArgs>::new("camera_login")
-            .ui(Site),
+            .ui(Site)
+            .does(Writes),
         run!(|app, a, _via| crate::camera_live::camera_login(&app, a).await),
     );
     r.add_ui(
         Def::<ItemArgs>::new("camera_forget_login")
-            .ui(Site),
+            .ui(Site)
+            .does(Writes),
         run!(|app, a, _via| crate::camera_live::camera_forget_login(&app, a).await),
     );
     r.add_ui(
         Def::<crate::camera_live::LiveStopArgs>::new("camera_live_stop")
-            .ui(Site),
+            .ui(Site)
+            .does(ReadOnly),
         run!(|_app, a, _via| Ok(crate::camera_live::camera_live_stop(a))),
     );
     r.add(
@@ -1686,6 +1865,43 @@ pub fn register(r: &mut impl Registrar) {
         This does not operate the load. Recheck the device colors with get_item after applying. Attachment has no color-variable readback.")
             .summary(|a| format!("#{}", a.id)),
         run!(|app, a, via| crate::light_leds::set_light_leds(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<crate::scene_fill::SceneFromRoomArgs>::new("scene_from_room")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Fill an Advanced Lighting scene from the lights as they are now: reads each light's current level (and \
+        color, for color lights) and sets the scene to it, one step each, in one approval. `agent` is the lighting agent, `scene` \
+        the scene id (from get_item on the agent). Lights are the scene's own; give `room` to add that room's lights too, or \
+        `lights` to choose. skip_off leaves out lights that are off and not in the scene yet. Set preview true first to see each \
+        light's level now and in the scene, and why any is skipped; it changes nothing.")
+            .summary(|a| format!("scene {} on #{}", a.scene, a.agent)),
+        run!(|app, a, via| crate::scene_fill::scene_from_room(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<crate::rename::RenameManyArgs>::new("rename_many")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Rename many devices in one approval. Pick them with `items` (device or proxy ids) and/or `room` (every \
+        device in that room). `rule` is one of {type: add_room} (put the room's name in front), {type: remove_room} (take the \
+        room's name off the front) or {type: replace, find, with, match_case?}. Set preview true first: it answers each item's \
+        old and new name, and why any is skipped, and changes nothing. Then call again without preview to propose the renames.")
+            .summary(|a| match &a.room {
+                Some(r) => format!("room #{r}"),
+                None => format!("{} items", a.items.len()),
+            }),
+        run!(|app, a, via| crate::rename::rename_many(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<crate::copy_settings::CopySettingsArgs>::new("copy_settings")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Copy one device's settings to other devices running the same driver, in one approval. `from` is the \
+        source device, `to` the targets, `groups` any of led_colors, button_colors, rates, levels, other (omit for all but other). \
+        Addresses, names, ids, rooms, network settings and values that name the device itself are never copied. Call with preview true (or no `to`) to list the groups the \
+        source has, with their settings, and for each target what would change and why any is skipped; it changes nothing.")
+            .summary(|a| format!("#{} to {} devices", a.from, a.to.len())),
+        run!(|app, a, via| crate::copy_settings::copy_settings(&app, a, via.source()).await),
     );
     r.add(
         Def::<crate::cameras::SetCameraArgs>::new("set_camera")
@@ -1862,7 +2078,8 @@ pub fn register(r: &mut impl Registrar) {
     r.add_ui(
         Def::<crate::driver_dev::OpenPrArgs>::new("open_driver_pull_request")
             .ui(Server)
-            .logged(),
+            .logged()
+            .does(Writes),
         run!(|app, a, _via| crate::driver_dev::open_driver_pull_request(&app, a).await),
     );
 }
@@ -1873,6 +2090,10 @@ pub struct Action {
     pub scope: Scope,
     pub logged: bool,
     pub server_args: &'static [&'static str],
+    /// What it does: its tool's hints, or [`Def::does`] for an action only the app offers.
+    pub hints: Hints,
+    /// It is an MCP tool too.
+    pub tool: bool,
     #[allow(clippy::type_complexity)]
     call: Box<dyn Fn(Arc<App>, Value, Via) -> Result<Fut, String> + Send + Sync>,
 }
@@ -1898,12 +2119,21 @@ struct Table {
     actions: HashMap<&'static str, Action>,
     /// Actions given to `add_ui` with a tool, which no MCP client would see.
     ui_only_tools: Vec<&'static str>,
+    /// Actions that say what they do in neither place, or in both.
+    unclear: Vec<&'static str>,
 }
 
 impl Table {
     fn insert<T>(&mut self, d: Def<T>, call: Box<dyn Fn(Arc<App>, Value, Via) -> Result<Fut, String> + Send + Sync>) {
         let Some(ui) = d.ui else { return };
-        let a = Action { name: d.name, scope: ui.scope, logged: ui.logged, server_args: ui.server_args, call };
+        let hints = match (d.tool.as_ref().map(|t| t.hints), ui.does) {
+            (Some(h), None) | (None, Some(h)) => h,
+            (tool, does) => {
+                self.unclear.push(d.name);
+                tool.or(does).unwrap_or(Writes)
+            }
+        };
+        let a = Action { name: d.name, scope: ui.scope, logged: ui.logged, server_args: ui.server_args, hints, tool: d.tool.is_some(), call };
         assert!(self.actions.insert(d.name, a).is_none(), "{} is registered twice", d.name);
     }
 
@@ -1957,6 +2187,15 @@ mod tests {
     }
 
     #[test]
+    fn every_action_says_what_it_does() {
+        assert!(
+            TABLE.unclear.is_empty(),
+            "give each of these .does(ReadOnly | Writes | Destructive) if only the app offers it, else only its .tool hints: {:?}",
+            TABLE.unclear
+        );
+    }
+
+    #[test]
     fn reads_the_apps_arguments_as_before() {
         assert!(parse::<DirectorArg>(Value::Null, Some(DirectorArg::default)).is_ok());
         let e = parse::<FindArgs>(Value::Null, None).unwrap_err();
@@ -1964,21 +2203,54 @@ mod tests {
     }
 
     /// `ui/src/api/actions.gen.ts`: the names the UI's `action` calls and its mock are typed
-    /// against. Rewrite it with `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry`.
+    /// against, and what the app's menus need to know about each. Rewrite it with
+    /// `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry`.
     #[test]
     fn the_ui_list_is_current() {
-        let mut names: Vec<&str> = ui_actions().map(|a| a.name).collect();
-        names.sort_unstable();
+        let mut actions: Vec<&Action> = ui_actions().collect();
+        actions.sort_unstable_by_key(|a| a.name);
         let mut ts = String::from(
             "// Generated from crates/opencomposer-core/src/registry.rs: don't edit. Rewrite it with\n\
              // `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry`.\n\
              // Every action the app's `action` command offers.\n\
              export const ACTIONS = [\n",
         );
-        for n in &names {
-            ts.push_str(&format!("  \"{n}\",\n"));
+        for a in &actions {
+            ts.push_str(&format!("  \"{}\",\n", a.name));
         }
-        ts.push_str("] as const;\n\nexport type ActionName = (typeof ACTIONS)[number];\n");
+        ts.push_str(
+            "] as const;\n\n\
+             export type ActionName = (typeof ACTIONS)[number];\n\n\
+             export interface ActionInfo {\n\
+             \x20 /** \"site\": works on one site. \"server\": about this computer or the whole server, so a page\n\
+             \x20  *  pinned to one site may not call it. */\n\
+             \x20 scope: \"site\" | \"server\";\n\
+             \x20 /** Each run goes in the activity log. */\n\
+             \x20 logged: boolean;\n\
+             \x20 /** \"write\" changes something, here or on the controller; \"destructive\" may take something\n\
+             \x20  *  away. A tool tells MCP clients the same. */\n\
+             \x20 effect: \"read\" | \"write\" | \"destructive\";\n\
+             \x20 /** MCP clients can call it too. */\n\
+             \x20 tool: boolean;\n\
+             }\n\n\
+             export const ACTION_INFO: Record<ActionName, ActionInfo> = {\n",
+        );
+        for a in &actions {
+            let scope = match a.scope {
+                Site => "site",
+                Server => "server",
+            };
+            let effect = match a.hints {
+                ReadOnly => "read",
+                Writes => "write",
+                Destructive => "destructive",
+            };
+            ts.push_str(&format!(
+                "  {}: {{ scope: \"{scope}\", logged: {}, effect: \"{effect}\", tool: {} }},\n",
+                a.name, a.logged, a.tool
+            ));
+        }
+        ts.push_str("};\n");
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/api/actions.gen.ts");
         if std::env::var_os("OC_UPDATE_SNAPSHOT").is_some() {
             std::fs::write(path, &ts).unwrap();
@@ -1986,9 +2258,14 @@ mod tests {
         }
         // A Windows checkout has CRLF line ends.
         let was = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
-        assert!(
-            was == ts,
-            "ui/src/api/actions.gen.ts is out of date: run `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry` and commit it"
-        );
+        if was != ts {
+            let line = was.lines().zip(ts.lines()).position(|(a, b)| a != b).unwrap_or(was.lines().count().min(ts.lines().count()));
+            panic!(
+                "ui/src/api/actions.gen.ts is out of date at line {}:\n  was: {}\n  now: {}\nrun `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-core registry` and commit it",
+                line + 1,
+                was.lines().nth(line).unwrap_or("(end)"),
+                ts.lines().nth(line).unwrap_or("(end)")
+            );
+        }
     }
 }

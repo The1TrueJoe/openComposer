@@ -46,6 +46,22 @@ fn colors(vars: &[Variable], id: u32) -> Option<[String; 4]> {
     Some(values)
 }
 
+/// The four slots' names, in [`colors_of`]'s order.
+pub const SLOT_NAMES: [&str; 4] = ["top on", "top off", "bottom on", "bottom off"];
+
+/// The physical device that takes the colors, and its colors as the project last read them.
+pub fn colors_of(p: &Project, id: u32) -> Option<(u32, [String; 4])> {
+    let device = device(p, id)?;
+    Some((device, colors(&p.variables, device)?))
+}
+
+/// The commands that make `device`'s LEDs `want`, from `now` (copying one paddle's to another).
+pub fn match_ops(device: u32, want: &[String; 4], now: &[String; 4]) -> Vec<Op> {
+    let [top_on, top_off, bottom_on, bottom_off] = want.clone().map(Some);
+    let a = LightLedArgs { director: None, id: device, top_on, top_off, bottom_on, bottom_off, attached: None, reason: None };
+    changes(&a, device, now).unwrap_or_default()
+}
+
 pub fn settings(p: &Project, id: u32) -> Option<Value> {
     let device = device(p, id)?;
     let [top_on, top_off, bottom_on, bottom_off] = colors(&p.variables, device)?;

@@ -368,6 +368,27 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<Applied, String>>,
 {
+    Box::pin(run_after_card(app, director, op, reason, source, run, Ask::EvenFromUi)).await
+}
+
+/// [`propose_run`] for a run the window has already asked the user to confirm (running
+/// programming now): no second card for the user's own click; an assistant still gets one on
+/// an Approve Director.
+pub async fn propose_confirmed_run<F, Fut>(app: &Arc<App>, director: Option<&str>, op: Op, reason: Option<String>, source: &str, run: F) -> AppResult<Approval>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Applied, String>>,
+{
+    Box::pin(run_after_card(app, director, op, reason, source, run, Ask::Normal)).await
+}
+
+// Boxed by both callers: inline, the extra layer made every shell and file arm's future bigger,
+// and a Windows debug test thread ran out of stack (#120).
+async fn run_after_card<F, Fut>(app: &Arc<App>, director: Option<&str>, op: Op, reason: Option<String>, source: &str, run: F, ask: Ask) -> AppResult<Approval>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Applied, String>>,
+{
     if op.changes_project() {
         return Err(AppError::Other("only commands to equipment can skip the project check".into()));
     }
@@ -407,7 +428,7 @@ where
         files: vec![],
     };
     app.approvals.all.lock().unwrap().push(approval.clone());
-    if let Err(done) = decide(app, &saved, &approval, source, if maintenance { Ask::Normal } else { Ask::EvenFromUi }).await {
+    if let Err(done) = decide(app, &saved, &approval, source, if maintenance { Ask::Normal } else { ask }).await {
         return Ok(done);
     }
     let result = run().await;
@@ -459,7 +480,7 @@ async fn propose_with(
     // What the changes are checked and predicted against: the snapshot plus the variables the
     // devices they program on created while running, which the project file leaves out. The
     // before and predicted projects both have them, so they don't show in the diff.
-    let base = with_runtime_variables(&session, &ops, &before.project).await;
+    let base = with_runtime_variables(&session, &ops, &before.project, &before.project).await;
     // Programming lines get their text and variable types from the project and drivers.
     let n = ops.len();
     for (i, op) in ops.iter_mut().enumerate() {
@@ -582,7 +603,7 @@ async fn propose_with(
             let names = session.names().await.unwrap_or(names);
             // Compare like with like: the prediction named the live variables of the devices
             // these changes program on, so name them in the project as it is now too.
-            let now = with_runtime_variables(&session, &ops, &after.project).await;
+            let now = with_runtime_variables(&session, &ops, &after.project, &before.project).await;
             let actual = redact(diff(&base, &now, &before.agents, &after.agents, &names, DiffOptions::default()));
             if ok {
                 undo = Some(app.approvals.keep_for_undo(&id, &ops, before.clone(), after));
@@ -851,8 +872,9 @@ fn check_actions(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_project:
 
 /// The project with the live variables of every device the changes test or set a variable
 /// on. A device Director can't list keeps what the project file has, and `complete` then says
-/// which variable it lacks.
-async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4_project::Project) -> c4_project::Project {
+/// which variable it lacks. The lines changed are looked up in `lines_in`, the project before,
+/// so the project after reads the same devices even when the change moved a line off one.
+async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4_project::Project, lines_in: &c4_project::Project) -> c4_project::Project {
     let mut devices: Vec<u32> = ops.iter().flat_map(c4_ops::program::variable_devices).collect();
     // A line being removed, moved or switched on or off is described by its text, which can
     // name such variables too.
@@ -866,7 +888,7 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4_project::P
         else {
             continue;
         };
-        let code = p.programming.get(&c4_project::event_key(*device, *event));
+        let code = lines_in.programming.get(&c4_project::event_key(*device, *event));
         // An AND/OR part is described with the If it belongs to.
         let line = code.and_then(|c| c4_ops::program::find(c, *id).or_else(|| c4_ops::program::find_part(c, *id).map(|(owner, _)| owner)));
         if let Some(line) = line {
@@ -876,7 +898,7 @@ async fn with_runtime_variables(session: &Session, ops: &[Op], p: &c4_project::P
     // Copied lines name the same variables as the ones they copy.
     for op in ops {
         let Op::CopyCode { from_device, from_event, ids, .. } = op else { continue };
-        if let Some(code) = p.programming.get(&c4_project::event_key(*from_device, *from_event)) {
+        if let Some(code) = lines_in.programming.get(&c4_project::event_key(*from_device, *from_event)) {
             devices.extend(c4_ops::program::variable_devices_in(&c4_ops::program::copy_lines(code, ids).unwrap_or_default()));
         }
     }
@@ -1158,6 +1180,7 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
                 Err(e) => Err(e),
             },
             Op::ControllerShell { .. } => Err("a shell command runs through controller_shell, not a batch of changes".into()),
+            Op::RunScript { .. } => Err("programming runs through run_programming, not a batch of changes".into()),
             Op::MqttPublish { topic, payload, retain } => crate::mqtt::send(app, session, topic, payload, *retain)
                 .await
                 .map(|note| Applied { created: vec![], notes: vec![note] })

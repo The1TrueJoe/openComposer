@@ -40,6 +40,8 @@
 .dt tr.sel .dim, .dt tr.sel .ok { color: var(--sel-dim); }
 .dt tr.dimmed td { opacity: .55; }
 .dt tr.linked td:first-child { box-shadow: inset 2px 0 0 var(--on); }
+.dt tr.top-match td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.dt tr.top-match td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 .dt tr.dt-pad td { padding: 0; border: 0; height: auto; }
 .dt tr.dt-pad:hover { background: none; }
 .dt-empty { padding: 18px 14px; color: var(--dim); text-align: center; font-size: 12.5px; }

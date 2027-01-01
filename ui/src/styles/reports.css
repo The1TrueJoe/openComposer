@@ -122,6 +122,7 @@
   .report tr, .r-script li, .r-facts div { break-inside: avoid; }
   .r-group.grouped { break-inside: avoid-page; }
   .room-pages .r-group.grouped + .r-group.grouped { break-before: page; }
+  .room-pages .r-section.room + .r-section { break-before: page; }
   .r-script { break-inside: avoid-page; }
   /* Each chart on a page of its own, landscape when wider than tall, at the size paginate()
      picked so no type prints under 7 pt. */
@@ -133,3 +134,36 @@
 /* openComposer's mark in every page's corner, landscape pages too. Chromium draws page margin
    boxes; WebKit doesn't, so there the fixed .r-watermark stands in (see PrintCopy). */
 @page { @bottom-right { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='78' height='12' viewBox='0 0 78 12'%3E%3Cg fill='none' stroke='%231d1d1f' stroke-opacity='.45' stroke-width='1.2' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.9'/%3E%3Cpath d='M3.8 6h4.4M6 3.8v4.4'/%3E%3C/g%3E%3Ctext x='14' y='9.2' font-family='-apple-system, Helvetica Neue, Arial, sans-serif' font-size='8.5' fill='%231d1d1f' fill-opacity='.45'%3Eopen%3Ctspan font-weight='700'%3EComposer%3C/tspan%3E%3C/text%3E%3C/svg%3E"); vertical-align: middle; } }
+
+/* ---- the media grid: rooms down, sources across, both headers stay put ---- */
+.mg-tools input[type="search"] { width: 150px; }
+.mg-tools .grow { flex: 1; }
+.mg-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.mg-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 8px var(--pad-band); }
+.mg-legend { display: inline-flex; gap: 12px; color: var(--dim); }
+.mg-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.mg-wrap { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.mg { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+.mg th, .mg td { border-right: 1px solid var(--divider); border-bottom: 1px solid var(--divider); }
+.mg thead th { position: sticky; top: 0; z-index: 2; background: var(--side); vertical-align: bottom; }
+.mg tbody th { position: sticky; left: 0; z-index: 1; background: var(--side); }
+.mg .mg-corner { left: 0; z-index: 3; text-align: left; padding: 6px 10px; font-weight: 500; color: var(--dim); min-width: 180px; }
+.mg-src { padding: 8px 2px 6px; min-width: 30px; max-width: 34px; font-weight: 500; }
+.mg-src > span { display: inline-flex; flex-direction: column; writing-mode: vertical-rl; transform: rotate(180deg); max-height: 150px;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.mg-src small, .mg-room small { color: var(--dim); font-weight: 400; font-size: 11px; }
+.mg-src.loose { color: var(--warn); }
+.mg-src.on, .mg tr.on > th { background: var(--sel); color: var(--sel-fg); }
+.mg-room { text-align: left; padding: 4px 10px; font-weight: 500; white-space: nowrap; }
+.mg-room > span { display: flex; align-items: baseline; gap: 6px; }
+.mg-room em { display: block; font-style: normal; font-weight: 400; font-size: 11px; }
+.mg td { width: 30px; height: 28px; text-align: center; cursor: default; }
+.mg td:hover { background: var(--side-hover); }
+.mg td.gap { background: color-mix(in srgb, var(--bad) 7%, transparent); }
+.mg td.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mg-mark { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+.mg-mark.plays { background: var(--on); }
+.mg-mark.silent { background: linear-gradient(90deg, var(--on) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--on); }
+.mg-mark.hidden { box-shadow: inset 0 0 0 1.5px var(--muted); }
+.mg-mark.gap { border-radius: 2px; background: var(--bad); transform: rotate(45deg) scale(.8); }
+.mg-detail { flex: none; padding: 8px var(--pad-band); font-size: 12.5px; min-height: 36px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }

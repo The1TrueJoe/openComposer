@@ -1,13 +1,11 @@
 import { Eraser, Pause, Play, Search, Send } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type MqttSnapshot, type MqttTopic } from "../../api";
+import { api, errText, type Events, type MqttSnapshot, type MqttTopic } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { CopyButton, Spinner, Switch } from "../../components/controls";
 import type { Shell } from "../../lib/shell";
-import { cx, plural } from "../../lib/ui";
-
-const POLL_MS = 1000;
+import { cx, plural, useFollow } from "../../lib/ui";
 
 /** A topic path split on "/", for the tree. */
 interface Branch {
@@ -65,18 +63,19 @@ export function Mqtt({ shell }: { shell: Shell }) {
   }, [applied, shell.director?.id]);
   useEffect(() => () => { void api.mqttStop().catch(() => {}); }, [shell.director?.id]);
 
-  useEffect(() => {
+  // Read when the backend says the watch has something new (`mqtt`), not on a timer.
+  const site = shell.director?.id;
+  const asked = useRef(0);
+  const read = () => {
     if (paused) return;
-    let live = true;
-    const read = () => api.mqttSnapshot({ history: 10, payload_cap: 20000 }).then((s) => {
-      if (!live) return;
+    const n = ++asked.current;
+    api.mqttSnapshot({ history: 10, payload_cap: 20000 }).then((s) => {
+      if (n !== asked.current) return;
       setSnap(s);
       if (s.state?.phase === "failed") setError(s.state.error);
-    }, (e) => live && setError(errText(e)));
-    void read();
-    const t = setInterval(read, POLL_MS);
-    return () => { live = false; clearInterval(t); };
-  }, [paused, applied]);
+    }, (e) => n === asked.current && setError(errText(e)));
+  };
+  useFollow(read, paused ? "" : `${site}:${applied}`, [["mqtt", (e: Events["mqtt"]) => !paused && e.director === site]]);
 
   const topics = useMemo(() => {
     const all = snap?.snapshot.topics ?? [];

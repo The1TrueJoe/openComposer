@@ -99,7 +99,7 @@ function checks(pending: string[]): DoctorCheck[] {
     c("storage", "Controller storage", "pass", "Every disk has room: the fullest is / at 61%."),
     c("memory", "Controller memory", "pass", "38% of memory is free."),
     c("driver_updates", "Driver updates", "warn", "2 drivers have a newer version.", ["Sony Bravia IP: version 12 → 14", "Sonos: version 3 → 5"],
-      { label: "Review updates", view: "backups", tab: "drivers", url: null }),
+      { label: "Review updates", view: "drivers", tab: "updates", url: null }),
     c("devices", "Devices", "fail", "1 identified device is offline.", ["Offline: Hallway Thermostat"],
       { label: "Open Network", view: "network", tab: null, url: null }),
     c("zigbee", "Zigbee", "warn", "1 of 21 Zigbee nodes needs attention.", ["Warning: Kitchen Keypad"], { label: "Open Zigbee", view: "network", tab: "zigbee", url: null }),

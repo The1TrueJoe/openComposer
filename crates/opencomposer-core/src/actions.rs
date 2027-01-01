@@ -273,14 +273,20 @@ pub struct ImportDriverArgs {
 
 #[derive(Debug, Default, Deserialize, JsonSchema, serde::Serialize)]
 pub struct UiShowArgs {
-    /// design, cameras, network, system, programming, drivers, agent, backups, reports, activity or settings.
+    /// home, design, programming, drivers, system, network, cameras, backups, agent, reports,
+    /// history or settings. Old names still work (activity opens history).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// Select this item in the project tree (opens Design).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<u32>,
-    /// Inspector tab: properties, navigator (rooms), channels (tuners), connections, network, variables,
-    /// events, documentation (the driver's own) or lua (its output and console).
+    /// With `item`, the inspector tab: properties, navigator (rooms), channels (tuners), connections,
+    /// network, variables, events, documentation (the driver's own) or lua (its output and console).
+    /// With `view`, a page tab: programming (editor, live), drivers (mine, search, library, updates,
+    /// develop), system (overview, processes, maintenance, services, logs, network, software, kernel,
+    /// doctor, project, update, files, terminal), network (project, sddp, scan, speed, wifi, mqtt, zigbee, zwave,
+    /// terminal), history (changes, calls) or settings (directors, setup, takeover, appearance,
+    /// shortcuts, agent, mcp, updates, service-status, speed-test, server, help).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<String>,
     /// Open the approvals drawer.
@@ -770,6 +776,28 @@ pub struct BackupArgs {
     pub zwave_memory: bool,
 }
 
+fn driver_name_warnings(p: &Project) -> Vec<String> {
+    p.invalid_driver_items.iter()
+        .map(|id| format!("The driver for item #{id} was left out because the project supplied no valid filename."))
+        .collect()
+}
+
+#[test]
+fn backups_report_rejected_paths_without_showing_them_or_flagging_empty_items() {
+    let p = Project::parse(r#"<currentstate><systemitems>
+        <item><id>1</id><c4i>folder/tv.c4i</c4i><itemdata><config_data_file>tv.c4i</config_data_file></itemdata></item>
+        <item><id>2</id><c4i>..\amp.c4z</c4i><itemdata><config_data_file> </config_data_file></itemdata></item>
+        <item><id>3</id><c4i> </c4i></item>
+        <item><id>4</id><c4i>C:light.c4z</c4i><itemdata><config_data_file>..</config_data_file></itemdata></item>
+        <item><id>5</id></item>
+    </systemitems></currentstate>"#).unwrap();
+    assert_eq!(p.drivers(), ["tv.c4i"]);
+    let notes = driver_name_warnings(&p);
+    assert_eq!(notes.len(), 2);
+    assert!(notes[0].contains("#2") && notes[1].contains("#4"));
+    assert!(!notes.join(" ").contains(".c4z"));
+}
+
 pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let saved = app.resolve_director(Some(&s.id))?;
@@ -779,10 +807,15 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
     let mut extras = std::collections::BTreeMap::new();
     let mut missing = Vec::new();
     let mut note = None;
-    let mut extras_notes: Vec<String> = Vec::new();
+    let mut extras_notes = driver_name_warnings(&snap.project);
     match app.broker(&s).await {
         Ok(b) => {
-            for name in snap.project.drivers().into_iter().filter(|d| !c4_project::c4p::is_builtin_driver(d)) {
+            let mut files = snap.project.driver_counts(|_| true);
+            files.retain(|d, _| !c4_project::c4p::is_builtin_driver(d));
+            if let Err(e) = backups::resolve_driver_case(&mut files, None, Some(&b)).await {
+                extras_notes.push(format!("Couldn't check driver filename capitalization. Using project spellings ({e})."));
+            }
+            for name in files.into_keys() {
                 match b.download_driver(&name).await {
                     Ok(Some(bytes)) => {
                         // Every backup also stocks the driver library for later installs.
@@ -827,8 +860,14 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
             Err(why) => extras_notes.push(format!("the media and identity databases and images were left out: {why}")),
         }
     }
-    let path = backups::save(app, &saved, &s.director.info.version, &snap, "backup", drivers, extras)?;
-    let mut v = serde_json::to_value(backups::info(&path)?).unwrap_or_default();
+    // Up to a gigabyte of file: written off the async runtime.
+    let (app2, version) = (app.clone(), s.director.info.version.clone());
+    let info = crate::scope::blocking(move || -> anyhow::Result<backups::BackupInfo> {
+        let path = backups::save(&app2, &saved, &version, &snap, "backup", drivers, extras)?;
+        backups::info(&path)
+    })
+    .await?;
+    let mut v = serde_json::to_value(info).unwrap_or_default();
     v["drivers_missing"] = json!(missing);
     v["note"] = json!(note);
     extras_notes.extend(zwave_note);
@@ -2200,6 +2239,9 @@ pub async fn propose(app: &Arc<App>, a: ProposeArgs, source: &str) -> AppResult<
     if a.ops.iter().any(|o| matches!(o, Op::ControllerFile { .. } | Op::ControllerShell { .. })) {
         return Err(AppError::Other("use change_controller_file or controller_shell for the controller's files and shell".into()));
     }
+    if a.ops.iter().any(|o| matches!(o, Op::RunScript { .. })) {
+        return Err(AppError::Other("use run_programming to run an event's programming now".into()));
+    }
     let r = approvals::propose(app, a.director.as_deref(), a.ops, a.reason, source).await?;
     Ok(outcome(&r))
 }
@@ -2423,6 +2465,79 @@ pub async fn apply_driver_swap(app: &Arc<App>, a: DriverSwapArgs, source: &str) 
     }
     let r = approvals::propose_reviewed(app, a.director.as_deref(), ops, Some(why), source).await?;
     let mut out = outcome(&r);
+    out["notes"] = json!(plan.notes);
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RepointArgs {
+    #[serde(default)]
+    pub director: Option<String>,
+    /// The device whose programming lines move (a device or one of its proxies).
+    pub from: u32,
+    /// The device they move to: the same type (same driver or proxy), so the commands fit.
+    /// Leave it out of a plan to list the devices that could take them (`candidates`).
+    #[serde(default)]
+    pub to: Option<u32>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// The project with both devices' live variables, then the plan.
+async fn repoint_plan_for(s: &crate::state::Session, a: &RepointArgs, to: u32) -> AppResult<c4_ops::repoint::RepointPlan> {
+    let (snap, cat) = (s.snapshot(true).await?, s.catalog(false).await?);
+    let mut p = snap.project.clone();
+    let mut devices = vec![a.from, to];
+    for id in [a.from, to] {
+        if let Some(it) = p.item(id) {
+            devices.extend(it.children.iter().copied());
+        }
+    }
+    for d in devices {
+        if let Ok(live) = s.director.live_variables(d).await {
+            p.add_runtime_variables(live);
+        }
+    }
+    c4_ops::repoint::plan(&p, &cat, a.from, to).map_err(AppError::Other)
+}
+
+/// Every programming line that acts on one device, and what it becomes on another of the same
+/// type: read-only.
+pub async fn plan_repoint_programming(app: &Arc<App>, a: RepointArgs) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let Some(to) = a.to else {
+        let snap = s.snapshot(false).await?;
+        let candidates = c4_ops::repoint::candidates(&snap.project, a.from);
+        return Ok(json!({ "from": a.from, "from_name": snap.project.name_of(a.from), "candidates": candidates }));
+    };
+    Ok(json!(repoint_plan_for(&s, &a, to).await?))
+}
+
+/// Propose re-pointing those lines as one approval; each line keeps its place.
+pub async fn repoint_programming(app: &Arc<App>, a: RepointArgs, source: &str) -> AppResult<Value> {
+    let s = app.session(a.director.as_deref()).await?;
+    let to = a.to.ok_or_else(|| AppError::Other("say which device the lines move to (`to`); plan_repoint_programming without it lists the ones that fit".into()))?;
+    let plan = repoint_plan_for(&s, &a, to).await?;
+    let ops = c4_ops::repoint::ops(&plan);
+    if ops.is_empty() {
+        let why = if plan.lines.is_empty() {
+            format!("no programming acts on “{}”: nothing to re-point", plan.from_name)
+        } else {
+            format!("none of the {} lines on “{}” can move to “{}”; see the plan for why", plan.lines.len(), plan.from_name, plan.to_name)
+        };
+        return Err(AppError::Other(why));
+    }
+    let mut why = format!("Re-point {} from “{}” to “{}”", plural(ops.len(), "programming line"), plan.from_name, plan.to_name);
+    if plan.skipped > 0 {
+        why.push_str(&format!("; {} stay as they are", plural(plan.skipped, "line")));
+    }
+    if let Some(r) = a.reason {
+        why = format!("{why}. {r}");
+    }
+    let r = approvals::propose_reviewed(app, a.director.as_deref(), ops, Some(why), source).await?;
+    let mut out = outcome(&r);
+    out["moved"] = json!(plan.moved);
+    out["skipped"] = json!(plan.lines.iter().filter(|l| l.skipped.is_some()).collect::<Vec<_>>());
     out["notes"] = json!(plan.notes);
     Ok(out)
 }
@@ -2838,7 +2953,20 @@ pub async fn media_channels(app: &Arc<App>, a: MediaChannelsArgs) -> AppResult<V
         AppError::Other(format!("“{}” keeps no channel list: its driver declares no broadcast search type (tuners do)", p.name_of(a.device)))
     })?;
     let channels = s.director.channels(device).await?;
-    Ok(json!({ "device": device, "name": p.name_of(device), "search_type": search, "default_kind": kind, "channels": channels }))
+    // The project's other tuners, to copy a list from (Channels › Copy from).
+    let mut others: Vec<(String, Value)> = p
+        .items
+        .keys()
+        .filter_map(|&id| views::tuner(p, &cat, id).filter(|(t, _, _)| *t == id && id != device))
+        .map(|(t, search, kind)| {
+            let name = p.name_of(t);
+            let room = p.room_of(t).map(|r| r.name.clone());
+            (name.to_lowercase(), json!({ "device": t, "name": name, "room": room, "search_type": search, "kind": kind }))
+        })
+        .collect();
+    others.sort_by(|a, b| a.0.cmp(&b.0));
+    let others: Vec<Value> = others.into_iter().map(|(_, v)| v).collect();
+    Ok(json!({ "device": device, "name": p.name_of(device), "search_type": search, "default_kind": kind, "channels": channels, "others": others }))
 }
 
 /// The controller's digital-media scan settings (Composer's Media › Scanning), and the storage
@@ -2974,7 +3102,15 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
         });
     }
     let r = approvals::propose(app, Some(&s.id), ops, a.reason, source).await?;
-    Ok(outcome(&r))
+    let mut out = outcome(&r);
+    let created: Vec<u32> = r.applied.iter().flat_map(|x| x.created.iter().copied()).collect();
+    if !created.is_empty() {
+        // A second card, after the first: the device has to exist before it can take colours.
+        if let Some(l) = Box::pin(crate::lighting_defaults::after_add(app, &s.id, &created, source)).await {
+            out["lighting_defaults"] = l;
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) async fn from_other_director(app: &Arc<App>, except: &str, filename: &str) -> Option<(Vec<u8>, String)> {

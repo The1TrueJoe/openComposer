@@ -3,10 +3,10 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Lock, Plug, PlugZap, RefreshCw, Settings2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, isMock, type AppStatus, type DirectorInfo } from "../api";
-import { cx } from "../lib/ui";
+import { api, errText, isMock, type AppStatus, type DirectorInfo, type ServiceStatus } from "../api";
+import { cx, useBackendEvent } from "../lib/ui";
 import { Spinner } from "./controls";
 import { Tip } from "./Dialogs";
 
@@ -32,8 +32,11 @@ export function Logo() {
   );
 }
 
-export function DirectorPicker({ status, info, onManage, onSwitch }: {
-  status: AppStatus; info: Map<string, DirectorInfo>; onManage: () => void; onSwitch: () => void;
+export function DirectorPicker({ status, info, project, onManage, onSwitch }: {
+  status: AppStatus; info: Map<string, DirectorInfo>;
+  /** The open project's name, shown before the controller's. */
+  project?: string | null;
+  onManage: () => void; onSwitch: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -55,7 +58,8 @@ export function DirectorPicker({ status, info, onManage, onSwitch }: {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button className={cx("dpick", active && !isOn(active.id) && "off")} aria-label="Director">
+        <button className={cx("dpick", active && !isOn(active.id) && "off")} aria-label={`Project and controller: ${[project, active?.name].filter(Boolean).join(", ") || "none"}`}>
+          {project && project !== active?.name && <><span className="dpick-project">{project}</span><span className="dim" aria-hidden>›</span></>}
           <span className="dpick-name">{active?.name ?? "No Director"}</span>
           {active && info.get(active.id) && <span className="dim">{info.get(active.id)!.version}</span>}
           {active && !isOn(active.id) && <span className="dim">· offline</span>}
@@ -64,7 +68,7 @@ export function DirectorPicker({ status, info, onManage, onSwitch }: {
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="pop dpick-pop" align="end" sideOffset={6}>
+        <Popover.Content className="pop dpick-pop" align="center" sideOffset={6}>
           <div className="group">Directors</div>
           {!directors.length && <p className="empty pad">None set up yet.</p>}
           {directors.map((d) => (
@@ -90,20 +94,55 @@ export function DirectorPicker({ status, info, onManage, onSwitch }: {
   );
 }
 
-export function StatusBar({ status, info }: { status: AppStatus; info: DirectorInfo | null }) {
+/** The thin bar at the foot of the window: the connection and its OS version, changes waiting
+ *  for approval, work running in the background, and Snap One's service status when it says
+ *  something is wrong. */
+export function StatusBar({ status, info, pending, onApprovals, jobs, service, onService }: {
+  status: AppStatus;
+  info: DirectorInfo | null;
+  pending: number;
+  onApprovals: () => void;
+  jobs: { id: number | string; label: string; detail?: string }[];
+  /** Snap One's status, if it is being read. */
+  service: ServiceStatus | null;
+  onService: () => void;
+}) {
   const { identity } = status;
+  // Browser mode: the event socket is down and what's shown may be behind; it catches up on its own.
+  const [link, setLink] = useState<"live" | "reconnecting">("live");
+  useBackendEvent("link", (e) => setLink(e.state));
   const active = status.config.directors.find((d) => d.id === status.config.active_director);
+  const on = !!active && status.connected.includes(active.id);
+  const sum = service?.available ? service.summary : undefined;
+  const trouble = sum && (sum.components.length > 0 || sum.incidents.length > 0);
   return (
     <footer className="status">
       {active && (
         <span className="status-item">
+          <span className={cx("status-dot", on ? "on" : "off")} aria-hidden />
           {active.name}{info && <span className="dim"> · OS {info.version}</span>}
-          {!status.connected.includes(active.id) && <span className="dim"> · not connected</span>}
+          {!on && <span className="dim"> · not connected</span>}
           {active.mode === "read_only" && <ReadOnlyLock name={active.name} size={11} />}
         </span>
       )}
+      {link === "reconnecting" && <span className="status-item warn" role="status"><span className="spin-dot" aria-hidden />Reconnecting</span>}
+      {pending > 0 && (
+        <button className="status-item status-link warn" onClick={onApprovals}>
+          {pending === 1 ? "1 change waits for approval" : `${pending} changes wait for approval`}
+        </button>
+      )}
+      {jobs.map((j) => (
+        <span key={j.id} className="status-item"><Spinner />{j.label}{j.detail && <span className="dim"> {j.detail}</span>}</span>
+      ))}
       {isMock && <span className="status-item warn" data-mock-notice>Mock backend: fixture data, nothing leaves this browser</span>}
-      <span className="status-item spread">{identity.loaded ? identity.label : <span className="warn">No certificate</span>}</span>
+      <span className="spread" />
+      {sum && (
+        <button className={cx("status-item status-link", trouble ? "warn" : "dim")} onClick={onService}
+                title={trouble ? sum.description : "Snap One reports no trouble"}>
+          Snap One: {trouble ? sum.description : "all clear"}
+        </button>
+      )}
+      <span className="status-item">{identity.loaded ? identity.label : <span className="warn">No certificate</span>}</span>
       <span className="status-item dim">v{status.version}</span>
     </footer>
   );
@@ -120,6 +159,21 @@ export function Failure({ error, retry }: { error: string; retry?: () => void })
 }
 
 /** A wait, centred in whatever pane it fills. */
-export function Loading({ what = "Loading" }: { what?: string }) {
-  return <div className="loading" role="status"><Spinner size="lg" /><span>{what}…</span></div>;
+/** Something on its way. After a beat (a quick answer never flashes it) the shape of a pane
+ *  filling in, with what is being read under it; the boot screen keeps a spinner. */
+export function Loading({ what = "Loading", spinner }: { what?: string; spinner?: boolean }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLate(true), 100);
+    return () => clearTimeout(t);
+  }, []);
+  if (spinner) return <div className="loading" role="status"><Spinner size="lg" /><span>{what}…</span></div>;
+  return (
+    <div className="loading skeleton" role="status" aria-busy="true" aria-label={`${what}…`}>
+      {late && <>
+        <div className="sk-lines" aria-hidden><i style={{ width: "62%" }} /><i style={{ width: "88%" }} /><i style={{ width: "74%" }} /><i style={{ width: "46%" }} /></div>
+        <span>{what}…</span>
+      </>}
+    </div>
+  );
 }

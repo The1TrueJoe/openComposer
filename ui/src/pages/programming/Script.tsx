@@ -7,13 +7,17 @@
  *  into ops. */
 
 import {
-  ArrowDown, ArrowUp, CornerDownRight, GitBranch, GitMerge, Hash, LogOut, OctagonX, Pencil, Plus, Power, PowerOff, Repeat, Timer, Trash2, Variable, Zap,
+  ArrowDown, ArrowUp, CornerDownRight, GitBranch, GitMerge, Hash, LogOut, OctagonX, Pencil, Play, Plus, Power, PowerOff, Repeat, Timer, Trash2, Variable, Zap,
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { CodeLineView, CodePart, LineRole, TreeNode } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { DriverIcon } from "../../components/icons";
-import { cx } from "../../lib/ui";
+import { ContextMenu, opensMenu, useContextMenu } from "../../components/ContextMenu";
+import { itemMenuItems, runItemKey, type Runs } from "../../components/itemMenu";
+import { ITEM_COMMAND, itemKeys, type ItemCtx } from "../../lib/itemCommands";
+import { formatCombo } from "../../lib/keymap";
+import { cx, isMac } from "../../lib/ui";
 import {
   canToggle, editProblem, elseSlot, flowOf, moveBlocked, moveProblem, offRows, roleOf, slotAtGap, slotProblem, stepMoves, type Place, type Slot,
 } from "./code";
@@ -26,8 +30,15 @@ const ICONS: Partial<Record<LineRole, typeof GitBranch>> = {
   if: GitBranch, while: Repeat, else: CornerDownRight, comment: Hash, delay: Timer, stop: OctagonX, break: LogOut, variable: Variable,
 };
 
+/** A line command's key as the menus write it. */
+const keyOf = (id: string) => {
+  const c = ITEM_COMMAND.get(id);
+  const k = c && itemKeys(c, isMac)[0];
+  return k ? formatCombo(k, isMac) : "";
+};
+
 export function Script({ owner, ownerName, eventName, lines, nodes, selected, onSelect, slot, onSlot, dragging, onDrop, canWrite, why,
-  onDelete, onMove, onToggle, onAddElse, onCopy, onPaste, onEdit, joining, onJoin, onPart }: {
+  onDelete, onMove, onToggle, onAddElse, onCopy, onPaste, onEdit, joining, onJoin, onPart, onRun }: {
   owner: TreeNode | null;
   ownerName: string;
   eventName: string;
@@ -47,6 +58,8 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
   /** Move line `index` to `to` (`move_code`). */
   onMove: (index: number, to: Place) => void;
   onToggle: (index: number) => void;
+  /** Send command row `index` now (it asks first); absent while nothing may be sent. */
+  onRun?: (index: number) => void;
   /** Add an Else to the If on row `index`. */
   onAddElse: (index: number) => void;
   /** Copy row `index` (null: the whole script) for pasting. */
@@ -127,27 +140,52 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
     if (to) onMove(i, to);
   };
 
+  // A line's right-click menu and its keys (Enter, Delete, ⌥↑…) are lib/itemCommands'.
+  const menu = useContextMenu<number>();
+  const facts = (i: number): ItemCtx => {
+    const l = lines[i];
+    const role = roleOf(l);
+    const steps = moveBlocked(lines, i) ? { up: null, down: null } : stepMoves(lines, i);
+    const has = [
+      !editProblem(l) && "edit", role === "if" && "join", elseSlot(lines, i) != null && "else",
+      role === "command" && l.enabled && !!onRun && "run", canToggle(l) && "toggle", l.enabled && "enabled",
+      !!steps.up && "up", !!steps.down && "down", !!onPaste && "paste",
+    ];
+    return { writable: canWrite, why, has: has.filter((x): x is string => !!x) };
+  };
+  const runs = (i: number): Runs => ({
+    "line:edit": () => onEdit(i),
+    "line:join": () => onJoin(joining === i ? null : i),
+    "line:else": () => onAddElse(i),
+    "line:run": onRun && (() => onRun(i)),
+    "line:toggle": () => onToggle(i),
+    "line:up": () => step(i, "up"),
+    "line:down": () => step(i, "down"),
+    "line:copy": () => onCopy(i),
+    "line:paste": onPaste,
+    "line:remove": () => onDelete(i),
+  });
+
   const onKey = (e: React.KeyboardEvent) => {
     const i = lines.findIndex((l) => l.id === selected);
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.altKey) {
+    if (i >= 0 && opensMenu(e)) {
       e.preventDefault();
-      if (i >= 0) step(i, e.key === "ArrowUp" ? "up" : "down");
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const row = box.current?.querySelector(".sl.sel");
+      if (row) menu.showAt(row, i);
+      return;
+    }
+    if (i >= 0 && runItemKey("programming-line", e, facts(i), runs(i))) return;
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.altKey) {
       e.preventDefault();
       const next = lines[Math.max(0, Math.min(lines.length - 1, i < 0 ? 0 : i + (e.key === "ArrowDown" ? 1 : -1)))];
       if (next) onSelect(next.id);
-    } else if ((e.key === "Delete" || e.key === "Backspace") && i >= 0 && canWrite) {
-      e.preventDefault();
-      onDelete(i);
     } else if (e.key === "Escape") {
       onSelect(null);
-    } else if (e.key === "Enter" && i >= 0 && canWrite && !editProblem(lines[i])) {
+    } else if (i < 0 && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
+      // With no line picked, the whole script.
       e.preventDefault();
-      onEdit(i);
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
-      e.preventDefault();
-      onCopy(i >= 0 ? i : null);
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && canWrite && onPaste) {
+      onCopy(null);
+    } else if (i < 0 && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && canWrite && onPaste) {
       e.preventDefault();
       onPaste();
     }
@@ -182,7 +220,7 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
         const Icon = ICONS[role];
         const blocked = moveBlocked(lines, i);
         const steps = blocked ? { up: null, down: null } : stepMoves(lines, i);
-        const moveTip = (dir: string) => why ?? blocked ?? `Move this line ${dir} (${dir === "up" ? "⌥↑" : "⌥↓"})`;
+        const moveTip = (dir: "up" | "down") => why ?? blocked ?? `Move this line ${dir} (${keyOf(`line:${dir}`)})`;
         const toggleable = canToggle(l);
         const elseHere = elseSlot(lines, i);
         const cantEdit = editProblem(l);
@@ -192,6 +230,7 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
             {gap(i)}
             <div className={cx("sl", selected === l.id && "sel", off[i] && "off", flow && "flow", `r-${role}`, moving === i && "moving")} role="listitem"
                  aria-selected={selected === l.id} onClick={() => onSelect(l.id)} onDragOver={overLine(i)} onDrop={drop}
+                 onContextMenu={(e) => { onSelect(l.id); menu.show(e, i); }}
                  onDoubleClick={() => canWrite && !cantEdit && onEdit(i)}
                  draggable={canWrite && !blocked}
                  onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", l.text); movingRef.current = i;
@@ -224,6 +263,12 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
                   <Tip text={why ?? "Add an Else: what runs when this If doesn't"}>
                     <span><button className="icon-btn" aria-label="Add Else" disabled={!canWrite}
                                   onClick={(e) => { e.stopPropagation(); onAddElse(i); }}><Plus size={13} strokeWidth={1.8} /></button></span>
+                  </Tip>
+                )}
+                {role === "command" && l.enabled && (
+                  <Tip text={why ?? "Run this line now: the command goes to the device right away"}>
+                    <span><button className="icon-btn" aria-label="Run line now" disabled={!canWrite || !onRun}
+                                  onClick={(e) => { e.stopPropagation(); onRun?.(i); }}><Play size={13} strokeWidth={1.8} /></button></span>
                   </Tip>
                 )}
                 {toggleable && (
@@ -286,6 +331,9 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
           <p>Nothing happens on <b>{eventName}</b> yet.</p>
           <p className="dim small">{canWrite ? "Drag a command, conditional or control here from Actions, or pick one there and press Add." : why}</p>
         </div>
+      )}
+      {menu.open && menu.open.target < lines.length && (
+        <ContextMenu x={menu.open.x} y={menu.open.y} items={itemMenuItems("programming-line", facts(menu.open.target), runs(menu.open.target))} onClose={menu.close} />
       )}
     </div>
   );

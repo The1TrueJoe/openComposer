@@ -1,18 +1,17 @@
 import { FileUp } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
-import { api, errText, type AddDriverArgs } from "../../api";
+import { useCallback, useEffect, useState } from "react";
+import type { AddDriverArgs } from "../../api";
 import type { Indexed } from "../../lib/project";
 import { Tip } from "../../components/Dialogs";
 import { Tabs } from "../../components/controls";
 import { useDropFiles } from "../../lib/drop";
-import { baseName, pickFiles } from "../../lib/files";
 import type { Shell } from "../../lib/shell";
-import { cx, plural, useLoad } from "../../lib/ui";
-import { useAddToRoom, type Room } from "./AddToRoom";
+import { cx } from "../../lib/ui";
+import type { Room } from "./AddToRoom";
 import { Discovered } from "./Discovered";
 import { DriverSearch, type Query } from "./DriverSearch";
-import { fromController, fromLibrary, isDriverFile, type Local } from "./drivers";
+import { importDriverFiles, pickDriverFiles, useAddDriver, useDriverSources } from "./driverSources";
+import { isDriverFile } from "./drivers";
 import { Locations } from "./Locations";
 import { MyDrivers } from "./MyDrivers";
 
@@ -67,60 +66,20 @@ export function ItemsPane({ shell, idx, sel, room, rooms, focus, onAdded }: {
   const [query, setQuery] = useState<Query>({ text: "", type: null });
   const [picked, setPicked] = useState<string | null>(null);
   const [libRev, setLibRev] = useState(0);
-  const controller = useLoad(() => api.controllerDrivers(), [shell.rev, shell.director?.id]);
-  const library = useLoad(() => api.libraryDrivers(), [libRev]);
-  const { ask, element } = useAddToRoom(rooms);
+  const { controller, local } = useDriverSources(shell, libRev);
+  const { add, element } = useAddDriver(shell, rooms, room, onAdded);
 
   useEffect(() => { if (focus) setTab("search"); }, [focus]);
 
-  const local: Local = useMemo(() => ({
-    // Agents aren't put in rooms; they're added on their own (not here yet).
-    controller: controller.data ? controller.data.drivers.filter((d) => !d.isAgent).map(fromController) : null,
-    library: (library.data?.drivers ?? []).map(fromLibrary),
-  }), [controller.data, library.data]);
-
-  const add: Add = useCallback(async (d, opts) => {
-    const what = [d.manufacturer, d.model].filter(Boolean).join(" ") || d.name;
-    const steps = [opts?.identify && `identified as the device at ${opts.at ?? opts.identify.address}`].filter(Boolean);
-    const answer = await ask({
-      title: `Add ${d.name}`,
-      description: `${d.filename}${steps.length ? `, ${steps.join(", ")}` : ""}. If the controller doesn't have the file yet, installing it (from the library, another Director, Control4's database or the registry) is part of the same approval.`,
-      name: opts?.name ?? d.name,
-      room: room?.id ?? null,
-    });
-    if (!answer) return;
-    const where = rooms.find((r) => r.id === answer.room)?.name ?? `room #${answer.room}`;
-    const o = await shell.addDriver({ room: answer.room, filename: d.filename, name: answer.name, identify: opts?.identify, from: d.from ?? undefined, reason: `Add the ${what} to ${where}.` });
-    const id = o?.status === "applied" ? o.created_item_ids[0] : undefined;
-    if (id != null) onAdded(id);
-  }, [ask, onAdded, room, rooms, shell]);
-
   /** Copy files into the library, then show them there. */
   const importPaths = useCallback(async (paths: string[]) => {
-    const files = paths.filter(isDriverFile);
-    if (!files.length) {
-      if (paths.length) toast.error("Only driver files (.c4z or .c4i) can be imported.");
-      return;
-    }
-    const done: string[] = [];
-    for (const p of files) {
-      try {
-        done.push((await api.importDriver(p)).filename);
-      } catch (e) {
-        toast.error(`${baseName(p)}: ${errText(e)}`);
-      }
-    }
+    const done = await importDriverFiles(paths);
     if (!done.length) return;
     setLibRev((n) => n + 1);
     setTab("drivers");
     setPicked(done[0]);
-    toast.success(done.length === 1 ? `${done[0]} is in the library` : `${plural(done.length, "driver file")} are in the library`);
   }, []);
-
-  const pickAndImport = async (expect?: string) => {
-    const paths = await pickFiles({ title: expect ? `Choose ${expect}` : "Import driver files", extensions: ["c4z", "c4i"], multiple: !expect, expect });
-    await importPaths(paths);
-  };
+  const pickAndImport = async (expect?: string) => importPaths(await pickDriverFiles(expect));
 
   const drop = useDropFiles(importPaths, isDriverFile);
 

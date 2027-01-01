@@ -13,10 +13,48 @@ const W = 1440, H = 900;
 /** Each page to capture: how to get there from the open project. A shot whose page isn't in
  *  this build (a tab that doesn't exist yet) is skipped, not failed. */
 const SHOTS = [
+  { name: "home", go: async (p) => { await tab(p, "Home"); await p.locator(".home-head").waitFor({ timeout: 20_000 }); await p.locator(".home-wait").waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {}); } },
   { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
+  // The project itself selected: its location, owner and notes.
+  { name: "project-settings", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem").first().click();
+    await p.locator(".proj").first().waitFor({ timeout: 20_000 });
+  }, optional: true },
+  // Further down the same panel: the lighting defaults new dimmers and keypads get.
+  { name: "lighting-defaults", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem").first().click();
+    const part = p.locator(".ld-part").first();
+    await part.waitFor({ timeout: 20_000 });
+    await part.scrollIntoViewIfNeeded();
+  }, optional: true },
+  // Copy one dimmer's settings to another running the same driver.
+  { name: "copy-settings", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /^Kitchen Lights/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /Copy settings to/ }).click();
+    const d = p.locator(".dlg.cs");
+    await d.locator(".cs-pick input").first().waitFor({ timeout: 20_000 });
+    await d.locator(".cs-target", { hasText: "Bedroom Lights" }).getByRole("checkbox").check();
+    await d.locator(".cs-changes li").first().waitFor({ timeout: 20_000 });
+  } },
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  // An opened event with Run now and each line's run button, then the question Run now asks.
+  { name: "programming-run", go: async (p) => {
+    await tab(p, "Programming");
+    await p.locator("button.prog-open", { hasText: "Button 2 Pressed" }).first().click({ timeout: 20_000 });
+    await p.getByRole("button", { name: /Run now/ }).first().click({ timeout: 20_000 });
+    await p.locator(".dlg").first().waitFor({ timeout: 10_000 });
+  }, optional: true },
+  { name: "repoint-programming", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living TV/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /^Re-point programming/ }).click();
+    await p.locator(".repoint-table .repoint-row:not(.head)").first().waitFor({ timeout: 20_000 });
+  }, optional: true },
   // Programming › Live events: what the house pushed, a pinned volume and an opened light change.
   { name: "programming-live", go: async (p) => {
     await tab(p, "Programming");
@@ -26,11 +64,95 @@ const SHOTS = [
     if (await pin.count()) await pin.click();
     await p.locator(".lf-row", { hasText: "LIGHT_LEVEL = 65" }).first().locator(".lf-main").click();
   }, after: (p) => p.getByRole("tab", { name: /^Editor$/ }).click(), optional: true },
+  // An event's script as a flowchart, the sample's longest one.
+  { name: "programming-chart", go: async (p) => {
+    await tab(p, "Programming");
+    // Start from the event list, whatever the shot before left open.
+    const back = p.getByRole("button", { name: "All programming" });
+    if (await back.count()) await back.first().click();
+    await p.locator("button.prog-open", { hasText: "Button 2 Pressed" }).first().click({ timeout: 20_000 });
+    await p.getByRole("radio", { name: /Chart/ }).click();
+    await p.locator(".sc-step").first().waitFor({ timeout: 20_000 });
+  }, after: async (p) => {
+    await p.getByRole("radio", { name: /List/ }).click();
+    await p.getByRole("button", { name: "All programming" }).first().click();
+  } },
+  // A lighting scene read from the lights as they are, before it's proposed.
+  { name: "scene-from-room", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Advanced Lighting/ }).first().click();
+    await p.getByRole("tab", { name: /Lighting/ }).first().click({ timeout: 20_000 });
+    await p.getByRole("row", { name: /Kitchen Evening/ }).first().click({ timeout: 20_000 });
+    await p.getByRole("button", { name: "Set it from the room as it is now" }).click();
+    await p.locator(".ag-capture tbody tr").first().waitFor({ timeout: 20_000 });
+  } },
+  // Typing in an endpoint filter marks the free endpoint Enter would connect.
+  { name: "connections-filter", go: async (p) => {
+    // The matrix's Bar TV output has room for one more, so Enter has a free endpoint to join.
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Theater Matrix/ }).first().click();
+    await p.getByRole("tab", { name: /^Connections$/ }).first().click();
+    await p.getByRole("tab", { name: /^Table$/ }).first().click();
+    await p.locator(".conn-top tr.pick", { hasText: "HDMI OUT 2" }).first().click({ timeout: 20_000 });
+    const f = p.getByLabel("Filter endpoints");
+    await f.waitFor({ timeout: 10_000 });
+    await f.fill("in");
+    await p.locator("tr.top-match").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no free endpoint to mark"); });
+  }, optional: true },
+  // A new scheduled event starts switched off.
+  { name: "scheduler-new", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Scheduler/ }).first().click();
+    await p.getByRole("tab", { name: /Scheduler/ }).first().click({ timeout: 20_000 });
+    await p.getByRole("button", { name: /Add event/ }).first().click({ timeout: 20_000 });
+  } },
+  // Right-click menus: a device in the tree (with its Open submenu), a programming line, a backup
+  // and a text field. A build without a menu there still gets its shot, as the "before".
+  { name: "menu-tree", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living TV/ }).first().click({ button: "right" });
+    await p.locator(".ctx").first().waitFor({ timeout: 10_000 });
+    const open = p.locator(".ctx").getByRole("menuitem", { name: /^Open/ });
+    if (await open.count()) { await open.first().hover(); await p.locator(".ctx.ctx-sub").waitFor({ timeout: 5_000 }).catch(() => {}); }
+    await p.waitForTimeout(300);
+  }, after: (p) => p.keyboard.press("Escape") },
+  { name: "menu-script", go: async (p) => {
+    await tab(p, "Programming");
+    await p.locator("button.prog-open", { hasText: "Button 2 Pressed" }).first().click({ timeout: 20_000 });
+    await p.locator(".script .sl").nth(1).click({ button: "right", timeout: 20_000 });
+    await p.locator(".ctx").first().waitFor({ timeout: 3_000 }).catch(() => {});
+    await p.waitForTimeout(300);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
+  { name: "menu-backup", go: async (p) => {
+    await tab(p, "Backups");
+    await p.locator(".backup").first().click({ button: "right", position: { x: 60, y: 12 }, timeout: 20_000 });
+    await p.locator(".ctx").first().waitFor({ timeout: 3_000 }).catch(() => {});
+    await p.waitForTimeout(300);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
+  { name: "menu-field", go: async (p) => {
+    await tab(p, "Design");
+    const box = p.getByRole("textbox", { name: /^Ask the agent/ });
+    await box.waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no agent bar"); });
+    await box.fill("Why does the Living TV have no sound?");
+    await box.selectText();
+    await box.click({ button: "right" });
+    await p.locator(".ctx").first().waitFor({ timeout: 3_000 }).catch(() => {});
+    await p.waitForTimeout(300);
+  }, after: async (p) => { await p.keyboard.press("Escape"); await p.getByRole("textbox", { name: /^Ask the agent/ }).fill(""); await p.keyboard.press("Escape"); }, optional: true },
+  // Rename many: the Theater's devices with the room's name taken off, old and new side by side.
+  { name: "rename-many", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /^Theater/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /Rename its devices/ }).click();
+    await p.getByRole("radio", { name: /Remove the room's name/ }).click();
+    await p.locator(".dlg.rn tbody tr").first().waitFor({ timeout: 20_000 });
+  } },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
-  { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
-  { name: "drivers-bench", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers", go: async (p) => { await pageTab(p, "Drivers", "My drivers"); await p.waitForTimeout(1500); }, optional: true },
+  { name: "drivers-build", go: async (p) => { await pageTab(p, "Drivers", "Develop"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers-bench", go: async (p) => { await pageTab(p, "Drivers", "Develop"); await p.getByRole("tab", { name: /^Test bench$/ }).click(); await p.locator(".dd-feed li").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "drivers-new", go: async (p) => {
-    await tab(p, "Drivers");
+    await pageTab(p, "Drivers", "Develop");
     await p.getByRole("button", { name: /^New driver/ }).first().click();
     const d = p.locator(".dd-new");
     await d.getByPlaceholder("Where the project folder goes").fill("/Users/you/Drivers");
@@ -41,9 +163,10 @@ const SHOTS = [
     await d.locator(".snippet").waitFor({ timeout: 10_000 });
   }, optional: true },
   { name: "cameras", go: async (p) => { await tab(p, "Cameras"); await p.locator(".cams-tile").first().click(); await p.locator(".cams-check li").first().waitFor({ timeout: 20_000 }); }, optional: true },
-  { name: "drivers-library", go: async (p) => { await tab(p, "Drivers"); await p.getByRole("tab", { name: /^Library$/ }).click(); await p.locator(".dl-lib tbody tr").first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "drivers-library", go: async (p) => { await pageTab(p, "Drivers", "Library"); await p.locator(".dl-lib tbody tr").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network", go: (p) => tab(p, "Network") },
   { name: "system", go: (p) => tab(p, "System"), optional: true },
+  { name: "system-update", go: (p) => systemTab(p, "System update"), optional: true },
   { name: "system-services", go: async (p) => { await systemTab(p, "Services"); await p.locator(".sys-svc").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-files", go: (p) => systemFiles(p), optional: true },
   { name: "system-terminal", go: (p) => systemTerminal(p), optional: true },
@@ -53,6 +176,7 @@ const SHOTS = [
   { name: "network-terminal", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Terminal$/ }).click(); await p.locator(".lt-connect").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network-mqtt", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^MQTT$/ }).click(); await p.locator(".mq-node", { hasText: /^▸living-room/ }).first().click(); await p.locator(".mq-node", { hasText: /^media/ }).first().click(); await p.locator(".mq-payload").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-doctor", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Doctor$/ }).click(); await p.locator(".doc-list").waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "system-project-check", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Project check$/ }).click(); await p.locator(".hc-findings").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "doctor-memory", go: async (p) => {
     await tab(p, "System");
     await p.getByRole("tab", { name: /^Doctor$/ }).click();
@@ -61,9 +185,9 @@ const SHOTS = [
     await c.waitFor({ timeout: 20_000 });
     await p.locator(".dm-head").first().evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, optional: true },
-  // Backups: the newest backup against the live project; the driver updates batch.
+  // Backups: the newest backup against the live project. Drivers › Updates: the updates batch.
   { name: "backups-compare", go: async (p) => { await tab(p, "Backups"); await p.getByRole("button", { name: /Compare with live/ }).first().click(); await p.locator(".compare-head").first().waitFor({ timeout: 20_000 }); }, optional: true },
-  { name: "driver-updates", go: async (p) => { await tab(p, "Backups"); await p.getByRole("tab", { name: /^Driver updates$/ }).click(); await p.getByRole("button", { name: /^Update all/ }).first().waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "driver-updates", go: async (p) => { await pageTab(p, "Drivers", "Updates"); await p.getByRole("button", { name: /^Update all/ }).first().waitFor({ timeout: 20_000 }); }, optional: true },
   // A proposal PDF read into a draft plan (the mock picks a sample file).
   { name: "proposal-plan", go: async (p) => {
     await tab(p, "Design");
@@ -72,19 +196,78 @@ const SHOTS = [
     await p.locator(".pp-rooms .pp-room").first().waitFor({ timeout: 20_000 });
   }, optional: true },
   { name: "agent", go: (p) => tab(p, "Agent") },
+  // The agent bar grown into a conversation about the selected TV, then running a command.
+  { name: "agent-bar", go: async (p) => {
+    await SHOTS.find((s) => s.name === "design").go(p);
+    const box = p.getByRole("textbox", { name: /^Ask the agent/ });
+    await box.waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no agent bar"); });
+    await box.click();
+    await box.fill("Why does the Living TV have no sound?");
+    await box.press("Enter");
+    await p.locator(".ab-scroll .msg.assistant").first().waitFor({ timeout: 20_000 });
+    await p.waitForTimeout(600);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
+  { name: "agent-bar-commands", go: async (p) => {
+    await tab(p, "Network");
+    const box = p.getByRole("textbox", { name: /^Ask the agent/ });
+    await box.waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no agent bar"); });
+    await box.click();
+    await box.fill(">back");
+    await p.locator(".ab-cmd").first().waitFor({ timeout: 10_000 });
+    await p.waitForTimeout(400);
+  }, after: async (p) => { await p.getByRole("textbox", { name: /^Ask the agent/ }).fill(""); await p.keyboard.press("Escape"); }, optional: true },
+  // The palette: a search across the project, and the last row that hands a question to the bar.
+  { name: "palette", go: async (p) => {
+    await tab(p, "Design");
+    const open = p.getByRole("button", { name: /^Search and commands$/ });
+    if (!(await open.count())) throw new Skip("no command palette");
+    await open.click();
+    await p.keyboard.type("living");
+    await p.locator(".palette-item").nth(2).waitFor({ timeout: 20_000 });
+    await p.waitForTimeout(500);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
+  { name: "palette-ask", go: async (p) => {
+    await tab(p, "Design");
+    const open = p.getByRole("button", { name: /^Search and commands$/ });
+    if (!(await open.count())) throw new Skip("no command palette");
+    await open.click();
+    await p.keyboard.type("why is the den dark at night");
+    await p.locator(".palette-ask").waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no Ask row"); });
+    await p.waitForTimeout(500);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
   { name: "reports", go: (p) => tab(p, "Reports"), optional: true },
+  { name: "history", go: (p) => pageTab(p, "History", "Changes"), optional: true },
+  { name: "history-calls", go: (p) => pageTab(p, "History", "Tool calls"), optional: true },
+  { name: "backups", go: (p) => tab(p, "Backups"), optional: true },
+  { name: "reports-media-grid", go: async (p) => { await tab(p, "Reports"); await p.getByRole("option", { name: /^Media grid/ }).click(); await p.locator(".mg td .mg-mark").first().waitFor({ timeout: 20_000 }); await p.locator(".mg td .mg-mark.plays").first().hover(); }, optional: true },
   { name: "approvals", go: async (p) => { await tab(p, "Design"); await p.getByRole("button", { name: /approvals/i }).first().click(); } },
-  { name: "settings-appearance", go: async (p) => { await tab(p, "Settings"); await p.locator("#appearance").evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
-  { name: "settings-service-status", go: async (p) => { await tab(p, "Settings"); const c = p.locator("#service-status"); await c.locator(".service-summary").waitFor({ timeout: 10_000 }); await c.evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
-  { name: "settings-takeover", go: async (p) => { await tab(p, "Settings"); const c = p.locator("#takeover"); await c.getByRole("button", { name: /^Fix$/ }).waitFor({ timeout: 20_000 }); await c.evaluate((el) => el.scrollIntoView({ block: "start" })); }, optional: true },
+  { name: "settings-appearance", go: async (p) => { await settingsSection(p, "Appearance"); }, optional: true },
+  { name: "settings-service-status", go: async (p) => { await settingsSection(p, "Snap One status"); await p.locator("#service-status .service-summary").waitFor({ timeout: 10_000 }); }, optional: true },
+  { name: "settings-takeover", go: async (p) => { await settingsSection(p, "Takeover"); await p.locator("#takeover").getByRole("button", { name: /^Fix$/ }).waitFor({ timeout: 20_000 }); }, optional: true },
   // The design shot again with another accent, then back to the built-in blue.
-  { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS[0].go(p); }, after: (p) => accent(p, "Blue"), optional: true },
+  { name: "accent", go: async (p) => { await accent(p, "Teal"); await SHOTS.find((s) => s.name === "design").go(p); }, after: (p) => accent(p, "Blue"), optional: true },
   // A multi-zone amplifier's control panel: routes, output levels and input gains.
   { name: "control-amp", go: (p) => control(p, "Whole House Audio", ".amp-grid .rc-cell.on") },
   // Source content: the living room's streamer with its apps, its cable box with channel logos,
   // and the Theater matrix with each input's source.
   { name: "sources-apps", go: (p) => roomSource(p, /Living Streamer/), optional: true },
   { name: "sources-channels", go: (p) => roomSource(p, /Living Cable/), optional: true },
+  // A tuner's channel list with a pasted lineup read back before it's proposed.
+  { name: "channels-paste", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
+    await p.getByRole("tab", { name: /^Channels$/ }).first().click();
+    await p.getByRole("button", { name: /Paste list/ }).click({ timeout: 20_000 });
+    await p.locator("#ch-paste").fill("88.5 KQED\n101.1 KISS FM\n98.5 The Sports Hub\n104.5, KFOG\nBig Band Hour");
+  } },
+  // Copying the stations another tuner has and this one doesn't.
+  { name: "channels-copy", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
+    await p.getByRole("tab", { name: /^Channels$/ }).first().click();
+    await p.getByRole("button", { name: /Copy from/ }).click({ timeout: 20_000 });
+    await p.locator(".ch-paste tbody tr").first().waitFor({ timeout: 20_000 });
+  } },
   { name: "sources-matrix", go: async (p) => {
     await control(p, "Theater Matrix", ".rc-matrix");
     await p.locator(".rc-matrix .rc-port-art img").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source artwork on the matrix"); });
@@ -170,7 +353,7 @@ async function systemTerminal(p) {
 
 /** Pick an accent preset in Settings > Appearance. */
 async function accent(p, name) {
-  await tab(p, "Settings");
+  await settingsSection(p, "Appearance");
   const swatch = p.getByRole("radio", { name });
   if (!(await swatch.count())) throw new Skip("no Appearance settings");
   await swatch.click();
@@ -184,9 +367,30 @@ async function connections(p, view) {
   await p.getByRole("tab", { name: new RegExp(`^${view}$`) }).first().click();
 }
 
+/** A page's button in the rail on the left. */
+function railButton(p, label) {
+  return p.locator(`.side-nav-item[aria-label="${label}"]`);
+}
+
 async function tab(p, label) {
-  const b = p.locator(".tabs > button", { hasText: new RegExp(`^${label}$`) });
-  if (!(await b.count())) throw new Skip(`no ${label} tab`);
+  const b = railButton(p, label);
+  if (!(await b.count())) throw new Skip(`no ${label} page`);
+  await b.click();
+}
+
+/** One of a page's tabs, after opening the page. */
+async function pageTab(p, page, label) {
+  await tab(p, page);
+  const b = p.getByRole("tab", { name: new RegExp(`^${label}$`) }).first();
+  await b.waitFor({ timeout: 20_000 }).catch(() => { throw new Skip(`no ${page} ${label} tab`); });
+  await b.click();
+}
+
+/** A section of Settings, from its list on the left. */
+async function settingsSection(p, label) {
+  await tab(p, "Settings");
+  const b = p.locator(".settings-nav-item", { hasText: new RegExp(`^${label}$`) }).first();
+  await b.waitFor({ timeout: 10_000 }).catch(() => { throw new Skip(`no Settings ${label} section`); });
   await b.click();
 }
 class Skip extends Error {}
@@ -280,7 +484,7 @@ for (const scheme of ["light", "dark"]) {
   await settle(page);
   await save("connect");
   await page.getByRole("button", { name: /^Open$/ }).first().click();
-  await page.locator(".tabs > button", { hasText: /^Design$/ }).waitFor();
+  await railButton(page, "Design").waitFor();
   for (const s of SHOTS) {
     if (s.only && s.only !== scheme) continue;
     try {
@@ -296,19 +500,20 @@ for (const scheme of ["light", "dark"]) {
     }
   }
   // Each report as it prints (Chromium's print path), to check the print layout before merging.
-  if (scheme === "light" && (await page.locator(".tabs > button", { hasText: /^Reports$/ }).count())) {
+  if (scheme === "light" && (await railButton(page, "Reports").count())) {
     try {
       // The approvals drawer from the last shot would take the click.
       await page.keyboard.press("Escape");
       await page.waitForTimeout(500);
       await tab(page, "Reports");
-      for (const kind of ["Connections", "Programming", "Lighting", "System"]) {
+      for (const [kind, heading] of [["Connections"], ["Programming"], ["Lighting"], ["System"], ["Home guide", "Your home guide"]]) {
         await page.getByRole("option", { name: new RegExp(`^${kind}`) }).click();
-        await page.locator(".report-print h1", { hasText: `${kind} report` }).waitFor({ state: "attached", timeout: 20_000 });
+        await page.locator(".report-print h1", { hasText: heading ?? `${kind} report` }).waitFor({ state: "attached", timeout: 20_000 });
         if (kind === "Connections") await page.locator(".report-print .r-figure").first().waitFor({ state: "attached", timeout: 20_000 });
         await settle(page, 1000);
-        await page.pdf({ path: join(out, `report-${kind.toLowerCase()}.pdf`), format: "Letter", printBackground: true, preferCSSPageSize: true });
-        made.push(`report-${kind.toLowerCase()}.pdf`);
+        const file = `report-${kind.toLowerCase().replace(/ /g, "-")}.pdf`;
+        await page.pdf({ path: join(out, file), format: "Letter", printBackground: true, preferCSSPageSize: true });
+        made.push(file);
       }
     } catch (e) {
       console.error(`[${scheme}] report PDFs: ${e.message}`);

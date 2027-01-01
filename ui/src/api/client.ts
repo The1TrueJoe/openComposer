@@ -1,5 +1,5 @@
-import type {
-  BugReport, CrashRecord, LightLedChanges, Activity, Announcement, SwapOverride, SwapPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+import type { RunOutcome,
+  BugReport, CrashRecord, LightLedChanges, CopySettingsArgs, CopyPreview, RenameManyArgs, RenamePreview, SceneFromRoomArgs, ScenePreview, Activity, Announcement, SwapOverride, SwapPlan, RepointCandidate, RepointPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
@@ -8,9 +8,10 @@ import type {
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
-import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, MediaGrid, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { LightingDefaults, LightingDefaultsView, LocationField, PostcodePlace, ProjectNotes, ProjectOwner, ProjectSettings } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
+import type { DoctorResult, HandoverResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
 import type { ActionName } from "./actions.gen";
 import { track } from "../lib/perf";
@@ -60,10 +61,37 @@ export function localUrl(path: string, port: number): string {
 /** In a browser against openComposer's server: files and folders are the server's. */
 export const onServer = !!server;
 
+// Reads that change nothing: the same one asked while it is already on its way (the app and a
+// pane both reading the status, three panes reading the tree) shares that call. Never a write:
+// two of those are two writes.
+const SHARED = new Set([
+  "app_status", "update_status", "approvals", "agent_providers", "agent_list", "whats_new",
+  "action:project_tree", "action:get_item", "action:list_connections", "action:controller_drivers",
+  "action:library_drivers", "action:network_status", "action:driver_tabs", "action:get_programming",
+  "action:get_variables", "action:controller_system", "action:service_status", "action:takeover_health",
+]);
+const inFlight = new Map<string, Promise<unknown>>();
+
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // `action` is one command for every project tool; its timing is per tool.
   const name = cmd === "action" && typeof args?.name === "string" ? `action:${args.name}` : cmd;
-  return track(name, backend.then((b) => b.invoke<T>(cmd, args)));
+  if (!SHARED.has(name)) {
+    // Anything else may be a write: a read asked after it starts (or ends) must not get an
+    // answer that set out before it.
+    const writes = name !== "set_ui_context";
+    if (writes) inFlight.clear();
+    const p = track(name, backend.then((b) => b.invoke<T>(cmd, args)));
+    if (writes) p.then(() => inFlight.clear(), () => inFlight.clear());
+    return p;
+  }
+  const key = `${name}|${JSON.stringify(args ?? null)}`;
+  const had = inFlight.get(key);
+  if (had) return had as Promise<T>;
+  const p = track(name, backend.then((b) => b.invoke<T>(cmd, args)));
+  inFlight.set(key, p);
+  const done = () => { if (inFlight.get(key) === p) inFlight.delete(key); };
+  p.then(done, done);
+  return p;
 }
 
 /** Subscribe to a backend event; resolves to the unsubscribe function. */
@@ -150,6 +178,18 @@ export const api = {
     action<Outcome>("set_routine_field", { id, field, expected, value }),
   setLightLeds: (id: number, changes: LightLedChanges) =>
     action<Outcome>("set_light_leds", { id, ...changes }),
+  /** Each light's level and colour right now, against what a lighting scene holds; proposes nothing. */
+  scenePreview: (a: SceneFromRoomArgs) => action<ScenePreview>("scene_from_room", { ...a, preview: true }),
+  /** Set a lighting scene to how its lights are now, as one approval. */
+  sceneFromRoom: (a: SceneFromRoomArgs) => action<Outcome & Partial<ScenePreview>>("scene_from_room", { ...a }),
+  /** What `renameMany` would make each name, proposing nothing. */
+  renamePreview: (a: RenameManyArgs) => action<RenamePreview>("rename_many", { ...a, preview: true }),
+  /** Rename many items as one approval. */
+  renameMany: (a: RenameManyArgs) => action<Outcome & Partial<RenamePreview>>("rename_many", { ...a }),
+  /** What copying a device's settings would change on each target; proposes nothing. */
+  copyPreview: (a: CopySettingsArgs) => action<CopyPreview>("copy_settings", { ...a, preview: true }),
+  /** Copy a device's settings to others of its kind, as one approval. */
+  copySettings: (a: CopySettingsArgs) => action<Outcome & Partial<CopyPreview>>("copy_settings", { ...a }),
   /** Every camera in the project, for the Cameras page. */
   cameras: () => action<{ cameras: CameraEntry[] }>("cameras"),
   /** Start a live view of one stream; stop it with `cameraLiveStop`. */
@@ -181,6 +221,8 @@ export const api = {
   driverMemory: () => action<DriverMemoryReport>("controller_system", { part: "driver_memory" }),
   systemOverview: () => action<SysOverview>("controller_system", { part: "overview" }),
   systemLive: () => action<ProcPoll>("controller_system", { part: "live" }),
+  /** The live reading, and the backend's shared reader kept going a minute (`system-live`). */
+  systemLiveWatch: () => action<ProcPoll>("controller_system", { part: "live_watch" }),
   systemAbout: () => action<SysAbout>("controller_system", { part: "about" }),
   maintenance: () => action<{ controllers: { device: number; name: string; address: string; reboot: Op | null }[] }>("controller_system", { part: "maintenance" }),
   recovery: () => action<{ device: number; status: string; active: boolean }[]>("controller_system", { part: "recovery" }),
@@ -206,6 +248,8 @@ export const api = {
   wifiChannels: () => action<WifiChannels>("wifi_channels"),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
+  handoverCheck: (checks?: string[]) => action<HandoverResult>("project_handover_check", { checks: checks ?? [] }),
+  handoverExport: (path: string, format: "markdown" | "csv" | "json") => action<{ path: string }>("project_handover_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
   setLogLevel: (logger: string, level: string) => action<Outcome>("log_level", { logger, level }),
   /** Follow a controller log file; lines arrive as `controller-log` events with this id. */
@@ -302,6 +346,12 @@ export const api = {
   /** Propose that plan as one approval; resolves once it is decided. */
   applyDriverSwap: (old: number, next: number, overrides: SwapOverride[] = []) =>
     action<Outcome>("apply_driver_swap", { old, new: next, overrides }),
+  /** Devices of the same type that `from`'s programming could move to (read-only). */
+  repointCandidates: (from: number) => action<{ from: number; from_name: string; candidates: RepointCandidate[] }>("plan_repoint_programming", { from }),
+  /** Every line that acts on `from`, and what it becomes on `to` (read-only). */
+  planRepoint: (from: number, to: number) => action<RepointPlan>("plan_repoint_programming", { from, to }),
+  /** Propose that plan as one approval; resolves once it is decided. */
+  repointProgramming: (from: number, to: number) => action<Outcome>("repoint_programming", { from, to }),
   /** Read a proposal PDF into a draft plan and match drivers (read-only). `agent` reads it with
    *  the user's own Claude Code first. */
   planFromProposal: (path: string, agent = false) => action<PlanSummary>("plan_from_proposal", { path, agent }),
@@ -350,6 +400,15 @@ export const api = {
   wallpapers: () => action<Wallpapers>("wallpapers", {}),
   wallpaperImage: (path: string) => action<{ path: string; image: string }>("wallpaper_image", { path }),
   setRoomWallpaper: (room: number, wallpaper: string | null) => action<Outcome>("set_room_wallpaper", { room, wallpaper }),
+  projectSettings: () => action<ProjectSettings>("project_settings", {}),
+  findPostcode: (postcode: string, country?: string) => action<{ places: PostcodePlace[]; note: string }>("find_postcode", { postcode, country }),
+  /** Director's location fields go on one approval card; town, owner and notes save at once. */
+  setProjectSettings: (a: Partial<Record<LocationField | "town" | "notes", string>> & { owner?: ProjectOwner }) =>
+    action<Outcome & { saved: boolean; kept: ProjectNotes }>("set_project_settings", a),
+  lightingDefaults: () => action<LightingDefaultsView>("lighting_defaults", {}),
+  setLightingDefaults: (defaults: LightingDefaults) => action<{ saved: boolean; defaults: LightingDefaults }>("set_lighting_defaults", { defaults }),
+  /** One approval card bringing the devices (all of them when omitted) to the defaults. */
+  applyLightingDefaults: (devices?: number[]) => action<Outcome & { notes?: string[] }>("apply_lighting_defaults", { devices }),
   addWallpaper: (name: string, data: string, room?: number) => action<Outcome>("add_wallpaper", { name, data, room }),
   removeWallpaper: (name: string) => action<Outcome>("remove_wallpaper", { name }),
   /** Copy a room's navigator menus to other rooms (rooms, floors… or the project), as one approval. */
@@ -383,6 +442,8 @@ export const api = {
   /** Send a command now — the user's own click, so no approval card; refused on read-only Directors. */
   sendCommand: (device: number, command: string, params: CommandParam[] = []) =>
     action<{ status: "sent"; reply: string[] }>("send_command", { device, command, params }),
+  /** Run an event's programming now (or only its line `line`), one command after another. Confirm first: it moves devices. */
+  runProgramming: (device: number, event: number, line?: number) => action<RunOutcome>("run_programming", { device, event, line }),
   /** Mute one amplifier output for four seconds; the backend unmutes it again. */
   isolateOutput: (device: number, params: CommandParam[]) =>
     action<{ restored: boolean }>("send_command", { device, command: "MUTE_ON", params, mute_seconds: 4 }),
@@ -399,6 +460,8 @@ export const api = {
   setServiceStatus: (enabled: boolean) => call<void>("set_service_status", { enabled }),
   /** A report as data, to render and print. */
   report: (kind: ReportKind) => action<{ report: Report }>("project_report", { kind, format: "json" }).then((r) => r.report),
+  /** Every room against every Watch and Listen source, with why each can't play. */
+  mediaGrid: () => action<MediaGrid>("media_grid", { format: "json" }),
   /** Save one of a report's tables as CSV at `path`. */
   saveReportCsv: (kind: ReportKind, table: string, path: string) =>
     action<{ rows: number; path: string }>("project_report", { kind, format: "csv", table, path }),
@@ -424,6 +487,8 @@ export const api = {
   getLogs: () => call<string>("get_logs"),
   /** Open the folder holding the log files in the OS file manager. */
   openLogsDir: () => call<void>("open_logs_dir"),
+  /** The Mac's menu bar (app/src/menu.rs); nothing elsewhere. */
+  setAppMenu: (menus: unknown) => call<void>("set_app_menu", { menus }),
   /** Diagnostics for a bug report, anonymized. */
   bugReport: (includeLog: boolean) => call<BugReport>("bug_report", { includeLog }),
   /** Save a bug report where the person picks; the path, or null if they cancelled. */

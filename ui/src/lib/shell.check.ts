@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import type { Approval } from "../api";
 import { score, scoreEntry } from "./fuzzy.ts";
 import { redoTarget, undoTarget } from "./history.ts";
-import { COMMANDS, commandFor, formatCombo, matches } from "./keymap.ts";
+import { COMMAND, COMMANDS, MENUS, commandFor, formatCombo, keysOf, matches } from "./keymap.ts";
+import { resolvePlace } from "./nav.ts";
 
 // ---- fuzzy ----
 assert.ok(score("kit", "Kitchen") > 0);
@@ -29,15 +30,36 @@ assert.equal(commandFor(key("Z", { meta: true, shift: true }), true)?.id, "redo"
 assert.equal(commandFor(key("y", { ctrl: true }), false)?.id, "redo", "Ctrl+Y off the Mac");
 assert.equal(commandFor(key("y", { ctrl: true }), true), null, "but not on it");
 assert.equal(commandFor(key("F1"), true)?.id, "shortcuts");
-assert.equal(commandFor(key("3", { meta: true }), true)?.id, "page:system");
+assert.equal(commandFor(key("1", { meta: true }), true)?.id, "page:home");
+assert.equal(commandFor(key("5", { meta: true }), true)?.id, "page:system");
+assert.equal(commandFor(key("[", { meta: true }), true)?.id, "back", "Cmd+[ on a Mac");
+assert.equal(commandFor(key("ArrowLeft", { alt: true }), false)?.id, "back", "Alt+Left elsewhere");
+assert.equal(commandFor(key("ArrowLeft", { alt: true }), true), null, "Alt+Left moves by word on a Mac");
+assert.equal(commandFor(key("c", { meta: true }), true), null, "copy is the system's");
+assert.equal(formatCombo("Alt+ArrowLeft", false), "Alt+←");
 assert.equal(commandFor(key(",", { ctrl: true }), false)?.id, "settings");
 assert.equal(formatCombo("Mod+Shift+Z", true), "⇧⌘Z");
 assert.equal(formatCombo("Mod+Shift+Z", false), "Ctrl+Shift+Z");
 assert.equal(formatCombo("F1", true), "F1");
 const seen = new Map<string, string>();
-for (const c of COMMANDS) for (const k of [...c.keys, ...(c.pcKeys ?? [])]) {
-  assert.ok(!seen.has(k), `${k} is used by both ${seen.get(k)} and ${c.id}`);
-  seen.set(k, c.id);
+for (const mac of [true, false]) {
+  seen.clear();
+  for (const c of COMMANDS) for (const k of keysOf(c, mac)) {
+    assert.ok(!seen.has(k), `${k} is used by both ${seen.get(k)} and ${c.id}`);
+    seen.set(k, c.id);
+  }
+}
+
+// ---- places ----
+assert.deepEqual(resolvePlace("backups", "drivers"), { view: "drivers", tab: "updates" }, "Backups › Driver updates moved");
+assert.deepEqual(resolvePlace("backups", "system"), { view: "system", tab: "update" }, "Backups › System update moved");
+assert.deepEqual(resolvePlace("settings", "driver-updates"), { view: "drivers", tab: "updates" });
+assert.deepEqual(resolvePlace("activity"), { view: "history", tab: "calls" }, "Activity is History › Tool calls");
+assert.deepEqual(resolvePlace("backups"), { view: "backups", tab: null });
+assert.equal(resolvePlace("nowhere"), null);
+for (const m of MENUS) for (const e of m.items) {
+  const id = typeof e === "string" ? e : "command" in e ? e.command : undefined;
+  if (id && id !== "-") assert.ok(COMMAND.has(id as never), `menu ${m.id} names ${id}, which isn't a command`);
 }
 
 // ---- undo and redo ----
