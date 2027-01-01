@@ -30,7 +30,7 @@ import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { handover } from "./mockHandover.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
-import { PROJECT_ACTIONS, applyLocation, describeLocation, projectAct, projectChanges } from "./mockProject.ts";
+import { PROJECT_ACTIONS, applyLocation, describeLocation, lightingOps, projectAct, projectChanges } from "./mockProject.ts";
 import { repointCandidates, repointOps, repointPlan } from "./mockRepoint.ts";
 import { feedAct } from "./mockFeed.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
@@ -2760,6 +2760,11 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       return { path: a.path, image: wallpaperImage(String(a.path)) };
     case "set_room_wallpaper":
       return propose([{ op: "set_room_wallpaper", room: Number(a.room), agent: 6, wallpaper: (a.wallpaper as string | null) ?? null, before: roomWallpapers.get(Number(a.room)) ?? null }], null, "You (openComposer)");
+    case "apply_lighting_defaults": {
+      const ops = lightingOps();
+      if (!ops.length) return { status: "unchanged", message: "Everything already matches the lighting defaults.", changes: [], notes: [] };
+      return { ...(await propose(ops, "Lighting defaults", "You (openComposer)")), notes: [] };
+    }
     case "set_project_settings": {
       const { ops, saved, kept } = projectChanges(a);
       const out = ops.length ? await propose(ops, (a.reason as string | null) ?? null, "You (openComposer)")

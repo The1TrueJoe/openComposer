@@ -207,10 +207,13 @@ pub struct ProjectNotes {
     /// The town, as the postcode lookup named it (Director's own town name has no setter).
     #[serde(default)]
     pub town: String,
+    /// What new dimmers and keypads get (lighting_defaults.rs).
+    #[serde(default)]
+    pub lighting: crate::lighting_defaults::LightingDefaults,
 }
 
 /// A safe file name for the project: its uuid, else the saved Director's id.
-fn key(uuid: &str, director: &str) -> String {
+pub(crate) fn key(uuid: &str, director: &str) -> String {
     let ok = |s: &str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if ok(uuid) {
         uuid.to_string()
@@ -228,7 +231,7 @@ pub fn load_notes(app: &App, key: &str) -> ProjectNotes {
     std::fs::read(notes_path(app, key)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn save_notes(app: &App, key: &str, n: &ProjectNotes) -> AppResult<()> {
+pub(crate) fn save_notes(app: &App, key: &str, n: &ProjectNotes) -> AppResult<()> {
     let path = notes_path(app, key);
     let io = |e: std::io::Error| AppError::Other(format!("couldn't save the project's notes in {}: {e}", path.display()));
     std::fs::create_dir_all(path.parent().unwrap_or(&app.paths.data)).map_err(io)?;
@@ -242,7 +245,7 @@ fn save_notes(app: &App, key: &str, n: &ProjectNotes) -> AppResult<()> {
 // ---- Director's part -----------------------------------------------------------------------
 
 /// The text of `tag` in the project's root item data (the first `<itemdata>` of the project).
-fn root_value(xml: &str, tag: &str) -> Option<String> {
+pub(crate) fn root_value(xml: &str, tag: &str) -> Option<String> {
     let start = xml.find("<itemdata>")?;
     let end = start + xml[start..].find("</itemdata>")?;
     let data = &xml[start..end];

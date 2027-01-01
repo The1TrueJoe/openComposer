@@ -1695,6 +1695,33 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, via| crate::project_settings::set_project_settings(&app, a, via.source()).await),
     );
     r.add(
+        Def::<crate::lighting_defaults::LightingDefaultsArgs>::new("lighting_defaults")
+            .ui_defaults(Site)
+            .tool(ReadOnly, "The project's lighting defaults: the LED colours (legacy dimmers' paddles, keypad buttons) \
+        and ramp rates new dimmers and keypads get, kept by openComposer per project, beside the colours Director keeps \
+        in the project (which it gives newer dimmers itself), and whether they are offered after add_driver."),
+        run!(|app, a, _via| crate::lighting_defaults::lighting_defaults(&app, a).await),
+    );
+    r.add(
+        Def::<crate::lighting_defaults::SetLightingDefaultsArgs>::new("set_lighting_defaults")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Keep new lighting defaults for the project (the whole set; saved on this computer, nothing is \
+        sent). Colours are six hex digits; rates are milliseconds, at most 65535, a click rate no longer than the hold \
+        rate. offer_on_add puts them on an approval card right after add_driver adds a dimmer or keypad."),
+        run!(|app, a, _via| crate::lighting_defaults::set_lighting_defaults(&app, a).await),
+    );
+    r.add(
+        Def::<crate::lighting_defaults::ApplyLightingDefaultsArgs>::new("apply_lighting_defaults")
+            .ui_defaults(Site)
+            .logged()
+            .tool(Writes, "Bring dimmers, switches and keypads to the project's lighting defaults: one approval card with \
+        the LED and rate commands for those that differ. Omit devices for every one in the project. Newer dimmers \
+        (light_v2) take only the rates; Director gives them its own project colours.")
+            .summary(|a| a.devices.as_ref().map_or("every device".into(), |d| format!("{} device(s)", d.len()))),
+        run!(|app, a, via| crate::lighting_defaults::apply_lighting_defaults(&app, a, via.source()).await),
+    );
+    r.add(
         Def::<AddWallpaperArgs>::new("add_wallpaper")
             .ui(Site)
             .server_args(&["file"])

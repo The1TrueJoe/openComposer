@@ -9,7 +9,7 @@ import type { RunOutcome,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
 import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, MediaGrid, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
-import type { LocationField, PostcodePlace, ProjectNotes, ProjectOwner, ProjectSettings } from "./types";
+import type { LightingDefaults, LightingDefaultsView, LocationField, PostcodePlace, ProjectNotes, ProjectOwner, ProjectSettings } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
 import type { DoctorResult, HandoverResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
@@ -399,6 +399,10 @@ export const api = {
   /** Director's location fields go on one approval card; town, owner and notes save at once. */
   setProjectSettings: (a: Partial<Record<LocationField | "town" | "notes", string>> & { owner?: ProjectOwner }) =>
     action<Outcome & { saved: boolean; kept: ProjectNotes }>("set_project_settings", a),
+  lightingDefaults: () => action<LightingDefaultsView>("lighting_defaults", {}),
+  setLightingDefaults: (defaults: LightingDefaults) => action<{ saved: boolean; defaults: LightingDefaults }>("set_lighting_defaults", { defaults }),
+  /** One approval card bringing the devices (all of them when omitted) to the defaults. */
+  applyLightingDefaults: (devices?: number[]) => action<Outcome & { notes?: string[] }>("apply_lighting_defaults", { devices }),
   addWallpaper: (name: string, data: string, room?: number) => action<Outcome>("add_wallpaper", { name, data, room }),
   removeWallpaper: (name: string) => action<Outcome>("remove_wallpaper", { name }),
   /** Copy a room's navigator menus to other rooms (rooms, floors… or the project), as one approval. */

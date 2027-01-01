@@ -18,7 +18,15 @@ const SHOTS = [
   { name: "project-settings", go: async (p) => {
     await tab(p, "Design");
     await p.getByRole("treeitem").first().click();
-    await p.locator(".proj").waitFor({ timeout: 20_000 });
+    await p.locator(".proj").first().waitFor({ timeout: 20_000 });
+  }, optional: true },
+  // Further down the same panel: the lighting defaults new dimmers and keypads get.
+  { name: "lighting-defaults", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem").first().click();
+    const part = p.locator(".ld-part").first();
+    await part.waitFor({ timeout: 20_000 });
+    await part.scrollIntoViewIfNeeded();
   }, optional: true },
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },

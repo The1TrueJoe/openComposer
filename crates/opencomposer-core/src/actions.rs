@@ -3066,7 +3066,15 @@ pub async fn add_driver(app: &Arc<App>, a: AddDriverArgs, source: &str) -> AppRe
         });
     }
     let r = approvals::propose(app, Some(&s.id), ops, a.reason, source).await?;
-    Ok(outcome(&r))
+    let mut out = outcome(&r);
+    let created: Vec<u32> = r.applied.iter().flat_map(|x| x.created.iter().copied()).collect();
+    if !created.is_empty() {
+        // A second card, after the first: the device has to exist before it can take colours.
+        if let Some(l) = Box::pin(crate::lighting_defaults::after_add(app, &s.id, &created, source)).await {
+            out["lighting_defaults"] = l;
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) async fn from_other_director(app: &Arc<App>, except: &str, filename: &str) -> Option<(Vec<u8>, String)> {

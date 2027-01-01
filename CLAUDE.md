@@ -174,6 +174,13 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   and others are unknown), so the town is openComposer's own, with the owner, contact details
   and notes (`projects/<uuid>.json` in its data folder). Sunrise and sunset shown are our own
   sunrise-equation figures, not read from the Scheduler.
+- Lighting defaults (`lighting_defaults.rs`): Director's project colours (`top_on`…`toggle_off`
+  in the root item's data) have no setter, and on the 3.3.3 VD only newer dimmers (light_v2) got
+  them when added; a legacy ldz-101 came in with empty paddle LEDs. Rate commands found by raw
+  calls on throwaway devices there: `SET_{CLICK,HOLD}_RAMP_RATE_{UP,DOWN}` {RATE} (legacy) and
+  `SET_{CLICK,HOLD}_RATE_{UP,DOWN}` {RATE} (light_v2 proxy). light_v2 button colours didn't hold
+  without hardware, so they aren't sent. Offered only after `add_driver`, not after a device
+  added by `propose_changes`, a swap or a migration.
 - Project variables (`add_variable`/`remove_variable`): Director's `AddVariable` {name, type,
   value} answers with the new id; `RemoveVariable` {idvariable} (`DeleteVariable` is unknown).
   Checked on a 3.4.3 controller by raw calls. Director stores any `type` and an empty value, but

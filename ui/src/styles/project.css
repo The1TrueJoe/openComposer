@@ -16,3 +16,13 @@
 .proj-sun span { display: inline-flex; align-items: center; gap: 4px; }
 .proj-sun { gap: 12px !important; }
 .proj-notes { width: 100%; font-family: inherit; font-size: 12.5px; padding: 6px 8px; resize: vertical; }
+.proj-more { padding-top: 0; }
+.ld-row, .ld-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
+.ld-part { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.ld-colours { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-left: 4px; }
+.ld-colour { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.ld-colour input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: none; cursor: pointer; }
+.ld-rates { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-left: 4px; }
+.ld-rates label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.ld-rates input { width: 84px; padding: 3px 6px; font-size: 12.5px; text-align: right; }
+.ld-rates.bad input { border-color: var(--bad); }
