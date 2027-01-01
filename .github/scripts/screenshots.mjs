@@ -17,6 +17,12 @@ const SHOTS = [
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  { name: "repoint-programming", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living TV/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /^Re-point programming/ }).click();
+    await p.locator(".repoint-table .repoint-row:not(.head)").first().waitFor({ timeout: 20_000 });
+  }, optional: true },
   // Programming › Live events: what the house pushed, a pinned volume and an opened light change.
   { name: "programming-live", go: async (p) => {
     await tab(p, "Programming");

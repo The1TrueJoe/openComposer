@@ -1,5 +1,5 @@
 import type {
-  BugReport, CrashRecord, LightLedChanges, RenameManyArgs, RenamePreview, SceneFromRoomArgs, ScenePreview, Activity, Announcement, SwapOverride, SwapPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  BugReport, CrashRecord, LightLedChanges, RenameManyArgs, RenamePreview, SceneFromRoomArgs, ScenePreview, Activity, Announcement, SwapOverride, SwapPlan, RepointCandidate, RepointPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
@@ -337,6 +337,12 @@ export const api = {
   /** Propose that plan as one approval; resolves once it is decided. */
   applyDriverSwap: (old: number, next: number, overrides: SwapOverride[] = []) =>
     action<Outcome>("apply_driver_swap", { old, new: next, overrides }),
+  /** Devices of the same type that `from`'s programming could move to (read-only). */
+  repointCandidates: (from: number) => action<{ from: number; from_name: string; candidates: RepointCandidate[] }>("plan_repoint_programming", { from }),
+  /** Every line that acts on `from`, and what it becomes on `to` (read-only). */
+  planRepoint: (from: number, to: number) => action<RepointPlan>("plan_repoint_programming", { from, to }),
+  /** Propose that plan as one approval; resolves once it is decided. */
+  repointProgramming: (from: number, to: number) => action<Outcome>("repoint_programming", { from, to }),
   /** Read a proposal PDF into a draft plan and match drivers (read-only). `agent` reads it with
    *  the user's own Claude Code first. */
   planFromProposal: (path: string, agent = false) => action<PlanSummary>("plan_from_proposal", { path, agent }),

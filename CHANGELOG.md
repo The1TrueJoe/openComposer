@@ -7,6 +7,10 @@ What changed in each openComposer release. Every release gets a section here bef
 ## Unreleased
 
 ### Speed
+- Pages, menus, popovers, dialogs, the command palette, the approvals drawer and toasts move on one shared, quick rhythm: things ease in as they appear and leave faster. With reduced motion on, they only fade.
+- Buttons answer a press at once, and numbers in tables line up.
+- Going back to a page keeps where you'd scrolled to, Design reopens on the item you had selected for each controller, and the app window reopens at its last size and place.
+- The project tree takes Home, End, Page Up and Page Down; Right steps into an open room and Left goes up to its parent. Right-click menus work from the keyboard: arrows move, Enter picks, Esc or Tab closes.
 - Pointing at or tabbing to a page's tab starts loading it, so it opens without a wait.
 - Connection graphs and report figures lay themselves out in the background, so the window keeps responding while a big one is drawn, and the app downloads the layout engine only when a graph is first shown.
 - A project with thousands of rooms and devices scrolls its tree smoothly: only the rows in view are drawn.
