@@ -14,6 +14,22 @@ const W = 1440, H = 900;
  *  this build (a tab that doesn't exist yet) is skipped, not failed. */
 const SHOTS = [
   { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
+  // The project itself selected: its location, owner and notes.
+  { name: "project-settings", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem").first().click();
+    await p.locator(".proj").waitFor({ timeout: 20_000 });
+  }, optional: true },
+  // Copy one dimmer's settings to another running the same driver.
+  { name: "copy-settings", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /^Kitchen Lights/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /Copy settings to/ }).click();
+    const d = p.locator(".dlg.cs");
+    await d.locator(".cs-pick input").first().waitFor({ timeout: 20_000 });
+    await d.locator(".cs-target", { hasText: "Bedroom Lights" }).getByRole("checkbox").check();
+    await d.locator(".cs-changes li").first().waitFor({ timeout: 20_000 });
+  } },
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
@@ -61,15 +77,13 @@ const SHOTS = [
     await p.getByRole("tab", { name: /Scheduler/ }).first().click({ timeout: 20_000 });
     await p.getByRole("button", { name: /Add event/ }).first().click({ timeout: 20_000 });
   } },
-  // Copy one dimmer's settings to another running the same driver.
-  { name: "copy-settings", go: async (p) => {
+  // Rename many: the Theater's devices with the room's name taken off, old and new side by side.
+  { name: "rename-many", go: async (p) => {
     await tab(p, "Design");
-    await p.getByRole("treeitem", { name: /^Kitchen Lights/ }).first().click({ button: "right" });
-    await p.getByRole("menuitem", { name: /Copy settings to/ }).click();
-    const d = p.locator(".dlg.cs");
-    await d.locator(".cs-pick input").first().waitFor({ timeout: 20_000 });
-    await d.locator(".cs-target", { hasText: "Bedroom Lights" }).getByRole("checkbox").check();
-    await d.locator(".cs-changes li").first().waitFor({ timeout: 20_000 });
+    await p.getByRole("treeitem", { name: /^Theater/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /Rename its devices/ }).click();
+    await p.getByRole("radio", { name: /Remove the room's name/ }).click();
+    await p.locator(".dlg.rn tbody tr").first().waitFor({ timeout: 20_000 });
   } },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },

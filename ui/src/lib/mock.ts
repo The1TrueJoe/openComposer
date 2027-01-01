@@ -10,7 +10,7 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
   FeedEntry,
-  SettingGroup,
+  RenameRow, RenameRule, SettingGroup,
 } from "../api/types";
 import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
@@ -30,6 +30,7 @@ import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
 import { handover } from "./mockHandover.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
+import { PROJECT_ACTIONS, applyLocation, describeLocation, projectAct, projectChanges } from "./mockProject.ts";
 import { repointCandidates, repointOps, repointPlan } from "./mockRepoint.ts";
 import { feedAct } from "./mockFeed.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
@@ -280,6 +281,44 @@ const short = (id: number) => {
   const it = project.items.get(id);
   return it ? { id, name: it.name, kind: it.kind, driver: it.driver } : { id, name: `#${id}` };
 };
+
+// ---- renaming many (mirrors crates/opencomposer-core/src/rename.rs) ------------------------------
+
+const SEPS = /^[\s\-–:_·|,]+/;
+function stripRoom(name: string, room: string): string | null {
+  const r = room.trim();
+  if (!r || name.slice(0, r.length).toLowerCase() !== r.toLowerCase()) return null;
+  const rest = name.slice(r.length);
+  if (rest && !SEPS.test(rest)) return null;
+  return rest.replace(SEPS, "");
+}
+const tidyName = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
+
+function mockRenames(items: number[] = [], room: number | undefined, rule: RenameRule): RenameRow[] {
+  const ids = [...new Set(items)];
+  if (room != null) for (const c of item(room).children) if (item(c).kind === "device" && !ids.includes(c)) ids.push(c);
+  if (!ids.length) throw "Choose the items to rename, or a room.";
+  return ids.map((id) => {
+    const it = item(id);
+    const roomName = it.kind === "room" ? null : roomOf(id)?.name ?? null;
+    const row = (next: string | null, skipped?: string): RenameRow =>
+      ({ item: id, id, room: roomName, old: it.name, new: next ?? it.name, ...(skipped || next === it.name ? { skipped: skipped ?? "Stays the same" } : {}) });
+    if (rule.type !== "replace" && it.kind !== "device") return row(null, "Only devices take their room's name");
+    if (rule.type === "add_room") {
+      if (!roomName) return row(null, "Not in a room");
+      return stripRoom(it.name, roomName) != null ? row(null, "Starts with the room's name already") : row(tidyName(`${roomName} ${it.name}`));
+    }
+    if (rule.type === "remove_room") {
+      if (!roomName) return row(null, "Not in a room");
+      const rest = stripRoom(it.name, roomName);
+      return rest == null ? row(null, "Doesn't start with the room's name") : !rest.trim() ? row(null, "Nothing would be left of the name") : row(tidyName(rest));
+    }
+    if (!rule.find) return row(null, "Say what to find");
+    const re = new RegExp(rule.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), rule.match_case ? "g" : "gi");
+    const next = tidyName(it.name.replace(re, () => rule.with ?? ""));
+    return next ? row(next) : row(null, "Nothing would be left of the name");
+  });
+}
 
 // ---- copying settings (mirrors crates/opencomposer-core/src/copy_settings.rs) -------------------
 
@@ -585,6 +624,7 @@ function describe(op: Op): string {
     case "add_wallpaper": return `Add wallpaper ${op.name} to the controller`;
     case "remove_wallpaper": return `Delete wallpaper ${op.name} from the controller`;
     case "set_room_wallpaper": return op.wallpaper ? `Show wallpaper ${wallpaperLabel(op.wallpaper)} in ${n(op.room)}` : `Clear the wallpaper of ${n(op.room)}`;
+    case "set_project_location": return describeLocation(op);
     case "set_camera_setting": return op.setting === "password" ? `Change the camera password of ${n(op.camera)}`
       : `Set the camera ${CAMERA_LABELS[op.setting]} of ${n(op.camera)} to ${op.value}${op.before != null ? ` (was ${op.before})` : ""}`;
     case "set_room_visibility": {
@@ -964,6 +1004,9 @@ function apply(op: Op): number[] {
       return [id];
     }
     case "load_project":
+      return [];
+    case "set_project_location":
+      applyLocation(op);
       return [];
     case "add_schedule_entry":
     case "modify_schedule_entry":
@@ -2078,6 +2121,7 @@ function ensureSession(): string {
 async function act(name: ActionName, a: Args): Promise<unknown> {
   if (DRIVER_DEV_ACTIONS.has(name)) return driverDevAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary));
   if (CAMERA_ACTIONS.has(name)) return camerasAct(name, a, sleep);
+  if (PROJECT_ACTIONS.has(name)) return projectAct(name, a, sleep, project.name);
   switch (name) {
     case "controller_action":
       // A restart applies a broker chain change that's waiting for one.
@@ -2755,6 +2799,12 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       return { path: a.path, image: wallpaperImage(String(a.path)) };
     case "set_room_wallpaper":
       return propose([{ op: "set_room_wallpaper", room: Number(a.room), agent: 6, wallpaper: (a.wallpaper as string | null) ?? null, before: roomWallpapers.get(Number(a.room)) ?? null }], null, "You (openComposer)");
+    case "set_project_settings": {
+      const { ops, saved, kept } = projectChanges(a);
+      const out = ops.length ? await propose(ops, (a.reason as string | null) ?? null, "You (openComposer)")
+        : { status: "unchanged", message: saved ? "Saved on this computer; nothing to change on Director." : "Nothing changed.", changes: [] };
+      return { ...out, saved, kept };
+    }
     case "add_wallpaper": {
       const name = String(a.name);
       if (!/^[\w .-]+\.(jpe?g|png)$/i.test(name) || name.startsWith(".")) throw `“${name}” isn't a wallpaper: give a .jpg or .png name`;
@@ -2786,6 +2836,14 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       if (a.preview) return { scene: r.scene, lights: r.lights, changing: r.changing };
       if (!r.ops.length) return { status: "unchanged", message: "The scene matches the room already.", lights: r.lights };
       return propose(r.ops, `Set ${r.changing} ${r.changing === 1 ? "light" : "lights"} in “${r.scene.name}” to how the room is now`, "You (openComposer)");
+    }
+    case "rename_many": {
+      await sleep(60);
+      const rows = mockRenames(a.items as number[] | undefined, a.room as number | undefined, a.rule as RenameRule);
+      const changing = rows.filter((r) => !r.skipped);
+      if (a.preview) return { renames: rows, changing: changing.length };
+      if (!changing.length) return { status: "unchanged", message: "None of the names would change.", renames: rows };
+      return propose(changing.map((r) => ({ op: "rename_item", id: r.id, name: r.new })), `Rename ${changing.length} ${changing.length === 1 ? "item" : "items"}`, "You (openComposer)");
     }
     case "copy_settings": {
       await sleep(120);
