@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Report, ReportBlock, ReportFact, ReportScript, ReportTable } from "../../api";
 import { cx } from "../../lib/ui";
+// With what draws a report, not the first load: the pages that print import this.
+import "../../styles/reports.css";
 
 export interface ReportViewProps {
   report: Report;

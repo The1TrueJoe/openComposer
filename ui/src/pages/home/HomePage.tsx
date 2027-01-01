@@ -7,7 +7,7 @@
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type DoctorCheck, type DoctorResult, type OsUpdates, type ServiceStatus } from "../../api";
+import { api, errText, type DoctorCheck, type OsUpdates, type ServiceStatus } from "../../api";
 import { Spinner } from "../../components/controls";
 import { Failure } from "../../components/shell";
 import { followFix } from "../../lib/fix";
@@ -23,12 +23,13 @@ const RANK = { fail: 0, warn: 1, skip: 2, pass: 3 } as const;
 
 export function HomePage({ shell }: { shell: Shell }) {
   const key = shell.director?.id;
-  const [doctor, setDoctor] = useState<{ data?: DoctorResult; error?: string; loading: boolean }>({ loading: true });
-  const run = () => {
-    setDoctor((d) => ({ ...d, loading: true }));
-    api.doctor().then((data) => setDoctor({ data, loading: false }), (e) => setDoctor({ error: errText(e), loading: false }));
-  };
-  useEffect(run, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Through useLoad so coming back draws the last result at once and checks again quietly.
+  const doctor = useLoad(() => api.doctor(), [key]);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => { if (!doctor.loading) setAsked(false); }, [doctor.loading]);
+  const run = () => { setAsked(true); doctor.reload(); };
+  // A spinner only when someone is waiting: the first run, or "Check again".
+  const checking = doctor.loading && (asked || !doctor.data);
 
   const backups = useLoad(() => api.listBackups().then((r) => r.backups), [key]);
   const [fresh, setFresh] = useState<typeof backups.data>(undefined);
@@ -72,7 +73,7 @@ export function HomePage({ shell }: { shell: Shell }) {
             </p>
           </div>
           <span className="grow" />
-          <button className="act" onClick={run} disabled={doctor.loading}>{doctor.loading ? <Spinner /> : <RefreshCw size={14} strokeWidth={1.8} />}Check again</button>
+          <button className="act" onClick={run} disabled={checking}>{checking ? <Spinner /> : <RefreshCw size={14} strokeWidth={1.8} />}Check again</button>
         </header>
 
         <section className="home-sec" aria-labelledby="home-attention">
@@ -99,7 +100,7 @@ export function HomePage({ shell }: { shell: Shell }) {
               action={pending.length ? <button className="act small" onClick={shell.openApprovals}>Review</button> : undefined}
               more={<button className="act small quiet" onClick={() => shell.go("history", "changes")}>History</button>} />
             <Row label="Driver updates" mark={check("driver_updates")?.status}
-              text={check("driver_updates")?.summary ?? (doctor.loading ? "Checking…" : "Not checked.")}
+              text={check("driver_updates")?.summary ?? (checking ? "Checking…" : "Not checked.")}
               action={<button className="act small" onClick={() => shell.go("drivers", "updates")}>{check("driver_updates")?.status === "warn" ? "Update drivers" : "Driver updates"}</button>} />
             <OsRow os={os.data} error={os.error} loading={os.loading} connected={shell.connected} onOpen={() => shell.go("system", "update")} />
             {serviceOn && <ServiceRow s={service.data ?? null} onSettings={() => shell.go("settings", "service-status")} />}
