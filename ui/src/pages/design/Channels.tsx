@@ -7,6 +7,7 @@ import { Failure, Loading } from "../../components/shell";
 import { missing, readPaste } from "../../lib/channelPaste";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
+import "../../styles/channels.css";
 
 const KINDS: { value: ChannelKind; label: string }[] = [
   { value: "audio", label: "Radio station" },
