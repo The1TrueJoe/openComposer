@@ -64,6 +64,19 @@ const SHOTS = [
     if (await pin.count()) await pin.click();
     await p.locator(".lf-row", { hasText: "LIGHT_LEVEL = 65" }).first().locator(".lf-main").click();
   }, after: (p) => p.getByRole("tab", { name: /^Editor$/ }).click(), optional: true },
+  // An event's script as a flowchart, the sample's longest one.
+  { name: "programming-chart", go: async (p) => {
+    await tab(p, "Programming");
+    // Start from the event list, whatever the shot before left open.
+    const back = p.getByRole("button", { name: "All programming" });
+    if (await back.count()) await back.first().click();
+    await p.locator("button.prog-open", { hasText: "Button 2 Pressed" }).first().click({ timeout: 20_000 });
+    await p.getByRole("radio", { name: /Chart/ }).click();
+    await p.locator(".sc-step").first().waitFor({ timeout: 20_000 });
+  }, after: async (p) => {
+    await p.getByRole("radio", { name: /List/ }).click();
+    await p.getByRole("button", { name: "All programming" }).first().click();
+  } },
   // A lighting scene read from the lights as they are, before it's proposed.
   { name: "scene-from-room", go: async (p) => {
     await tab(p, "Design");
