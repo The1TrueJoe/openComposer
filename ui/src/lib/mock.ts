@@ -279,7 +279,8 @@ const short = (id: number) => {
 
 const COPY_DENY = new Set(["address", "ip", "host", "hostname", "port", "mac", "serial", "url", "uri", "user", "username", "login", "account", "id", "uuid",
   "zigbee", "zwave", "network", "debug", "log", "logging", "trace", "version", "firmware", "driver", "name", "email", "location",
-  "latitude", "longitude", "timezone", "ssid", "channel", "pan", "eui", "status", "model"]);
+  "latitude", "longitude", "timezone", "ssid", "channel", "pan", "eui", "status", "model",
+  "room", "device", "section", "floor", "zone", "area", "label", "title", "node", "house", "building", "site"]);
 const GROUP_LABEL: Record<SettingGroup, string> = { led_colors: "LED colours", button_colors: "Button colours", rates: "Ramp and click rates", levels: "Levels", other: "Other settings" };
 function settingGroup(name: string): SettingGroup | null {
   if (/password|passcode|passphrase|secret|token|api ?key|pin code|private key/i.test(name)) return null;
