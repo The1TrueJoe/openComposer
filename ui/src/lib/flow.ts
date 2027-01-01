@@ -357,7 +357,8 @@ export interface StepPlaced {
 /** Boxes and arrows top to bottom, arrows routed at right angles round the boxes: for a flowchart
  *  that has no ports (lib/scriptFlow.ts). Arrows back up (a loop) are routed like any other. */
 export async function layoutSteps(nodes: StepNode[], arrows: { from: string; to: string }[]): Promise<StepPlaced> {
-  const g = (await elk.layout({
+  const engine = await getElk();
+  const g = (await engine.layout({
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
@@ -374,7 +375,7 @@ export async function layoutSteps(nodes: StepNode[], arrows: { from: string; to:
     },
     children: nodes.map((n) => ({ id: n.id, width: n.width, height: n.height })),
     edges: arrows.map((a, i) => ({ id: `e${i}`, sources: [a.from], targets: [a.to] })),
-  } as Parameters<typeof elk.layout>[0])) as Laid;
+  } as Parameters<Elk["layout"]>[0])) as Laid;
   const at = new Map<string, { x: number; y: number }>();
   for (const c of g.children ?? []) at.set(c.id, { x: c.x ?? 0, y: c.y ?? 0 });
   const edges = new Map((g.edges ?? []).map((e) => [e.id, e]));
