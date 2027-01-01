@@ -1,4 +1,4 @@
-import { Copy, FileText, FolderInput, Gamepad2, GitBranch, MousePointerClick, Pencil, Plus, RefreshCw, Repeat2, Trash2 } from "lucide-react";
+import { Copy, FileText, FolderInput, Gamepad2, GitBranch, MousePointerClick, Pencil, Plus, RefreshCw, Repeat2, TextCursorInput, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type TreeNode } from "../../api";
@@ -15,6 +15,7 @@ import { ItemsPane } from "./ItemsPane";
 import { ProjectTree } from "./ProjectTree";
 import { ProposalPlanDialog } from "./ProposalPlan";
 import { RemoteControl, RemoteIcon } from "./RemoteControl";
+import { RenameMany } from "./RenameMany";
 import { SwapWizard } from "./SwapWizard";
 import { RepointDialog } from "./RepointDialog";
 import { TabletIcon, TouchScreen } from "./TouchScreen";
@@ -36,6 +37,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
   // The device the swap wizard is replacing.
   const [swap, setSwap] = useState<number | null>(null);
   const [repoint, setRepoint] = useState<number | null>(null);
+  const [renaming, setRenaming] = useState<{ room: number | null } | null>(null);
   const [proposal, setProposal] = useState(false);
   const menu = useContextMenu<TreeNode>();
   const { ask, confirm, choose } = useDialog();
@@ -152,6 +154,11 @@ export function DesignPage({ shell }: { shell: Shell }) {
     if (n.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(n.id) });
     if (n.kind !== "project") {
       items.push({ label: "Rename…", icon: <Pencil size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.rename(n.id, n.name) });
+      if (n.kind === "room" || n.kind === "device") {
+        const roomId = n.kind === "room" ? n.id : chain(idx, n.id).reverse().find((x) => x.kind === "room")?.id ?? null;
+        items.push({ label: n.kind === "room" ? "Rename its devices…" : "Rename many…", icon: <TextCursorInput size={14} strokeWidth={1.8} />, disabled: !w,
+          onSelect: () => setRenaming({ room: roomId }) });
+      }
       if (n.kind === "device") items.push({ label: "Swap driver…", icon: <Repeat2 size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setSwap(n.id) });
       if (n.kind === "device" || n.kind === "proxy") items.push({ label: "Re-point programming…", icon: <GitBranch size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setRepoint(n.id) });
       if (parentKindFor(n.kind)) items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(n.id, n.name, n.kind) });
@@ -212,6 +219,7 @@ export function DesignPage({ shell }: { shell: Shell }) {
       {proposal && <ProposalPlanDialog shell={shell} project={tree.data?.project ?? "this project"} onClose={() => { setProposal(false); tree.reload(); }} />}
       {repoint != null && <RepointDialog shell={shell} device={{ id: repoint, name: idx.get(repoint)?.node.name ?? `#${repoint}` }}
                                          onClose={() => setRepoint(null)} />}
+      {renaming && <RenameMany shell={shell} idx={idx} room={renaming.room} picked={[]} onClose={() => setRenaming(null)} />}
       {swap != null && (() => {
         const roomNode = chain(idx, swap).reverse().find((x) => x.kind === "room");
         const siblings = roomNode ? (idx.get(roomNode.id)?.node.children ?? []).filter((c) => c.kind === "device" && c.id !== swap).map((c) => ({ id: c.id, name: c.name })) : [];
