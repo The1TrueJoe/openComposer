@@ -6,8 +6,10 @@
 //! computer. A controller's installed drivers (and other connected Directors') are the
 //! other sources; `actions::add_driver` checks them all.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 use c4_drivers::LocalDriver;
 use serde::Serialize;
@@ -48,6 +50,27 @@ fn composer_dirs() -> Vec<PathBuf> {
     out.into_iter().filter(|d| d.is_dir()).collect()
 }
 
+/// What each driver file held, by path, while its size and modified time stay the same: a big
+/// library (Composer's own folders hold thousands) is unzipped once, not on every list.
+type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, Option<LocalDriver>)>;
+
+fn seen() -> &'static Mutex<Seen> {
+    static SEEN: OnceLock<Mutex<Seen>> = OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
+fn read_once(p: &Path, name: &str, md: &std::fs::Metadata) -> Option<LocalDriver> {
+    let (len, at) = (md.len(), md.modified().ok());
+    if let Some((l, a, meta)) = seen().lock().unwrap().get(p) {
+        if (*l, *a) == (len, at) {
+            return meta.clone();
+        }
+    }
+    let meta = std::fs::read(p).ok().and_then(|b| LocalDriver::read(name, &b));
+    seen().lock().unwrap().insert(p.to_path_buf(), (len, at, meta.clone()));
+    meta
+}
+
 fn scan(root: &Path, source: &'static str, out: &mut BTreeMap<String, LibraryDriver>) {
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -61,8 +84,8 @@ fn scan(root: &Path, source: &'static str, out: &mut BTreeMap<String, LibraryDri
                 if out.contains_key(&name) {
                     continue;
                 }
-                let Ok(bytes) = std::fs::read(&p) else { continue };
-                if let Some(meta) = LocalDriver::read(&name, &bytes) {
+                let Ok(md) = e.metadata() else { continue };
+                if let Some(meta) = read_once(&p, &name, &md) {
                     out.insert(name, LibraryDriver { meta, path: p.display().to_string(), source });
                 }
             }
