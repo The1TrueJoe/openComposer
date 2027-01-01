@@ -773,6 +773,28 @@ pub struct BackupArgs {
     pub zwave_memory: bool,
 }
 
+fn driver_name_warnings(p: &Project) -> Vec<String> {
+    p.invalid_driver_items.iter()
+        .map(|id| format!("The driver for item #{id} was left out because the project supplied no valid filename."))
+        .collect()
+}
+
+#[test]
+fn backups_report_rejected_paths_without_showing_them_or_flagging_empty_items() {
+    let p = Project::parse(r#"<currentstate><systemitems>
+        <item><id>1</id><c4i>folder/tv.c4i</c4i><itemdata><config_data_file>tv.c4i</config_data_file></itemdata></item>
+        <item><id>2</id><c4i>..\amp.c4z</c4i><itemdata><config_data_file> </config_data_file></itemdata></item>
+        <item><id>3</id><c4i> </c4i></item>
+        <item><id>4</id><c4i>C:light.c4z</c4i><itemdata><config_data_file>..</config_data_file></itemdata></item>
+        <item><id>5</id></item>
+    </systemitems></currentstate>"#).unwrap();
+    assert_eq!(p.drivers(), ["tv.c4i"]);
+    let notes = driver_name_warnings(&p);
+    assert_eq!(notes.len(), 2);
+    assert!(notes[0].contains("#2") && notes[1].contains("#4"));
+    assert!(!notes.join(" ").contains(".c4z"));
+}
+
 pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
     let saved = app.resolve_director(Some(&s.id))?;
@@ -782,10 +804,15 @@ pub async fn backup_now(app: &Arc<App>, a: BackupArgs, source: &str) -> AppResul
     let mut extras = std::collections::BTreeMap::new();
     let mut missing = Vec::new();
     let mut note = None;
-    let mut extras_notes: Vec<String> = Vec::new();
+    let mut extras_notes = driver_name_warnings(&snap.project);
     match app.broker(&s).await {
         Ok(b) => {
-            for name in snap.project.drivers().into_iter().filter(|d| !c4_project::c4p::is_builtin_driver(d)) {
+            let mut files = snap.project.driver_counts(|_| true);
+            files.retain(|d, _| !c4_project::c4p::is_builtin_driver(d));
+            if let Err(e) = backups::resolve_driver_case(&mut files, None, Some(&b)).await {
+                extras_notes.push(format!("Couldn't check driver filename capitalization. Using project spellings ({e})."));
+            }
+            for name in files.into_keys() {
                 match b.download_driver(&name).await {
                     Ok(Some(bytes)) => {
                         // Every backup also stocks the driver library for later installs.

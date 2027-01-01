@@ -146,8 +146,16 @@ impl<R: Read + Seek> Backup<R> {
     }
 
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>, C4pError> {
+        // Old archives may have both spellings. Always prefer the exact entry and
+        // allow a case-insensitive match only for drivers, as Director does.
+        let alternate = if name.starts_with("drivers/") && self.zip.index_for_name(name).is_none() {
+            let mut matches = self.zip.file_names().filter_map(Result::ok).filter(|n| n.eq_ignore_ascii_case(name));
+            matches.next().filter(|_| matches.next().is_none()).map(|n| n.into_owned())
+        } else {
+            None
+        };
         let mut out = Vec::new();
-        self.zip.by_name(name)?.read_to_end(&mut out)?;
+        self.zip.by_name(alternate.as_deref().unwrap_or(name))?.read_to_end(&mut out)?;
         Ok(out)
     }
 }
@@ -222,11 +230,7 @@ mod tests {
         assert_eq!(m.render(), raw);
     }
 
-    #[test]
-    fn writes_a_readable_backup() {
-        let xml = include_str!("../tests/fixtures/sample-project.xml");
-        let mut drivers = BTreeMap::new();
-        drivers.insert("tv_samsung_ip.c4z".to_string(), b"zipbytes".to_vec());
+    fn archive(xml: &str, drivers: BTreeMap<String, Vec<u8>>) -> Backup<Cursor<Vec<u8>>> {
         let mut buf = Cursor::new(Vec::new());
         write(&mut buf, &NewBackup {
             project_name: "Sample House",
@@ -238,11 +242,41 @@ mod tests {
         })
         .unwrap();
         buf.set_position(0);
-        let b = Backup::open(buf).unwrap();
+        Backup::open(buf).unwrap()
+    }
+
+    #[test]
+    fn writes_a_readable_backup() {
+        let xml = include_str!("../tests/fixtures/sample-project.xml");
+        let b = archive(xml, BTreeMap::from([("tv_samsung_ip.c4z".into(), b"zipbytes".to_vec())]));
         assert_eq!(b.meta.get("Project Name"), Some("Sample House"));
         assert_eq!(b.drivers(), ["tv_samsung_ip.c4z"]);
         assert_eq!(b.project_xml, xml);
         assert_eq!(b.extras(), Extras::default());
+    }
+
+    #[test]
+    fn a_driver_has_one_archive_entry_under_either_spelling() {
+        let xml = r#"<currentstate><systemitems>
+            <item><id>1</id><c4i>Copy.c4i</c4i><itemdata><config_data_file>original.c4i</config_data_file></itemdata></item>
+            <item><id>2</id><c4i>COPY.C4I</c4i></item>
+        </systemitems></currentstate>"#;
+        let mut b = archive(xml, BTreeMap::from([("Copy.c4i".into(), b"edited".to_vec())]));
+        assert_eq!(b.drivers(), ["Copy.c4i"]);
+        for name in crate::Project::parse(&b.project_xml).unwrap().drivers() {
+            assert_eq!(b.read(&format!("drivers/{name}")).unwrap(), b"edited");
+        }
+        assert!(b.read("drivers/original.c4i").is_err());
+        assert!(b.read("PROJECT.XML").is_err());
+    }
+
+    #[test]
+    fn an_old_archive_with_two_spellings_requires_an_exact_match() {
+        let drivers = BTreeMap::from([("Mix.c4z".into(), vec![1]), ("MIX.C4Z".into(), vec![2])]);
+        let mut b = archive("<currentstate/>", drivers);
+        assert_eq!(b.read("drivers/Mix.c4z").unwrap(), [1]);
+        assert_eq!(b.read("drivers/MIX.C4Z").unwrap(), [2]);
+        assert!(b.read("drivers/mix.c4z").is_err());
     }
 
     #[test]
