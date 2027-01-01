@@ -1,7 +1,7 @@
 // Types for the MQTT viewer, the network scan and the Doctor (crates/opencomposer-core/src/
 // mqtt.rs, netscan.rs, doctor.rs). Field names are the Rust ones.
 
-import type { Report } from "./types";
+import type { Op, Report } from "./types";
 
 // ---- MQTT (crates/c4-mqtt) -------------------------------------------------------------------
 
@@ -180,6 +180,41 @@ export interface DoctorCheck {
   summary: string;
   detail: string[];
   fix?: DoctorFix | null;
+}
+
+// ---- Project handover check (crates/c4-ops/src/handover.rs) ---------------------------------
+
+/** Where a finding is fixed: a page, an item in Design (and its inspector tab), or an event. */
+export interface HandoverJump {
+  label: string;
+  view: string;
+  item?: number;
+  tab?: string;
+  event?: { device: number; event: number };
+}
+
+export interface HandoverFinding {
+  /** Stable across runs: the check and what it is about. */
+  key: string;
+  items: number[];
+  text: string;
+  jump?: HandoverJump;
+  /** A change that fixes it, to propose for approval. */
+  op?: Op;
+}
+
+/** A Doctor-shaped check, with every finding. */
+export interface HandoverCheck extends DoctorCheck {
+  findings: HandoverFinding[];
+}
+
+export interface HandoverResult {
+  overall: DoctorStatus;
+  checks: HandoverCheck[];
+  director: string;
+  project: string;
+  ran_at: string;
+  report: Report;
 }
 
 export interface DoctorResult {

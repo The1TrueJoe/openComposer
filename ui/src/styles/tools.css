@@ -45,6 +45,12 @@ label.tool-label { display: inline; margin: 0; text-transform: none; letter-spac
 .doc-word.fail { color: var(--bad); }
 .doc-detail { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--dim); line-height: 1.5; }
 
+/* System › Project check: one row per finding, its fix at the end. */
+.hc-findings { list-style: none; margin: 6px 0 0; padding: 0; }
+.hc-findings li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px dashed var(--line); font-size: 12.5px; line-height: 1.45; }
+.hc-findings li:first-child { border-top: 0; }
+.hc-text { flex: 1; min-width: 0; }
+
 /* Network › Speed test */
 .st-result { margin: 4px 0 18px; }
 .st-facts { display: flex; flex-wrap: wrap; gap: 10px 36px; padding: 10px 0 6px; }
