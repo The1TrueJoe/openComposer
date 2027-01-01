@@ -11,6 +11,7 @@ import { Select, Spinner } from "../../components/controls";
 import { ofKind, type Indexed } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
 import { cx, plural } from "../../lib/ui";
+import "../../styles/rename-many.css";
 
 type Mode = RenameRule["type"];
 const MODES: { value: Mode; label: string }[] = [
