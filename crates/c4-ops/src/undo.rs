@@ -609,6 +609,10 @@ fn inverse(
             }
             _ => skip(format!("the camera {} of “{}” (the old one isn't kept)", setting.label(), name(*camera))),
         },
+        Op::SetProjectLocation { field, value, before } => match before {
+            Some(b) => u.ops.push(Op::SetProjectLocation { field: *field, value: b.clone(), before: Some(value.clone()) }),
+            None => skip(format!("the project's {} (the old one isn't kept)", field.label())),
+        },
         Op::SetRoomWallpaper { room, agent, wallpaper, before } => {
             u.ops.push(Op::SetRoomWallpaper { room: *room, agent: *agent, wallpaper: before.clone(), before: wallpaper.clone() })
         }

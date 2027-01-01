@@ -83,6 +83,7 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
               drivers.length || a.ops.every((o) => o.op === "controller_file" || o.op === "controller_shell") ? null
                 : a.ops.some((o) => o.op === "run_action") ? "No change to the project: the action runs on the device itself."
                 : a.ops.every((o) => o.op === "set_camera_setting") ? "The camera's proxy keeps these settings, so they don't show as project changes."
+                : a.ops.every((o) => o.op === "set_project_location") ? "Director keeps the location beside the project's rooms and devices, so it doesn't show as a project change."
                 : undefined} />
             {a.ops.map((o, i) => o.op === "controller_shell" && <pre key={i} className="ac-command mono">{o.cwd ? `cd ${o.cwd}\n` : ""}{o.command}</pre>)}
             {a.files?.map((f) => <FileView key={f.path} f={f} />)}
@@ -97,7 +98,7 @@ export function ApprovalCard({ approval: a, collapsible = false, autoFocus = fal
 
 /** Mirrors `Op::changes_project`: commands, Actions, Zigbee controls, wallpapers and camera
  *  settings, Refresh Navigators and favorites get no restore point. */
-const NO_RESTORE_POINT: ReadonlySet<Op["op"]> = new Set(["send_command", "run_action", "zigbee_control", "remove_driver_file", "add_wallpaper", "remove_wallpaper", "set_room_wallpaper", "set_camera_setting", "refresh_navigators", "set_favorites", "ui_favorites", "media_channel", "media_scan", "cancel_os_update", "zwave_control", "reset_zigbee_counters", "controller_file", "controller_shell", "broker_trust"]);
+const NO_RESTORE_POINT: ReadonlySet<Op["op"]> = new Set(["send_command", "run_action", "zigbee_control", "remove_driver_file", "add_wallpaper", "remove_wallpaper", "set_room_wallpaper", "set_camera_setting", "set_project_location", "refresh_navigators", "set_favorites", "ui_favorites", "media_channel", "media_scan", "cancel_os_update", "zwave_control", "reset_zigbee_counters", "controller_file", "controller_shell", "broker_trust"]);
 function changesProject(a: Approval): boolean {
   return a.ops.some((o) => !NO_RESTORE_POINT.has(o.op));
 }

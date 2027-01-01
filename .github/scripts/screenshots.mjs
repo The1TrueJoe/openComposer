@@ -14,6 +14,12 @@ const W = 1440, H = 900;
  *  this build (a tab that doesn't exist yet) is skipped, not failed. */
 const SHOTS = [
   { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
+  // The project itself selected: its location, owner and notes.
+  { name: "project-settings", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem").first().click();
+    await p.locator(".proj").waitFor({ timeout: 20_000 });
+  }, optional: true },
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
@@ -61,21 +67,13 @@ const SHOTS = [
     await p.getByRole("tab", { name: /Scheduler/ }).first().click({ timeout: 20_000 });
     await p.getByRole("button", { name: /Add event/ }).first().click({ timeout: 20_000 });
   } },
-  // A tuner's channel list with a pasted lineup read back before it's proposed.
-  { name: "channels-paste", go: async (p) => {
+  // Rename many: the Theater's devices with the room's name taken off, old and new side by side.
+  { name: "rename-many", go: async (p) => {
     await tab(p, "Design");
-    await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
-    await p.getByRole("tab", { name: /^Channels$/ }).first().click();
-    await p.getByRole("button", { name: /Paste list/ }).click({ timeout: 20_000 });
-    await p.locator("#ch-paste").fill("88.5 KQED\n101.1 KISS FM\n98.5 The Sports Hub\n104.5, KFOG\nBig Band Hour");
-  } },
-  // Copying the stations another tuner has and this one doesn't.
-  { name: "channels-copy", go: async (p) => {
-    await tab(p, "Design");
-    await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
-    await p.getByRole("tab", { name: /^Channels$/ }).first().click();
-    await p.getByRole("button", { name: /Copy from/ }).click({ timeout: 20_000 });
-    await p.locator(".ch-paste tbody tr").first().waitFor({ timeout: 20_000 });
+    await p.getByRole("treeitem", { name: /^Theater/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /Rename its devices/ }).click();
+    await p.getByRole("radio", { name: /Remove the room's name/ }).click();
+    await p.locator(".dlg.rn tbody tr").first().waitFor({ timeout: 20_000 });
   } },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers-build", go: async (p) => { await tab(p, "Drivers"); await p.locator(".dd-log").first().waitFor({ timeout: 20_000 }); }, optional: true },
@@ -177,6 +175,22 @@ const SHOTS = [
   // and the Theater matrix with each input's source.
   { name: "sources-apps", go: (p) => roomSource(p, /Living Streamer/), optional: true },
   { name: "sources-channels", go: (p) => roomSource(p, /Living Cable/), optional: true },
+  // A tuner's channel list with a pasted lineup read back before it's proposed.
+  { name: "channels-paste", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
+    await p.getByRole("tab", { name: /^Channels$/ }).first().click();
+    await p.getByRole("button", { name: /Paste list/ }).click({ timeout: 20_000 });
+    await p.locator("#ch-paste").fill("88.5 KQED\n101.1 KISS FM\n98.5 The Sports Hub\n104.5, KFOG\nBig Band Hour");
+  } },
+  // Copying the stations another tuner has and this one doesn't.
+  { name: "channels-copy", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
+    await p.getByRole("tab", { name: /^Channels$/ }).first().click();
+    await p.getByRole("button", { name: /Copy from/ }).click({ timeout: 20_000 });
+    await p.locator(".ch-paste tbody tr").first().waitFor({ timeout: 20_000 });
+  } },
   { name: "sources-matrix", go: async (p) => {
     await control(p, "Theater Matrix", ".rc-matrix");
     await p.locator(".rc-matrix .rc-port-art img").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source artwork on the matrix"); });
