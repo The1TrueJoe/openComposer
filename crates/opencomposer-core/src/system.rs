@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use c4_ops::Op;
 use c4_sysman::{self as sysman, SysmanAction};
@@ -31,6 +32,8 @@ pub struct SystemArgs {
     /// Director id, name or host. Omit for the active Director.
     #[serde(default)]
     pub director: Option<String>,
+    // The window also asks for `live_watch`: `live`, and a shared reader sending `system-live`
+    // for a minute. Left out of the text below, which is the assistant's tool description.
     /// What to read: `overview` (the default: identity, load, memory, disks, services and the
     /// busiest processes), `live` (load, memory and every process; cheap, fine to repeat),
     /// `about`, `services`, `system` (disks, interfaces, sockets, process details, packages,
@@ -42,6 +45,80 @@ pub struct SystemArgs {
     /// For `driver_memory`: `category` or `room` totals only. Omit for both.
     #[serde(default)]
     pub group: Option<String>,
+}
+
+/// How often the live view reads a controller. Polled: the system manager has no push. One
+/// reader per controller, shared by every window watching it, which hear `system-live`.
+const LIVE_EVERY: Duration = Duration::from_secs(5);
+/// How long one watch keeps the reader going; a window renews as readings arrive.
+const LIVE_LEASE: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct LiveFeed {
+    until: Option<Instant>,
+    last: Option<(Instant, Value)>,
+    running: bool,
+}
+
+fn feeds() -> &'static Mutex<HashMap<String, LiveFeed>> {
+    static F: OnceLock<Mutex<HashMap<String, LiveFeed>>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// The live reading now (the reader's last one if it is fresh), and the reader kept going.
+async fn live_watch(app: &Arc<App>, s: &crate::state::Session) -> AppResult<Value> {
+    let site = s.id.clone();
+    let (start, last) = {
+        let mut g = feeds().lock().unwrap();
+        let f = g.entry(site.clone()).or_default();
+        f.until = Some(Instant::now() + LIVE_LEASE);
+        let start = !f.running;
+        f.running = true;
+        (start, f.last.clone().filter(|(at, _)| at.elapsed() < LIVE_EVERY).map(|(_, v)| v))
+    };
+    if start {
+        tokio::spawn(live_reader(app.clone(), site.clone()));
+    }
+    if let Some(v) = last {
+        return Ok(v);
+    }
+    let (host, identity, pin) = app.sysman_target(s).await?;
+    let v = json!(sysman::procpoll(&host, &identity, pin.as_deref()).await.map_err(sys_err)?);
+    if let Some(f) = feeds().lock().unwrap().get_mut(&site) {
+        f.last = Some((Instant::now(), v.clone()));
+    }
+    Ok(v)
+}
+
+async fn live_reader(app: Arc<App>, site: String) {
+    loop {
+        tokio::time::sleep(LIVE_EVERY).await;
+        {
+            let mut g = feeds().lock().unwrap();
+            let Some(f) = g.get_mut(&site) else { return };
+            if !f.until.is_some_and(|u| Instant::now() < u) {
+                f.running = false;
+                return;
+            }
+        }
+        // Not connected this moment: try again next time, while the lease lasts.
+        let Some(s) = app.existing_session(&site).await else { continue };
+        let read = async {
+            let (host, identity, pin) = app.sysman_target(&s).await?;
+            sysman::procpoll(&host, &identity, pin.as_deref()).await.map_err(sys_err)
+        };
+        let v = match read.await {
+            Ok(p) => {
+                let p = json!(p);
+                if let Some(f) = feeds().lock().unwrap().get_mut(&site) {
+                    f.last = Some((Instant::now(), p.clone()));
+                }
+                json!({ "director": site, "poll": p })
+            }
+            Err(e) => json!({ "director": site, "error": e.to_string() }),
+        };
+        app.emit("system-live", v);
+    }
 }
 
 /// How the controller is doing, read from its system manager.
@@ -67,6 +144,9 @@ pub async fn controller_system(app: &Arc<App>, a: SystemArgs) -> AppResult<Value
         };
         crate::driver_memory::group(&mut report, &snap.project, &catalog, ram, by);
         return Ok(report);
+    }
+    if a.part.as_deref() == Some("live_watch") {
+        return live_watch(app, &s).await;
     }
     let (host, identity, pin) = app.sysman_target(&s).await?;
     let pin = pin.as_deref();

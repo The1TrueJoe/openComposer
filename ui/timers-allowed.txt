@@ -1,0 +1,5 @@
+# Timers in ui/src that aren't polling, one file per line, then why. Checked by
+# .github/scripts/no-ui-polling.sh in CI. Never list a timer that re-reads the backend.
+ui/src/pages/design/RemoteControl.tsx   the clock on the remote's screen
+ui/src/pages/design/RoomNavigator.tsx   the clock on the navigator's screen
+ui/src/lib/livePlayer.ts               a camera video that never draws a frame: watches the local <video> until the first frame, reads nothing

@@ -1,7 +1,7 @@
 /** Small helpers every pane would otherwise write for itself. No components here. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errText, on, type Events } from "../api";
+import { errText, on, type Events, type FeedType } from "../api";
 import { background } from "./perf";
 import { ask, peek, questionKey } from "./query";
 
@@ -35,6 +35,57 @@ export function useBackendEvent<K extends keyof Events>(event: K, handler: (payl
       off?.();
     };
   }, [event]);
+}
+
+/** One event a pane follows, and which of its payloads matter to it (all, without one). */
+export type Follow = { [K in keyof Events]: readonly [K, ((e: Events[K]) => boolean)?] }[keyof Events];
+
+/** Keep what a pane shows fresh from pushes, never on a timer: `read` runs now, soon after
+ *  any of `follow`'s events that matter (once per burst), and once after the event socket
+ *  reconnects. `key` says when it is a different thing to follow. */
+export function useFollow(read: () => void, key: string, follow: readonly Follow[]) {
+  const readRef = useRef(read);
+  readRef.current = read;
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  useEffect(() => {
+    let gone = false;
+    let soon: number | undefined;
+    const nudge = () => {
+      window.clearTimeout(soon);
+      soon = window.setTimeout(() => { if (!gone) readRef.current(); }, 100);
+    };
+    readRef.current();
+    const offs = [
+      on("resync", nudge),
+      ...followRef.current.map(([event], i) => on(event as keyof Events, ((e: unknown) => {
+        const when = followRef.current[i]?.[1] as ((e: unknown) => boolean) | undefined;
+        if (!when || when(e)) nudge();
+      }) as never)),
+    ];
+    return () => {
+      gone = true;
+      window.clearTimeout(soon);
+      offs.forEach((p) => void p.then((off) => off()));
+    };
+  }, [key]);
+}
+
+/** Keep some items' live state fresh: `read` runs now and when Director says one of their
+ *  variables changed. */
+export function useLiveVariables(ids: readonly number[], read: () => void) {
+  const key = ids.join(",");
+  useFollow(() => { if (key) read(); }, key, [["event-feed", (e: Events["event-feed"]) => {
+    if (!key) return false;
+    const mine = new Set(ids);
+    return feedHas(e, ["variable"], (d) => mine.has(d));
+  }]]);
+}
+
+/** Whether an `event-feed` push holds one of `types` about a device `of` accepts, or missed
+ *  some (`lagged`), so whatever shows that device reads it again. */
+export function feedHas(e: Events["event-feed"], types: readonly FeedType[], of: (device: number) => boolean): boolean {
+  return e.lagged || e.events.some((x) => x.device != null && types.includes(x.type) && of(x.device));
 }
 
 /** Load something, keep showing the last answer while reloading (a project refresh after

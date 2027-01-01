@@ -54,6 +54,7 @@ pub fn run() {
                 let _ = handle.emit(event, payload);
             }));
             tauri::async_runtime::spawn(opencomposer_mcp::restart(app.clone()));
+            tauri::async_runtime::spawn(opencomposer_core::driver_dev::forward_build_logs(app.clone()));
             app.unlock_identity();
             tauri_app.manage(updates::Updates::new(tauri_app.handle()));
             updates::spawn_auto_check(tauri_app.handle().clone(), app.clone());
