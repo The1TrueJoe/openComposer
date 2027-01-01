@@ -1420,6 +1420,7 @@ export type Op =
   | { op: "set_room_wallpaper"; room: number; agent: number; wallpaper: string | null; before?: string | null }
   /** One of a camera's own settings, on its camera proxy; `before` is kept for undo (never a password). */
   | { op: "set_camera_setting"; camera: number; setting: CameraSetting; value: string; before?: string | null }
+  | { op: "set_project_location"; field: LocationField; value: string; before?: string | null }
   | { op: "run_action"; device: number; command: string }
   /** Sent at once from the app's own controls; approved like a change when an assistant asks. */
   | { op: "send_command"; device: number; command: string; params?: CommandParam[] }
@@ -2269,6 +2270,49 @@ export interface NavigatorMenu {
   /** Watch, Listen, Lights… */
   label: string;
   entries: NavigatorEntry[];
+}
+
+/** A part of the project's location Director keeps (`c4_ops::location`). */
+export type LocationField = "postcode" | "latitude" | "longitude" | "time_zone" | "country";
+
+/** Director's location fields, as it stores them. */
+export interface ProjectLocation {
+  postcode: string;
+  latitude: string;
+  longitude: string;
+  time_zone: string;
+  country_code: string;
+  country_name: string;
+  /** Director's own town name: shown, not changed (no call sets it). */
+  city_name: string;
+}
+
+export interface ProjectOwner { name: string; phone: string; email: string; address: string }
+
+/** What openComposer keeps about a project that Director doesn't. */
+export interface ProjectNotes { owner: ProjectOwner; notes: string; town: string }
+
+export interface ProjectSettings {
+  project: string;
+  location: ProjectLocation;
+  /** Today's sunrise and sunset there (24-hour, the project's zone); null without a place or zone. */
+  sun: { date: string; sunrise: string | null; sunset: string | null } | null;
+  time_zone_known: boolean;
+  kept: ProjectNotes;
+  postcode_countries: string[];
+  countries: { code: string; name: string }[];
+}
+
+/** A postcode from the built-in table. */
+export interface PostcodePlace {
+  country: string;
+  country_name: string;
+  postcode: string;
+  place: string;
+  region: string;
+  latitude: number;
+  longitude: number;
+  time_zone: string;
 }
 
 /** A wallpaper rooms can use; `path` is what `set_room_wallpaper` takes. */

@@ -1650,6 +1650,33 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, via| actions::set_room_wallpaper(&app, a, via.source()).await),
     );
     r.add(
+        Def::<crate::project_settings::ProjectSettingsArgs>::new("project_settings")
+            .ui_defaults(Site)
+            .tool(ReadOnly, "The project's settings: its location as Director keeps it (postcode, latitude, longitude, \
+        time zone and country, which the Scheduler's sunrise and sunset follow; today's sunrise and sunset there), and \
+        what openComposer keeps beside it: the town, the owner's name, phone, email and address, and notes."),
+        run!(|app, a, _via| crate::project_settings::project_settings(&app, a).await),
+    );
+    r.add(
+        Def::<crate::project_settings::FindPostcodeArgs>::new("find_postcode")
+            .ui(Site)
+            .tool(ReadOnly, "Look a ZIP or postcode up in openComposer's built-in table (US, Canada, UK, Australia, \
+        New Zealand; no outside service is asked): the town, coordinates and the time zone of the nearest town. UK \
+        and Canadian codes match on their first part. Pass what it finds to set_project_settings.")
+            .summary(|a| a.postcode.clone()),
+        run!(|_app, a, _via| crate::project_settings::find_postcode_action(a).await),
+    );
+    r.add(
+        Def::<crate::project_settings::SetProjectSettingsArgs>::new("set_project_settings")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Change the project's settings. Location fields (postcode, latitude, longitude, time_zone, \
+        country) are Director's: those that differ go on one approval card, and undo puts back the old values. They \
+        move the Scheduler's sunrise and sunset times; the controller's own clock zone is controller_action's \
+        set_timezone. town, owner and notes are openComposer's, saved on this computer at once. Omit what stays."),
+        run!(|app, a, via| crate::project_settings::set_project_settings(&app, a, via.source()).await),
+    );
+    r.add(
         Def::<AddWallpaperArgs>::new("add_wallpaper")
             .ui(Site)
             .server_args(&["file"])
