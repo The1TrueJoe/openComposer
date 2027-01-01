@@ -1,0 +1,10 @@
+.routine-setting { border-bottom: 1px solid var(--line); padding: 7px 12px; }
+.routine-setting summary { cursor: pointer; }
+.routine-warning { margin-inline-start: 8px; color: var(--warn); font-size: 12px; }
+.routine-summary { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-left: 15px; }
+.routine-setting fieldset { display: grid; gap: 7px; min-width: 0; border: 0; margin: 0; padding: 8px 0 4px 15px; }
+.routine-setting :is(input:not([type=checkbox]),select) { min-width: 0; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 5px 7px; }
+.routine-options { max-height: 225px; overflow-y: auto; }
+.routine-options label { display: flex; align-items: center; gap: 6px; padding: 3px; cursor: pointer; }
+.routine-options label:hover { background: var(--bar); }
+.routine-options input { accent-color: var(--accent); }

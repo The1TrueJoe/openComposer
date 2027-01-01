@@ -263,7 +263,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::<ItemArgs>::new("get_item")
             .ui(Site)
             .tool(ReadOnly, "Everything about one item: driver/manufacturer/model, properties with their types and options, \
-        actions, every connection and what it is connected to, network identity, variables, events with programming, proxies.")
+        actions, every connection and what it is connected to, network identity, variables, events with programming, proxies. \
+        X4 routines include editable list, integer, time and text settings in routine.")
             .summary(|a| format!("#{}", a.id)),
         run!(|app, a, _via| actions::get_item(&app, a).await),
     );
@@ -1844,6 +1845,16 @@ pub fn register(r: &mut impl Registrar) {
         keypad with a keypad_proxy use keypad_buttons.")
             .summary(|a| format!("#{}", a.id)),
         run!(|app, a, via| crate::keypad_leds::set_keypad_leds(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<crate::routines::RoutineArgs>::new("set_routine_field")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Edit one visible X4 routine list, integer, time (HHMM) or text setting. Read get_item.routine first. \
+        Pass the current value as expected and the complete desired selection as comma-separated choice values. Sends one \
+        setting and checks its saved value after approval. Read get_item again after mode changes.")
+            .summary(|a| format!("#{}", a.id)),
+        run!(|app, a, via| crate::routines::set_routine_field(&app, a, via.source()).await),
     );
     r.add(
         Def::<crate::light_leds::LightLedArgs>::new("set_light_leds")

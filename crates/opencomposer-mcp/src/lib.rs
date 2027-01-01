@@ -368,4 +368,16 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn routine_editor_exposes_guarded_write() {
+        let tool = super::OpenComposerMcp::tool_router().list_all().into_iter().find(|t| t.name == "set_routine_field").unwrap();
+        let schema = serde_json::json!(tool);
+        assert_eq!(schema["annotations"]["readOnlyHint"], false);
+        let required = schema["inputSchema"]["required"].as_array().unwrap();
+        for key in ["id", "field", "expected", "value"] {
+            assert!(required.contains(&serde_json::json!(key)));
+        }
+        assert!(schema["inputSchema"]["properties"].get("command").is_none());
+    }
 }
