@@ -9,6 +9,7 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
   AccessMode, Activity, Announcement, Approval, ProposalPlan, LoadPlanOutcome, BackupInfo, BatchReportRow, BatchRow, DriverFile, DriverUpdate, DriverUpdateCheck, SwapConn, SwapMapping, SwapOverride, SwapPlan, Change, CodeLineView, CodePart, CommandParam, Condition, Config, ConnectionDef, ControllerDriver,
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
+  FeedEntry,
   RenameRow, RenameRule,
 } from "../api/types";
 import type { ActionName } from "../api/actions.gen";
@@ -18,6 +19,7 @@ import { splitContext } from "./agent.ts";
 import { agentCatalog, agentDriver, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
+import { mockMediaGrid } from "./mockMediaGrid.ts";
 import { mockArtwork, mockCableChannels, mockPlaySteps, mockSourceContent, sourceFixture, SRC, type SourceCtx } from "./mockSources.ts";
 import { migrationSteps, mockMigrationPlan, mockMigrationReport } from "./mockMigration.ts";
 import { mockProposalPlan, summarize } from "./mockProposal.ts";
@@ -1274,12 +1276,28 @@ function runMockLua(device: number, code: string) {
 const owner = (id: number) => (item(id).kind === "proxy" ? item(id).parent ?? id : id);
 
 function setVar(device: number, name: string, value: string) {
-  const v = project.variables.find((x) => x.device === device && x.name === name);
+  let v = project.variables.find((x) => x.device === device && x.name === name);
   if (v) v.value = value;
   else {
     const id = 1000 + project.variables.filter((x) => x.device === device).length;
-    project.variables.push({ device, id, name, var_type: 1, readonly: true, hidden: false, description: "", value });
+    v = { device, id, name, var_type: 1, readonly: true, hidden: false, description: "", value };
+    project.variables.push(v);
   }
+  pushVariable(device, v.id, value);
+}
+
+// Director pushes variable changes; so does the fixture, as `event-feed` entries a moment
+// later, once per burst.
+let pushedVars: FeedEntry[] = [];
+function pushVariable(device: number, variable: number, value: string) {
+  if (!pushedVars.length) {
+    setTimeout(() => {
+      const events = pushedVars;
+      pushedVars = [];
+      emit("event-feed", { director: config.active_director ?? "", events, lagged: false });
+    }, 50);
+  }
+  pushedVars.push({ seq: 0, at: new Date().toISOString(), type: "variable", device, variable, value, summary: `variable ${variable} = ${value}` });
 }
 const getVar = (device: number, name: string) => project.variables.find((x) => x.device === device && x.name === name)?.value;
 
@@ -1446,6 +1464,13 @@ const CAPS = new Map<number, Record<string, string>>();
     for (const i of f.items) add(i.id, i.name, i.kind as "device" | "proxy", i.parent!, i.driver!, defs.get(i.id));
     project.bindings.push(...f.bindings);
     vars(SRC.playerProxy, { POWER_STATE: "1", CURRENT_APP: "" });
+  }
+
+  // A Blu-ray player in the bedroom with nothing plugged into its HDMI out (the media grid's gap).
+  if (project.items.has(13) && !project.items.has(176)) {
+    add(176, "Bedroom Blu-ray", "device", 13, "sony_bluray.c4z", { manufacturer: "Sony", model: "UBP-X700", driver_name: "Sony Blu-ray (IR)",
+      control_method: "IR", proxies: ["dvd"], connections: [{ id: 2000, name: "HDMI OUT", consumer: false, classes: ["HDMI"] }] });
+    add(177, "Bedroom Blu-ray", "proxy", 176, "dvd.c4i", { model: "Disc Player", driver_name: "DVD" });
   }
 
   // A DVR camera, shaped after a Luma DVR Stream's: snapshot and MJPEG, no H.264.
@@ -2517,6 +2542,15 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
         log("You (openComposer)", "play_source_content", `${st.command} → #${st.device}`);
       }
       return { status: "sent", room: a.room, source: a.source, content: a.content ?? null, sent: steps.map((st) => ({ ...st, reply: [] })) };
+    }
+    case "media_grid": {
+      await sleep(300);
+      const g = mockMediaGrid({
+        project, rows: connectionRows(null), tree: tree(1), detail: itemDetail, roomOf,
+        floorOf: (id) => ancestors(id).map((x) => x.name).join(" › "),
+        hidden: (room, menu, source) => menuOverrides.get(`${room}:${menu === "watch" ? "OrderedWatchList" : "OrderedListenList"}:${source}`) === true,
+      });
+      return g;
     }
     case "room_live_menus": {
       await sleep(200);

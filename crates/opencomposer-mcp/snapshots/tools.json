@@ -3831,6 +3831,75 @@
     }
   },
   {
+    "name": "media_grid",
+    "description": "Every room against every Watch and Listen source in the house: whether the room can play it, and if not, why (no end-point, no connection path and how far the signal goes, the room hides it, or the controller doesn't offer it). Paths come from the project's connections; when the controller's web API answers, its own menus confirm each cell (`from`). format = text (default: per room, what plays, what's hidden and the gaps with reasons), csv (one menu as a matrix, `menu` = watch or listen) or json (every cell). Read-only.",
+    "inputSchema": {
+      "$defs": {
+        "GridFormat": {
+          "oneOf": [
+            {
+              "const": "text",
+              "description": "Per room: what it plays, hides and can't play, with reasons (default).",
+              "type": "string"
+            },
+            {
+              "const": "csv",
+              "description": "One menu as a matrix, a row per room and a column per source.",
+              "type": "string"
+            },
+            {
+              "const": "json",
+              "description": "Every cell with its status and reason, as the app draws it.",
+              "type": "string"
+            }
+          ]
+        },
+        "Menu": {
+          "enum": [
+            "watch",
+            "listen"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "$ref": "#/$defs/GridFormat",
+          "description": "text (default), csv or json."
+        },
+        "menu": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Menu"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With csv: watch (default) or listen."
+        },
+        "project_only": {
+          "default": false,
+          "description": "Skip the controller's own menus and answer from the project alone.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "media_scan_settings",
     "description": "The controller's digital-media scan settings (Composer's Media > Scanning): when it scans, which storage devices, file extensions and options, plus the storage devices it could scan. Change them, scan now or stop with propose_changes op media_scan. Untested on a controller (a Virtual Director doesn't serve it).",
     "inputSchema": {
