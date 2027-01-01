@@ -528,9 +528,12 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
 
     // Prepare (local only): read the era from the OS version, load/generate the CA and the
     // durable SSH key. A failure here is reported on the first stage.
-    let prep: AppResult<_> = (|| {
-        let version = Version::parse(&p.os_version)
-            .ok_or_else(|| AppError::Other(format!("could not read an OS version from {:?}", p.os_version)))?;
+    // Generating the keys takes seconds: off the async runtime.
+    let (app2, os_version) = (app.clone(), p.os_version.clone());
+    let prep: AppResult<_> = crate::scope::blocking(move || -> AppResult<_> {
+        let app = &app2;
+        let version = Version::parse(&os_version)
+            .ok_or_else(|| AppError::Other(format!("could not read an OS version from {:?}", os_version)))?;
         let era = Dialect::for_version(version).takeover_era();
         let chains: Vec<&'static str> = c4_takeover::client_ca_chains(era).to_vec();
         let ca = load_or_generate_ca(app)?;
@@ -538,7 +541,8 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
         let ca_cert = ca.cert_pem().to_string();
         let (ssh_priv, ssh_pub) = load_or_generate_ssh_key(app)?;
         Ok((era, chains, ca, ca_label, ca_cert, ssh_priv, ssh_pub))
-    })();
+    })
+    .await;
     let (era, chains, ca, ca_label, ca_cert, ssh_priv, ssh_pub) = match prep {
         Ok(v) => v,
         Err(e) => {
@@ -682,7 +686,12 @@ pub async fn run(app: &Arc<App>, p: Params) -> AppResult<Report> {
 
     // 6. Issue our client cert under the CA and import it as the identity to connect with.
     prog.run("identity");
-    let issued = match ca.issue_composer(COMPOSER_CN) {
+    let (ca, issued) = crate::scope::blocking(move || {
+        let issued = ca.issue_composer(COMPOSER_CN);
+        (ca, issued)
+    })
+    .await;
+    let issued = match issued {
         Ok(i) => i,
         Err(e) => {
             let e = AppError::Other(e.to_string());

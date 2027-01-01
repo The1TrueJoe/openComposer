@@ -3,7 +3,7 @@
  *  ELK puts them, optionally grouped into rooms (and floors) as compound nodes. Also `layoutSteps`,
  *  the same engine top to bottom for plain boxes and arrows (a script's flowchart). No drawing here. */
 
-import ELK from "elkjs/lib/elk.bundled.js";
+import type ElkApi from "elkjs/lib/elk-api.js";
 import type { ConnectionRow, TreeNode } from "../api/types.ts";
 import { classRank, kindOf, type ConnKind } from "./connections.ts";
 
@@ -124,7 +124,21 @@ export interface Placed {
   height: number;
 }
 
-const elk = new ELK();
+// ELK is large (about 440 KB gzipped) and its layout is heavy work: it is fetched only when a
+// graph is first laid out, and it runs in a worker, so the page keeps drawing meanwhile.
+type Elk = InstanceType<typeof ElkApi>;
+let elk: Promise<Elk> | null = null;
+// Under node (flow.check.ts) there are no workers: the in-process build, out of the bundle.
+const IN_PROCESS = "elkjs/lib/elk.bundled.js";
+function getElk(): Promise<Elk> {
+  elk ??= typeof window === "undefined"
+    ? import(/* @vite-ignore */ IN_PROCESS).then((m: { default: new () => Elk }) => new m.default())
+    : Promise.all([import("elkjs/lib/elk-api.js"), import("elkjs/lib/elk-worker.min.js?url")])
+      .then(([api, worker]) => new api.default({ workerUrl: worker.default }));
+  // A failed fetch (offline, a new build replaced the chunk) is asked for again next time.
+  elk.catch(() => { elk = null; });
+  return elk;
+}
 const AREA_PAD = "[top=36,left=18,bottom=18,right=18]";
 
 // The parts of ELK's answer read back here; positions are relative to the parent node.
@@ -182,7 +196,8 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
     }
     children = top;
   }
-  const g = (await elk.layout({
+  const engine = await getElk();
+  const g = (await engine.layout({
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
@@ -205,7 +220,7 @@ export async function layout(boxes: Box[], wires: Wire[], where?: Map<number, Pl
     },
     children,
     edges: wires.map((w, i) => ({ id: `e${i}`, sources: [`${w.from}:o:${w.out}`], targets: [`${w.to}:i:${w.inp}`] })),
-  } as Parameters<typeof elk.layout>[0])) as Laid;
+  } as Parameters<Elk["layout"]>[0])) as Laid;
 
   const at = new Map<number, { x: number; y: number }>();
   const areas: Area[] = [];
