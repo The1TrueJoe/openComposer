@@ -1729,6 +1729,18 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, via| crate::light_leds::set_light_leds(&app, a, via.source()).await),
     );
     r.add(
+        Def::<crate::scene_fill::SceneFromRoomArgs>::new("scene_from_room")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Fill an Advanced Lighting scene from the lights as they are now: reads each light's current level (and \
+        color, for color lights) and sets the scene to it, one step each, in one approval. `agent` is the lighting agent, `scene` \
+        the scene id (from get_item on the agent). Lights are the scene's own; give `room` to add that room's lights too, or \
+        `lights` to choose. skip_off leaves out lights that are off and not in the scene yet. Set preview true first to see each \
+        light's level now and in the scene, and why any is skipped; it changes nothing.")
+            .summary(|a| format!("scene {} on #{}", a.scene, a.agent)),
+        run!(|app, a, via| crate::scene_fill::scene_from_room(&app, a, via.source()).await),
+    );
+    r.add(
         Def::<crate::cameras::SetCameraArgs>::new("set_camera")
             .ui(Site)
             .tool(Writes, "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \
