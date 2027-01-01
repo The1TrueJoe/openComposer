@@ -113,6 +113,13 @@ export default function App() {
     }
   });
   useBackendEvent("mcp", (mcp) => setStatus((s) => s && { ...s, mcp }));
+  // Browser mode, back after the event socket dropped: what changed meanwhile was missed, so
+  // read it once (status, approvals, every page's data), then follow events again.
+  useBackendEvent("resync", () => {
+    refreshStatus();
+    api.approvals().then(setApprovals, () => {});
+    setRev((r) => r + 1);
+  });
   // The stored certificate finished unlocking (after any keychain prompt).
   useBackendEvent("identity", () => refreshStatus());
   useBackendEvent("director", (d) => {
