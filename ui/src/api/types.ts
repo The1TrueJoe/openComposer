@@ -1687,6 +1687,35 @@ export interface SwapPlan {
 }
 export interface SwapOverride { from_owner: number; from_id: number; to_owner?: number; to_id?: number }
 
+/** `plan_repoint_programming` (crates/c4-ops/src/repoint.rs): one line that acts on the old device. */
+export interface RepointLine {
+  device: number;
+  event: number;
+  owner: string;
+  event_name: string;
+  id: number;
+  /** An AND/OR part of an If's test. */
+  part: boolean;
+  role: string;
+  before: string;
+  /** The line as it will read; null when it stays. */
+  after: string | null;
+  skipped: string | null;
+}
+export interface RepointPlan {
+  from: number;
+  to: number;
+  from_name: string;
+  to_name: string;
+  pairs: { from: number; to: number; driver: string }[];
+  lines: RepointLine[];
+  moved: number;
+  skipped: number;
+  notes: string[];
+}
+/** A device the lines could move to (`plan_repoint_programming` without `to`). */
+export interface RepointCandidate { id: number; name: string; room: string | null; driver: string; same_driver: boolean }
+
 /** A draft project read from a proposal PDF (crates/c4-proposal/src/model.rs `Plan`). */
 export type PlanKind =
   | "tv" | "projector" | "receiver" | "amplifier" | "soundbar" | "matrix" | "video_source" | "audio_source"
