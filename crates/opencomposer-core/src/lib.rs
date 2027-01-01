@@ -25,6 +25,7 @@ pub mod event_feed;
 pub mod events;
 pub mod fmp4;
 pub mod files;
+pub mod handover;
 pub mod keypad_leds;
 pub mod lan_terminal;
 pub mod media_grid;

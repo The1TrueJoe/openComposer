@@ -10,7 +10,7 @@ import type {
 } from "./types";
 import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, MediaGrid, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
+import type { DoctorResult, HandoverResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
 import type { ActionName } from "./actions.gen";
 import { track } from "../lib/perf";
@@ -241,6 +241,8 @@ export const api = {
   wifiChannels: () => action<WifiChannels>("wifi_channels"),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
+  handoverCheck: (checks?: string[]) => action<HandoverResult>("project_handover_check", { checks: checks ?? [] }),
+  handoverExport: (path: string, format: "markdown" | "csv" | "json") => action<{ path: string }>("project_handover_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
   setLogLevel: (logger: string, level: string) => action<Outcome>("log_level", { logger, level }),
   /** Follow a controller log file; lines arrive as `controller-log` events with this id. */
