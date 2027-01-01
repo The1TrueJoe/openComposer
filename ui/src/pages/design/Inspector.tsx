@@ -1,4 +1,4 @@
-import { AppWindow, Copy, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, RefreshCw, Wifi } from "lucide-react";
+import { AppWindow, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, RefreshCw, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText, type AgentView, type ItemDetail, type KindLabel, type PropertyView } from "../../api";
 import { ContextMenu, useContextMenu } from "../../components/ContextMenu";
