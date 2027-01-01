@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use c4_soap::xml::{child, child_text, child_u32, inner_xml};
 
-use crate::{Names, event_key, item_driver_file};
+use crate::{ItemDriver, Names, event_key, item_driver_file};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ConnectionDef {
@@ -391,7 +391,10 @@ fn item_info(id: u32, item: roxmltree::Node, dd: roxmltree::Node) -> DeviceInfo 
     let mut info = device_info_from_devicedata(id, dd);
     let image = |tag: &str| child(item, "itemdata").and_then(|d| child_text(d, tag)).map(str::trim).filter(|t| !t.is_empty()).map(String::from);
     info.item_image = image("large_image").or_else(|| image("small_image"));
-    let driver = item_driver_file(item).unwrap_or_default();
+    let driver = match item_driver_file(item) {
+        ItemDriver::Named(file) => file,
+        _ => "",
+    };
     add_builtin_proxy_events(&mut info, driver);
     if child_u32(item, "type") != Some(7) {
         return info;

@@ -205,6 +205,9 @@ pub struct Project {
     pub name: String,
     pub root: Option<u32>,
     pub items: BTreeMap<u32, Item>,
+    /// Items that supplied driver names but no usable filename. Keep paths out of backup messages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invalid_driver_items: Vec<u32>,
     pub bindings: Vec<Binding>,
     pub network_bindings: Vec<NetworkBinding>,
     pub variables: Vec<Variable>,
@@ -296,13 +299,24 @@ pub fn event_key(device: u32, event: u32) -> String {
     format!("{device}:{event}")
 }
 
-/// On an edited driver, `config_data_file` can still name the original while
-/// `c4i` names the file on the controller. Some GetItems replies omit `c4i`.
-fn item_driver_file<'a>(item: roxmltree::Node<'a, '_>) -> Option<&'a str> {
+enum ItemDriver<'a> {
+    Absent,
+    Invalid,
+    Named(&'a str),
+}
+
+/// An edited driver's c4i can name the installed copy while config_data_file still names
+/// the original. Prefer either filename over an extensionless built-in identifier.
+fn item_driver_file<'a>(item: roxmltree::Node<'a, '_>) -> ItemDriver<'a> {
     let configured = child(item, "itemdata").and_then(|d| child_text(d, "config_data_file"));
-    // The name also becomes a member of the backup's drivers/ directory.
-    [child_text(item, "c4i"), configured].into_iter().flatten()
-        .find(|name| !matches!(*name, "" | "." | "..") && !name.contains(['/', '\\', ':']))
+    let mut names = [child_text(item, "c4i"), configured].into_iter().flatten().filter(|name| !name.is_empty());
+    // A driver becomes a single member of the backup's drivers/ directory.
+    let mut valid = names.clone().filter(|name| !matches!(*name, "." | "..") && !name.contains(['/', '\\', ':']));
+    match valid.clone().find(|name| name.contains('.')).or_else(|| valid.next()) {
+        Some(file) => ItemDriver::Named(file),
+        None if names.next().is_some() => ItemDriver::Invalid,
+        None => ItemDriver::Absent,
+    }
 }
 
 impl Project {
@@ -389,7 +403,14 @@ impl Project {
 
     fn add_item_tree(&mut self, node: roxmltree::Node<'_, '_>, parent: Option<u32>) {
         let Some(id) = child_u32(node, "id") else { return };
-        let driver = item_driver_file(node).map(String::from);
+        let driver = match item_driver_file(node) {
+            ItemDriver::Named(file) => Some(file.to_string()),
+            ItemDriver::Absent => None,
+            ItemDriver::Invalid => {
+                self.invalid_driver_items.push(id);
+                None
+            }
+        };
         let kind = ItemKind::from_code(child_u32(node, "type").unwrap_or(0));
         if kind == ItemKind::Room {
             // Stored as escaped text in a backup, as markup in some replies.
@@ -502,10 +523,16 @@ impl Project {
     }
 
     pub fn drivers(&self) -> Vec<String> {
-        let mut d: Vec<String> = self.items.values().filter_map(|i| i.driver.clone()).collect();
-        d.sort();
-        d.dedup();
-        d
+        self.driver_counts(|_| true).into_keys().collect()
+    }
+
+    /// The file service distinguishes case. Keep exact spellings until we have its inventory.
+    pub fn driver_counts(&self, include: impl Fn(&Item) -> bool) -> BTreeMap<String, usize> {
+        let mut files = BTreeMap::new();
+        for name in self.items.values().filter(|i| include(i)).filter_map(|i| i.driver.as_deref()) {
+            *files.entry(name.to_string()).or_default() += 1;
+        }
+        files
     }
 }
 
@@ -615,12 +642,17 @@ mod tests {
     }
 
     #[test]
-    fn only_filenames_are_candidates_for_the_backup() {
+    fn a_configured_filename_beats_a_placeholder_or_a_path() {
         let xml = r#"<currentstate><systemitems>
             <item><id>1</id><c4i>folder/tv.c4i</c4i><itemdata><config_data_file>tv.c4i</config_data_file></itemdata></item>
-            <item><id>2</id><c4i>..\amp.c4z</c4i><itemdata><config_data_file> </config_data_file></itemdata></item>
+            <item><id>2</id><c4i>amp</c4i><itemdata><config_data_file>Amp.c4z</config_data_file></itemdata></item>
+            <item><id>3</id><c4i>builtin</c4i></item>
         </systemitems></currentstate>"#;
-        assert_eq!(Project::parse(xml).unwrap().drivers(), ["tv.c4i"]);
+        let p = Project::parse(xml).unwrap();
+        assert_eq!(p.item(1).unwrap().driver.as_deref(), Some("tv.c4i"));
+        assert_eq!(p.item(2).unwrap().driver.as_deref(), Some("Amp.c4z"));
+        assert_eq!(p.item(3).unwrap().driver.as_deref(), Some("builtin"));
+        assert!(p.invalid_driver_items.is_empty());
     }
 
     #[test]
