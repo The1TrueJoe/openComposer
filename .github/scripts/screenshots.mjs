@@ -48,11 +48,15 @@ const SHOTS = [
   // An event's script as a flowchart, the sample's longest one.
   { name: "programming-chart", go: async (p) => {
     await tab(p, "Programming");
-    await p.locator(".prog-open").first().waitFor({ timeout: 20_000 });
-    const longest = p.locator(".prog-open", { hasText: "Button 2 Pressed" });
-    await ((await longest.count()) ? longest : p.locator(".prog-open")).first().click();
+    // Start from the event list, whatever the shot before left open.
+    const back = p.getByRole("button", { name: "All programming" });
+    if (await back.count()) await back.first().click();
+    await p.locator("button.prog-open", { hasText: "Button 2 Pressed" }).first().click({ timeout: 20_000 });
     await p.getByRole("radio", { name: /Chart/ }).click();
     await p.locator(".sc-step").first().waitFor({ timeout: 20_000 });
+  }, after: async (p) => {
+    await p.getByRole("radio", { name: /List/ }).click();
+    await p.getByRole("button", { name: "All programming" }).first().click();
   } },
   // A lighting scene read from the lights as they are, before it's proposed.
   { name: "scene-from-room", go: async (p) => {
