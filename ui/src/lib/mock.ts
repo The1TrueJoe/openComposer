@@ -15,7 +15,7 @@ import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
-import { agentCatalog, agentDriver, sceneCapture, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, predictAgentOp, predictSchedule, timerCommand, timerProgramming } from "./mockAgents.ts";
+import { agentCatalog, agentDriver, sceneCapture, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, peopleSchedules, predictAgentOp, predictSchedule, repeatText, timeText, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { mockMediaGrid } from "./mockMediaGrid.ts";
@@ -26,8 +26,10 @@ import { logStart, logStop, systemAct } from "./mockSystem.ts";
 import { mockLibrary } from "./mockLibrary.ts";
 import { filesAct, lanAct, terminalClose, terminalInput, terminalOpen } from "./mockFiles.ts";
 import { speedAct, toolsAct, wifiAct } from "./mockTools.ts";
+import { handover } from "./mockHandover.ts";
 import { DRIVER_DEV_ACTIONS, driverDevAct } from "./mockDriverDev.ts";
 import { CAMERA_ACTIONS, camerasAct } from "./mockCameras.ts";
+import { repointCandidates, repointOps, repointPlan } from "./mockRepoint.ts";
 import { feedAct } from "./mockFeed.ts";
 import { DEFAULT_APPEARANCE, normalize as normalizeAppearance, stored as storedAppearance } from "./appearance.ts";
 import {
@@ -102,6 +104,8 @@ let seq = 0;
 let nextId = 1000;
 /** Driver files on the mock controller: everything the project uses, plus what gets installed. */
 const installed = new Set([...project.items.values()].flatMap((i) => (i.driver ? [i.driver] : [])));
+/** Driver files left on the controller with no device: the project check finds them. */
+const leftover = new Set(["sonos_amp_v2.c4z", "lutron_caseta_old.c4z"]);
 let library: LibraryDriver[] = fresh ? [] : seedLibrary();
 /** browse_drivers and the download job, filling `library` as it goes. */
 const online = mockLibrary(DRIVERS, () => library, (d) => {
@@ -863,6 +867,7 @@ function apply(op: Op): number[] {
       return [];
     case "remove_driver_file":
       installed.delete(op.filename);
+      leftover.delete(op.filename);
       return [];
     case "send_command":
       command(op.device, op.command, op.params ?? []);
@@ -2054,6 +2059,12 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
     case "forget_lan_login":
     case "forget_host_key":
       return lanAct(name, a, (e) => emit("lan-terminal-output", e), (e) => emit("lan-terminal-exit", e));
+    case "project_handover_check":
+      await sleep(700);
+      return handover(path, [...leftover], (a.checks as string[] | undefined) ?? []);
+    case "project_handover_export":
+      await sleep(300);
+      return { path: a.path, format: a.format ?? "markdown" };
     case "mqtt_watch":
     case "mqtt_snapshot":
     case "mqtt_subscribe":
@@ -2249,6 +2260,7 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
         events: ((await act("get_programming", {})) as { events: ReportCtx["events"] }).events,
         scenes: (view as unknown as { data?: { scenes?: ReportCtx["scenes"] } } | null)?.data?.scenes ?? [],
         zigbee: zigbeeOverview(),
+        schedules: peopleSchedules().map((e) => ({ id: e.id, name: e.spec.name, when: `${repeatText(e.spec)}, ${timeText(e.spec)}${e.spec.enabled ? "" : " (switched off for now)"}` })),
         branding: { dealer: config.reports?.dealer || null, contact: config.reports?.contact || null, logo: config.reports?.logo ?? null },
       });
       if (a.format === "json") return { report: r };
@@ -2430,6 +2442,17 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       const plan = mockSwapPlan(Number(a.old), Number(a.new), (a.overrides as SwapOverride[]) ?? []);
       const ops: Op[] = plan.renames.map(([id, name]) => ({ op: "rename_item", id, name }));
       return propose(ops, `Swap “${plan.old_name}” onto “${plan.new_name}”`, "You (openComposer)", undefined, undefined, true);
+    }
+    case "plan_repoint_programming": {
+      await sleep(200);
+      if (a.to == null) return { from: Number(a.from), from_name: item(Number(a.from)).name, candidates: repointCandidates(project, Number(a.from)) };
+      return { ...repointPlan(project, Number(a.from), Number(a.to)), edits: undefined };
+    }
+    case "repoint_programming": {
+      const plan = repointPlan(project, Number(a.from), Number(a.to));
+      if (!plan.edits.length) throw `none of the lines on “${plan.from_name}” can move to “${plan.to_name}”`;
+      const why = `Re-point ${plan.edits.length} programming line${plan.edits.length === 1 ? "" : "s"} from “${plan.from_name}” to “${plan.to_name}”${plan.skipped ? `; ${plan.skipped} stay as they are` : ""}`;
+      return propose(repointOps(plan), why, "You (openComposer)", undefined, undefined, true);
     }
     case "propose_changes": {
       log("You (openComposer)", "propose_changes", `${(a.ops as Op[]).length} ops`);

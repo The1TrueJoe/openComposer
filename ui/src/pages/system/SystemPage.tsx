@@ -9,6 +9,7 @@ import type { Shell } from "../../lib/shell";
 import { cx, useFollow, useLoad } from "../../lib/ui";
 import { LIVE_EVERY_MS, useLive } from "./live";
 import { Doctor } from "./Doctor";
+import { ProjectCheck } from "./ProjectCheck";
 import { Logs } from "./Logs";
 import { NetInfo } from "./NetInfo";
 import { Overview } from "./Overview";
@@ -19,7 +20,7 @@ import { FilesTab } from "./Files";
 // xterm is only needed once the Terminal tab is opened.
 const TerminalTab = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalTab })));
 
-type Tab = "maintenance" | "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "doctor" | "files" | "terminal";
+type Tab = "maintenance" | "overview" | "processes" | "services" | "logs" | "network" | "software" | "kernel" | "doctor" | "project" | "files" | "terminal";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -31,6 +32,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "software", label: "Software" },
   { id: "kernel", label: "Kernel" },
   { id: "doctor", label: "Doctor" },
+  { id: "project", label: "Project check" },
   { id: "files", label: "Files" },
   { id: "terminal", label: "Terminal" },
 ];
@@ -67,7 +69,7 @@ function SiteSystem({ shell }: { shell: Shell }) {
 
   if (!overview.data) {
     return <div className="page sys"><Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS} />
-      <div className="sys-body">{tab === "maintenance" ? <Maintenance key={key} shell={shell} /> :
+      <div className="sys-body">{tab === "maintenance" ? <Maintenance key={key} shell={shell} /> : tab === "project" ? <ProjectCheck shell={shell} /> :
         overview.error ? <Failure error={overview.error} retry={overview.reload} /> : <Loading what="Reading controller" />}</div></div>;
   }
   const o = overview.data;
@@ -130,6 +132,7 @@ function SiteSystem({ shell }: { shell: Shell }) {
         {tab === "software" && info.data && <Software info={info.data} />}
         {tab === "kernel" && info.data && <Kernel text={info.data.kernel} />}
         {tab === "doctor" && <Doctor shell={shell} />}
+        {tab === "project" && <ProjectCheck shell={shell} />}
         {tab === "files" && <FilesTab shell={shell} />}
         {termSeen && <div className="sys-tab-fill" hidden={tab !== "terminal"}><Suspense fallback={<Loading />}><TerminalTab key={key} shell={shell} /></Suspense></div>}
       </div>

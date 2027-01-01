@@ -1,5 +1,6 @@
 //! Printable, exportable reports of a project (Composer Pro's Reports): connections,
-//! programming, lighting with the keycap engraving list, and the system.
+//! programming, lighting with the keycap engraving list, and the system; and one for the people
+//! who live in the house, room by room in plain words.
 //!
 //! What it is: reads only. Reports come from the snapshot and catalog a session already holds,
 //! plus a few reads Director answers for nothing else (keypad buttons, Zigbee meshes, the
@@ -34,6 +35,9 @@ pub enum ReportKind {
     Lighting,
     /// Controllers, OS version, devices and drivers with versions, Zigbee, agents.
     System,
+    /// For the homeowner, in plain words: room by room what's there and what each keypad button
+    /// does, then the house's lighting scenes and schedules.
+    Homeowner,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -55,7 +59,8 @@ pub struct ReportArgs {
     #[serde(default)]
     pub format: ReportFormat,
     /// With csv: only this table, by id (connections, network, events, loads, paddle_leds, keypad_buttons,
-    /// engraving, scenes, controllers, devices, drivers, zigbee, agents). Without it, every table of the report.
+    /// engraving, scenes, controllers, devices, drivers, zigbee, agents; the home guide's scenes, schedules and
+    /// room_<id>_things / _buttons / _automatic). Without it, every table of the report.
     #[serde(default)]
     pub table: Option<String>,
     /// Write the Markdown or CSV here as well (the app's Save dialog).
@@ -84,6 +89,10 @@ pub async fn build(app: &Arc<App>, director: Option<&str>, kind: ReportKind) -> 
             kinds::programming(p, &prog)
         }
         ReportKind::Lighting => kinds::lighting(p, &cat, &snap.agents, keypads(&s, p).await),
+        ReportKind::Homeowner => {
+            let prog = crate::actions::programming(app, crate::actions::ProgrammingArgs { director: Some(s.id.clone()), device: None }).await?;
+            kinds::homeowner(p, &snap.agents, keypads(&s, p).await, &prog)
+        }
         ReportKind::System => {
             let saved = app.resolve_director(Some(&s.id))?;
             let mut notes = Vec::new();

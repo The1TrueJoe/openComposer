@@ -21,6 +21,7 @@ import { redoTarget, undoTarget } from "./lib/history";
 import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
+import { useKeepScroll, useRememberSelection } from "./lib/place";
 import { prefetch, prefetchPages } from "./lib/prefetch";
 import { setScope } from "./lib/query";
 
@@ -348,6 +349,9 @@ export default function App() {
   // Timings (lib/perf): the first real screen, opening a project, each page, each item shown.
   const drawn = !!shell && launch.phase === "ready";
   useEffect(() => { if (drawn) booted(); }, [drawn]);
+  // Your place: each page's scroll while the window is open, the Design selection per controller.
+  useKeepScroll(entered ? view : "");
+  useRememberSelection(activeId, entered, selected, setSelected);
   const opened = useRef(false);
   useEffect(() => {
     if (!entered) { opened.current = false; return; }
