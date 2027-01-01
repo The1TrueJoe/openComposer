@@ -27,6 +27,7 @@ pub mod fmp4;
 pub mod files;
 pub mod keypad_leds;
 pub mod lan_terminal;
+pub mod media_grid;
 pub mod library;
 pub mod light_leds;
 pub mod mcp_status;

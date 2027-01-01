@@ -930,6 +930,17 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, _via| crate::reports::project_report(&app, a).await),
     );
     r.add(
+        Def::<crate::media_grid::MediaGridArgs>::new("media_grid")
+            .ui(Site)
+            .tool(ReadOnly, "Every room against every Watch and Listen source in the house: whether the room can play it, \
+        and if not, why (no end-point, no connection path and how far the signal goes, the room hides it, or the \
+        controller doesn't offer it). Paths come from the project's connections; when the controller's web API answers, \
+        its own menus confirm each cell (`from`). format = text (default: per room, what plays, what's hidden and the \
+        gaps with reasons), csv (one menu as a matrix, `menu` = watch or listen) or json (every cell). Read-only.")
+            .summary(|a| format!("{:?}", a.format)),
+        run!(|app, a, _via| crate::media_grid::media_grid(&app, a).await),
+    );
+    r.add(
         Def::<PropertyFromFileArgs>::new("set_property_from_file")
             .tool(Destructive, "Set a driver property to a secret (a token, a password) read from a private file \
         (absolute path, mode 0600, optionally one JSON string field), so the value is never typed into a call or \
