@@ -8,7 +8,6 @@ import { BugButton, BugReportDialog } from "./components/BugReport";
 import type { AgentBarHandle } from "./components/AgentBar";
 import type { PaletteEntry, PaletteMode } from "./components/CommandPalette";
 import { CrashOffer } from "./components/CrashReport";
-import { ShortcutsSheet } from "./components/Shortcuts";
 import { Dialogs } from "./components/Dialogs";
 import { ConnectScreen } from "./components/connect";
 import { McpAuthPrompt } from "./components/McpAuth";
@@ -18,7 +17,8 @@ import { placeLabel, resolvePlace, samePlace, type Place } from "./lib/nav";
 import { trackJob, useJobs } from "./lib/jobs";
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
-import { cx, isMac, typing, useBackendEvent, useFollow } from "./lib/ui";
+import { fieldClick, type FieldClick } from "./lib/field";
+import { cx, isMac, NO_PASTE, pasteHere, typing, useBackendEvent, useFollow } from "./lib/ui";
 import { COMMAND, COMMANDS, commandFor, formatCombo, keysOf, type CommandId } from "./lib/keymap";
 import { redoTarget, undoTarget } from "./lib/history";
 import { useResolvedMode } from "./lib/appearance";
@@ -32,6 +32,10 @@ import { setScope } from "./lib/query";
 const HomePage = lazy(() => import("./pages/home/HomePage").then((m) => ({ default: m.HomePage })));
 // The agent bar shows only inside a project, never on the connect screen.
 const AgentBar = lazy(() => import("./components/AgentBar").then((m) => ({ default: m.AgentBar })));
+// F1's sheet: it reads every list of keys, the item commands' action facts included.
+const ShortcutsSheet = lazy(() => import("./components/Shortcuts").then((m) => ({ default: m.ShortcutsSheet })));
+// A text field's right-click menu: its code loads on the first right-click that wants it.
+const FieldMenu = lazy(() => import("./components/FieldMenu").then((m) => ({ default: m.FieldMenu })));
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
 const CamerasPage = lazy(() => import("./pages/cameras/CamerasPage").then((m) => ({ default: m.CamerasPage })));
 const NetworkPage = lazy(() => import("./pages/network/NetworkPage").then((m) => ({ default: m.NetworkPage })));
@@ -245,6 +249,19 @@ export default function App() {
   const connected = !!shell?.connected;
   const [compact, toggleRail] = useRailCompact();
   // Whether a text field has the focus: Cut, Paste and Delete act on it.
+  // Until the field menu's code is here, this catches the right-click that asks for it.
+  const [fieldFirst, setFieldFirst] = useState<FieldClick | null>(null);
+  useEffect(() => {
+    if (fieldFirst) return;
+    const on = (e: MouseEvent) => {
+      const c = fieldClick(e);
+      if (!c) return;
+      e.preventDefault();
+      setFieldFirst(c);
+    };
+    document.addEventListener("contextmenu", on);
+    return () => document.removeEventListener("contextmenu", on);
+  }, [fieldFirst]);
   const [editing, setEditing] = useState(false);
   useEffect(() => {
     const check = () => {
@@ -301,7 +318,7 @@ export default function App() {
       copy: { enabled: true, hidden: true, run: edit("copy") },
       paste: {
         enabled: editing, hidden: true, run: () => {
-          void navigator.clipboard.readText().then((t) => document.execCommand("insertText", false, t), () => toast.message("Paste with the keyboard here: this window can't read the clipboard."));
+          void pasteHere().catch(() => toast.message(NO_PASTE));
         },
       },
       delete: { enabled: editing, hidden: true, run: edit("delete") },
@@ -535,7 +552,8 @@ export default function App() {
               onAsk={entered ? askAgent : undefined} onAskClosed={focusBar}
               actions={actions} shell={entered ? shell : null} project={entered} />
           </Suspense>
-          <ShortcutsSheet open={sheet} onOpenChange={setSheet} />
+          {sheet && <Suspense fallback={null}><ShortcutsSheet open onOpenChange={setSheet} /></Suspense>}
+          {fieldFirst && <Suspense fallback={null}><FieldMenu first={fieldFirst} /></Suspense>}
           <CrashOffer />
           <Toaster theme={mode} richColors position="bottom-right" closeButton />
       </div>

@@ -19,13 +19,16 @@ const controllable = (n: TreeNode) => n.kind === "device" || n.kind === "proxy" 
 const openByDefault = (n: TreeNode) => n.kind !== "device" && n.kind !== "proxy";
 
 /** Composer's system tree: site → building → floor → room → device → proxy, then agents. */
-export function ProjectTree({ root, sel, onSelect, onMenu, onControl }: {
+export function ProjectTree({ root, sel, onSelect, onMenu, onControl, onKey: onItemKey }: {
   root: TreeNode;
   sel: number | null;
   onSelect: (id: number) => void;
   onMenu: (e: React.MouseEvent, n: TreeNode) => void;
   /** Double-click (or Enter) on a device, proxy or room: its control panel. */
   onControl: (id: number) => void;
+  /** A key on the selected item, before the tree's own: true when it was taken. `row` is its element,
+   *  for a menu opened from the keyboard. */
+  onKey?: (e: React.KeyboardEvent, n: TreeNode, row: Element | null) => boolean;
 }) {
   const [filter, setFilter] = useState("");
   // Rows whose open state differs from the default; a set of exceptions survives a refetch.
@@ -112,6 +115,7 @@ export function ProjectTree({ root, sel, onSelect, onMenu, onControl }: {
       PageDown: () => go(i + page),
       PageUp: () => go(i - page),
     };
+    if (r && onItemKey?.(e, r.node, listRef.current?.querySelector('[aria-selected="true"]') ?? null)) return;
     if (moves[e.key]) {
       e.preventDefault();
       moves[e.key]();

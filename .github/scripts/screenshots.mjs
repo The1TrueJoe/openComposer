@@ -106,6 +106,39 @@ const SHOTS = [
     await p.getByRole("tab", { name: /Scheduler/ }).first().click({ timeout: 20_000 });
     await p.getByRole("button", { name: /Add event/ }).first().click({ timeout: 20_000 });
   } },
+  // Right-click menus: a device in the tree (with its Open submenu), a programming line, a backup
+  // and a text field. A build without a menu there still gets its shot, as the "before".
+  { name: "menu-tree", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living TV/ }).first().click({ button: "right" });
+    await p.locator(".ctx").first().waitFor({ timeout: 10_000 });
+    const open = p.locator(".ctx").getByRole("menuitem", { name: /^Open/ });
+    if (await open.count()) { await open.first().hover(); await p.locator(".ctx.ctx-sub").waitFor({ timeout: 5_000 }).catch(() => {}); }
+    await p.waitForTimeout(300);
+  }, after: (p) => p.keyboard.press("Escape") },
+  { name: "menu-script", go: async (p) => {
+    await tab(p, "Programming");
+    await p.locator("button.prog-open", { hasText: "Button 2 Pressed" }).first().click({ timeout: 20_000 });
+    await p.locator(".script .sl").nth(1).click({ button: "right", timeout: 20_000 });
+    await p.locator(".ctx").first().waitFor({ timeout: 3_000 }).catch(() => {});
+    await p.waitForTimeout(300);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
+  { name: "menu-backup", go: async (p) => {
+    await tab(p, "Backups");
+    await p.locator(".backup").first().click({ button: "right", position: { x: 60, y: 12 }, timeout: 20_000 });
+    await p.locator(".ctx").first().waitFor({ timeout: 3_000 }).catch(() => {});
+    await p.waitForTimeout(300);
+  }, after: (p) => p.keyboard.press("Escape"), optional: true },
+  { name: "menu-field", go: async (p) => {
+    await tab(p, "Design");
+    const box = p.getByRole("textbox", { name: /^Ask the agent/ });
+    await box.waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no agent bar"); });
+    await box.fill("Why does the Living TV have no sound?");
+    await box.selectText();
+    await box.click({ button: "right" });
+    await p.locator(".ctx").first().waitFor({ timeout: 3_000 }).catch(() => {});
+    await p.waitForTimeout(300);
+  }, after: async (p) => { await p.keyboard.press("Escape"); await p.getByRole("textbox", { name: /^Ask the agent/ }).fill(""); await p.keyboard.press("Escape"); }, optional: true },
   // Rename many: the Theater's devices with the room's name taken off, old and new side by side.
   { name: "rename-many", go: async (p) => {
     await tab(p, "Design");
