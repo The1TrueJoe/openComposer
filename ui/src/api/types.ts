@@ -1533,6 +1533,8 @@ export type Op =
   | { op: "controller_file"; change: FileChange }
   /** Only ever produced by `controller_shell`. */
   | { op: "controller_shell"; command: string; cwd?: string }
+  /** Only ever produced by `run_programming`. */
+  | { op: "run_script"; device: number; event: number; line?: number }
   /** Only ever produced by Settings › Takeover's fix (and its undo). */
   | { op: "broker_trust"; trust: boolean };
 
@@ -1783,6 +1785,12 @@ export interface LoadPlanOutcome {
   not_wired: string[];
 }
 
+/** `run_programming`: the approval's outcome, plus each step the runner took. */
+export interface RunOutcome extends Outcome {
+  steps: { text: string; status: "sent" | "waited" | "failed"; error?: string }[];
+  planned: number;
+  note: string;
+}
 /** `rename_many`: what to do to each name (crates/opencomposer-core/src/rename.rs). */
 export type RenameRule = { type: "add_room" } | { type: "remove_room" } | { type: "replace"; find: string; with?: string; match_case?: boolean };
 export interface RenameManyArgs { items?: number[]; room?: number; rule: RenameRule }

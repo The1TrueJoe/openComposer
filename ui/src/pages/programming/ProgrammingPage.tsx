@@ -13,12 +13,13 @@
  *  The Live events tab (LiveEvents.tsx) shows what Director pushes as the house runs, and opens
  *  an entry's programming here. */
 
-import { ArrowLeft, ClipboardPaste, Copy, GitMerge, Info, Lock, Search, Trash2, X, Zap } from "lucide-react";
+import { ArrowLeft, ClipboardPaste, Copy, GitMerge, Info, Lock, Play, Search, Trash2, X, Zap } from "lucide-react";
+import { toast } from "sonner";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText, type CodeLineView, type CodePart, type CommandParam, type EditedLine, type Joiner, type Op, type ProgrammingEvent, type ShortItem, type TreeNode } from "../../api";
 import { Tabs } from "../../components/controls";
 import { CodeRow } from "../../components/DiffView";
-import { Tip } from "../../components/Dialogs";
+import { Tip, useDialog } from "../../components/Dialogs";
 import { DriverIcon, KindIcon } from "../../components/icons";
 import { BottomPane, Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Failure, Loading, ReadOnlyLock } from "../../components/shell";
@@ -81,6 +82,8 @@ function Editor({ shell }: { shell: Shell }) {
   const [node, setNode] = useState<number | null>(memory.node);
   const [ev, setEv] = useState<Ev | null>(memory.ev);
   const [target, setTarget] = useState<number | null>(memory.target);
+  const [running, setRunning] = useState(false);
+  const dialog = useDialog();
   const [line, setLine] = useState<number | null>(null);
   // Where new lines go, in add_code's terms; the marker's row follows from the lines.
   const [place, setPlace] = useState<Place>({ parent: 0, before: 0 });
@@ -269,6 +272,33 @@ function Editor({ shell }: { shell: Shell }) {
     await shell.propose([{ op: "set_code_enabled", device: ev.owner, event: ev.event, id: l.id, enabled: !l.enabled }],
       `${l.enabled ? "Disable" : "Enable"} “${l.text}” in ${ownerName} › ${opened.name}`);
   };
+  /** Run line `i` now, or with null the whole script. It moves real equipment, so it asks first;
+   *  that answer is the approval for the user's own click. */
+  const run = async (i: number | null) => {
+    if (!ev || !opened || !writable || running) return;
+    const l = i == null ? null : lines[i];
+    const ok = await dialog.confirm({
+      title: l ? "Run this line now?" : `Run “${opened.name}” now?`,
+      description: (l
+        ? `“${l.text}” goes to the device right away.`
+        : "Every command in this script is sent now, in order, with its delays, as if the event had just happened.")
+        + " This really moves the equipment it names: lights, shades, locks, whatever the line controls.",
+      confirmLabel: "Run now", danger: true,
+    });
+    if (!ok) return;
+    setRunning(true);
+    try {
+      const r = await api.runProgramming(ev.owner, ev.event, l?.id);
+      const sent = r.steps.filter((s) => s.status === "sent").length;
+      if (r.status === "applied") toast.success(l ? "Sent" : `Ran ${plural(sent, "command")}`, { description: r.note });
+      else if (r.status === "failed") toast.error(r.message, { description: `${plural(sent, "command")} sent before it stopped.` });
+      else toast(r.message);
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setRunning(false);
+    }
+  };
   /** Copy line `i` (with what's inside it, and an If's Else), or with no line the whole script. */
   const copy = (i: number | null) => {
     if (!ev || !opened || !lines.length) return;
@@ -340,6 +370,11 @@ function Editor({ shell }: { shell: Shell }) {
                 <b>{opened.name}</b>
                 <span className="grow" />
                 <span className="dim small">{plural(lines.length, "line")}</span>
+                <Tip text={roWhy ?? (!lines.length ? "Nothing to run yet" : "Run this script now: each command goes to its device in turn")}>
+                  <span><button className="act small" disabled={!writable || !lines.length || running} onClick={() => void run(null)}>
+                    <Play size={12} strokeWidth={1.8} />Run now
+                  </button></span>
+                </Tip>
                 <Tip text={!lines.length ? "Nothing to copy yet" : selIndex < 0 ? "Copy every line of this event (⌘C)" : "Copy the selected line, with what's inside it (⌘C)"}>
                   <span><button className="act small" disabled={!lines.length} onClick={() => copy(selIndex)}>
                     <Copy size={12} strokeWidth={1.8} />Copy
@@ -390,7 +425,7 @@ function Editor({ shell }: { shell: Shell }) {
                       selected={line} onSelect={setLine} slot={slot} onSlot={(s) => { setPlace({ parent: s.parent, before: s.before }); setNote(null); }}
                       dragging={dragging ? (dragging.kind === "else" ? "else" : "line") : null} onDrop={(s) => dragging && add(dragging, s)}
                       canWrite={writable} why={roWhy} onDelete={(i) => void remove(i)} onMove={(i, to) => void move(i, to)}
-                      onToggle={(i) => void toggle(i)} onAddElse={addElse} onCopy={copy} onPaste={clip ? () => void paste() : undefined}
+                      onToggle={(i) => void toggle(i)} onRun={writable && !running ? (i) => void run(i) : undefined} onAddElse={addElse} onCopy={copy} onPaste={clip ? () => void paste() : undefined}
                       onEdit={(i) => void edit(i)}
                       joining={joining ? lines.findIndex((l) => l.id === joining.id) : null}
                       onJoin={(i) => { setJoining(i == null ? null : { id: lines[i].id, operator: joining?.operator ?? "and" }); setNote(null); }}

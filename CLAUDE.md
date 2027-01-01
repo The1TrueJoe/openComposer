@@ -158,6 +158,13 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   1-10); `c4_project::catalog::builtin_proxy_events` lists them by driver file, measured on a controller, and
   `Director::catalog` adds them. Their names are the ones Composer shows (Director stores none). Measured on OS
   3.4 only, so a line under an id outside the table is still allowed (`events_partial`). Z-Wave edits not captured.
+- Running programming now (`crates/opencomposer-core/src/run_programming.rs`, `run_programming`, Programming's
+  Run now and a line's Run button): Director has no call that runs a script (FireEvent, ExecuteEvent, RunEvent,
+  ExecuteCodeItem… are unknown methods on 3.3.3), so openComposer sends each command line as `SendToDevice` to
+  its device in order (checked on the Virtual Director: a stored ON line turned the light proxy on), waits Delays,
+  skips comments and switched-off lines, stops at Stop. If/While, variable lines, variable parameters and over
+  120 s of delays are refused before anything is sent. `Op::RunScript` is the approval (no card for the window's
+  own confirmed click; one for assistants on Approve).
 - Project location (`set_project_settings`, `c4_ops::location`): `SetZipCode` {zipcode},
   `SetLatitude` {latitude}, `SetLongitude` {longitude}, `SetTimeZone` {timezone} and `SetCountry`
   {country_code, country_name}, read back by `GetZipCode` and friends and in the root item's

@@ -615,6 +615,15 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
     },
+    /// Run one event's programming now, or only its line `line`, with openComposer's own runner:
+    /// each command goes to its device in order (Director has no call that runs a script). Does
+    /// whatever the script does to the equipment; changes no project data, so there is no undo.
+    RunScript {
+        device: u32,
+        event: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+    },
     /// Publish one message on the controller's MQTT broker (see [`c4_mqtt`]), with `retain` to
     /// keep it as the topic's retained message. Changes no project data, and a sent message
     /// can't be taken back, so there is no undo.
@@ -839,6 +848,7 @@ impl Op {
                 | Op::RelayUnenrol
                 | Op::ControllerFile { .. }
                 | Op::ControllerShell { .. }
+                | Op::RunScript { .. }
                 | Op::MqttPublish { .. }
                 | Op::BrokerTrust { .. }
                 | Op::RemoveDriverFile { .. }
@@ -1102,6 +1112,12 @@ impl Op {
             Op::ControllerFile { change } => change.describe(),
             Op::ControllerShell { command, cwd: Some(d) } => format!("Run on the controller as root, in {d}: {command}"),
             Op::ControllerShell { command, cwd: None } => format!("Run on the controller as root: {command}"),
+            Op::RunScript { device, event, line: None } => {
+                format!("Run {} programming for event {event} now, each command in turn. It moves the devices it names", n(*device))
+            }
+            Op::RunScript { device, event, line: Some(id) } => {
+                format!("Run “{}” from {} programming now. It moves the device it names", code_text(p, *device, *event, *id), n(*device))
+            }
             Op::MqttPublish { topic, payload, retain } => {
                 let shown: String = payload.chars().take(200).collect();
                 let more = if payload.chars().count() > 200 { "…" } else { "" };
@@ -1614,6 +1630,16 @@ impl Op {
             }
             Op::RelayUnenrol => {}
             Op::ControllerFile { change } => change.clone().check().map_err(OpError::BadAgentChange)?,
+            Op::RunScript { device, event, line } => {
+                let code = p
+                    .programming
+                    .get(&c4_project::event_key(*device, *event))
+                    .filter(|c| !c.is_empty())
+                    .ok_or_else(|| OpError::BadAgentChange(format!("nothing is programmed under event {event} of {}", p.name_of(*device))))?;
+                if let Some(id) = line {
+                    crate::program::find(code, *id).ok_or(OpError::NoSuchCode { id: *id })?;
+                }
+            }
             Op::ControllerShell { command, .. } => {
                 if command.trim().is_empty() {
                     return Err(OpError::BadAgentChange("no command was given".into()));
@@ -2012,6 +2038,8 @@ impl Op {
             Op::RelayEnrol { .. } | Op::RelayUnenrol => vec![],
             // Not Director's: the app runs these over SSH.
             Op::ControllerFile { .. } | Op::ControllerShell { .. } => vec![],
+            // Not one call: the app sends each command of the script itself (run_programming).
+            Op::RunScript { .. } => vec![],
             // Not Director's: the app publishes on the controller's MQTT broker.
             Op::MqttPublish { .. } => vec![],
             // Not Director's: the app changes the broker's chain over SSH.

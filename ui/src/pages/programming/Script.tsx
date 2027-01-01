@@ -7,7 +7,7 @@
  *  into ops. */
 
 import {
-  ArrowDown, ArrowUp, CornerDownRight, GitBranch, GitMerge, Hash, LogOut, OctagonX, Pencil, Plus, Power, PowerOff, Repeat, Timer, Trash2, Variable, Zap,
+  ArrowDown, ArrowUp, CornerDownRight, GitBranch, GitMerge, Hash, LogOut, OctagonX, Pencil, Play, Plus, Power, PowerOff, Repeat, Timer, Trash2, Variable, Zap,
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { CodeLineView, CodePart, LineRole, TreeNode } from "../../api";
@@ -27,7 +27,7 @@ const ICONS: Partial<Record<LineRole, typeof GitBranch>> = {
 };
 
 export function Script({ owner, ownerName, eventName, lines, nodes, selected, onSelect, slot, onSlot, dragging, onDrop, canWrite, why,
-  onDelete, onMove, onToggle, onAddElse, onCopy, onPaste, onEdit, joining, onJoin, onPart }: {
+  onDelete, onMove, onToggle, onAddElse, onCopy, onPaste, onEdit, joining, onJoin, onPart, onRun }: {
   owner: TreeNode | null;
   ownerName: string;
   eventName: string;
@@ -47,6 +47,8 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
   /** Move line `index` to `to` (`move_code`). */
   onMove: (index: number, to: Place) => void;
   onToggle: (index: number) => void;
+  /** Send command row `index` now (it asks first); absent while nothing may be sent. */
+  onRun?: (index: number) => void;
   /** Add an Else to the If on row `index`. */
   onAddElse: (index: number) => void;
   /** Copy row `index` (null: the whole script) for pasting. */
@@ -224,6 +226,12 @@ export function Script({ owner, ownerName, eventName, lines, nodes, selected, on
                   <Tip text={why ?? "Add an Else: what runs when this If doesn't"}>
                     <span><button className="icon-btn" aria-label="Add Else" disabled={!canWrite}
                                   onClick={(e) => { e.stopPropagation(); onAddElse(i); }}><Plus size={13} strokeWidth={1.8} /></button></span>
+                  </Tip>
+                )}
+                {role === "command" && l.enabled && (
+                  <Tip text={why ?? "Run this line now: the command goes to the device right away"}>
+                    <span><button className="icon-btn" aria-label="Run line now" disabled={!canWrite || !onRun}
+                                  onClick={(e) => { e.stopPropagation(); onRun?.(i); }}><Play size={13} strokeWidth={1.8} /></button></span>
                   </Tip>
                 )}
                 {toggleable && (

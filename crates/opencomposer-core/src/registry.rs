@@ -553,6 +553,24 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, via| actions::propose(&app, a, via.source()).await),
     );
     r.add(
+        Def::<crate::run_programming::RunProgrammingArgs>::new("run_programming")
+            .ui(Site)
+            .logged()
+            .tool(Destructive, "Run programming now, as if its event had fired: one line (`line`, a command) or the whole \
+        script of an event (device + event, from get_programming). It really moves the devices the script names, so \
+        say so before running it. openComposer runs it itself, one command after another (Director has no call that \
+        runs a script): Delays wait, comments and switched-off lines are skipped, Stop ends the run. A script with \
+        If/While, a variable being set, a parameter taken from a variable, or more than 120 s of delays is refused \
+        with the line named and nothing is sent; run its lines one at a time instead. On an Approve controller it \
+        waits for the user's approval card. Returns each step and whether it was sent; the run stops at the first \
+        command a driver refuses.")
+            .summary(|a| match a.line {
+                Some(l) => format!("#{} event {} line {l}", a.device, a.event),
+                None => format!("#{} event {}", a.device, a.event),
+            }),
+        run!(|app, a, via| crate::run_programming::run_programming(&app, a, via.source()).await),
+    );
+    r.add(
         Def::<LoadBackupArgs>::new("load_backup")
             .ui(Site)
             .logged()
