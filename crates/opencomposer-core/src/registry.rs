@@ -418,7 +418,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::bare("list_backups")
             .ui(Site)
             .tool(ReadOnly, "Backups (.c4p) in openComposer's library, including restore points taken before each approved change."),
-        run!(|app, _via| Ok(actions::list_backups(&app))),
+        // A directory walk and file reads: off the async runtime.
+        run!(|app, _via| Ok(crate::scope::blocking(move || actions::list_backups(&app)).await)),
     );
     r.add(
         Def::<BackupArgs>::new("backup_project")
@@ -1220,7 +1221,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::bare("library_drivers")
             .ui(Site)
             .tool(ReadOnly, "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC)."),
-        run!(|app, _via| Ok(actions::library_drivers(&app))),
+        // A directory walk and file reads: off the async runtime.
+        run!(|app, _via| Ok(crate::scope::blocking(move || actions::library_drivers(&app)).await)),
     );
     r.add(
         Def::<ImportDriverArgs>::new("import_driver")
