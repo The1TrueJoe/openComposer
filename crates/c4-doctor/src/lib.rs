@@ -143,7 +143,7 @@ pub fn reach(services: &[(&str, u16, bool)]) -> Check {
             "Some of the controller's services don't answer from this computer; pages that use them won't work.",
         )
     };
-    c.detail(down).fix(Fix::view("Check the controller's address", "settings", None))
+    c.detail(down).fix(Fix::view("Check the controller's address", "settings", Some("directors")))
 }
 
 /// The Director's version, whether openComposer has been tested on that line, and whether it
@@ -193,7 +193,7 @@ pub fn certificates(client_days: Option<i64>, ca_days: Option<i64>) -> Check {
             Status::Fail,
             "There is no client certificate, so openComposer can't connect to a controller.",
         )
-        .fix(Fix::view("Import a certificate", "settings", None));
+        .fix(Fix::view("Import a certificate", "settings", Some("setup")));
     };
     let mut parts = vec![expiry("The client certificate", client)];
     if let Some(ca) = ca_days {
@@ -207,7 +207,7 @@ pub fn certificates(client_days: Option<i64>, ca_days: Option<i64>) -> Check {
     };
     let c = check("certificates", worst, summary).detail(parts.into_iter().map(|p| format!("{}.", p.1)));
     if worst >= Status::Warn {
-        c.fix(Fix::view("Manage certificates", "settings", None))
+        c.fix(Fix::view("Manage certificates", "settings", Some("setup")))
     } else {
         c
     }
@@ -321,7 +321,7 @@ pub fn driver_updates(updates: &[String], checked: usize, unreachable: &[String]
             format!("{} can be updated.", plural(updates.len(), "driver", "drivers")),
         )
         .detail(updates.iter().cloned())
-        .fix(Fix::view("Update drivers", "backups", Some("drivers")))
+        .fix(Fix::view("Update drivers", "drivers", Some("updates")))
     };
     c.detail(unreachable.iter().map(|u| format!("Not checked: {u}.")))
 }
@@ -437,7 +437,7 @@ pub fn approvals(pending: &[String]) -> Check {
 
 /// The MCP server: listening on the configured port, on a fallback, or not at all.
 pub fn mcp(listening: bool, port: u16, configured: u16, error: Option<&str>) -> Check {
-    let fix = Fix::view("MCP settings", "settings", None);
+    let fix = Fix::view("MCP settings", "settings", Some("mcp"));
     match (listening, error) {
         (_, Some(e)) => check("mcp", Status::Fail, "The MCP server isn't running, so assistants can't reach openComposer.").detail([e.to_string()]).fix(fix),
         (true, None) if port != configured && configured != 0 => check(

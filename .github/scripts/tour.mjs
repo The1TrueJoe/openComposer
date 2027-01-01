@@ -35,6 +35,8 @@ try {
   await step(() => page.getByRole("button", { name: /On your network/ }).first().click({ timeout: 30_000 }));
   await step(() => page.getByRole("button", { name: /^Open$/ }).first().click({ timeout: 30_000 }));
   await beat(1200);
+  // A project opens on Home; the tree is in Design.
+  await step(() => page.getByRole("button", { name: "Design", exact: true }).first().click());
   // The tree: expand a room, walk it with the keyboard, pick a device.
   await step(() => page.locator("[role=treeitem][aria-expanded=false] .tw-tw.hit").first().click());
   await step(() => page.getByRole("treeitem").first().focus());

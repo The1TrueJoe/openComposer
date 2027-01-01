@@ -1,5 +1,5 @@
 import { CircleCheck, CircleX, Eye, EyeOff, Fingerprint, KeyRound, Plug, PlugZap, RefreshCw, Star, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type Provider, type SavedDirector, type SpeedTestConfig, type SpeedTestEndpoint } from "../../api";
 import { Tip, useDialog } from "../../components/Dialogs";
@@ -13,57 +13,44 @@ import { CrashAskSwitch, ShortcutsCard } from "./Shortcuts";
 import { TakeoverHealthCard } from "./TakeoverHealth";
 import { useProviders } from "../../lib/providers";
 import type { Shell } from "../../lib/shell";
+import { TABS } from "../../lib/nav";
+import { usePageTab } from "../../lib/pageTab";
 import { ago, cx, dateTime, useAsked, useLoad } from "../../lib/ui";
 
+const SECTIONS = TABS.settings!;
+type Section = string;
+
+/** Settings: a list of sections on the left and one section at a time beside it. Each section
+ *  is also in the command palette ("Settings › Appearance"), so any setting is a search away. */
 export function SettingsPage({ shell }: { shell: Shell }) {
+  const ids = useMemo(() => SECTIONS.map((t) => t.id), []);
+  const [section, setSection] = usePageTab<Section>(shell, "settings", ids, "directors");
+  const label = SECTIONS.find((t) => t.id === section)?.label ?? "";
   return (
-    <div className="pane settings">
-      <Directors shell={shell} />
-      <SetupCard shell={shell} />
-      <TakeoverHealthCard shell={shell} />
-      <Mcp shell={shell} />
-      <Agent shell={shell} />
-      <Appearance />
-      <ShortcutsCard />
-      <UpdatesCard shell={shell} />
-      <DriverUpdatesCard shell={shell} />
-      <ServiceStatusCard shell={shell} />
-      <SpeedTestCard shell={shell} />
-      <Help />
-      <Server />
-    </div>
-  );
-}
-
-// ---- Scheduled driver updates ----------------------------------------------------------------
-
-const EVERY = [
-  { value: "24", label: "every day" },
-  { value: "168", label: "every week" },
-  { value: "720", label: "every 30 days" },
-];
-
-function DriverUpdatesCard({ shell }: { shell: Shell }) {
-  const saved = shell.status.config.driver_updates ?? { auto: false, every_hours: 24 };
-  const [auto, askAuto] = useAsked(saved.auto);
-  const [hours, askHours] = useAsked(saved.every_hours);
-  const cfg = { ...saved, auto, every_hours: hours };
-  const set = (a: boolean, h = hours) => {
-    const save = () => api.setDriverAutoUpdate(a, h);
-    const p = a !== auto ? askAuto(a, save) : askHours(h, save);
-    void p.catch((e) => toast.error(errText(e)));
-  };
-  const every = EVERY.some((e) => e.value === String(cfg.every_hours)) ? EVERY : [...EVERY, { value: String(cfg.every_hours), label: `every ${cfg.every_hours} hours` }];
-  return (
-    <section className="card" id="driver-updates">
-      <h3>Driver updates</h3>
-      <p className="hint flush">Check the drivers of each connected Director for newer versions, in Control4's database and the Open C4 Drivers registry, and propose them in one approval. On a Director set to apply writes at once, they are applied. Backups › Driver updates checks by hand.</p>
-      <div className="row" style={{ gap: 10 }}>
-        <label className="inline-switch"><Switch checked={cfg.auto} onCheckedChange={(v) => set(v)} label="Check for driver updates on a schedule" />Check on a schedule</label>
-        <Select value={String(cfg.every_hours)} onValueChange={(v) => set(cfg.auto, Number(v))} options={every} label="How often" disabled={!cfg.auto} />
-        {cfg.last_run && <span className="dim small">Last checked {ago(cfg.last_run)}</span>}
+    <div className="settings-layout">
+      <nav className="settings-nav" aria-label="Settings sections">
+        {SECTIONS.map((t) => (
+          <button key={t.id} className={cx("settings-nav-item", section === t.id && "on")} aria-current={section === t.id ? "page" : undefined}
+                  onClick={() => setSection(t.id)}>{t.label}</button>
+        ))}
+        <span className="grow" />
+        <p className="settings-disclaimer">openComposer isn't affiliated with Control4 or Snap One.</p>
+      </nav>
+      <div className="pane settings" aria-label={label} key={section}>
+        {section === "directors" ? <Directors shell={shell} />
+          : section === "setup" ? <SetupCard shell={shell} />
+          : section === "takeover" ? <TakeoverHealthCard shell={shell} />
+          : section === "appearance" ? <Appearance />
+          : section === "shortcuts" ? <ShortcutsCard />
+          : section === "agent" ? <Agent shell={shell} />
+          : section === "mcp" ? <Mcp shell={shell} />
+          : section === "updates" ? <UpdatesCard shell={shell} />
+          : section === "service-status" ? <ServiceStatusCard shell={shell} />
+          : section === "speed-test" ? <SpeedTestCard shell={shell} />
+          : section === "server" ? <Server />
+          : <Help />}
       </div>
-    </section>
+    </div>
   );
 }
 

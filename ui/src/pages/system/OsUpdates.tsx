@@ -1,4 +1,4 @@
-/** Backups › System update: every device the controller's Update Manager agent updates
+/** System › System update: every device the controller's Update Manager agent updates
  *  (controllers, touch screens, remotes) with its version and state, the releases Control4's
  *  catalogs offer, the agent's pre-flight check, and starting or cancelling an update in one
  *  approval. Touch screen and remote firmware comes with the system update. While an update

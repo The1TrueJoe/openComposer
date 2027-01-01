@@ -6,13 +6,13 @@ import { Tip } from "../../components/Dialogs";
 import { Spinner } from "../../components/controls";
 import { Failure, Loading } from "../../components/shell";
 import { pickSavePath } from "../../lib/files";
-import type { Shell, View } from "../../lib/shell";
+import type { Shell } from "../../lib/shell";
+import { followFix } from "../../lib/fix";
 import { cx, plural } from "../../lib/ui";
 import { PrintCopy, ReportView } from "../reports/ReportView";
 import { DriverMemory } from "./DriverMemory";
 
 const WORD: Record<DoctorStatus, string> = { pass: "Pass", warn: "Warning", fail: "Problem", skip: "Not checked" };
-const VIEWS: View[] = ["design", "network", "system", "programming", "agent", "backups", "reports", "activity", "settings"];
 const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "_").trim();
 
 /** Every health check in one go, each with what it found and where to fix it. Reads only. */
@@ -35,13 +35,7 @@ export function Doctor({ shell }: { shell: Shell }) {
   useEffect(() => { void run(); }, [shell.director?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { document.title = "openComposer"; }, []);
 
-  const fix = (c: DoctorCheck) => {
-    const f = c.fix;
-    if (!f) return;
-    if (f.url) void api.openUrl(f.url);
-    else if (f.view === "approvals") shell.openApprovals();
-    else if (f.view && (VIEWS as string[]).includes(f.view)) shell.go(f.view as View);
-  };
+  const fix = (c: DoctorCheck) => followFix(shell, c.fix);
   const save = async () => {
     if (!res) return;
     const path = await pickSavePath("Save the doctor report", `${fileSafe(`${res.report.subject} doctor`)}.md`, ["md", "json"]);

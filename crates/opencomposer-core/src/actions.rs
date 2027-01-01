@@ -273,14 +273,20 @@ pub struct ImportDriverArgs {
 
 #[derive(Debug, Default, Deserialize, JsonSchema, serde::Serialize)]
 pub struct UiShowArgs {
-    /// design, cameras, network, system, programming, drivers, agent, backups, reports, activity or settings.
+    /// home, design, programming, drivers, system, network, cameras, backups, agent, reports,
+    /// history or settings. Old names still work (activity opens history).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// Select this item in the project tree (opens Design).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<u32>,
-    /// Inspector tab: properties, navigator (rooms), channels (tuners), connections, network, variables,
-    /// events, documentation (the driver's own) or lua (its output and console).
+    /// With `item`, the inspector tab: properties, navigator (rooms), channels (tuners), connections,
+    /// network, variables, events, documentation (the driver's own) or lua (its output and console).
+    /// With `view`, a page tab: programming (editor, live), drivers (mine, search, library, updates,
+    /// develop), system (overview, processes, maintenance, services, logs, network, software, kernel,
+    /// doctor, project, update, files, terminal), network (project, sddp, scan, speed, wifi, mqtt, zigbee, zwave,
+    /// terminal), history (changes, calls) or settings (directors, setup, takeover, appearance,
+    /// shortcuts, agent, mcp, updates, service-status, speed-test, server, help).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<String>,
     /// Open the approvals drawer.

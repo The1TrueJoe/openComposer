@@ -114,17 +114,14 @@ body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; over
 ::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
 ::-webkit-scrollbar-corner { background: transparent; }
 
-/* ---- the shell: tabs, work area, status bar ----------------------------------------------- */
+/* ---- the shell: top row, rail, work area, status bar (more in shell.css) ------------------- */
 .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-.work { flex: 1; min-height: 0; overflow: hidden; }
+.body { flex: 1; min-height: 0; display: flex; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.work { flex: 1; min-height: 0; overflow: hidden; position: relative; }
 .boot { height: 100vh; display: grid; place-items: center; }
 
-.tabs { display: flex; align-items: stretch; background: var(--bar); border-bottom: 1px solid var(--line); padding: 0 10px; flex: none; }
-.tabs > button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--dim); font: inherit;
-  padding: 10px 14px 8px; cursor: pointer; }
-.tabs > button:hover { color: var(--text); }
-.tabs > button.on { color: var(--text); border-bottom-color: var(--accent); }
-.brand { display: flex; align-items: center; gap: 7px; margin: 0 14px 0 4px; font-size: 13.5px; letter-spacing: -.01em; color: var(--dim); }
+.brand { display: flex; align-items: center; gap: 7px; margin: 0 10px 0 2px; font-size: 13.5px; letter-spacing: -.01em; color: var(--dim); flex: none; }
 .brand b { color: var(--text); font-weight: 650; }
 
 .status { flex: none; height: 24px; background: var(--bar); border-top: 1px solid var(--line); display: flex; align-items: center;

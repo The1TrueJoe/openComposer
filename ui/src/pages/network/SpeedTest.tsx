@@ -53,8 +53,8 @@ export function SpeedTest({ shell }: { shell: Shell }) {
       <h3 className="h">The internet from this computer</h3>
       <p className="hint flush">
         {res.data.endpoint
-          ? <>Downloads and uploads against <b>{res.data.endpoint}</b>, a public endpoint with no account. Choose another in <button className="link" onClick={() => shell.go("settings")}>Settings › Speed test</button>.</>
-          : <>{res.data.endpoint_error} <button className="link" onClick={() => shell.go("settings")}>Open Settings</button></>}
+          ? <>Downloads and uploads against <b>{res.data.endpoint}</b>, a public endpoint with no account. Choose another in <button className="link" onClick={() => shell.go("settings", "speed-test")}>Settings › Speed test</button>.</>
+          : <>{res.data.endpoint_error} <button className="link" onClick={() => shell.go("settings", "speed-test")}>Open Settings</button></>}
       </p>
       <div className="filters flush">
         <button className="act primary" onClick={() => void run("internet")} disabled={!!running || !res.data.endpoint}>

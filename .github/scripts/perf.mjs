@@ -15,7 +15,7 @@ const RTT = Number(process.env.PERF_RTT_MS ?? 75);
 const DOWN = Number(process.env.PERF_DOWN_KBPS ?? 10_000);
 const UP = Number(process.env.PERF_UP_KBPS ?? 5_000);
 const ROUNDS = Number(process.env.PERF_ROUNDS ?? 5);
-const PAGES = ["Network", "System", "Programming", "Drivers", "Agent", "Backups", "Reports", "Activity", "Settings", "Design"];
+const PAGES = ["Network", "System", "Programming", "Drivers", "Agent", "Backups", "Reports", "History", "Settings", "Home", "Design"];
 const ITEMS = [/Living TV/, /Living Receiver/, /Kitchen/, /Whole House Audio/];
 
 await mkdir(out, { recursive: true });

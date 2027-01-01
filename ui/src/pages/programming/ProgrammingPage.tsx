@@ -24,6 +24,8 @@ import { DriverIcon, KindIcon } from "../../components/icons";
 import { BottomPane, Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Failure, Loading, ReadOnlyLock } from "../../components/shell";
 import type { Available } from "../../lib/control";
+import { TABS } from "../../lib/nav";
+import { usePageTab } from "../../lib/pageTab";
 import type { ProgramFocus, Shell } from "../../lib/shell";
 import { cx, plural, useLoad } from "../../lib/ui";
 import { ProjectTree } from "../design/ProjectTree";
@@ -49,11 +51,13 @@ const memory: { dir: string | null; mode: Mode; node: number | null; ev: Ev | nu
 const sameEv = (a: Ev | null, b: Ev | null) => !!a && !!b && a.owner === b.owner && a.event === b.event;
 
 /** The page's two tabs: the editor, and the feed of what the house pushes as it runs. */
-type PageTab = "editor" | "live";
+const IDS = ["editor", "live"] as const;
+type PageTab = (typeof IDS)[number];
 const pageMemory: { tab: PageTab; focus: ProgramFocus | null } = { tab: "editor", focus: null };
 
 export function ProgrammingPage({ shell }: { shell: Shell }) {
-  const [tab, setTab] = useState<PageTab>(pageMemory.tab);
+  // A rail click asks for no tab: the one open last time comes back.
+  const [tab, setTab] = usePageTab(shell, "programming", IDS, pageMemory.tab);
   useEffect(() => { pageMemory.tab = tab; }, [tab]);
   // An event opened from elsewhere (Design, the feed) shows in the editor.
   useEffect(() => {
@@ -61,7 +65,7 @@ export function ProgrammingPage({ shell }: { shell: Shell }) {
   }, [shell.programFocus]);
   return (
     <div className="page prog-page">
-      <Tabs className="page-tabs" value={tab} onChange={setTab} tabs={[{ id: "editor", label: "Editor" }, { id: "live", label: "Live events" }]} />
+      <Tabs className="page-tabs" value={tab} onChange={setTab} tabs={TABS.programming!.map((t) => ({ id: t.id as PageTab, label: t.label }))} />
       <div className="page-fill">
         {tab === "editor" ? <Editor shell={shell} /> : <LiveEvents key={shell.director?.id ?? ""} shell={shell} onProgram={(f) => { shell.program(f); setTab("editor"); }} />}
       </div>

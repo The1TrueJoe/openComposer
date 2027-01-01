@@ -485,6 +485,8 @@ export const api = {
   getLogs: () => call<string>("get_logs"),
   /** Open the folder holding the log files in the OS file manager. */
   openLogsDir: () => call<void>("open_logs_dir"),
+  /** The Mac's menu bar (app/src/menu.rs); nothing elsewhere. */
+  setAppMenu: (menus: unknown) => call<void>("set_app_menu", { menus }),
   /** Diagnostics for a bug report, anonymized. */
   bugReport: (includeLog: boolean) => call<BugReport>("bug_report", { includeLog }),
   /** Save a bug report where the person picks; the path, or null if they cancelled. */

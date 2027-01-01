@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageBoundary } from "./components/PageBoundary";
 import { Toaster, toast } from "sonner";
-import { api, errText, type AddDriverArgs, type AppStatus, type Approval, type DirectorInfo, type Op, type Outcome, type UiContext } from "./api";
+import { api, errText, inTauri, type AddDriverArgs, type AppStatus, type Approval, type DirectorInfo, type Op, type Outcome, type ServiceStatus, type UiContext } from "./api";
 import { ApprovalsBell, ApprovalsDrawer } from "./components/ApprovalsDrawer";
+import { Rail, TopBar, resolveMenus, useRailCompact, type CommandState } from "./components/AppShell";
 import { BugButton, BugReportDialog } from "./components/BugReport";
 import type { AgentBarHandle } from "./components/AgentBar";
-import { CommandPalette, type PaletteEntry, type PaletteMode } from "./components/CommandPalette";
+import type { PaletteEntry, PaletteMode } from "./components/CommandPalette";
 import { CrashOffer } from "./components/CrashReport";
 import { ShortcutsSheet } from "./components/Shortcuts";
 import { Dialogs } from "./components/Dialogs";
@@ -13,12 +14,13 @@ import { ConnectScreen } from "./components/connect";
 import { McpAuthPrompt } from "./components/McpAuth";
 import { UpdateToasts, useLaunchUpdate, useWhatsNew } from "./components/updates";
 import { DirectorPicker, Failure, Loading, Logo, StatusBar } from "./components/shell";
+import { placeLabel, resolvePlace, samePlace, type Place } from "./lib/nav";
+import { trackJob, useJobs } from "./lib/jobs";
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
-import { isMac, typing, useBackendEvent } from "./lib/ui";
-import { COMMANDS, commandFor, formatCombo, keysOf, type CommandId } from "./lib/keymap";
+import { cx, isMac, typing, useBackendEvent, useFollow } from "./lib/ui";
+import { COMMAND, COMMANDS, commandFor, formatCombo, keysOf, type CommandId } from "./lib/keymap";
 import { redoTarget, undoTarget } from "./lib/history";
-import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
 import { useKeepScroll, useRememberSelection } from "./lib/place";
@@ -27,6 +29,7 @@ import { setScope } from "./lib/query";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
 // don't need to be parsed before the project tree can draw.
+const HomePage = lazy(() => import("./pages/home/HomePage").then((m) => ({ default: m.HomePage })));
 // The agent bar shows only inside a project, never on the connect screen.
 const AgentBar = lazy(() => import("./components/AgentBar").then((m) => ({ default: m.AgentBar })));
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
@@ -38,24 +41,17 @@ const DriversPage = lazy(() => import("./pages/drivers/DriversPage").then((m) =>
 const AgentPage = lazy(() => import("./pages/agent/AgentPage").then((m) => ({ default: m.AgentPage })));
 const BackupsPage = lazy(() => import("./pages/backups/BackupsPage").then((m) => ({ default: m.BackupsPage })));
 const ReportsPage = lazy(() => import("./pages/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })));
-const ActivityPage = lazy(() => import("./pages/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+const HistoryPage = lazy(() => import("./pages/history/HistoryPage").then((m) => ({ default: m.HistoryPage })));
 const UpdateDialog = lazy(() => import("./components/UpdateWindows").then((m) => ({ default: m.UpdateDialog })));
 const WhatsNewDialog = lazy(() => import("./components/UpdateWindows").then((m) => ({ default: m.WhatsNewDialog })));
+// Not needed to draw the first screen; rendered at once, so its chunk arrives right after it.
+const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 const SettingsPage = lazy(() => import("./pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 
-const VIEWS: { id: View; label: string }[] = [
-  { id: "design", label: "Design" },
-  { id: "cameras", label: "Cameras" },
-  { id: "network", label: "Network" },
-  { id: "system", label: "System" },
-  { id: "programming", label: "Programming" },
-  { id: "drivers", label: "Drivers" },
-  { id: "agent", label: "Agent" },
-  { id: "backups", label: "Backups" },
-  { id: "reports", label: "Reports" },
-  { id: "activity", label: "Activity" },
-  { id: "settings", label: "Settings" },
-];
+/** Where the help pages are. */
+const DOCS = "https://the1truejoe.github.io/openComposer/docs/";
+/** A command fired by both its key and the Mac's menu bar (which may both see one press) runs once. */
+const TWICE_MS = 150;
 
 const UI_SOURCE = "You (openComposer)";
 
@@ -63,7 +59,22 @@ export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const mode = useResolvedMode();
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View>("design");
+  // Where the window is, and where it has been: Back and Forward walk this list.
+  const [trail, setTrail] = useState<{ list: Place[]; at: number }>({ list: [{ view: "home" }], at: 0 });
+  const place = trail.list[trail.at];
+  const view = place.view;
+  const go = useCallback((v: View, tab?: string | null) => {
+    const to = resolvePlace(v, tab) ?? { view: v };
+    setTrail((t) => {
+      if (samePlace(t.list[t.at], to)) return t;
+      const list = [...t.list.slice(0, t.at + 1), to].slice(-50);
+      return { list, at: list.length - 1 };
+    });
+  }, []);
+  const step = useCallback((d: -1 | 1) => setTrail((t) => {
+    const at = Math.min(t.list.length - 1, Math.max(0, t.at + d));
+    return at === t.at ? t : { ...t, at };
+  }), []);
   const [info, setInfo] = useState<Map<string, DirectorInfo>>(new Map());
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [drawer, setDrawer] = useState(false);
@@ -158,13 +169,16 @@ export default function App() {
     if (c.approvals) setDrawer(true);
     // Nothing to show on the connect screen; the project isn't open yet.
     if (!entered) return;
+    const inspector = !!c.tab && (INSPECTOR_TABS as readonly string[]).includes(c.tab);
     if (c.item != null) {
       setSelected(c.item);
-      setView("design");
-    } else if (c.view && VIEWS.some((v) => v.id === c.view)) {
-      setView(c.view as View);
+      go("design");
+    } else if (c.view) {
+      // A page and one of its tabs; an old page name goes where it moved (lib/nav).
+      const p = resolvePlace(c.view, inspector ? null : c.tab);
+      if (p) go(p.view, p.tab);
     }
-    if (c.tab && (INSPECTOR_TABS as readonly string[]).includes(c.tab)) setInspectorTab(c.tab as InspectorTab);
+    if (inspector) setInspectorTab(c.tab as InspectorTab);
   });
 
   // Both resolve only once the card is decided; say how it ended wherever the user is now.
@@ -182,9 +196,9 @@ export default function App() {
   }, []);
   const propose = useCallback((ops: Op[], reason?: string) => settle(api.propose(ops, reason)), [settle]);
   const addDriver = useCallback((a: AddDriverArgs) => settle(api.addDriver(a)), [settle]);
-  const openChat = useCallback((id: string) => { setChat(id); setView("agent"); }, []);
+  const openChat = useCallback((id: string) => { setChat(id); go("agent"); }, [go]);
   const [programFocus, setProgramFocus] = useState<ProgramFocus | null>(null);
-  const program = useCallback((f: ProgramFocus) => { setProgramFocus(f); setView("programming"); }, []);
+  const program = useCallback((f: ProgramFocus) => { setProgramFocus(f); go("programming", "editor"); }, [go]);
 
   const pending = approvals.filter((a) => a.status === "pending").length;
 
@@ -202,10 +216,10 @@ export default function App() {
         void api.finishSetup(false).then(refreshStatus, (e) => toast.error(errText(e)));
         setEntered(false);
       },
-      go: setView,
+      go, place,
       selected, select: setSelected, inspectorTab, setInspectorTab, shownTab, reportShownTab, reportFocus: setFocus, chat, openChat, programFocus, program,
     };
-  }, [status, info, rev, approvals, propose, addDriver, settle, refreshStatus, selected, inspectorTab, shownTab, chat, openChat, programFocus, program]);
+  }, [status, info, rev, approvals, propose, addDriver, settle, refreshStatus, go, place, selected, inspectorTab, shownTab, chat, openChat, programFocus, program]);
 
   // Tell the backend what is on screen, so "this device" means something to an assistant.
   // Debounced: arrowing down the tree shouldn't be a call per row.
@@ -224,11 +238,23 @@ export default function App() {
     return () => clearTimeout(t);
   }, [context]);
 
-  // What each command in lib/keymap does now. `enabled`: its keys work; `hidden`: the palette
-  // leaves it out (Undo with nothing to undo still answers its key, with a note).
+  // What each command in lib/keymap does now. `enabled`: its keys and menu items work;
+  // `hidden`: the palette leaves it out (Undo with nothing to undo still answers its key, with a note).
   const undoT = undoTarget(approvals, activeId);
   const redoT = redoTarget(approvals, activeId);
   const connected = !!shell?.connected;
+  const [compact, toggleRail] = useRailCompact();
+  // Whether a text field has the focus: Cut, Paste and Delete act on it.
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const t = document.activeElement as HTMLElement | null;
+      setEditing(!!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable));
+    };
+    document.addEventListener("focusin", check);
+    document.addEventListener("focusout", check);
+    return () => { document.removeEventListener("focusin", check); document.removeEventListener("focusout", check); };
+  }, []);
   const handlers = useMemo(() => {
     const onProject = (what: string, f: () => void) => () => {
       if (!connected) toast.message(`Connect to the controller to ${what}.`);
@@ -239,20 +265,50 @@ export default function App() {
       if (!shell?.writable) return void toast.message("This controller is read-only in openComposer: nothing to undo here.");
       void settle(api.undoChange(target.id));
     });
-    const h: Record<CommandId, { run: () => void; enabled: boolean; hidden?: boolean }> = {
+    // The Edit menu clicked in the window: the field that had the focus still has it.
+    const edit = (cmd: string) => () => void document.execCommand(cmd);
+    const open = (url: string) => () => void api.openUrl(url).catch((e) => toast.error(errText(e)));
+    const h: Partial<Record<CommandId, CommandState>> = {
       palette: { enabled: true, run: () => setPalette((p) => ({ open: !(p.open && p.mode === "all"), mode: "all" })) },
       // The Agent page is the conversation itself, with its own box: the bar steps aside there.
       ask: { enabled: entered && view !== "agent", run: () => bar.current?.toggle() },
       find: { enabled: entered, run: () => setPalette((p) => ({ open: !(p.open && p.mode === "project"), mode: "project" })) },
       shortcuts: { enabled: true, run: () => setSheet((o) => !o) },
-      settings: { enabled: entered, run: () => setView("settings") },
+      settings: { enabled: entered, run: () => go("settings") },
       bug: { enabled: true, run: () => setBug(true) },
+      feature: { enabled: true, run: open("https://github.com/The1TrueJoe/openComposer/issues/new?template=feature_request.yml") },
+      logs: { enabled: true, run: () => void api.openLogsDir().catch((e) => toast.error(errText(e))) },
+      docs: { enabled: true, run: open(DOCS) },
       switch: { enabled: entered, run: () => setEntered(false) },
-      undo: { enabled: entered, hidden: !undoT || !shell?.writable, run: undoLike(undoT, "Nothing to undo.") },
-      redo: { enabled: entered, hidden: !redoT || !shell?.writable, run: undoLike(redoT, "Nothing to redo.") },
+      setup: { enabled: true, run: () => shell?.runSetup() },
+      back: { enabled: entered && trail.at > 0, run: () => step(-1) },
+      forward: { enabled: entered && trail.at < trail.list.length - 1, run: () => step(1) },
+      rail: { enabled: entered, run: toggleRail },
+      fullscreen: {
+        enabled: true, run: () => {
+          if (inTauri) {
+            void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
+              const w = getCurrentWindow();
+              await w.setFullscreen(!(await w.isFullscreen()));
+            }).catch((e) => toast.error(errText(e)));
+          } else if (document.fullscreenElement) void document.exitFullscreen();
+          else void document.documentElement.requestFullscreen().catch(() => {});
+        },
+      },
+      undo: { enabled: entered && !!undoT && !!shell?.writable, hidden: !undoT || !shell?.writable, run: undoLike(undoT, "Nothing to undo.") },
+      redo: { enabled: entered && !!redoT && !!shell?.writable, hidden: !redoT || !shell?.writable, run: undoLike(redoT, "Nothing to redo.") },
+      cut: { enabled: editing, hidden: true, run: edit("cut") },
+      copy: { enabled: true, hidden: true, run: edit("copy") },
+      paste: {
+        enabled: editing, hidden: true, run: () => {
+          void navigator.clipboard.readText().then((t) => document.execCommand("insertText", false, t), () => toast.message("Paste with the keyboard here: this window can't read the clipboard."));
+        },
+      },
+      delete: { enabled: editing, hidden: true, run: edit("delete") },
+      selectAll: { enabled: true, hidden: true, run: edit("selectAll") },
       backup: {
-        enabled: entered, hidden: !connected, run: onProject("back up", () => {
-          toast.promise(api.backupNow(false), {
+        enabled: entered && connected, hidden: !connected, run: onProject("back up", () => {
+          toast.promise(trackJob("Backing up the project", api.backupNow(false)), {
             loading: "Backing up the project…",
             success: (b) => (b.note ? `Saved ${b.file} (project only): ${b.note}` : `Saved ${b.file}`),
             error: (e) => errText(e),
@@ -260,8 +316,8 @@ export default function App() {
         }),
       },
       refresh: {
-        enabled: entered, hidden: !connected, run: onProject("refresh", () => {
-          toast.promise(api.refreshProject().then((r) => { setRev((x) => x + 1); return r; }), {
+        enabled: entered && connected, hidden: !connected, run: onProject("refresh", () => {
+          toast.promise(trackJob("Reading the project", api.refreshProject()).then((r) => { setRev((x) => x + 1); return r; }), {
             loading: "Reading the project again…",
             success: (r) => `Read ${r.items} items of ${r.project}`,
             error: (e) => errText(e),
@@ -269,20 +325,34 @@ export default function App() {
         }),
       },
       approvals: { enabled: true, run: () => setDrawer(true) },
-      "page:design": { enabled: entered, run: () => setView("design") },
-      "page:cameras": { enabled: entered, run: () => setView("cameras") },
-      "page:network": { enabled: entered, run: () => setView("network") },
-      "page:system": { enabled: entered, run: () => setView("system") },
-      "page:programming": { enabled: entered, run: () => setView("programming") },
-      "page:drivers": { enabled: entered, run: () => setView("drivers") },
-      "page:agent": { enabled: entered, run: () => setView("agent") },
-      "page:backups": { enabled: entered, run: () => setView("backups") },
-      "page:reports": { enabled: entered, run: () => setView("reports") },
-      "page:activity": { enabled: entered, run: () => setView("activity") },
-      "page:settings": { enabled: entered, run: () => setView("settings") },
     };
-    return h;
-  }, [entered, view, connected, undoT, redoT, shell?.writable, settle]);
+    for (const c of COMMANDS) {
+      if (c.id.startsWith("page:")) h[c.id] = { enabled: entered, run: () => go(c.id.slice(5) as View) };
+      else if (c.id.startsWith("place:")) {
+        const [v, tab] = c.id.slice(6).split("/");
+        h[c.id] = { enabled: entered, run: () => go(v as View, tab) };
+      }
+    }
+    return h as Record<CommandId, CommandState>;
+  }, [entered, view, connected, undoT, redoT, shell, settle, go, step, trail, toggleRail, editing]);
+
+  // A command from a key or a menu. The Mac's menu bar takes its accelerators before the page
+  // sees them, but a key may still reach both: whichever comes second within a moment is dropped.
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  const lastRun = useRef(new Map<string, number>());
+  const runCommand = useCallback((id: CommandId, from: "key" | "menu") => {
+    const now = performance.now();
+    if (now - (lastRun.current.get(id) ?? -Infinity) < TWICE_MS) return;
+    lastRun.current.set(id, now);
+    if (id !== "palette" && id !== "find") setPalette((p) => (p.open ? { ...p, open: false } : p));
+    // The Mac's Cmd+Z goes to the menu bar first: in a text field it is the field's own undo.
+    const t = document.activeElement as HTMLElement | null;
+    const field = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+    if (from === "menu" && field && (id === "undo" || id === "redo")) return void document.execCommand(id);
+    const h = handlersRef.current[id];
+    if (h?.enabled) h.run();
+  }, []);
 
   // The palette's last row: the bar opens with the question sent, and takes focus once the
   // palette has closed (before that, the palette keeps focus inside itself).
@@ -291,8 +361,6 @@ export default function App() {
 
   // One listener for every shortcut. The browser's own meaning of a key we use (Cmd+R reloads,
   // Cmd+S saves the page) is always suppressed, even when the command can't run right now.
-  const handlersRef = useRef(handlers);
-  handlersRef.current = handlers;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
@@ -300,17 +368,25 @@ export default function App() {
       if (!c || (!c.inFields && typing(e))) return;
       e.preventDefault();
       if (e.repeat) return;
-      if (c.id !== "palette" && c.id !== "find") setPalette((p) => (p.open ? { ...p, open: false } : p));
-      const h = handlersRef.current[c.id];
-      if (h.enabled) h.run();
+      runCommand(c.id, "key");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [runCommand]);
 
   // What the palette offers besides the project: commands that can run now, and connecting.
   const directors = status?.config.directors;
   const connectedIds = status?.connected;
+  const connectTo = useCallback((d: { id: string; name: string }) => {
+    toast.promise((async () => {
+      await api.connect(d.id);
+      await api.setActiveDirector(d.id);
+      refreshStatus();
+      setEntered(true);
+      go("home");
+      setRev((r) => r + 1);
+    })(), { loading: `Connecting to ${d.name}…`, success: `Connected to ${d.name}`, error: (e) => errText(e) });
+  }, [refreshStatus, go]);
   const actions = useMemo<PaletteEntry[]>(() => {
     const out: PaletteEntry[] = [];
     for (const c of COMMANDS) {
@@ -318,28 +394,60 @@ export default function App() {
       if (c.id === "palette" || !h.enabled || h.hidden) continue;
       const k = keysOf(c, isMac)[0];
       out.push({
-        key: `cmd:${c.id}`, group: c.group === "Pages" ? "Pages" : "Actions", title: c.title, words: c.keywords,
-        shortcut: k ? formatCombo(k, isMac) : undefined, run: h.run,
+        key: `cmd:${c.id}`, group: c.group === "Pages" ? "Pages" : c.group === "Places" ? "Places" : c.group === "Settings" ? "Settings" : "Actions",
+        title: c.title, words: c.keywords, shortcut: k ? formatCombo(k, isMac) : undefined, run: h.run,
       });
     }
     for (const d of directors ?? []) {
       if (d.id === activeId && connectedIds?.includes(d.id) && entered) continue;
-      out.push({
-        key: `connect:${d.id}`, group: "Actions", title: `Connect to ${d.name}`, sub: d.host, words: "controller director",
-        run: () => {
-          toast.promise((async () => {
-            await api.connect(d.id);
-            await api.setActiveDirector(d.id);
-            refreshStatus();
-            setEntered(true);
-            setView("design");
-            setRev((r) => r + 1);
-          })(), { loading: `Connecting to ${d.name}…`, success: `Connected to ${d.name}`, error: (e) => errText(e) });
-        },
-      });
+      out.push({ key: `connect:${d.id}`, group: "Actions", title: `Connect to ${d.name}`, sub: d.host, words: "controller director", run: () => connectTo(d) });
     }
     return out;
-  }, [handlers, directors, connectedIds, activeId, entered, refreshStatus]);
+  }, [handlers, directors, connectedIds, activeId, entered, connectTo]);
+
+  // The application menus: the Mac's own menu bar inside the app, drawn in the window elsewhere.
+  const nativeMenus = inTauri && isMac;
+  const menuDirectors = useMemo(() => (directors ?? []).map((d) => ({ id: d.id, name: d.name, active: d.id === activeId && !!connectedIds?.includes(d.id) })), [directors, activeId, connectedIds]);
+  const menus = useMemo(() => resolveMenus(handlers, menuDirectors, nativeMenus), [handlers, menuDirectors, nativeMenus]);
+  useEffect(() => {
+    if (!nativeMenus) return;
+    // A burst of state changes (connecting, say) rebuilds the bar once.
+    const t = setTimeout(() => void api.setAppMenu(menus).catch(() => {}), 60);
+    return () => clearTimeout(t);
+  }, [menus, nativeMenus]);
+  const onMenu = useCallback((id: string) => {
+    if (id.startsWith("director:")) {
+      const d = directors?.find((x) => x.id === id.slice(9));
+      if (d) connectTo(d);
+    } else if (COMMAND.has(id as CommandId)) runCommand(id as CommandId, "menu");
+  }, [directors, connectTo, runCommand]);
+  useBackendEvent("menu", onMenu);
+
+  // The open project's name, for the switcher in the top row.
+  const [project, setProject] = useState<string | null>(null);
+  useEffect(() => {
+    setProject(null);
+    if (!entered || !connected) return;
+    let live = true;
+    api.tree().then((t) => { if (live) setProject(t.project || t.tree?.name || null); }, () => {});
+    return () => { live = false; };
+  }, [entered, connected, activeId]);
+
+  // Snap One's status for the status bar, while it is turned on (the backend caches it). Nothing
+  // pushes it yet, so it is read when the bar appears and again after the event socket reconnects.
+  const serviceOn = status?.config.service_status ?? true;
+  const [service, setService] = useState<ServiceStatus | null>(null);
+  useFollow(() => {
+    if (!serviceOn) return void setService(null);
+    api.serviceStatus().then(setService, () => setService(null));
+  }, String(serviceOn), []);
+
+  // Background work for the status bar: the window's own jobs and the driver library's downloads.
+  const jobs = useJobs();
+  const [download, setDownload] = useState<{ id: string; label: string; detail: string } | null>(null);
+  useBackendEvent("driver-downloads", (j) => setDownload(j.running
+    ? { id: j.id, label: j.label, detail: `${j.counts.done + j.counts.skipped + j.counts.failed} of ${j.counts.total}` } : null));
+  const running = useMemo(() => [...jobs, ...(download ? [download] : [])], [jobs, download]);
 
   // Before anything else opens: a newer version is put to the person while nothing is
   // connected yet, so updating loses nothing.
@@ -375,58 +483,58 @@ export default function App() {
 
   return (
     <Dialogs>
-      <div className="app">
-        <div className="tabs">
-          <Logo />
+      <div className={cx("app", nativeMenus && "native-menus")}>
+        <TopBar menus={nativeMenus ? null : menus} onRun={(id) => (id.startsWith("director:") ? onMenu(id) : runCommand(id as CommandId, "menu"))}
+          state={handlers} brand={<Logo />}
+          switcher={entered && <DirectorPicker status={shell.status} info={info} project={project} onManage={() => go("settings", "directors")} onSwitch={() => setEntered(false)} />}
+          right={<><BugButton onClick={() => setBug(true)} /><ApprovalsBell pending={pending} onClick={() => setDrawer(true)} /></>} />
+
+        <div className="body">
           {/* No project is open on the connect screen, so there are no pages to switch to. */}
-          {entered && VIEWS.map((v) => (
-            <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)} onPointerEnter={() => void prefetch(v.id)} onFocus={() => void prefetch(v.id)}>{v.label}</button>
-          ))}
-          <span className="grow" />
-          <button className="bell" onClick={handlers.palette.run} title={`Search and commands (${formatCombo("Mod+K", isMac)})`} aria-label="Search and commands">
-            <Search size={14} strokeWidth={1.8} /><span className="kbd-tab">{formatCombo("Mod+K", isMac)}</span>
-          </button>
-          {entered && <DirectorPicker status={shell.status} info={info} onManage={() => setView("settings")} onSwitch={() => setEntered(false)} />}
-          <BugButton onClick={() => setBug(true)} />
-          <ApprovalsBell pending={pending} onClick={() => setDrawer(true)} />
+          {entered && <Rail view={view} onGo={(v) => go(v)} compact={compact} onToggle={toggleRail} badges={{ home: pending || undefined }} onHover={(v) => void prefetch(v)} />}
+          <div className="main">
+            <div className="work">
+              {!entered ? (
+                <ConnectScreen status={shell.status} info={info} onChanged={refreshStatus}
+                  firstRun={!shell.status.config.setup_done && shell.status.config.directors.length === 0}
+                  onEnter={() => { setEntered(true); go("home"); setRev((r) => r + 1); }} />
+              ) : (
+                <PageBoundary key={view}>
+                <Suspense fallback={<Loading />}>
+                  {view === "home" ? <HomePage shell={shell} />
+                    : view === "design" ? <DesignPage shell={shell} />
+                    : view === "cameras" ? <CamerasPage shell={shell} />
+                    : view === "network" ? <NetworkPage shell={shell} />
+                    : view === "system" ? <SystemPage shell={shell} />
+                    : view === "programming" ? <ProgrammingPage shell={shell} />
+                    : view === "drivers" ? <DriversPage shell={shell} />
+                    : view === "agent" ? <AgentPage shell={shell} />
+                    : view === "backups" ? <BackupsPage shell={shell} />
+                    : view === "reports" ? <ReportsPage shell={shell} />
+                    : view === "history" ? <HistoryPage shell={shell} />
+                    : <SettingsPage shell={shell} />}
+                </Suspense>
+                </PageBoundary>
+              )}
+            </div>
+            {entered && <Suspense fallback={null}><AgentBar ref={bar} shell={shell} page={placeLabel(place)}
+              focus={view === "design" ? focus : null} actions={actions} hidden={view === "agent"} /></Suspense>}
+          </div>
         </div>
 
-        <div className="work">
-          {!entered ? (
-            <ConnectScreen status={shell.status} info={info} onChanged={refreshStatus}
-              firstRun={!shell.status.config.setup_done && shell.status.config.directors.length === 0}
-              onEnter={() => { setEntered(true); setView("design"); setRev((r) => r + 1); }} />
-          ) : (
-            <PageBoundary key={view}>
-            <Suspense fallback={<Loading />}>
-              {view === "design" ? <DesignPage shell={shell} />
-                : view === "cameras" ? <CamerasPage shell={shell} />
-                : view === "network" ? <NetworkPage shell={shell} />
-                : view === "system" ? <SystemPage shell={shell} />
-                : view === "programming" ? <ProgrammingPage shell={shell} />
-                : view === "drivers" ? <DriversPage shell={shell} />
-                : view === "agent" ? <AgentPage shell={shell} />
-                : view === "backups" ? <BackupsPage shell={shell} />
-                : view === "reports" ? <ReportsPage shell={shell} />
-                : view === "activity" ? <ActivityPage />
-                : <SettingsPage shell={shell} />}
-            </Suspense>
-            </PageBoundary>
-          )}
-        </div>
-
-        {entered && <Suspense fallback={null}><AgentBar ref={bar} shell={shell} page={VIEWS.find((v) => v.id === view)?.label ?? "This page"}
-          focus={view === "design" ? focus : null} actions={actions} hidden={view === "agent"} /></Suspense>}
-        <StatusBar status={shell.status} info={shell.info} />
+        <StatusBar status={shell.status} info={shell.info} pending={pending} onApprovals={() => setDrawer(true)} jobs={running}
+          service={service} onService={() => go("settings", "service-status")} />
         <ApprovalsDrawer approvals={approvals} open={drawer} onOpenChange={setDrawer} />
         <McpAuthPrompt />
         <UpdateToasts skipped={shell.status.config.updates?.skipped ?? null} pending={pending}
           installOnQuit={shell.status.config.updates?.install_on_quit ?? true} />
         {whatsNew.news && <Suspense fallback={null}><WhatsNewDialog news={whatsNew.news} onClose={whatsNew.dismiss} /></Suspense>}
           <BugReportDialog open={bug} onOpenChange={setBug} />
-          <CommandPalette open={palette.open} mode={palette.mode} onOpenChange={(open) => setPalette((p) => ({ ...p, open }))}
-            onAsk={entered ? askAgent : undefined} onAskClosed={focusBar}
-            actions={actions} shell={entered ? shell : null} project={entered} />
+          <Suspense fallback={null}>
+            <CommandPalette open={palette.open} mode={palette.mode} onOpenChange={(open) => setPalette((p) => ({ ...p, open }))}
+              onAsk={entered ? askAgent : undefined} onAskClosed={focusBar}
+              actions={actions} shell={entered ? shell : null} project={entered} />
+          </Suspense>
           <ShortcutsSheet open={sheet} onOpenChange={setSheet} />
           <CrashOffer />
           <Toaster theme={mode} richColors position="bottom-right" closeButton />

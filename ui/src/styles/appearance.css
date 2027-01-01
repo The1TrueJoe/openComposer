@@ -11,7 +11,8 @@
 :root[data-density="compact"] .grid-table td { padding-top: 3px; padding-bottom: 3px; }
 :root[data-density="compact"] .grid-table th { padding-top: 5px; padding-bottom: 5px; }
 :root[data-density="compact"] .tw-row { min-height: 21px; padding-top: 1px; padding-bottom: 1px; }
-:root[data-density="compact"] .tabs > button { padding: 7px 12px 5px; }
+:root[data-density="compact"] .side-nav-item { padding: 5px 4px; }
+:root[data-density="compact"] .topbar { height: 36px; }
 :root[data-density="compact"] .card { padding: var(--s4) var(--s5); }
 
 /* ---- text size, browser build only ---- the app zooms its webview instead. */

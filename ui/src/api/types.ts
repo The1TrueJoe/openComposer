@@ -1922,6 +1922,8 @@ export interface Events {
   "lan-terminal-exit": TerminalExitEvent;
   migration: { director: string; outcome: MigrationOutcome };
   "driver-downloads": DownloadJob;
+  /** An item of the Mac's menu bar was chosen: its id (app/src/menu.rs). */
+  menu: string;
   "event-feed": { director: string; events: FeedEntry[]; lagged: boolean };
   /** A controller restart being followed changed state. */
   recovery: { director: string };

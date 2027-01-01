@@ -10,6 +10,8 @@ import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
 import { isGap, toCsv, toText, view } from "../../lib/mediaGrid";
 import { cx, plural, useLoad } from "../../lib/ui";
+// With the page, not the first load.
+import "../../styles/reports.css";
 
 const MENUS: { id: MediaMenu; label: string }[] = [{ id: "watch", label: "Watch" }, { id: "listen", label: "Listen" }];
 

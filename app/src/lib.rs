@@ -3,6 +3,7 @@
 //! (see `opencomposer_core::proc`).
 
 pub mod commands;
+pub mod menu;
 pub mod updates;
 
 use tauri::{Emitter, Manager};
@@ -39,6 +40,7 @@ pub fn run() {
         // The saved appearance, in the page before it paints (index.html reads it).
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("appearance").js_init_script(commands::appearance_init_script(&app.config().appearance)).build())
         .manage(app.clone())
+        .on_menu_event(|handle, event| menu::on_event(handle, event.id().as_ref()))
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
             // Crash records name the bundle's version, which CI stamps on dev builds.
@@ -152,6 +154,7 @@ pub fn run() {
             commands::set_crash_asks,
             commands::record_ui_crash,
             commands::export_identity,
+            menu::set_app_menu,
         ])
         .build(tauri::generate_context!())
         .expect("error while building openComposer")
