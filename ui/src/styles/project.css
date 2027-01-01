@@ -1,0 +1,28 @@
+/* Project settings (the project item's Properties tab), loaded with the Design page. */
+.proj { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) var(--pad-band) var(--s4); max-width: 760px; }
+.proj-bar { display: flex; align-items: center; gap: 6px; }
+.proj-title { font-weight: 600; font-size: 13.5px; }
+.proj-group { border: 1px solid var(--line); border-radius: 9px; padding: var(--s2) var(--s3) var(--s3); background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+.proj-gh { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; }
+.proj-group dl { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 5px var(--s3); margin: 0; font-size: 12.5px; }
+.proj-group dt { color: var(--dim); padding-top: 4px; }
+.proj-group dd { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; flex-wrap: wrap; }
+.proj-edit input, .proj-edit textarea { width: 100%; max-width: 360px; padding: 3px 7px; font-size: 12.5px; }
+.proj-edit textarea { font-family: inherit; resize: vertical; }
+.proj-edit.bad input { border-color: var(--bad); }
+.proj-err { flex-basis: 100%; color: var(--bad); font-size: 11.5px; }
+.proj-found { flex-direction: column; align-items: flex-start !important; }
+.proj-found ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.proj-sun span { display: inline-flex; align-items: center; gap: 4px; }
+.proj-sun { gap: 12px !important; }
+.proj-notes { width: 100%; font-family: inherit; font-size: 12.5px; padding: 6px 8px; resize: vertical; }
+.proj-more { padding-top: 0; }
+.ld-row, .ld-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
+.ld-part { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.ld-colours { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-left: 4px; }
+.ld-colour { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.ld-colour input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: none; cursor: pointer; }
+.ld-rates { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-left: 4px; }
+.ld-rates label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.ld-rates input { width: 84px; padding: 3px 6px; font-size: 12.5px; text-align: right; }
+.ld-rates.bad input { border-color: var(--bad); }

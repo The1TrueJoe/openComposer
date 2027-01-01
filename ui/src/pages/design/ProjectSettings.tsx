@@ -8,6 +8,7 @@ import { Failure, Loading } from "../../components/shell";
 import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { LightingDefaultsPanel } from "./LightingDefaults";
+import "../../styles/project.css";
 
 /** The form, as text. */
 interface Draft {
