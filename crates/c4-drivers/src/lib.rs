@@ -222,6 +222,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_driver_level_agent_flag_marks_a_project_agent() {
+        let read = |xml: &str| LocalDriver::read("sample.c4i", xml.as_bytes()).unwrap();
+        assert!(read("<devicedata><agent> True </agent></devicedata>").is_agent);
+        assert!(!read("<devicedata><agent>false</agent></devicedata>").is_agent);
+        assert!(!read("<devicedata><config><agent>true</agent></config></devicedata>").is_agent);
+        assert!(!read("<wrapper><devicedata><agent>true</agent></devicedata></wrapper>").is_agent);
+        assert!(!read("<devicedata><combo>true</combo><proxies><proxy>sample</proxy></proxies></devicedata>").is_agent);
+    }
+
+    #[test]
     fn maps_solr_fields() {
         let v = serde_json::json!({
             "filename": "receiver_Denon_DenonHomeAmp_ip.c4i", "name": "DenonHomeAmp",
@@ -244,6 +254,12 @@ mod tests {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LocalDriver {
     pub filename: String,
+    /// DriverWorks agents belong at the project root, outside the room tree.
+    #[serde(default)]
+    pub is_agent: bool,
+    /// Composer expects a combo with one proxy, even for a file marked as an agent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_agent_proxy: bool,
     pub name: String,
     pub manufacturer: String,
     pub model: String,
@@ -287,6 +303,11 @@ impl LocalDriver {
         };
         let mut proxies = texts("proxy");
         proxies.dedup();
+        let is_agent = root == doc.root_element() && t("agent").trim().eq_ignore_ascii_case("true");
+        let mut declared = root.children().filter(|n| n.has_tag_name("proxies"))
+            .flat_map(|n| n.children()).filter(|n| n.has_tag_name("proxy"));
+        let has_agent_proxy = is_agent && t("combo").trim().eq_ignore_ascii_case("true")
+            && declared.next().and_then(|n| n.text()).is_some_and(|s| !s.trim().is_empty()) && declared.next().is_none();
         let network_bindings = root
             .descendants()
             .filter(|n| n.has_tag_name("connection"))
@@ -295,6 +316,8 @@ impl LocalDriver {
             .collect();
         Some(Self {
             filename: filename.to_string(),
+            is_agent,
+            has_agent_proxy,
             name: t("name"),
             manufacturer: t("manufacturer"),
             model: t("model"),

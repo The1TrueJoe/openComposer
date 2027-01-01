@@ -193,7 +193,9 @@ pub fn redact(mut d: Diff) -> Diff {
 pub const UI_SOURCE: &str = "You (openComposer)";
 
 pub async fn propose(app: &Arc<App>, director: Option<&str>, ops: Vec<Op>, reason: Option<String>, source: &str) -> AppResult<Approval> {
-    propose_with(app, director, ops, reason, source, None, Ask::Normal).await
+    // Show the package we're about to upload with the project addition.
+    let ask = if ops.iter().any(|o| matches!(o, Op::AddDriverAgent { from_library: true, .. })) { Ask::EvenFromUi } else { Ask::Normal };
+    propose_with(app, director, ops, reason, source, None, ask).await
 }
 
 /// [`propose`], but always shown as a card, even on an auto-apply Director: for a batch
@@ -465,6 +467,7 @@ async fn propose_with(
     let _turn = session.write_lock.lock().await;
 
     let before = session.snapshot(true).await?;
+    let agent_files = crate::driver_agents::prepare(app, &session, &mut ops).await?;
     let catalog = with_runtime_connections(&session, &ops, session.catalog(false).await?).await;
     // Ask only owners whose event the catalog doesn't already name.
     let owners: Vec<u32> = ops
@@ -575,7 +578,7 @@ async fn propose_with(
         a.note = note.clone();
     });
 
-    let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes, &new_items).await;
+    let (applied, error, ops) = apply_all(app, &session, ops, &new_scenes, &new_items, &agent_files).await;
     let ok = error.is_none();
     if !applied.is_empty() || ok {
         session.invalidate().await;
@@ -586,7 +589,8 @@ async fn propose_with(
     // Save the restore point off the critical path. It captures the pre-change snapshot we still
     // hold, so writing it after applying is fine — only a command or Action leaves nothing to put
     // back. The card's restore-point link fills in once the write lands.
-    if ok && ops.iter().any(Op::changes_project) {
+    // A partial write still needs a way back, including an agent added before a failed readback.
+    if ops.iter().take(applied.len()).any(Op::changes_project) {
         let (app2, saved2, before2, id2) = (app.clone(), saved.clone(), before.clone(), id.clone());
         let version = session.director.info.version.clone();
         tokio::task::spawn_blocking(move || match backups::save_snapshot(&app2, &saved2, &version, &before2, "before change") {
@@ -624,8 +628,6 @@ async fn propose_with(
     Ok(a.unwrap_or(approval))
 }
 
-/// `AddDevice` with a driver the controller doesn't have fails with a bare "Unable to
-/// add device", so look first (when the web API is reachable) and say what to do.
 /// Read each installed or updated driver file, and ask the controller which version it has.
 async fn driver_files(app: &Arc<App>, session: &Session, ops: &[Op], p: &c4_project::Project) -> Vec<DriverFile> {
     let files: Vec<(&str, &str, &[u8])> = ops
@@ -671,21 +673,31 @@ async fn driver_files(app: &Arc<App>, session: &Session, ops: &[Op], p: &c4_proj
     out
 }
 
+/// Plans and migrations can pair a file with a room addition without going through add_driver.
+fn room_driver_files(ops: &[Op]) -> AppResult<BTreeSet<&str>> {
+    let mut wanted: BTreeSet<_> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::AddDevice { driver, .. } => Some(driver.as_str()),
+            _ => None,
+        })
+        .collect();
+    for op in ops {
+        if let Op::InstallDriver { filename, bytes, .. } = op
+            && wanted.iter().any(|d| d.eq_ignore_ascii_case(filename))
+        {
+            if c4_drivers::LocalDriver::read(filename, bytes).is_some_and(|d| d.is_agent) {
+                return Err(crate::driver_agents::in_room(filename));
+            }
+            wanted.retain(|d| !d.eq_ignore_ascii_case(filename));
+        }
+    }
+    Ok(wanted)
+}
+
+/// Check room driver types and availability before proposing a change.
 async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResult<()> {
-    let installing: Vec<&str> = ops
-        .iter()
-        .filter_map(|o| match o {
-            Op::InstallDriver { filename, .. } => Some(filename.as_str()),
-            _ => None,
-        })
-        .collect();
-    let wanted: Vec<&str> = ops
-        .iter()
-        .filter_map(|o| match o {
-            Op::AddDevice { driver, .. } if !installing.contains(&driver.as_str()) => Some(driver.as_str()),
-            _ => None,
-        })
-        .collect();
+    let wanted = room_driver_files(ops)?;
     let removing: Vec<&str> = ops
         .iter()
         .filter_map(|o| match o {
@@ -706,11 +718,13 @@ async fn check_drivers(app: &Arc<App>, session: &Session, ops: &[Op]) -> AppResu
         }
     }
     for d in wanted {
-        if let Ok(None) = broker.driver_info(d).await {
-            return Err(AppError::Other(format!(
+        match broker.driver_info(d).await {
+            Ok(Some(info)) if info["isAgent"] == true => return Err(crate::driver_agents::in_room(d)),
+            Ok(None) => return Err(AppError::Other(format!(
                 "{d} isn't on this controller yet; install it first with install_driver \
                  (from a file on this computer, a backup that contains it, or another Director)"
-            )));
+            ))),
+            _ => {}
         }
     }
     Ok(())
@@ -986,7 +1000,10 @@ fn check_connections(ops: &[Op], cat: &c4_project::catalog::Catalog, p: &c4_proj
 }
 
 /// Apply the ops in order. Returns the ops as sent (a new scene's id corrected to the agent's).
-async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scenes: &[Option<u32>], new_items: &[Option<u32>]) -> (Vec<Applied>, Option<String>, Vec<Op>) {
+async fn apply_all(
+    app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scenes: &[Option<u32>], new_items: &[Option<u32>],
+    agent_files: &crate::driver_agents::AgentFiles,
+) -> (Vec<Applied>, Option<String>, Vec<Op>) {
     let catalog = if ops.iter().any(|o| matches!(o, Op::AddRoom { .. } | Op::AddLocation { .. })) {
         session.catalog(false).await.ok()
     } else {
@@ -1031,6 +1048,9 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
             _ => None,
         };
         let op = &ops[i];
+        if let Err(e) = crate::driver_agents::before_apply(app, session, op, ops.get(i + 1), agent_files).await {
+            return (applied, Some(e.to_string()), ops);
+        }
         // A channel change as sent, with the id Director gave it or what it was, for undo.
         let mut filled: Option<Op> = None;
         let result = match op {
@@ -1202,6 +1222,17 @@ async fn apply_all(app: &Arc<App>, session: &Session, mut ops: Vec<Op>, new_scen
         };
         match result {
             Ok(mut a) => {
+                if let Op::AddDriverAgent { driver, project, .. } = op {
+                    // Only publish a confirmed id, even if other changes in this batch succeeded.
+                    let reported = std::mem::take(&mut a.created);
+                    match crate::driver_agents::verify_added(session, *project, driver, &reported).await {
+                        Ok(id) => a.created = vec![id],
+                        Err(e) => {
+                            applied.push(a);
+                            return (applied, Some(e.to_string()), ops);
+                        }
+                    }
+                }
                 if let Some(note) = room_group_landed(session, op).await {
                     a.notes.push(note);
                 }
@@ -1426,6 +1457,19 @@ mod tests {
     use c4_project::catalog::{Catalog, ConnectionDef, DeviceInfo};
     use c4_project::{Item, ItemKind, Project};
     use serde_json::json;
+
+    #[test]
+    fn plans_check_the_uploaded_file_before_putting_it_in_a_room() {
+        let add = Op::AddDevice { room: 11, name: "Service".into(), driver: "Service.c4i".into() };
+        let install = |flag: bool| Op::InstallDriver {
+            filename: "service.c4i".into(), source: "library".into(),
+            bytes: format!("<devicedata><agent>{flag}</agent></devicedata>").into_bytes(),
+        };
+        assert!(room_driver_files(&[install(true), add.clone()]).is_err());
+        assert!(room_driver_files(&[install(false), add.clone()]).unwrap().is_empty());
+        assert!(room_driver_files(&[install(true)]).unwrap().is_empty());
+        assert_eq!(room_driver_files(&[add]).unwrap(), BTreeSet::from(["Service.c4i"]));
+    }
 
     #[test]
     fn who_gets_a_card() {

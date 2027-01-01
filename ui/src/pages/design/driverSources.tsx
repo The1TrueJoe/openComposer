@@ -16,9 +16,9 @@ export function useDriverSources(shell: Shell, libRev: number) {
   const controller = useLoad(() => api.controllerDrivers(), [shell.rev, shell.director?.id]);
   const library = useLoad(() => api.libraryDrivers(), [libRev]);
   const local: Local = useMemo(() => ({
-    // Agents aren't put in rooms; they're added on their own (not here yet).
+    // The project-level Add agent picker lists these files separately.
     controller: controller.data ? controller.data.drivers.filter((d) => !d.isAgent).map(fromController) : null,
-    library: (library.data?.drivers ?? []).map(fromLibrary),
+    library: (library.data?.drivers ?? []).filter((d) => !d.is_agent).map(fromLibrary),
   }), [controller.data, library.data]);
   return { controller, local };
 }
@@ -45,7 +45,7 @@ export function useAddDriver(shell: Shell, rooms: Room[], room: { id: number; na
   return { add, element };
 }
 
-/** Copy driver files into the library on this computer; the names that made it. */
+/** Import files, returning only the ones the room picker can select. */
 export async function importDriverFiles(paths: string[]): Promise<string[]> {
   const files = paths.filter(isDriverFile);
   if (!files.length) {
@@ -55,7 +55,13 @@ export async function importDriverFiles(paths: string[]): Promise<string[]> {
   const done: string[] = [];
   for (const p of files) {
     try {
-      done.push((await api.importDriver(p)).filename);
+      const file = await api.importDriver(p);
+      if (!file.is_agent) done.push(file.filename);
+      else if (file.has_agent_proxy && /\.c4z$/i.test(file.filename)) {
+        toast.success(`${file.filename} is in the library. Check availability in Design by right-clicking the project and choosing Add agent…`);
+      } else {
+        toast.warning(`${file.filename} is in the library. Add agent requires a .c4z agent with a single self proxy.`);
+      }
     } catch (e) {
       toast.error(`${baseName(p)}: ${errText(e)}`);
     }

@@ -5,8 +5,8 @@
 //! id than predicted. The approval runner maps each predicted id to the real one as items are
 //! created and calls [`Op::retarget_items`] on every change just before sending it.
 //!
-//! What it is not: a rewrite of programming, agent or binding ids. Only the fields that name
-//! a project item a batch can create (a location, room or device) are retargeted.
+//! Only fields that name project items are retargeted. Programming line, event and binding
+//! ids have their own namespaces, even when their numbers happen to match an item id.
 
 use std::collections::HashMap;
 
@@ -15,7 +15,7 @@ use crate::Op;
 impl Op {
     /// Whether this change creates a project item whose id later changes in a batch may name.
     pub fn creates_item(&self) -> bool {
-        matches!(self, Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } | Op::AddAgent { .. })
+        matches!(self, Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } | Op::AddAgent { .. } | Op::AddDriverAgent { .. })
     }
 
     /// Replace every item id this change names that is a key of `map` (predicted id → real id).
@@ -46,7 +46,12 @@ impl Op {
                 fix(consumer_device);
                 fix(provider_device);
             }
-            Op::AddNetworkBinding { device, .. } | Op::SetProperty { device, .. } => fix(device),
+            Op::AddNetworkBinding { device, .. } | Op::SetProperty { device, .. }
+            | Op::RunAction { device, .. } | Op::SendCommand { device, .. } => fix(device),
+            Op::AddCode { device, target, .. } => {
+                fix(device);
+                fix(target);
+            }
             _ => {}
         }
     }
@@ -73,6 +78,21 @@ mod tests {
         let mut loc = Op::AddLocation { parent: 41, kind: LocationKind::Floor, name: "Main".into() };
         loc.retarget_items(&map);
         assert!(matches!(loc, Op::AddLocation { parent: 44, .. }));
+    }
+
+    #[test]
+    fn commands_and_programming_follow_the_confirmed_agent_id_once() {
+        // An earlier device's proxy took 42. Director assigned 43 to the agent.
+        let map = HashMap::from([(42, 43), (43, 45)]);
+        let mut send = Op::SendCommand { device: 42, command: "CHECK".into(), params: vec![] };
+        send.retarget_items(&map);
+        assert!(matches!(send, Op::SendCommand { device: 43, .. }));
+        let mut line = Op::AddCode {
+            device: 42, event: 42, target: 43, parent: 42, before: 43,
+            command: "CHECK".into(), display: "Check NAME".into(), params: vec![],
+        };
+        line.retarget_items(&map);
+        assert!(matches!(line, Op::AddCode { device: 43, target: 45, event: 42, parent: 42, before: 43, .. }));
     }
 
     #[test]

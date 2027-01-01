@@ -164,8 +164,8 @@ function sourceParts(s: string): [string, string] {
 /** What installing does to the controller and the devices on it, in one sentence. */
 function effect(d: DriverFile): string {
   const users = d.in_use ? `${plural(d.in_use, "device")} ${d.in_use === 1 ? "uses" : "use"} it` : "No device uses it yet";
-  if (d.installed === null) return `${users}. The project itself doesn't change.`;
-  if (!d.installed) return `New to this controller. ${users}; the project itself doesn't change.`;
+  if (d.installed === null) return `Controller file status unknown. ${users}.`;
+  if (!d.installed) return `New to this controller. ${users}.`;
   if (d.installed_version != null && d.version != null) {
     if (d.installed_version === d.version) return `Replaces the copy already on the controller (same version). ${users}.`;
     const dir = d.version > d.installed_version ? "Replaces" : "Goes back from";

@@ -29,6 +29,8 @@ pub enum BrokerError {
     Route(#[from] c4_net::RouteError),
     #[error("controller web API unreachable at {addr}: {source}")]
     Http { addr: String, source: reqwest::Error },
+    #[error("could not read {what} from the controller: {source}")]
+    Metadata { what: String, source: reqwest::Error },
     #[error("controller refused {what}: HTTP {status} {body}")]
     Status { what: String, status: u16, body: String },
     #[error("controller did not issue a token: {0}")]
@@ -96,7 +98,9 @@ impl Broker {
         let r = self.http.get(self.url(name, "/info")).bearer_auth(&self.token).send().await.map_err(|e| self.http_err(e))?;
         match r.status().as_u16() {
             404 => Ok(None),
-            s if (200..300).contains(&s) => Ok(r.json().await.ok()),
+            // Only a 404 means the file can be installed without replacing one.
+            s if (200..300).contains(&s) => r.json().await.map(Some)
+                .map_err(|source| BrokerError::Metadata { what: format!("info for {name}"), source }),
             s => Err(BrokerError::Status { what: format!("info for {name}"), status: s, body: trim(&r.text().await.unwrap_or_default()) }),
         }
     }
@@ -118,9 +122,9 @@ impl Broker {
             if !r.status().is_success() {
                 return Err(BrokerError::Status { what: "the driver list".into(), status: r.status().as_u16(), body: trim(&r.text().await.unwrap_or_default()) });
             }
-            if let Ok(serde_json::Value::Array(a)) = r.json().await {
-                out.extend(a);
-            }
+            let files: Vec<serde_json::Value> = r.json().await
+                .map_err(|source| BrokerError::Metadata { what: "the driver list".into(), source })?;
+            out.extend(files);
         }
         Ok(out)
     }

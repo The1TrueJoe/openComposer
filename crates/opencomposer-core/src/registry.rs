@@ -525,7 +525,7 @@ pub fn register(r: &mut impl Registrar) {
         set_access {agent, user? (default primaryuser), change: {setting: active|hide_digits, on} | {setting: code, code} | {setting: lock_timeout, value} | {setting: feature, feature, mode: Unlocked|Locked|Hidden}}, \
         identity_user {agent (Identity), change: {action: add_user|set_password, username, password} | {action: remove_user|clear_preferences|clear_favorites, username}}, \
         set_touch_screen_ui {device (a navigator, uidevice.c4i), setting: {setting: default_user, username} | {setting: return_home_timeout, seconds} | {setting: screensaver_mode, mode} | {setting: screensaver_start_time, seconds}} \
-        (passwords and codes are never shown back), add_agent {kind (agent_catalog lists them), name} (one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
+        (passwords and codes are never shown back), add_agent {kind, name} for a built-in, add_driver_agent {driver, name, from_library?} for a DriverWorks agent (use agent_catalog, one of each per project), keypad_button {keypad (the keypad's proxy), change: {action: add, button (top slot, 0 = top), name, slots 1-3, led_behavior?, on_color?, off_color?} | \
         {action: set, button, name?, engraving?, led_behavior?, on_color?, off_color?} | {action: remove, button}} (Composer's keypad buttons; \
         led_behavior follow_connection | push_release | programmed; read them first with keypad_buttons; to re-lay out a keypad, remove its buttons and add the new ones \
         in one change; wire a new button's connection in a later change), remove_driver_file {filename} (deletes a .c4z no device uses from the controller; controller_drivers lists them), zigbee_control {iddevice (the controller's Zigbee server, = director_info device_id), action: {zigbee: permit_join, seconds (max 254; 0 closes; the user must press the device's own pairing buttons meanwhile)} | {zigbee: remove_node, address} | {zigbee: identify_access_point, address} | {zigbee: enable_zap, coordinator, idowner?} | {zigbee: disable_zap} (enable/disable a device as a Zigbee access point; for these, iddevice is the AP's OWN device id, NOT the Director; sends ENABLE_ZAP/DISABLE_ZAP, the Director dials the device's project Target IP)}), \
@@ -754,7 +754,8 @@ pub fn register(r: &mut impl Registrar) {
     r.add(
         Def::<DriverArgs>::new("driver_status")
             .ui(Site)
-            .tool(ReadOnly, "Whether a driver file (e.g. roku.c4z) is on the controller, with its version and details.")
+            .tool(ReadOnly, "Whether a driver file (e.g. roku.c4z) is on the controller, with its version and details. \
+        For isAgent files, check agent_catalog to see whether the project has an instance.")
             .summary(|a| a.filename.clone()),
         run!(|app, a, _via| actions::driver_status(&app, a).await),
     );
@@ -762,7 +763,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::<InstallDriverArgs>::new("install_driver")
             .ui(Site)
             .logged()
-            .tool(Writes, "Put a driver file on the controller so devices can use it. The file comes from \
+            .tool(Writes, "Install a driver or DriverWorks agent file on the controller. This only stages the file. \
+        To create an agent, use agent_catalog then propose_changes with add_driver_agent. The file comes from \
         `path:<absolute path>`, `backup:<library file>`, `director:<another Director>`, `online` (Control4's \
         driver database, checksum verified, as Composer downloads a driver) or `registry:<id>` (the Open C4 \
         Drivers registry, checksum verified; id from search_drivers). Needs approval.")
@@ -773,7 +775,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::<UpdateDriverArgs>::new("update_driver")
             .ui(Site)
             .logged()
-            .tool(Destructive, "Replace a driver that devices already use with a newer file, as Composer's Update Driver does. \
+            .tool(Destructive, "Update a driver or DriverWorks agent file in place. Existing project items keep their ids. \
+        For a new agent, check agent_catalog separately to add the project instance. \
         The controller's Driver Update agent is asked first; if versions are equal or older nothing happens unless force=true. \
         The file comes from `path:<absolute path>`, `backup:<library file>`, `director:<another Director>`, \
         `online` (Control4's driver database, checksum verified) or `registry:<id>` (the Open C4 Drivers \
@@ -861,7 +864,8 @@ pub fn register(r: &mut impl Registrar) {
     r.add(
         Def::<DirectorArg>::new("controller_drivers")
             .ui_defaults(Site)
-            .tool(ReadOnly, "Driver files installed on the controller (manufacturer, model, version, SDDP search types)."),
+            .tool(ReadOnly, "Driver files installed on the controller (manufacturer, model, version, SDDP search types). \
+        Use agent_catalog for isAgent files and their project ids."),
         run!(|app, a, _via| actions::controller_drivers(&app, a).await),
     );
     r.add(
@@ -1299,7 +1303,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::<ImportDriverArgs>::new("import_driver")
             .ui(Server)
             .logged()
-            .tool(Writes, "Copy a .c4z/.c4i from this computer into openComposer's driver library.")
+            .tool(Writes, "Copy a .c4z/.c4i from this computer into openComposer's driver library. \
+        For a DriverWorks agent, refresh agent_catalog and use the resulting driver_agents entry to propose add_driver_agent.")
             .summary(|a| a.path.clone()),
         run!(|app, a, _via| actions::import_driver(&app, a)),
     );
@@ -1343,7 +1348,7 @@ pub fn register(r: &mut impl Registrar) {
             .tool(Writes, "Add a device to a room from a driver file, installing the file first when the controller \
         doesn't have it (from the library, another Director or Control4's driver database, checksum verified, as \
         Composer does; or from `from`, e.g. a search result's `install_from` such as `registry:<id>`) and optionally \
-        identifying it on the network, in one approval. Use this rather than propose_changes when adding drivers.")
+        identifying it on the network, in one approval. For a project agent use agent_catalog and propose_changes with add_driver_agent.")
             .summary(|a| format!("{} → #{}", a.filename, a.room)),
         run!(|app, a, via| actions::add_driver(&app, a, via.source()).await),
     );
@@ -1418,7 +1423,7 @@ pub fn register(r: &mut impl Registrar) {
     );
     r.add(
         Def::<InstancesArgs>::new("driver_instances")
-            .tool(ReadOnly, "Every device running the given driver files (all .c4z devices when empty): name, room, \
+            .tool(ReadOnly, "Every device or agent running the given driver files (all .c4z items when empty): name, room, \
         driver file, the version Director reports, and the property values you name (e.g. Driver Status). Reads \
         the project fresh, so it shows an update's result.")
             .summary(|a| format!("{} file(s)", a.filenames.len())),
@@ -1472,8 +1477,11 @@ pub fn register(r: &mut impl Registrar) {
     r.add(
         Def::<DirectorArg>::new("agent_catalog")
             .ui_defaults(Site)
-            .tool(ReadOnly, "Control4's built-in agents openComposer knows (kind, title, driver file) and the item id \
-        of each the project has (null when missing). Add a missing one with propose_changes add_agent {kind, name}."),
+            .tool(ReadOnly, "Built-in agents (agents) and packaged DriverWorks agents (driver_agents) on the controller or in the library. \
+        Each has a title, driver filename and id (null when missing). Use propose_changes add_agent {kind, name} for a built-in \
+        or add_driver_agent {driver, name, from_library} for a package. Copy from_library from the entry to include any install on the same approval. \
+        Check driver_error for unavailable or conflicting packages. Import missing local .c4z files with import_driver. \
+        Add each agent once per project. Confirm the id here after approval. Use update_driver for later file updates."),
         run!(|app, a, _via| actions::agent_catalog(&app, a).await),
     );
     r.add(
@@ -1976,7 +1984,8 @@ pub fn register(r: &mut impl Registrar) {
             .logged()
             .tool(Destructive, "Build a project and put it on the controller: devices already running the driver are moved \
         onto the new file and reloaded (even at the same version), otherwise the file is installed. Needs approval on an \
-        Approve controller. A reloaded driver loses the event tap; turn it on again.")
+        Approve controller. After the first install of an agent file, use agent_catalog and propose_changes with add_driver_agent. \
+        A reloaded driver loses the event tap. Turn it on again.")
             .summary(|a| a.project.clone()),
         run!(|app, a, via| crate::driver_dev::push_driver(&app, a, via.source()).await),
     );

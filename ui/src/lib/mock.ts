@@ -16,7 +16,7 @@ import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
 import { version as appVersion } from "../../package.json";
 import { splitContext } from "./agent.ts";
-import { agentCatalog, agentDriver, sceneCapture, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, peopleSchedules, predictAgentOp, predictSchedule, repeatText, timeText, timerCommand, timerProgramming } from "./mockAgents.ts";
+import { agentCatalog, agentDriver, exampleAgents, sceneCapture, agentView, customButtonMenus, applyAgentOp, macroProgramming, applySchedule, describeAgentOp, describeSchedule, isOtherAgentOp, peopleSchedules, predictAgentOp, predictSchedule, repeatText, timeText, timerCommand, timerProgramming } from "./mockAgents.ts";
 import { rgbToHsv, roomSources, xyToKelvin, xyToRgb } from "./control.ts";
 import { mockReport, type ReportCtx } from "./mockReports.ts";
 import { mockMediaGrid } from "./mockMediaGrid.ts";
@@ -108,7 +108,8 @@ let nextId = 1000;
 const installed = new Set([...project.items.values()].flatMap((i) => (i.driver ? [i.driver] : [])));
 /** Driver files left on the controller with no device: the project check finds them. */
 const leftover = new Set(["sonos_amp_v2.c4z", "lutron_caseta_old.c4z"]);
-let library: LibraryDriver[] = fresh ? [] : seedLibrary();
+if (!fresh) installed.add(exampleAgents[0].filename);
+let library: LibraryDriver[] = fresh ? [] : [...seedLibrary(), exampleAgents[1]];
 /** browse_drivers and the download job, filling `library` as it goes. */
 const online = mockLibrary(DRIVERS, () => library, (d) => {
   library = [...library.filter((x) => x.filename.toLowerCase() !== d.filename.toLowerCase()), d];
@@ -618,6 +619,7 @@ function describe(op: Op): string {
     case "add_room": return `Add room “${op.name}” to ${n(op.floor)}`;
     case "add_location": return `Add ${op.kind} “${op.name}” to ${n(op.parent)}`;
     case "add_agent": return `Add the ${op.kind.replace(/_/g, " ")} agent “${op.name}” to the project`;
+    case "add_driver_agent": return `Add “${op.name}” (${op.driver}) as a project agent`;
     case "remove_item": return `Remove ${project.items.get(op.id)?.kind ?? "item"} ${n(op.id)}`;
     case "rename_item": return `Rename ${n(op.id)} to “${op.name}”`;
     case "move_item": return `Move ${n(op.id)} to ${n(op.parent)}`;
@@ -746,8 +748,9 @@ function predict(ops: Op[]): Change[] {
         changes.push({ kind: "item_added", driver: op.op === "add_device" ? op.driver : "roomdevice.c4i", descendants: 0, item: added });
         break;
       }
-      case "add_agent": {
-        const driver = agentDriver(op.kind);
+      case "add_agent":
+      case "add_driver_agent": {
+        const driver = op.op === "add_agent" ? agentDriver(op.kind) : op.driver;
         if ([...project.items.values()].some((i) => i.kind === "agent" && i.driver === driver)) throw `the project already has that agent`;
         added = { id: guess++, name: op.name, item_kind: "agent", location: [item(1).name] };
         changes.push({ kind: "item_added", driver, descendants: 0, item: added });
@@ -1005,9 +1008,11 @@ function apply(op: Op): number[] {
     case "media_channel":
       applyChannel(op.device, op.change);
       return [];
-    case "add_agent": {
+    case "add_agent":
+    case "add_driver_agent": {
       const id = nextId++;
-      project.items.set(id, { id, name: op.name, kind: "agent", parent: 1, children: [], driver: agentDriver(op.kind), properties: {} });
+      const driver = op.op === "add_agent" ? agentDriver(op.kind) : op.driver;
+      project.items.set(id, { id, name: op.name, kind: "agent", parent: 1, children: [], driver, properties: {} });
       item(1).children.push(id);
       return [id];
     }
@@ -1737,6 +1742,12 @@ function outcome(a: Approval): Outcome {
 /** What the app reads out of a driver file for the card; the preview makes it up from the name. */
 function mockDriverFile(filename: string, source: string): DriverFile {
   const users = [...project.items.values()].filter((i) => i.driver === filename).length;
+  const agent = exampleAgents.find((f) => f.filename === filename);
+  if (agent) return {
+    filename, source, name: agent.name, manufacturer: agent.manufacturer, model: agent.model, version: agent.version,
+    control_method: agent.control_method, kb: agent.size / 1024, installed: installed.has(filename),
+    installed_version: installed.has(filename) ? agent.version : null, in_use: users,
+  };
   return {
     filename, source, name: filename.replace(/\.c4[zi]$/, "").replace(/_/g, " "), manufacturer: "Sony", model: null,
     version: 3, control_method: "ip", kb: 27, installed: true, installed_version: 1, in_use: users,
@@ -1804,6 +1815,12 @@ function propose(ops: Op[], reason: string | null, source: string, label?: strin
   const d = config.directors.find((x) => x.id === config.active_director);
   if (!d) throw "no Director is set up: add one in Directors";
   if (d.mode === "read_only") throw `${d.name} is read-only in openComposer; switch it to “approve each write” in Directors to allow changes`;
+  ops = ops.flatMap((op): Op[] => {
+    if (op.op !== "add_driver_agent" || !op.from_library) return [op];
+    if (installed.has(op.driver) || !library.some((d) => d.is_agent && d.filename === op.driver)) throw "Refresh the agent list.";
+    if (d.mode === "approve") review = true;
+    return [{ op: "install_driver", filename: op.driver, source: "the driver library" }, op];
+  });
   const changes = predict(ops);
   const summary = { added: 0, removed: 0, changed: 0 };
   for (const c of changes) summary[c.kind.endsWith("_added") ? "added" : c.kind.endsWith("_removed") ? "removed" : "changed"]++;
@@ -2839,7 +2856,7 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       return agentView(it.id, it.driver, it.name, agentCtx);
     }
     case "agent_catalog":
-      return agentCatalog((driver) => [...project.items.values()].find((i) => i.kind === "agent" && i.driver === driver)?.id ?? null);
+      return agentCatalog((driver) => [...project.items.values()].find((i) => i.kind === "agent" && i.driver === driver)?.id ?? null, installed, library);
     case "scene_from_room": {
       await sleep(250);
       // Mock lights report LIGHT_LEVEL when the project has it, else a level from their id.
@@ -2995,7 +3012,8 @@ function controllerDrivers(): ControllerDriver[] {
       filename: f, name: doc?.name ?? cat?.driver_name ?? f, manufacturer: doc?.manufacturer ?? cat?.manufacturer ?? "",
       model: doc?.model ?? cat?.model ?? "", version: doc?.version ?? cat?.version ?? null,
       searchTypes: doc?.search_types ?? (cat?.search_type ? [cat.search_type] : []), proxies: doc?.proxies ?? cat?.proxies ?? [],
-      primaryProxy: doc?.primary_proxy ?? cat?.proxies[0] ?? "", isAgent: user?.kind === "agent", isCombo: false, md5sum: "",
+      primaryProxy: doc?.primary_proxy ?? cat?.proxies[0] ?? "",
+      isAgent: user?.kind === "agent" || exampleAgents.some((x) => x.filename === f), isCombo: false, md5sum: "",
       created: "2026-03-02T10:14:00Z", modified: "2026-09-30T14:03:44Z", certified: doc?.certified ?? true,
       category: user?.kind === "agent" ? "agent" : "device",
     }];

@@ -41,10 +41,11 @@ fn composer_dirs() -> Vec<PathBuf> {
     if cfg!(windows) {
         if let Some(docs) = directories::UserDirs::new().and_then(|u| u.document_dir().map(Path::to_path_buf)) {
             out.push(docs.join("Control4").join("Drivers"));
+            out.push(docs.join("Control4").join("Agents"));
         }
         let shared = PathBuf::from(r"C:\Program Files (x86)\Control4\Shared");
         if let Ok(versions) = std::fs::read_dir(&shared) {
-            out.extend(versions.flatten().map(|v| v.path().join("Drivers")));
+            out.extend(versions.flatten().flat_map(|v| [v.path().join("Drivers"), v.path().join("Agents")]));
         }
     }
     out.into_iter().filter(|d| d.is_dir()).collect()
@@ -103,7 +104,8 @@ pub fn list(app: &App) -> Vec<LibraryDriver> {
 }
 
 pub fn find(app: &App, filename: &str) -> Option<(Vec<u8>, LibraryDriver)> {
-    let hit = list(app).into_iter().find(|d| d.meta.filename.eq_ignore_ascii_case(filename))?;
+    let hit = list(app).into_iter().filter(|d| d.meta.filename.eq_ignore_ascii_case(filename))
+        .min_by_key(|d| d.meta.filename != filename)?;
     Some((std::fs::read(&hit.path).ok()?, hit))
 }
 

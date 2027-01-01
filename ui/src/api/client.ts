@@ -2,7 +2,7 @@ import type { RunOutcome,
   BugReport, CrashRecord, LightLedChanges, CopySettingsArgs, CopyPreview, RenameManyArgs, RenamePreview, SceneFromRoomArgs, ScenePreview, Activity, Announcement, SwapOverride, SwapPlan, RepointCandidate, RepointPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
-  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
+  AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalog, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
   OsUpdates, OsUpdateStatus, OsUpdateCheck, StartOsUpdateOutcome,
   FileEdit, FileListing, FileText, TerminalOpened, LanLogin, LanOpenArgs, LanOpened,
   DriverMemoryReport, Report, ReportKind, MigrationArgs, MigrationPlanResult, MigrationResult, ProcPoll, SysAbout, SysInfo, SysLogs, SysOverview, SysService, SysmanAction,
@@ -382,7 +382,7 @@ export const api = {
   /** What Composer's own editor for a built-in agent shows (Scheduler, Advanced Lighting…). */
   agentView: (id: number) => action<AgentView>("agent_view", { id }),
   /** The built-in agents openComposer knows, with the item id of each the project has. */
-  agentCatalog: () => action<{ agents: AgentCatalogEntry[] }>("agent_catalog", {}),
+  agentCatalog: (director: string) => action<AgentCatalog>("agent_catalog", { director }),
   /** What a room's navigators show and hide, menu by menu (from the project). */
   roomNavigator: (id: number) => action<RoomNavigator>("room_navigator", { id }),
   /** The room's navigator wallpaper as a data URL, or null when the controller has none for it. */

@@ -56,8 +56,8 @@ function PickTarget({ shell, device, onPicked, onCancel }: {
       const out = new Map<string, Source>();
       const ctl: ControllerDriver[] = c.status === "fulfilled" ? c.value.drivers : [];
       const lib: LibraryDriver[] = l.status === "fulfilled" ? l.value.drivers : [];
-      for (const d of ctl) out.set(d.filename.toLowerCase(), { filename: d.filename, label: d.name ?? d.filename, detail: `on the controller${d.version != null ? ` · v${d.version}` : ""}` });
-      for (const d of lib) if (!out.has(d.filename.toLowerCase())) out.set(d.filename.toLowerCase(), { filename: d.filename, label: d.name || d.filename, detail: "in the library · installed with the device" });
+      for (const d of ctl) if (!d.isAgent) out.set(d.filename.toLowerCase(), { filename: d.filename, label: d.name ?? d.filename, detail: `on the controller${d.version != null ? ` · v${d.version}` : ""}` });
+      for (const d of lib) if (!d.is_agent && !out.has(d.filename.toLowerCase())) out.set(d.filename.toLowerCase(), { filename: d.filename, label: d.name || d.filename, detail: "in the library · installed with the device" });
       setFiles([...out.values()].sort((a, b) => a.label.localeCompare(b.label)));
     });
     return () => { live = false; };

@@ -120,18 +120,11 @@ pub async fn driver_projects(app: &Arc<App>, a: actions::DirectorArg) -> AppResu
     Ok(json!({ "projects": out, "connected": session.is_some() }))
 }
 
-/// Devices in the project that run `filename`, protocol devices only.
+/// Protocol devices and project agents need the running driver reloaded on the next push.
 fn devices_running(p: &c4_project::Project, filename: &str) -> Vec<(u32, String)> {
     let mut v: Vec<(u32, String)> = p
-        .items
-        .values()
-        .filter(|it| {
-            it.kind == c4_project::ItemKind::Device
-                && it
-                    .driver
-                    .as_deref()
-                    .is_some_and(|d| d.eq_ignore_ascii_case(filename))
-        })
+        .devices_running(filename)
+        .filter(|it| matches!(it.kind, c4_project::ItemKind::Device | c4_project::ItemKind::Agent))
         .map(|it| (it.id, p.name_of(it.id)))
         .collect();
     v.sort();
@@ -1517,6 +1510,16 @@ pub async fn open_driver_pull_request(app: &Arc<App>, a: OpenPrArgs) -> AppResul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pushing_an_instantiated_agent_selects_an_update() {
+        let p = c4_project::Project::parse(r#"<currentstate><systemitems>
+            <item><id>1</id><name>Home</name><type>1</type><subitems>
+              <item><id>7</id><name>Reports</name><type>9</type><c4i>reports.c4z</c4i></item>
+            </subitems></item></systemitems></currentstate>"#).unwrap();
+        assert_eq!(devices_running(&p, "Reports.c4z"), [(7, "Reports".to_string())]);
+        assert!(devices_running(&p, "different.c4z").is_empty());
+    }
 
     #[test]
     fn build_output_and_project_files_are_not_saves() {

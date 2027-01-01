@@ -99,10 +99,19 @@ fn drop_programming(p: &mut Project, agent: u32, events: &[u32]) {
     }
 }
 
+/// Both kinds of agent are system components. Built-ins name their control
+/// in item XML. A DriverWorks agent uses a separate package parameter.
+pub(crate) fn add_call(project: u32, name: &str) -> Call {
+    Call::new("AddItem")
+        .num("idparent", if project != 0 { project } else { 1 })
+        .str("name", name.trim())
+        .num("type", ItemKind::Agent.code())
+}
+
 /// Fill in what the op's calls need from the project it will be applied to.
 pub fn prepare(op: &mut Op, p: &Project, agents: &AgentState) {
     match op {
-        Op::AddAgent { project, .. } => *project = p.root.unwrap_or(1),
+        Op::AddAgent { project, .. } | Op::AddDriverAgent { project, .. } => *project = p.root.unwrap_or(1),
         Op::SetSceneLight { agent, scene, light, now, .. } => {
             *now = match data_ref(agents, *agent) {
                 Some(AgentData::Lighting { scenes }) => match scenes.iter().find(|s| s.id == *scene) {
@@ -1399,6 +1408,44 @@ mod tests {
         assert!(matches!(ag.agent_data.values().last(), Some(AgentData::Macros { .. })));
         assert!(apply(&mut p.clone(), &mut ag.clone(), Op::AddAgent { kind: AgentKind::Macros, name: "Macros 2".into(), project: 0 }).is_err());
         assert!(apply(&mut p, &mut ag, Op::AddAgent { kind: AgentKind::AdvancedLighting, name: "AL".into(), project: 0 }).is_err(), "the fixture has one");
+    }
+
+    #[test]
+    fn driver_agents_use_a_single_package_at_the_project_root() {
+        let mut p = project();
+        let mut ag = AgentState::default();
+        let mut op: Op = serde_json::from_str(r#"{"op":"add_driver_agent","driver":"A & B.c4z","name":"  Project service  ","project":11}"#).unwrap();
+        assert!(op.creates_item());
+        prepare(&mut op, &p, &ag);
+        let root = p.root.unwrap();
+        // Composer on OS 4.3 used this single request, including the empty string.
+        let calls = op.calls(None);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].encode(false), format!(concat!(
+            r#"<c4soap name="AddItem" session="0" operation="RWX" category="composer" async="False">"#,
+            r#"<param name="idparent" type="number">{}</param>"#,
+            r#"<param name="name" type="string">Project service</param>"#,
+            r#"<param name="type" type="number">9</param>"#,
+            r#"<param name="data" type="string"></param>"#,
+            r#"<param name="idagent" type="number">0</param>"#,
+            r#"<param name="c4z_name" type="string">A &amp; B.c4z</param></c4soap>"#,
+        ), root));
+        op.predict(&mut p, &mut ag).unwrap();
+        let id = *p.item(root).unwrap().children.last().unwrap();
+        let added = p.item(id).unwrap();
+        assert_eq!(added.parent, Some(root));
+        assert_eq!(added.kind, ItemKind::Agent);
+        assert_eq!(added.name, "Project service");
+        assert_eq!(added.driver.as_deref(), Some("A & B.c4z"));
+        assert!(!ag.agent_data.contains_key(&id));
+        for bad in ["a & b.C4Z", "control4_agent_timer.c4z", "folder/device.c4z", r"..\file.c4z", ".c4z", "xm<l.c4z", "file.c4i", "bad\nfile.c4z"] {
+            let duplicate = Op::AddDriverAgent { driver: bad.into(), name: "Other".into(), project: 0, from_library: false };
+            assert!(apply(&mut p, &mut ag, duplicate).is_err(), "{bad}");
+        }
+        for (project, name) in [(11, "Wrong parent"), (root, "   ")] {
+            let bad = Op::AddDriverAgent { driver: "different.c4z".into(), name: name.into(), project, from_library: false };
+            assert!(bad.predict(&mut p, &mut ag).is_err());
+        }
     }
 
     #[test]

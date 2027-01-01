@@ -34,6 +34,12 @@ macro_rules! driver_guidance {
         "Drivers: to support a device, look in Open C4 Drivers first (search_drivers results with \
 source openc4drivers; registry_driver for its docs and versions). Each has repo_url, issues_url and \
 releases_url on GitHub: send the user there to report a problem. If it isn't there, use Control4's database (source control4). \
+Use add_driver for room devices. For a project agent, start with agent_catalog. Only add an entry with a null id. \
+Use propose_changes with add_agent {kind, name} for a built-in, or add_driver_agent {driver, name, from_library} \
+for a DriverWorks package. Copy driver and from_library from driver_agents and use the title for name. \
+If missing, import_driver adds a local .c4z to the library. Refresh agent_catalog and include installation on \
+the same approval with from_library=true. Installing a file alone does not create an agent. Check the new id \
+with agent_catalog and get_item. Use update_driver for an existing agent. \
 An installed driver's own documentation is driver_docs. To debug a \
 driver: turn its Debug Mode property on (propose_changes op set_property), then read lua_output, follow variables with \
 watch_variables, capture_events to see what a button press in the house changes, and send_command with \

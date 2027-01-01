@@ -519,6 +519,17 @@ pub enum Op {
         #[schemars(skip)]
         project: u32,
     },
+    /// Add a singleton DriverWorks agent at the project root. Use the exact .c4z
+    /// filename from agent_catalog. A library install is a separate, visible step.
+    AddDriverAgent {
+        driver: String,
+        name: String,
+        #[serde(default)]
+        from_library: bool,
+        #[serde(skip)]
+        #[schemars(skip)]
+        project: u32,
+    },
     /// Put a driver file on the controller (via its web API, not c4soap). The project is
     /// unchanged until a device uses it.
     InstallDriver {
@@ -822,6 +833,13 @@ pub fn is_driver_file_name(name: &str) -> bool {
     !name.contains(['/', '\\']) && name.len() > 4 && name.to_ascii_lowercase().ends_with(".c4z")
 }
 
+/// An agent names a single package, never an arbitrary path or a built-in control.
+pub fn is_agent_file_name(name: &str) -> bool {
+    is_driver_file_name(name) && name.trim() == name && !name.starts_with('.')
+        && !name.contains([':', '<', '>', '"', '?', '*', '|']) && !name.chars().any(char::is_control)
+        && agents::AgentKind::from_driver(name).is_none()
+}
+
 impl Op {
     /// Whether the op mutates the controller at all (every op does today; kept so
     /// read-like ops can be added without touching the approval path).
@@ -898,6 +916,7 @@ impl Op {
         match self {
             Op::AddDevice { room, name, driver } => format!("Add “{name}” ({driver}) to {}", n(*room)),
             Op::AddAgent { kind, name, .. } => format!("Add the {} agent “{name}” to the project", kind.title()),
+            Op::AddDriverAgent { driver, name, .. } => format!("Add “{name}” ({driver}) as a project agent"),
             Op::AddRoom { floor, name } => format!("Add room “{name}” to {}", n(*floor)),
             Op::AddLocation { parent, kind, name } => format!("Add {} “{name}” to {}", kind.item_kind().label(), n(*parent)),
             Op::RemoveItem { id } => {
@@ -1147,6 +1166,22 @@ impl Op {
                 } else {
                     agents.schedules.insert(id, vec![]);
                 }
+            }
+            Op::AddDriverAgent { driver, name, project, .. } => {
+                non_empty(name)?;
+                if !is_agent_file_name(driver) {
+                    return Err(OpError::BadDriverFile(driver.clone()));
+                }
+                if let Some(have) = p.devices_running(driver).next() {
+                    return Err(OpError::BadAgentChange(format!("{driver} is already in the project as #{} “{}”", have.id, have.name)));
+                }
+                let parent = p.root.ok_or(OpError::NoSuchItem(0))?;
+                if *project != 0 && parent != *project {
+                    return Err(OpError::BadAgentChange("The project changed. Refresh the agent list.".into()));
+                }
+                expect_kind(p, parent, &[ItemKind::Project], "an agent", "project")?;
+                let id = next_id(p);
+                insert(p, Item { id, name: name.trim().into(), kind: ItemKind::Agent, parent: Some(parent), children: vec![], driver: Some(driver.clone()), properties: Default::default() });
             }
             Op::AddDevice { room, name, driver } => {
                 expect_kind(p, *room, &[ItemKind::Room], "a device", "room")?;
@@ -1751,20 +1786,17 @@ impl Op {
             // As Composer adds a built-in agent, checked on the 3.3.3 Virtual Director: a
             // system-component item naming the agent's driver in `<control>`, without its
             // extension (AddDevice can't load an agent's driver). A project's root is item 1.
-            Op::AddAgent { kind, name, project } => vec![
-                Call::new("AddItem")
-                    .num("idparent", if *project != 0 { *project } else { 1 })
-                    .str("name", name.trim())
-                    .num("type", ItemKind::Agent.code())
-                    .xml(
-                        "data",
-                        format!(
-                            r"<item><itemdata><large_image>devices_sm\c4.gif</large_image><small_image>devices_sm\c4.gif</small_image></itemdata><devicedata><control>{}</control></devicedata></item>",
-                            kind.control()
-                        ),
-                    )
-                    .num("idagent", 0),
-            ],
+            Op::AddAgent { kind, name, project } => vec![agent_ops::add_call(*project, name)
+                .xml("data", format!(
+                    r"<item><itemdata><large_image>devices_sm\c4.gif</large_image><small_image>devices_sm\c4.gif</small_image></itemdata><devicedata><control>{}</control></devicedata></item>",
+                    kind.control()
+                ))
+                .num("idagent", 0)],
+            // Observed on OS 4.3. The empty data parameter is a string, not item XML.
+            Op::AddDriverAgent { driver, name, project, .. } => vec![agent_ops::add_call(*project, name)
+                .str("data", "")
+                .num("idagent", 0)
+                .str("c4z_name", driver)],
             Op::AddDevice { room, name, driver } => {
                 // Composer names the parameter after the file type; Director treats a
                 // c4z_name as a .c4z whatever its extension says.

@@ -4,8 +4,8 @@
  *  crates/c4-ops/src/agent_ops.rs do. Fixture data only. */
 
 import type {
-  AgentCatalogEntry, AgentKind, AgentView, AnnouncementSpec, CommServerMode, FeatureMode, MediaSceneRoom, MemberOptions, RingType, SceneSettings, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec, TimerSpec,
-  WakeSleepSpec, Weekday,
+  AgentCatalog, AgentKind, AgentView, AnnouncementSpec, CommServerMode, FeatureMode, MediaSceneRoom, MemberOptions, RingType, SceneSettings, Change, CodeLineView, EmailTemplateSpec, ItemRef, LightStep, NamedRef, Op, PushTemplateSpec, ScheduleRow, ScheduleSpec, TimerSpec,
+  WakeSleepSpec, Weekday, LibraryDriver,
 } from "../api/types.ts";
 
 type Ctx = {
@@ -180,8 +180,18 @@ export const customButtonMenus = (agent: number, ref: (id: number) => NamedRef) 
   agent,
 }));
 export const agentDriver = (kind: AgentKind) => CATALOG.find(([k]) => k === kind)?.[2] ?? "";
-export const agentCatalog = (has: (driver: string) => number | null): { agents: AgentCatalogEntry[] } =>
-  ({ agents: CATALOG.map(([kind, title, driver]) => ({ kind, title, driver, id: has(driver) })) });
+export const exampleAgents: LibraryDriver[] = [
+  ["energy_monitor.c4z", "Energy monitor"], ["lighting_reports.c4z", "Lighting reports"],
+].map(([filename, name]) => ({
+  filename, name, is_agent: true, has_agent_proxy: true, manufacturer: "Example", model: name, version: 1,
+  control_method: "lua_gen", creator: "Example", search_types: [], proxies: [filename.slice(0, -4)],
+  network_bindings: [], source: "library", path: `~/Drivers/${filename}`, size: 27_648,
+}));
+export const agentCatalog = (has: (driver: string) => number | null, installed: Set<string>, library: LibraryDriver[]): AgentCatalog => ({
+  agents: CATALOG.map(([kind, title, driver]) => ({ kind, title, driver, id: has(driver) })),
+  driver_agents: exampleAgents.filter((f) => installed.has(f.filename) || library.some((d) => d.filename === f.filename))
+    .map(({ name, filename }) => ({ title: name, driver: filename, from_library: !installed.has(filename), id: has(filename) })),
+});
 
 /** What Programming lists for the Macros agent: each macro is an event; EXECUTE_MACRO runs one. */
 export const macroProgramming = () => ({

@@ -155,12 +155,12 @@ fn summary(plan: Plan) -> Value {
 async fn match_items(app: &Arc<App>, director: Option<&str>, plan: &mut Plan, only: &[String]) {
     let wanted = |i: &Item| (only.is_empty() || only.contains(&i.id)) && !i.kind.needs_no_driver() && i.kind != Kind::Controller;
     let mut local: Vec<(DriverPick, Vec<String>)> = Vec::new();
-    for d in crate::library::list(app) {
+    for d in crate::library::list(app).into_iter().filter(|d| !d.meta.is_agent) {
         let m = d.meta;
         local.push((DriverPick { filename: m.filename, name: m.name, manufacturer: m.manufacturer, model: m.model, source: "library".into(), ..Default::default() }, m.proxies));
     }
     if let Ok(v) = actions::controller_drivers(app, actions::DirectorArg { director: director.map(String::from) }).await {
-        for d in v["drivers"].as_array().into_iter().flatten() {
+        for d in v["drivers"].as_array().into_iter().flatten().filter(|d| d["isAgent"] != true) {
             let s = |k: &str| d[k].as_str().unwrap_or_default().to_string();
             let proxies = d["proxies"].as_array().into_iter().flatten().filter_map(|p| p.as_str().or_else(|| p["name"].as_str()).map(String::from)).collect();
             local.push((DriverPick { filename: s("filename"), name: s("name"), manufacturer: s("manufacturer"), model: s("model"), source: "controller".into(), ..Default::default() }, proxies));

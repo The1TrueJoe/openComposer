@@ -289,7 +289,7 @@ pub fn instances(p: &Project, cat: &Catalog, files: &[String], properties: &[Str
             if !files.is_empty() && !files.iter().any(|f| f.eq_ignore_ascii_case(driver)) {
                 return None;
             }
-            if files.is_empty() && !driver.ends_with(".c4z") {
+            if files.is_empty() && !driver.to_ascii_lowercase().ends_with(".c4z") {
                 return None;
             }
             let info = cat.devices.get(&it.id);
