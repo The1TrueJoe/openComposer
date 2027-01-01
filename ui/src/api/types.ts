@@ -986,6 +986,8 @@ export interface MediaChannels {
   search_type: string;
   default_kind: ChannelKind;
   channels: Channel[];
+  /** The project's other tuners, to copy a list from (older backends don't say). */
+  others?: { device: number; name: string; room: string | null; search_type: string; kind: ChannelKind }[];
 }
 
 /** The controller's digital-media scan settings (crates/c4-media `scan::ScanSchedule`). */

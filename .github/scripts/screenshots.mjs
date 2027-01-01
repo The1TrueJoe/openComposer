@@ -182,6 +182,22 @@ const SHOTS = [
   // and the Theater matrix with each input's source.
   { name: "sources-apps", go: (p) => roomSource(p, /Living Streamer/), optional: true },
   { name: "sources-channels", go: (p) => roomSource(p, /Living Cable/), optional: true },
+  // A tuner's channel list with a pasted lineup read back before it's proposed.
+  { name: "channels-paste", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
+    await p.getByRole("tab", { name: /^Channels$/ }).first().click();
+    await p.getByRole("button", { name: /Paste list/ }).click({ timeout: 20_000 });
+    await p.locator("#ch-paste").fill("88.5 KQED\n101.1 KISS FM\n98.5 The Sports Hub\n104.5, KFOG\nBig Band Hour");
+  } },
+  // Copying the stations another tuner has and this one doesn't.
+  { name: "channels-copy", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living Receiver/ }).first().click();
+    await p.getByRole("tab", { name: /^Channels$/ }).first().click();
+    await p.getByRole("button", { name: /Copy from/ }).click({ timeout: 20_000 });
+    await p.locator(".ch-paste tbody tr").first().waitFor({ timeout: 20_000 });
+  } },
   { name: "sources-matrix", go: async (p) => {
     await control(p, "Theater Matrix", ".rc-matrix");
     await p.locator(".rc-matrix .rc-port-art img").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no source artwork on the matrix"); });

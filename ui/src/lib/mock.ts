@@ -508,8 +508,13 @@ const MOCK_TUNERS = new Map<number, Channel[]>([[22, [
   { id: 1, device: 22, kind: "audio", name: "KQED", channel: "88.5", genre: "News", description: "Public radio", audio_only: true },
   { id: 2, device: 22, kind: "audio", name: "KFOG", channel: "104.5", genre: "Rock", description: "", audio_only: true },
   { id: 3, device: 22, kind: "audio", name: "KDFC", channel: "90.3", genre: "Classical", description: "", audio_only: true },
+]], [42, [
+  { id: 4, device: 42, kind: "audio", name: "KQED", channel: "88.5", genre: "News", description: "Public radio", audio_only: true },
+  { id: 5, device: 42, kind: "audio", name: "KCSM", channel: "91.1", genre: "Jazz", description: "", audio_only: true },
+  { id: 6, device: 42, kind: "audio", name: "KALW", channel: "91.7", genre: "Talk", description: "", audio_only: true },
+  { id: 7, device: 42, kind: "audio", name: "KSAN", channel: "107.7", genre: "Rock", description: "", audio_only: true },
 ]]]);
-let nextMediaId = 4;
+let nextMediaId = 8;
 const channelNumber = (c: string) => c.split(/[.-]/).map((p) => Number(p) || 0);
 function sortedChannels(device: number): Channel[] {
   return [...(MOCK_TUNERS.get(device) ?? [])].sort((a, b) => {
@@ -2422,7 +2427,9 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       await sleep(300);
       const device = Number(a.device);
       if (!MOCK_TUNERS.has(device)) throw `“${item(device).name}” keeps no channel list: its driver declares no broadcast search type (tuners do)`;
-      return { device, name: item(device).name, search_type: "FM", default_kind: "audio", channels: sortedChannels(device) };
+      const others = [...MOCK_TUNERS.keys()].filter((t) => t !== device)
+        .map((t) => ({ device: t, name: item(t).name, room: roomOf(t)?.name ?? null, search_type: "FM", kind: "audio" as const }));
+      return { device, name: item(device).name, search_type: "FM", default_kind: "audio", channels: sortedChannels(device), others };
     }
     case "download_logs": {
       await sleep(1500);
