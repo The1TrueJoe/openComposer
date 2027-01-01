@@ -1930,6 +1930,15 @@ export type LightColor = { kelvin: number } | { hue: number; saturation: number 
  *  and/or `color`, ramping over `rate_ms`. null = leave it alone in this step. */
 export interface LightStep { delay_ms: number; level: number | null; rate_ms: number; color: LightColor | null }
 
+/** `scene_from_room`: lights to read and how (crates/opencomposer-core/src/scene_fill.rs). */
+export interface SceneFromRoomArgs { agent: number; scene: number; lights?: number[]; room?: number; skip_off?: boolean; rate_ms?: number }
+/** One light as read: what the scene does with it now, what it's at, what it becomes; `skipped` says why it stays. */
+export interface SceneCapture {
+  light: number; name: string; room: string | null; member: boolean; was: LightStep[];
+  level: number | null; color: LightColor | null; steps: LightStep[]; skipped?: string;
+}
+export interface ScenePreview { scene: { id: number; name: string }; lights: SceneCapture[]; changing: number }
+
 /** Keypad LED colours, `rrggbb`. */
 export interface SceneLeds {
   top_active: string; top_inactive: string; bottom_active: string; bottom_inactive: string; toggle_active: string; toggle_inactive: string;

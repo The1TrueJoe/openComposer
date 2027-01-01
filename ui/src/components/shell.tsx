@@ -3,7 +3,7 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Lock, Plug, PlugZap, RefreshCw, Settings2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, isMock, type AppStatus, type DirectorInfo, type ServiceStatus } from "../api";
 import { cx, useBackendEvent } from "../lib/ui";
@@ -159,6 +159,21 @@ export function Failure({ error, retry }: { error: string; retry?: () => void })
 }
 
 /** A wait, centred in whatever pane it fills. */
-export function Loading({ what = "Loading" }: { what?: string }) {
-  return <div className="loading" role="status"><Spinner size="lg" /><span>{what}…</span></div>;
+/** Something on its way. After a beat (a quick answer never flashes it) the shape of a pane
+ *  filling in, with what is being read under it; the boot screen keeps a spinner. */
+export function Loading({ what = "Loading", spinner }: { what?: string; spinner?: boolean }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLate(true), 100);
+    return () => clearTimeout(t);
+  }, []);
+  if (spinner) return <div className="loading" role="status"><Spinner size="lg" /><span>{what}…</span></div>;
+  return (
+    <div className="loading skeleton" role="status" aria-busy="true" aria-label={`${what}…`}>
+      {late && <>
+        <div className="sk-lines" aria-hidden><i style={{ width: "62%" }} /><i style={{ width: "88%" }} /><i style={{ width: "74%" }} /><i style={{ width: "46%" }} /></div>
+        <span>{what}…</span>
+      </>}
+    </div>
+  );
 }

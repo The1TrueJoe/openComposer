@@ -23,6 +23,8 @@ import { COMMAND, COMMANDS, commandFor, formatCombo, keysOf, type CommandId } fr
 import { redoTarget, undoTarget } from "./lib/history";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
+import { useKeepScroll, useRememberSelection } from "./lib/place";
+import { prefetch, prefetchPages } from "./lib/prefetch";
 import { setScope } from "./lib/query";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
@@ -455,6 +457,9 @@ export default function App() {
   // Timings (lib/perf): the first real screen, opening a project, each page, each item shown.
   const drawn = !!shell && launch.phase === "ready";
   useEffect(() => { if (drawn) booted(); }, [drawn]);
+  // Your place: each page's scroll while the window is open, the Design selection per controller.
+  useKeepScroll(entered ? view : "");
+  useRememberSelection(activeId, entered, selected, setSelected);
   const opened = useRef(false);
   useEffect(() => {
     if (!entered) { opened.current = false; return; }
@@ -462,6 +467,8 @@ export default function App() {
     opened.current = true;
   }, [entered, view]);
   useEffect(() => { if (entered && selected != null) begin("inspector"); }, [entered, selected]);
+  // The other pages' code, while idle, so their first visit doesn't wait on a download.
+  useEffect(() => { if (entered) prefetchPages(); }, [entered]);
 
   if (!shell || launch.phase !== "ready") {
     return (
@@ -469,7 +476,7 @@ export default function App() {
         {error ? <Failure error={error} retry={refreshStatus} />
           : launch.phase === "offer" && launch.found ? <Suspense fallback={null}><UpdateDialog status={launch.found} onDone={launch.done}
             installOnQuit={status?.config.updates?.install_on_quit ?? true} /></Suspense>
-          : <Loading what={shell ? "Checking for updates" : "Starting"} />}
+          : <Loading spinner what={shell ? "Checking for updates" : "Starting"} />}
       </div>
     );
   }
@@ -484,7 +491,7 @@ export default function App() {
 
         <div className="body">
           {/* No project is open on the connect screen, so there are no pages to switch to. */}
-          {entered && <Rail view={view} onGo={(v) => go(v)} compact={compact} onToggle={toggleRail} badges={{ home: pending || undefined }} />}
+          {entered && <Rail view={view} onGo={(v) => go(v)} compact={compact} onToggle={toggleRail} badges={{ home: pending || undefined }} onHover={(v) => void prefetch(v)} />}
           <div className="main">
             <div className="work">
               {!entered ? (

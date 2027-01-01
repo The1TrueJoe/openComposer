@@ -27,6 +27,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // The window opens where it was and at its last size (not its visibility or decorations).
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         // The saved appearance, in the page before it paints (index.html reads it).
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("appearance").js_init_script(commands::appearance_init_script(&app.config().appearance)).build())
         .manage(app.clone())

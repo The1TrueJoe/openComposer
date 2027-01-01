@@ -45,6 +45,7 @@ pub mod sources;
 pub mod speedtest;
 pub mod reports;
 pub mod registry;
+pub mod scene_fill;
 pub mod scope;
 pub mod service_status;
 pub mod state;

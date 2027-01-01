@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { begin } from "../lib/perf";
 import { api, errText, type ProgrammingEvent, type TreeNode, type VariableRow } from "../api";
 import { scoreEntry } from "../lib/fuzzy";
@@ -173,10 +173,12 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
     setRecent(readRecent());
   }, [open, mode]);
 
+  // Typing stays quick in a big house: the list catches up with the box between keystrokes.
+  const shownQuery = useDeferredValue(query);
   const groups = useMemo(() => {
     const pool = mode === "project" ? index.entries : [...actions, ...index.entries];
     const rank = new Map(recent.map((k, i) => [k, i]));
-    const q = query.trim();
+    const q = shownQuery.trim();
     const by = new Map<Group, { e: PaletteEntry; s: number }[]>();
     const add = (g: Group, e: PaletteEntry, s: number) => { if (!by.has(g)) by.set(g, []); by.get(g)!.push({ e, s }); };
     for (const e of pool) {
@@ -201,7 +203,7 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
       out.push({ group: "Ask", more: 0, rows: [{ key: "ask:", group: "Ask", title: `Ask the agent: ${q}`, run: () => onAsk(q) }] });
     }
     return out;
-  }, [actions, index.entries, recent, query, mode, onAsk]);
+  }, [actions, index.entries, recent, shownQuery, mode, onAsk]);
 
   // The best match is the one Enter picks, as the list changes under the typing.
   // Why the project's rows may be missing, so an empty list never reads as "nothing matches".
