@@ -2033,18 +2033,18 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
     case "forget_lan_login":
     case "forget_host_key":
       return lanAct(name, a, (e) => emit("lan-terminal-output", e), (e) => emit("lan-terminal-exit", e));
-    case "mqtt_watch":
-    case "mqtt_snapshot":
-    case "mqtt_subscribe":
-    case "mqtt_publish":
-    case "network_scan":
-    case "network_scan_stop":
     case "project_handover_check":
       await sleep(700);
       return handover(path, [...leftover], (a.checks as string[] | undefined) ?? []);
     case "project_handover_export":
       await sleep(300);
       return { path: a.path, format: a.format ?? "markdown" };
+    case "mqtt_watch":
+    case "mqtt_snapshot":
+    case "mqtt_subscribe":
+    case "mqtt_publish":
+    case "network_scan":
+    case "network_scan_stop":
     case "doctor":
     case "doctor_export":
       return toolsAct(name, a, sleep, (what, summary) => log("You (openComposer)", what, summary),
