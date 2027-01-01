@@ -21,6 +21,7 @@ import { redoTarget, undoTarget } from "./lib/history";
 import { Search } from "lucide-react";
 import { useResolvedMode } from "./lib/appearance";
 import { begin, booted } from "./lib/perf";
+import { prefetch, prefetchPages } from "./lib/prefetch";
 import { setScope } from "./lib/query";
 
 // One chunk per tab: only one is on screen, and the agent's markdown and the settings forms
@@ -354,6 +355,8 @@ export default function App() {
     opened.current = true;
   }, [entered, view]);
   useEffect(() => { if (entered && selected != null) begin("inspector"); }, [entered, selected]);
+  // The other pages' code, while idle, so their first visit doesn't wait on a download.
+  useEffect(() => { if (entered) prefetchPages(); }, [entered]);
 
   if (!shell || launch.phase !== "ready") {
     return (
@@ -361,7 +364,7 @@ export default function App() {
         {error ? <Failure error={error} retry={refreshStatus} />
           : launch.phase === "offer" && launch.found ? <Suspense fallback={null}><UpdateDialog status={launch.found} onDone={launch.done}
             installOnQuit={status?.config.updates?.install_on_quit ?? true} /></Suspense>
-          : <Loading what={shell ? "Checking for updates" : "Starting"} />}
+          : <Loading spinner what={shell ? "Checking for updates" : "Starting"} />}
       </div>
     );
   }
@@ -373,7 +376,7 @@ export default function App() {
           <Logo />
           {/* No project is open on the connect screen, so there are no pages to switch to. */}
           {entered && VIEWS.map((v) => (
-            <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)}>{v.label}</button>
+            <button key={v.id} className={view === v.id ? "on" : ""} onClick={() => setView(v.id)} onPointerEnter={() => void prefetch(v.id)} onFocus={() => void prefetch(v.id)}>{v.label}</button>
           ))}
           <span className="grow" />
           <button className="bell" onClick={handlers.palette.run} title={`Search and commands (${formatCombo("Mod+K", isMac)})`} aria-label="Search and commands">

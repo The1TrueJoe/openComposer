@@ -11937,6 +11937,91 @@
     }
   },
   {
+    "name": "scene_from_room",
+    "description": "Fill an Advanced Lighting scene from the lights as they are now: reads each light's current level (and color, for color lights) and sets the scene to it, one step each, in one approval. `agent` is the lighting agent, `scene` the scene id (from get_item on the agent). Lights are the scene's own; give `room` to add that room's lights too, or `lights` to choose. skip_off leaves out lights that are off and not in the scene yet. Set preview true first to see each light's level now and in the scene, and why any is skipped; it changes nothing.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "agent": {
+          "description": "The Advanced Lighting agent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lights": {
+          "default": [],
+          "description": "Only these lights (their light proxies). Omit for the scene's lights (and `room`'s).",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only say what each light would be set to; propose nothing.",
+          "type": "boolean"
+        },
+        "rate_ms": {
+          "default": null,
+          "description": "Ramp time (ms) for every light. Omit to keep each light's own (1 s for new ones).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "room": {
+          "default": null,
+          "description": "Also every light in this room the agent can use, besides the scene's own.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "scene": {
+          "description": "The scene to fill (its id, from agent_view).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skip_off": {
+          "default": false,
+          "description": "Leave out lights that are off and not in the scene yet (a scene's own lights that are\noff are set to off).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent",
+        "scene"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "search_drivers",
     "description": "Search for a driver across Control4's online database (~25k drivers) and the open registry (Open C4 Drivers) at once, by text; or by SDDP search type (Control4 only). Returns `drivers` with each result's `source` (control4 | openc4drivers) and `install_from` token to pass to install_driver/add_driver (`online` for Control4, `registry:<id>` for the registry), plus file names, proxies, and for registry drivers the GitHub `repo_url`, `issues_url`, `releases_url` and star count. For a registry driver's full details, version history and bundled docs, call registry_driver with its id.",
     "inputSchema": {
