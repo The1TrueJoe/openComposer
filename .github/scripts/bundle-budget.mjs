@@ -1,6 +1,7 @@
 // The UI bundle against its budget (ui/perf-budget.json): what a cold start must download before
 // the first screen (index.html's own scripts, preloads and styles) and everything else, gzipped,
-// as a browser in server mode gets it. Prints Markdown; exits 1 when a budget is exceeded.
+// as a browser in server mode gets it. The preview fixtures (lib/mock) are counted apart: only a
+// page with no backend loads them. Prints Markdown; exits 1 when a budget is exceeded.
 //   node bundle-budget.mjs <ui/dist> <budget.json> [<base ui/dist>]
 
 import { readFile, readdir } from "node:fs/promises";
@@ -20,13 +21,15 @@ async function measure(d) {
     rows.push({ file: f, raw: buf.length, gzip: gzipSync(buf, { level: 9 }).length, br: brotliCompressSync(buf).length, initial: refs.has(`assets/${f}`) });
   }
   const sum = (xs, k) => xs.reduce((a, r) => a + r[k], 0);
-  const js = rows.filter((r) => r.file.endsWith(".js")), css = rows.filter((r) => r.file.endsWith(".css"));
+  const fixture = (r) => /^mock-[\w-]+\.js$/.test(r.file);
+  const js = rows.filter((r) => r.file.endsWith(".js") && !fixture(r)), css = rows.filter((r) => r.file.endsWith(".css"));
   return {
     rows,
     initial_js_gzip: sum(js.filter((r) => r.initial), "gzip"),
     initial_css_gzip: sum(css.filter((r) => r.initial), "gzip"),
     initial_js_raw: sum(js.filter((r) => r.initial), "raw"),
     total_js_gzip: sum(js, "gzip"),
+    fixture_js_gzip: sum(rows.filter(fixture), "gzip"),
     chunks: js.length,
   };
 }
@@ -39,6 +42,7 @@ const checks = [
   ["First load CSS (gzip)", "initial_css_gzip", "initial_css_gzip_kb"],
   ["First load JS (raw, to parse)", "initial_js_raw", "initial_js_raw_kb"],
   ["All JS (gzip)", "total_js_gzip", "total_js_gzip_kb"],
+  ["Preview fixtures (gzip, not in the app)", "fixture_js_gzip", "fixture_js_gzip_kb"],
 ];
 const out = ["### Bundle", "", `| | head (KiB) | ${base ? "base (KiB) | " : ""}budget (KiB) | |`, `|---|--:|${base ? "--:|" : ""}--:|---|`];
 let over = false;
