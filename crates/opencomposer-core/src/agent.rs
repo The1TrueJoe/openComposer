@@ -82,6 +82,9 @@ macro_rules! diagnostics_guidance {
         " Diagnosing: doctor runs health checks (reachability, Director version, certificate expiry, clock drift, \
 storage, memory, driver updates, offline or unidentified devices, Zigbee, backup age, pending approvals, the MCP port, \
 the app version), all or the named ones, each pass/warn/fail with a fix; doctor_export saves its report to a file. \
+project_handover_check finds what is unfinished in the project itself before handover (devices with no address, \
+unconnected control inputs, rooms with no sources, programming on removed devices, empty events, unused driver files, \
+keypad buttons that do nothing), each finding with where to fix it; project_handover_export saves it. \
 network_scan finds what is on the local network beyond SDDP (open ports, MAC vendor, mDNS services, likely Control4 \
 gear, which project device sits at each address). speed_test measures latency and throughput to the controller \
 and the internet speed from this computer. wifi_channels lays the Wi-Fi this computer hears against the \

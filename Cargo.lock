@@ -850,6 +850,7 @@ name = "c4-ops"
 version = "0.4.0"
 dependencies = [
  "c4-director",
+ "c4-doctor",
  "c4-files",
  "c4-media",
  "c4-mqtt",

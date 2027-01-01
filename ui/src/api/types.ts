@@ -111,7 +111,7 @@ export interface ReportBranding {
   logo: string | null;
 }
 
-export type ReportKind = "connections" | "programming" | "lighting" | "system";
+export type ReportKind = "connections" | "programming" | "lighting" | "system" | "homeowner";
 
 export interface ReportFact { label: string; value: string }
 
@@ -155,11 +155,12 @@ export type ReportBlock =
   | ({ type: "script" } & ReportScript)
   | { type: "facts"; facts: ReportFact[] };
 
-export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[] }
+/** `room`: one room of the home guide, on a page of its own with "Each room on a new page". */
+export interface ReportSection { title: string; intro?: string; blocks: ReportBlock[]; room?: boolean }
 
 export interface Report {
-  /** "migration" is the project move's summary (crates/opencomposer-core/src/migration.rs), not a Reports tab report. */
-  kind: ReportKind | "migration" | "doctor";
+  /** "migration" is the project move's summary (crates/opencomposer-core/src/migration.rs), "handover" the project check; neither is a Reports tab report. */
+  kind: ReportKind | "migration" | "doctor" | "handover";
   title: string;
   subject: string;
   generated: string;
@@ -1419,6 +1420,7 @@ export type Op =
   | { op: "set_room_wallpaper"; room: number; agent: number; wallpaper: string | null; before?: string | null }
   /** One of a camera's own settings, on its camera proxy; `before` is kept for undo (never a password). */
   | { op: "set_camera_setting"; camera: number; setting: CameraSetting; value: string; before?: string | null }
+  | { op: "set_project_location"; field: LocationField; value: string; before?: string | null }
   | { op: "run_action"; device: number; command: string }
   /** Sent at once from the app's own controls; approved like a change when an assistant asks. */
   | { op: "send_command"; device: number; command: string; params?: CommandParam[] }
@@ -1687,6 +1689,35 @@ export interface SwapPlan {
 }
 export interface SwapOverride { from_owner: number; from_id: number; to_owner?: number; to_id?: number }
 
+/** `plan_repoint_programming` (crates/c4-ops/src/repoint.rs): one line that acts on the old device. */
+export interface RepointLine {
+  device: number;
+  event: number;
+  owner: string;
+  event_name: string;
+  id: number;
+  /** An AND/OR part of an If's test. */
+  part: boolean;
+  role: string;
+  before: string;
+  /** The line as it will read; null when it stays. */
+  after: string | null;
+  skipped: string | null;
+}
+export interface RepointPlan {
+  from: number;
+  to: number;
+  from_name: string;
+  to_name: string;
+  pairs: { from: number; to: number; driver: string }[];
+  lines: RepointLine[];
+  moved: number;
+  skipped: number;
+  notes: string[];
+}
+/** A device the lines could move to (`plan_repoint_programming` without `to`). */
+export interface RepointCandidate { id: number; name: string; room: string | null; driver: string; same_driver: boolean }
+
 /** A draft project read from a proposal PDF (crates/c4-proposal/src/model.rs `Plan`). */
 export type PlanKind =
   | "tv" | "projector" | "receiver" | "amplifier" | "soundbar" | "matrix" | "video_source" | "audio_source"
@@ -1751,6 +1782,13 @@ export interface LoadPlanOutcome {
   /** Ticked connections no free port was found for. */
   not_wired: string[];
 }
+
+/** `rename_many`: what to do to each name (crates/opencomposer-core/src/rename.rs). */
+export type RenameRule = { type: "add_room" } | { type: "remove_room" } | { type: "replace"; find: string; with?: string; match_case?: boolean };
+export interface RenameManyArgs { items?: number[]; room?: number; rule: RenameRule }
+/** One item's old and new name; `id` holds the name (a device's only proxy), `skipped` says why it stays. */
+export interface RenameRow { item: number; id: number; room: string | null; old: string; new: string; skipped?: string }
+export interface RenamePreview { renames: RenameRow[]; changing: number }
 
 export interface Outcome {
   status: ApprovalStatus | "unchanged";
@@ -2241,6 +2279,49 @@ export interface NavigatorMenu {
   /** Watch, Listen, Lights… */
   label: string;
   entries: NavigatorEntry[];
+}
+
+/** A part of the project's location Director keeps (`c4_ops::location`). */
+export type LocationField = "postcode" | "latitude" | "longitude" | "time_zone" | "country";
+
+/** Director's location fields, as it stores them. */
+export interface ProjectLocation {
+  postcode: string;
+  latitude: string;
+  longitude: string;
+  time_zone: string;
+  country_code: string;
+  country_name: string;
+  /** Director's own town name: shown, not changed (no call sets it). */
+  city_name: string;
+}
+
+export interface ProjectOwner { name: string; phone: string; email: string; address: string }
+
+/** What openComposer keeps about a project that Director doesn't. */
+export interface ProjectNotes { owner: ProjectOwner; notes: string; town: string }
+
+export interface ProjectSettings {
+  project: string;
+  location: ProjectLocation;
+  /** Today's sunrise and sunset there (24-hour, the project's zone); null without a place or zone. */
+  sun: { date: string; sunrise: string | null; sunset: string | null } | null;
+  time_zone_known: boolean;
+  kept: ProjectNotes;
+  postcode_countries: string[];
+  countries: { code: string; name: string }[];
+}
+
+/** A postcode from the built-in table. */
+export interface PostcodePlace {
+  country: string;
+  country_name: string;
+  postcode: string;
+  place: string;
+  region: string;
+  latitude: number;
+  longitude: number;
+  time_zone: string;
 }
 
 /** A wallpaper rooms can use; `path` is what `set_room_wallpaper` takes. */

@@ -15,9 +15,21 @@ const W = 1440, H = 900;
 const SHOTS = [
   { name: "home", go: async (p) => { await tab(p, "Home"); await p.locator(".home-head").waitFor({ timeout: 20_000 }); await p.locator(".home-wait").waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {}); } },
   { name: "design", go: async (p) => { await tab(p, "Design"); await p.getByRole("treeitem", { name: /Living TV/ }).first().click(); await p.getByRole("tab", { name: /^Properties$/ }).or(p.getByRole("button", { name: /^Properties$/ })).first().click(); } },
+  // The project itself selected: its location, owner and notes.
+  { name: "project-settings", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem").first().click();
+    await p.locator(".proj").waitFor({ timeout: 20_000 });
+  }, optional: true },
   { name: "connections", go: (p) => connections(p, "Table") },
   { name: "connections-graph", go: async (p) => { await connections(p, "Graph"); await p.locator(".react-flow__node").first().waitFor({ timeout: 20_000 }); } },
   { name: "programming", go: (p) => tab(p, "Programming") },
+  { name: "repoint-programming", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Living TV/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /^Re-point programming/ }).click();
+    await p.locator(".repoint-table .repoint-row:not(.head)").first().waitFor({ timeout: 20_000 });
+  }, optional: true },
   // Programming › Live events: what the house pushed, a pinned volume and an opened light change.
   { name: "programming-live", go: async (p) => {
     await tab(p, "Programming");
@@ -35,6 +47,34 @@ const SHOTS = [
     await p.getByRole("row", { name: /Kitchen Evening/ }).first().click({ timeout: 20_000 });
     await p.getByRole("button", { name: "Set it from the room as it is now" }).click();
     await p.locator(".ag-capture tbody tr").first().waitFor({ timeout: 20_000 });
+  } },
+  // Typing in an endpoint filter marks the free endpoint Enter would connect.
+  { name: "connections-filter", go: async (p) => {
+    // The matrix's Bar TV output has room for one more, so Enter has a free endpoint to join.
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Theater Matrix/ }).first().click();
+    await p.getByRole("tab", { name: /^Connections$/ }).first().click();
+    await p.getByRole("tab", { name: /^Table$/ }).first().click();
+    await p.locator(".conn-top tr.pick", { hasText: "HDMI OUT 2" }).first().click({ timeout: 20_000 });
+    const f = p.getByLabel("Filter endpoints");
+    await f.waitFor({ timeout: 10_000 });
+    await f.fill("in");
+    await p.locator("tr.top-match").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no free endpoint to mark"); });
+  }, optional: true },
+  // A new scheduled event starts switched off.
+  { name: "scheduler-new", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Scheduler/ }).first().click();
+    await p.getByRole("tab", { name: /Scheduler/ }).first().click({ timeout: 20_000 });
+    await p.getByRole("button", { name: /Add event/ }).first().click({ timeout: 20_000 });
+  } },
+  // Rename many: the Theater's devices with the room's name taken off, old and new side by side.
+  { name: "rename-many", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /^Theater/ }).first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: /Rename its devices/ }).click();
+    await p.getByRole("radio", { name: /Remove the room's name/ }).click();
+    await p.locator(".dlg.rn tbody tr").first().waitFor({ timeout: 20_000 });
   } },
   // Drivers: a project with its build output, the test bench on its device, the new-driver dialog.
   { name: "drivers", go: async (p) => { await pageTab(p, "Drivers", "My drivers"); await p.waitForTimeout(1500); }, optional: true },
@@ -65,6 +105,7 @@ const SHOTS = [
   { name: "network-terminal", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^Terminal$/ }).click(); await p.locator(".lt-connect").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "network-mqtt", go: async (p) => { await tab(p, "Network"); await p.getByRole("tab", { name: /^MQTT$/ }).click(); await p.locator(".mq-node", { hasText: /^▸living-room/ }).first().click(); await p.locator(".mq-node", { hasText: /^media/ }).first().click(); await p.locator(".mq-payload").waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "system-doctor", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Doctor$/ }).click(); await p.locator(".doc-list").waitFor({ timeout: 20_000 }); }, optional: true },
+  { name: "system-project-check", go: async (p) => { await tab(p, "System"); await p.getByRole("tab", { name: /^Project check$/ }).click(); await p.locator(".hc-findings").first().waitFor({ timeout: 20_000 }); }, optional: true },
   { name: "doctor-memory", go: async (p) => {
     await tab(p, "System");
     await p.getByRole("tab", { name: /^Doctor$/ }).click();
@@ -378,13 +419,14 @@ for (const scheme of ["light", "dark"]) {
       await page.keyboard.press("Escape");
       await page.waitForTimeout(500);
       await tab(page, "Reports");
-      for (const kind of ["Connections", "Programming", "Lighting", "System"]) {
+      for (const [kind, heading] of [["Connections"], ["Programming"], ["Lighting"], ["System"], ["Home guide", "Your home guide"]]) {
         await page.getByRole("option", { name: new RegExp(`^${kind}`) }).click();
-        await page.locator(".report-print h1", { hasText: `${kind} report` }).waitFor({ state: "attached", timeout: 20_000 });
+        await page.locator(".report-print h1", { hasText: heading ?? `${kind} report` }).waitFor({ state: "attached", timeout: 20_000 });
         if (kind === "Connections") await page.locator(".report-print .r-figure").first().waitFor({ state: "attached", timeout: 20_000 });
         await settle(page, 1000);
-        await page.pdf({ path: join(out, `report-${kind.toLowerCase()}.pdf`), format: "Letter", printBackground: true, preferCSSPageSize: true });
-        made.push(`report-${kind.toLowerCase()}.pdf`);
+        const file = `report-${kind.toLowerCase().replace(/ /g, "-")}.pdf`;
+        await page.pdf({ path: join(out, file), format: "Letter", printBackground: true, preferCSSPageSize: true });
+        made.push(file);
       }
     } catch (e) {
       console.error(`[${scheme}] report PDFs: ${e.message}`);

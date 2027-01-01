@@ -1,0 +1,13 @@
+/* Rename many. Imported by RenameMany.tsx, so it loads with that page, not on the first screen. */
+.dlg.rn { width: min(620px, calc(100vw - 40px)); gap: 12px; }
+.dlg.rn .dlg-title { display: flex; align-items: center; gap: 8px; }
+.rn-form { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 8px 12px; align-items: center; font-size: 12.5px; }
+.rn-form > label { color: var(--dim); }
+.rn-form input:not([type="checkbox"]) { width: 100%; padding: 5px 8px; }
+.rn-form .row { gap: 10px; }
+.rn-list { flex: 1; min-height: 120px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.rn-list .grid-table { width: 100%; }
+.rn-list td:first-child, .rn-list th:first-child { width: 28px; }
+.rn-list td:nth-child(3) { width: 18px; }
+.rn-list tbody tr { cursor: pointer; }
+.dlg.rn .dlg-row { align-items: center; margin-top: 0; }

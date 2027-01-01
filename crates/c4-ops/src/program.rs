@@ -808,19 +808,22 @@ pub fn render(display: &str, device: u32, p: &Project) -> String {
 pub fn variable_devices_in(lines: &[CodeItem]) -> Vec<u32> {
     let mut out = Vec::new();
     for line in lines {
-        for (i, _) in line.display.match_indices("VNAME:").chain(line.display.match_indices("VAR:")) {
-            let rest = &line.display[i..];
-            let digits: String = rest.split(':').nth(1).unwrap_or("").chars().take_while(|c| c.is_ascii_digit()).collect();
-            if let Ok(d) = digits.parse::<u32>() {
-                out.push(d);
-            }
-        }
+        out.extend(display_variable_devices(&line.display));
         out.extend(variable_devices_in(&line.expression));
         out.extend(variable_devices_in(&line.children));
     }
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// The devices whose variables a `#!` template names.
+fn display_variable_devices(display: &str) -> Vec<u32> {
+    display
+        .match_indices("VNAME:")
+        .chain(display.match_indices("VAR:"))
+        .filter_map(|(i, _)| display[i..].split(':').nth(1).unwrap_or("").chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok())
+        .collect()
 }
 
 /// `VNAME:dev,var`, `DEV:id,…`, `RNAME:id` in a `#!` template, named.
@@ -1023,6 +1026,8 @@ pub fn condition_display(c: &Condition, word: &str, def: Option<&ConditionalDef>
 /// before it is checked (a driver's own variables aren't in the project file).
 pub fn variable_devices(op: &Op) -> Vec<u32> {
     match op {
+        // A stored line (undo, re-pointing) names its variables in its template.
+        Op::EditCode { line: LineSpec::Stored { display, .. }, .. } => display_variable_devices(display),
         Op::EditCode { device, event, line, .. } => line.to_op(*device, *event).map(|op| variable_devices(&op)).unwrap_or_default(),
         Op::AddConditional { condition: Condition::Variable { variable, other, .. }, .. }
         | Op::AddConditionPart { condition: Condition::Variable { variable, other, .. }, .. } => {

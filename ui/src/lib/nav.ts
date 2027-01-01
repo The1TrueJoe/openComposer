@@ -63,6 +63,7 @@ export const TABS: Partial<Record<View, TabSpec[]>> = {
     { id: "software", label: "Software", keywords: "packages" },
     { id: "kernel", label: "Kernel", keywords: "dmesg" },
     { id: "doctor", label: "Doctor", keywords: "health checks problems" },
+    { id: "project", label: "Project check", keywords: "handover audit finish unused empty" },
     { id: "update", label: "System update", keywords: "os update firmware touch screens remotes backups" },
     { id: "files", label: "Files" },
     { id: "terminal", label: "Terminal", keywords: "shell ssh" },

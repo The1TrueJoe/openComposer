@@ -10,6 +10,7 @@ import { Failure, Loading } from "../../components/shell";
 import type { InspectorTab, Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { PaddleLeds } from "./PaddleLeds";
+import { ProjectSettings } from "./ProjectSettings";
 import { CameraPanel, isCamera } from "./CameraPanel";
 import { ChannelsTab } from "./Channels";
 import { Connections } from "./Connections";
@@ -49,7 +50,7 @@ const TABS: { id: InspectorTab; label: string }[] = [
  *  no connections (or that isn't on the network), has nothing to show there. */
 function tabsOf(d: ItemDetail): Record<InspectorTab, boolean> {
   return {
-    properties: d.properties.length > 0 || !!d.actions?.length || isCamera(d) || !!d.light_leds,
+    properties: d.kind === "project" || d.properties.length > 0 || !!d.actions?.length || isCamera(d) || !!d.light_leds,
     navigator: d.kind === "room",
     channels: !!d.channels,
     connections: d.connections.length > 0 || d.children.some((c) => c.connections.length > 0),
@@ -292,6 +293,7 @@ function Properties({ d, shell, reload }: { d: ItemDetail; shell: Shell; reload:
   const camera = isCamera(d);
   return (
     <>
+      {d.kind === "project" && <ProjectSettings shell={shell} />}
       {d.light_leds && <PaddleLeds key={d.id} leds={d.light_leds} shell={shell} reload={reload} />}
       {camera && <CameraPanel d={d} shell={shell} />}
       {camera && d.properties.length > 0 && <div className="section">Advanced properties</div>}
@@ -319,7 +321,7 @@ function Properties({ d, shell, reload }: { d: ItemDetail; shell: Shell; reload:
             })}
           </tbody>
         </table>
-      ) : !camera && !d.light_leds && <p className="empty pad">No properties.</p>}
+      ) : !camera && !d.light_leds && d.kind !== "project" && <p className="empty pad">No properties.</p>}
       {!!d.actions?.length && (
         <>
           <div className="section">Driver actions</div>
