@@ -418,7 +418,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::bare("list_backups")
             .ui(Site)
             .tool(ReadOnly, "Backups (.c4p) in openComposer's library, including restore points taken before each approved change."),
-        run!(|app, _via| Ok(actions::list_backups(&app))),
+        // A directory walk and file reads: off the async runtime.
+        run!(|app, _via| Ok(crate::scope::blocking(move || actions::list_backups(&app)).await)),
     );
     r.add(
         Def::<BackupArgs>::new("backup_project")
@@ -930,6 +931,17 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, _via| crate::reports::project_report(&app, a).await),
     );
     r.add(
+        Def::<crate::media_grid::MediaGridArgs>::new("media_grid")
+            .ui(Site)
+            .tool(ReadOnly, "Every room against every Watch and Listen source in the house: whether the room can play it, \
+        and if not, why (no end-point, no connection path and how far the signal goes, the room hides it, or the \
+        controller doesn't offer it). Paths come from the project's connections; when the controller's web API answers, \
+        its own menus confirm each cell (`from`). format = text (default: per room, what plays, what's hidden and the \
+        gaps with reasons), csv (one menu as a matrix, `menu` = watch or listen) or json (every cell). Read-only.")
+            .summary(|a| format!("{:?}", a.format)),
+        run!(|app, a, _via| crate::media_grid::media_grid(&app, a).await),
+    );
+    r.add(
         Def::<PropertyFromFileArgs>::new("set_property_from_file")
             .tool(Destructive, "Set a driver property to a secret (a token, a password) read from a private file \
         (absolute path, mode 0600, optionally one JSON string field), so the value is never typed into a call or \
@@ -1209,7 +1221,8 @@ pub fn register(r: &mut impl Registrar) {
         Def::bare("library_drivers")
             .ui(Site)
             .tool(ReadOnly, "Driver files in openComposer's library (imported, from backups, or Composer's folders on this PC)."),
-        run!(|app, _via| Ok(actions::library_drivers(&app))),
+        // A directory walk and file reads: off the async runtime.
+        run!(|app, _via| Ok(crate::scope::blocking(move || actions::library_drivers(&app)).await)),
     );
     r.add(
         Def::<ImportDriverArgs>::new("import_driver")
@@ -1743,6 +1756,18 @@ pub fn register(r: &mut impl Registrar) {
         This does not operate the load. Recheck the device colors with get_item after applying. Attachment has no color-variable readback.")
             .summary(|a| format!("#{}", a.id)),
         run!(|app, a, via| crate::light_leds::set_light_leds(&app, a, via.source()).await),
+    );
+    r.add(
+        Def::<crate::scene_fill::SceneFromRoomArgs>::new("scene_from_room")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Fill an Advanced Lighting scene from the lights as they are now: reads each light's current level (and \
+        color, for color lights) and sets the scene to it, one step each, in one approval. `agent` is the lighting agent, `scene` \
+        the scene id (from get_item on the agent). Lights are the scene's own; give `room` to add that room's lights too, or \
+        `lights` to choose. skip_off leaves out lights that are off and not in the scene yet. Set preview true first to see each \
+        light's level now and in the scene, and why any is skipped; it changes nothing.")
+            .summary(|a| format!("scene {} on #{}", a.scene, a.agent)),
+        run!(|app, a, via| crate::scene_fill::scene_from_room(&app, a, via.source()).await),
     );
     r.add(
         Def::<crate::cameras::SetCameraArgs>::new("set_camera")

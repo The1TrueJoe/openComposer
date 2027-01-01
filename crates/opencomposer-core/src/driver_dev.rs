@@ -334,7 +334,39 @@ fn logs() -> &'static Mutex<HashMap<String, BuildLog>> {
     L.get_or_init(Default::default)
 }
 
+/// Builds whose log changed since the window last heard: see [`forward_build_logs`].
+fn changed() -> &'static tokio::sync::broadcast::Sender<String> {
+    static C: OnceLock<tokio::sync::broadcast::Sender<String>> = OnceLock::new();
+    C.get_or_init(|| tokio::sync::broadcast::channel(256).0)
+}
+
+/// Tell the window when a build's log grows or the build ends (`build-log`, by project
+/// path), at most 4 times a second, so the Build tab follows without asking.
+pub async fn forward_build_logs(app: Arc<App>) {
+    use tokio::sync::broadcast::error::RecvError;
+    let mut rx = changed().subscribe();
+    let mut dirty = std::collections::BTreeSet::<String>::new();
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            k = rx.recv() => match k {
+                Ok(k) => { dirty.insert(k); }
+                // Some were missed: an empty path tells every Build tab to re-read.
+                Err(RecvError::Lagged(_)) => { dirty.insert(String::new()); }
+                Err(RecvError::Closed) => break,
+            },
+            _ = tick.tick(), if !dirty.is_empty() => {
+                for path in std::mem::take(&mut dirty) {
+                    app.emit("build-log", json!({ "path": path }));
+                }
+            }
+        }
+    }
+}
+
 fn log_line(k: &str, line: impl Into<String>) {
+    let _ = changed().send(k.to_string());
     let mut g = logs().lock().unwrap();
     let l = g.entry(k.to_string()).or_default();
     l.seq += 1;
@@ -361,6 +393,7 @@ fn log_start(k: &str, first: &str) -> bool {
 }
 
 fn log_end(k: &str, outcome: Option<BuildOutcome>) {
+    let _ = changed().send(k.to_string());
     let mut g = logs().lock().unwrap();
     let l = g.entry(k.to_string()).or_default();
     l.running = false;
