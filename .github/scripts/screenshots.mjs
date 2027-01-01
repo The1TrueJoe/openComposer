@@ -28,13 +28,17 @@ const SHOTS = [
   }, after: (p) => p.getByRole("tab", { name: /^Editor$/ }).click(), optional: true },
   // Typing in an endpoint filter marks the free endpoint Enter would connect.
   { name: "connections-filter", go: async (p) => {
-    await connections(p, "Table");
-    // One with nothing connected yet, so Enter has a free endpoint to join.
-    await p.locator(".conn-top tr.pick", { hasNotText: "›" }).first().click();
+    // The matrix's Bar TV output has room for one more, so Enter has a free endpoint to join.
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Theater Matrix/ }).first().click();
+    await p.getByRole("tab", { name: /^Connections$/ }).first().click();
+    await p.getByRole("tab", { name: /^Table$/ }).first().click();
+    await p.locator(".conn-top tr.pick", { hasText: "HDMI OUT 2" }).first().click({ timeout: 20_000 });
     const f = p.getByLabel("Filter endpoints");
     await f.waitFor({ timeout: 10_000 });
-    await f.fill("e");
-  } },
+    await f.fill("in");
+    await p.locator("tr.top-match").first().waitFor({ timeout: 10_000 }).catch(() => { throw new Skip("no free endpoint to mark"); });
+  }, optional: true },
   // A new scheduled event starts switched off.
   { name: "scheduler-new", go: async (p) => {
     await tab(p, "Design");
