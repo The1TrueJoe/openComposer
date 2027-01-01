@@ -2614,6 +2614,34 @@
     }
   },
   {
+    "name": "find_postcode",
+    "description": "Look a ZIP or postcode up in openComposer's built-in table (US, Canada, UK, Australia, New Zealand; no outside service is asked): the town, coordinates and the time zone of the nearest town. UK and Canadian codes match on their first part. Pass what it finds to set_project_settings.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "country": {
+          "default": null,
+          "description": "A two-letter country code (US, CA, GB, AU, NZ); omit to look in all of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "postcode": {
+          "description": "The ZIP or postcode, e.g. 29577, SW1A 1AA or M5V 3L9.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "postcode"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "get_item",
     "description": "Everything about one item: driver/manufacturer/model, properties with their types and options, actions, every connection and what it is connected to, network identity, variables, events with programming, proxies.",
     "inputSchema": {
@@ -4761,6 +4789,80 @@
     }
   },
   {
+    "name": "project_handover_check",
+    "description": "The project handover check: what is unfinished in the project before it goes to the homeowner, each check pass, warn, fail or skip with every finding, the items it is about and where to fix it (an item in Design and its inspector tab, an event in Programming, or a change to propose): network_address (network devices with no address), control_inputs (wired devices whose IR, serial, relay or contact input isn't connected), room_sources (rooms with nothing to watch or listen to), removed_devices (programming lines that use a device no longer in the project), empty_programming (events where nothing runs, empty If/While/Else), unused_drivers (.c4z files no device uses; each finding carries a remove_driver_file op), keypad_buttons (buttons with no programming and no button link). Separate from doctor, which checks the controller. Runs all, or the ones named in `checks`. Reads only.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "checks": {
+          "default": [],
+          "description": "Run only these checks (ids: network_address, control_inputs, room_sources,\nremoved_devices, empty_programming, unused_drivers, keypad_buttons). Omit for all.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "project_handover_export",
+    "description": "Run the project handover check (all, or the named checks) and save the report at `path` on this computer: Markdown, CSV (one row per finding) or JSON. Reads the project only; writes just that file.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "checks": {
+          "default": [],
+          "description": "Run only these checks (ids: network_address, control_inputs, room_sources,\nremoved_devices, empty_programming, unused_drivers, keypad_buttons). Omit for all.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "default": null,
+          "description": "markdown (the default), csv (one row per finding) or json.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Where to write the report on this computer (a .md, .csv or .json file).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "project_overview",
     "description": "Rooms with their devices (ids, names, driver files), agents, and project counts. Start here.",
     "inputSchema": {
@@ -4860,6 +4962,26 @@
       "required": [
         "kind"
       ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "project_settings",
+    "description": "The project's settings: its location as Director keeps it (postcode, latitude, longitude, time zone and country, which the Scheduler's sunrise and sunset follow; today's sunrise and sunset there), and what openComposer keeps beside it: the town, the owner's name, phone, email and address, and notes.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "annotations": {
@@ -6661,6 +6783,35 @@
                 "operator"
               ],
               "type": "object"
+            }
+          ]
+        },
+        "LocationField": {
+          "oneOf": [
+            {
+              "const": "postcode",
+              "description": "The ZIP or postcode; empty clears it.",
+              "type": "string"
+            },
+            {
+              "const": "latitude",
+              "description": "Decimal degrees, −90 to 90.",
+              "type": "string"
+            },
+            {
+              "const": "longitude",
+              "description": "Decimal degrees, −180 to 180.",
+              "type": "string"
+            },
+            {
+              "const": "time_zone",
+              "description": "An IANA zone name, e.g. America/New_York.",
+              "type": "string"
+            },
+            {
+              "const": "country",
+              "description": "A two-letter country code (its name is filled in), e.g. US.",
+              "type": "string"
             }
           ]
         },
@@ -9452,6 +9603,33 @@
               "type": "object"
             },
             {
+              "description": "One part of the project's location (see [`location`]), which sunrise and sunset follow.\n`before` is what it was, for undo.",
+              "properties": {
+                "before": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "field": {
+                  "$ref": "#/$defs/LocationField"
+                },
+                "op": {
+                  "const": "set_project_location",
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op",
+                "field",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
               "description": "Replace a driver devices already use: put the file on the controller, then have its\nDriver Update agent swap it in (see [`c4_updates::driver_update`]). `agent` is that agent's\nitem id; `restart` is what its evaluation said about a Director restart.",
               "properties": {
                 "agent": {
@@ -11451,6 +11629,125 @@
     }
   },
   {
+    "name": "rename_many",
+    "description": "Rename many devices in one approval. Pick them with `items` (device or proxy ids) and/or `room` (every device in that room). `rule` is one of {type: add_room} (put the room's name in front), {type: remove_room} (take the room's name off the front) or {type: replace, find, with, match_case?}. Set preview true first: it answers each item's old and new name, and why any is skipped, and changes nothing. Then call again without preview to propose the renames.",
+    "inputSchema": {
+      "$defs": {
+        "RenameRule": {
+          "description": "What to do to each name.",
+          "oneOf": [
+            {
+              "description": "Put the item's room name in front (\"Kitchen\" + \"Pendant\" = \"Kitchen Pendant\"), unless\nthe name starts with it already.",
+              "properties": {
+                "type": {
+                  "const": "add_room",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Take the item's room name off the front, with the space, dash or colon after it.",
+              "properties": {
+                "type": {
+                  "const": "remove_room",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Replace every `find` in the name with `with` (empty `with` deletes it).",
+              "properties": {
+                "find": {
+                  "type": "string"
+                },
+                "match_case": {
+                  "default": false,
+                  "description": "Only where the letters' case matches too.",
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "replace",
+                  "type": "string"
+                },
+                "with": {
+                  "default": "",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "find"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "default": [],
+          "description": "Items to rename, by id (a device or its only proxy, a room, a floor). Leave empty and\ngive `room` for every device in a room.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only say what the names would become; propose nothing.",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "room": {
+          "default": null,
+          "description": "Every device in this room (added to `items`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rule": {
+          "$ref": "#/$defs/RenameRule"
+        }
+      },
+      "required": [
+        "rule"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "repoint_programming",
     "description": "Propose re-pointing programming from one device to another of the same type, as plan_repoint_programming plans it, as one approval: each line changes in place (same id, place, nesting and enabled state) and undo_change puts every line back. Lines that can't move stay as they are and are listed under `skipped`.",
     "inputSchema": {
@@ -12504,6 +12801,126 @@
       "required": [
         "id"
       ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "set_project_settings",
+    "description": "Change the project's settings. Location fields (postcode, latitude, longitude, time_zone, country) are Director's: those that differ go on one approval card, and undo puts back the old values. They move the Scheduler's sunrise and sunset times; the controller's own clock zone is controller_action's set_timezone. town, owner and notes are openComposer's, saved on this computer at once. Omit what stays.",
+    "inputSchema": {
+      "$defs": {
+        "Owner": {
+          "properties": {
+            "address": {
+              "default": "",
+              "description": "The house's address, as it would go on a letter.",
+              "type": "string"
+            },
+            "email": {
+              "default": "",
+              "type": "string"
+            },
+            "name": {
+              "default": "",
+              "type": "string"
+            },
+            "phone": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "country": {
+          "default": null,
+          "description": "Director's: a two-letter country code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latitude": {
+          "default": null,
+          "description": "Director's: decimal degrees, north positive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "longitude": {
+          "default": null,
+          "description": "Director's: decimal degrees, east positive (the Americas are negative).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "default": null,
+          "description": "openComposer's: notes about the project (replaces them).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Owner"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "openComposer's: the owner and their contact details (replaces them all)."
+        },
+        "postcode": {
+          "default": null,
+          "description": "Director's: the ZIP or postcode (\"\" clears it).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "time_zone": {
+          "default": null,
+          "description": "Director's: an IANA zone name, e.g. America/New_York.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "town": {
+          "default": null,
+          "description": "openComposer's: the town.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "annotations": {

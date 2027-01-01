@@ -1,5 +1,5 @@
 import type { RunOutcome,
-  BugReport, CrashRecord, LightLedChanges, SceneFromRoomArgs, ScenePreview, Activity, Announcement, SwapOverride, SwapPlan, RepointCandidate, RepointPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  BugReport, CrashRecord, LightLedChanges, RenameManyArgs, RenamePreview, SceneFromRoomArgs, ScenePreview, Activity, Announcement, SwapOverride, SwapPlan, RepointCandidate, RepointPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
@@ -9,8 +9,9 @@ import type { RunOutcome,
   LogSource, MediaChannels, ZwaveAction, ZwaveView, TakeoverStatus, TakeoverParams, TakeoverReport, TakeoverHealth, RevertParams, SidecarDetection, FoundCert, SceneFile, SceneImportOutcome, UpdateStatus, WhatsNew, CameraInfo, CameraStream, CameraUrl, CameraSnapshot, CameraChange, CameraEntry, CameraLive, CameraCheck,
 } from "./types";
 import type { Appearance, BrowseFilter, BrowseResult, BrowsedDriver, DownloadJob, EventFeed, MediaGrid, ServiceArea, ServiceStatus, SpeedTestConfig, UpdateDriversPreview } from "./types";
+import type { LocationField, PostcodePlace, ProjectNotes, ProjectOwner, ProjectSettings } from "./types";
 import type { SourceArtwork, SourceContent } from "./sourceTypes";
-import type { DoctorResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
+import type { DoctorResult, HandoverResult, MqttSnapshot, MqttWatchState, NetScan, NetScanArgs, SpeedHistory, SpeedRun, WifiChannels } from "./toolTypes";
 import type { ServerConfig } from "./server";
 import type { ActionName } from "./actions.gen";
 import { track } from "../lib/perf";
@@ -179,6 +180,10 @@ export const api = {
   scenePreview: (a: SceneFromRoomArgs) => action<ScenePreview>("scene_from_room", { ...a, preview: true }),
   /** Set a lighting scene to how its lights are now, as one approval. */
   sceneFromRoom: (a: SceneFromRoomArgs) => action<Outcome & Partial<ScenePreview>>("scene_from_room", { ...a }),
+  /** What `renameMany` would make each name, proposing nothing. */
+  renamePreview: (a: RenameManyArgs) => action<RenamePreview>("rename_many", { ...a, preview: true }),
+  /** Rename many items as one approval. */
+  renameMany: (a: RenameManyArgs) => action<Outcome & Partial<RenamePreview>>("rename_many", { ...a }),
   /** Every camera in the project, for the Cameras page. */
   cameras: () => action<{ cameras: CameraEntry[] }>("cameras"),
   /** Start a live view of one stream; stop it with `cameraLiveStop`. */
@@ -237,6 +242,8 @@ export const api = {
   wifiChannels: () => action<WifiChannels>("wifi_channels"),
   doctor: (checks?: string[], backup_days?: number) => action<DoctorResult>("doctor", { checks: checks ?? [], backup_days }),
   doctorExport: (path: string, format: "markdown" | "json") => action<{ path: string }>("doctor_export", { path, format }),
+  handoverCheck: (checks?: string[]) => action<HandoverResult>("project_handover_check", { checks: checks ?? [] }),
+  handoverExport: (path: string, format: "markdown" | "csv" | "json") => action<{ path: string }>("project_handover_export", { path, format }),
   /** Set a controller logger's level (one approved change). */
   setLogLevel: (logger: string, level: string) => action<Outcome>("log_level", { logger, level }),
   /** Follow a controller log file; lines arrive as `controller-log` events with this id. */
@@ -387,6 +394,11 @@ export const api = {
   wallpapers: () => action<Wallpapers>("wallpapers", {}),
   wallpaperImage: (path: string) => action<{ path: string; image: string }>("wallpaper_image", { path }),
   setRoomWallpaper: (room: number, wallpaper: string | null) => action<Outcome>("set_room_wallpaper", { room, wallpaper }),
+  projectSettings: () => action<ProjectSettings>("project_settings", {}),
+  findPostcode: (postcode: string, country?: string) => action<{ places: PostcodePlace[]; note: string }>("find_postcode", { postcode, country }),
+  /** Director's location fields go on one approval card; town, owner and notes save at once. */
+  setProjectSettings: (a: Partial<Record<LocationField | "town" | "notes", string>> & { owner?: ProjectOwner }) =>
+    action<Outcome & { saved: boolean; kept: ProjectNotes }>("set_project_settings", a),
   addWallpaper: (name: string, data: string, room?: number) => action<Outcome>("add_wallpaper", { name, data, room }),
   removeWallpaper: (name: string) => action<Outcome>("remove_wallpaper", { name }),
   /** Copy a room's navigator menus to other rooms (rooms, floors… or the project), as one approval. */

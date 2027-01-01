@@ -165,6 +165,15 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   skips comments and switched-off lines, stops at Stop. If/While, variable lines, variable parameters and over
   120 s of delays are refused before anything is sent. `Op::RunScript` is the approval (no card for the window's
   own confirmed click; one for assistants on Approve).
+- Project location (`set_project_settings`, `c4_ops::location`): `SetZipCode` {zipcode},
+  `SetLatitude` {latitude}, `SetLongitude` {longitude}, `SetTimeZone` {timezone} and `SetCountry`
+  {country_code, country_name}, read back by `GetZipCode` and friends and in the root item's
+  `<itemdata>`. Checked on the 3.3.3 Virtual Director by raw calls. A call missing its parameter
+  succeeds and blanks the value. No setter found for `city_name`, 24-hour clock, scale, LED
+  colours or keycap finish (`SetCityName`, `SetUse24HourClock`, `SetTopLEDOn`, `SetItemData`
+  and others are unknown), so the town is openComposer's own, with the owner, contact details
+  and notes (`projects/<uuid>.json` in its data folder). Sunrise and sunset shown are our own
+  sunrise-equation figures, not read from the Scheduler.
 - Project variables (`add_variable`/`remove_variable`): Director's `AddVariable` {name, type,
   value} answers with the new id; `RemoveVariable` {idvariable} (`DeleteVariable` is unknown).
   Checked on a 3.4.3 controller by raw calls. Director stores any `type` and an empty value, but
