@@ -234,24 +234,20 @@ async fn model_def(app: &Arc<App>, driver: &str, known: &[(&Project, &Catalog)],
 
 /// Device drivers that don't come with the OS: what the target needs before the project loads.
 fn custom_drivers(p: &Project, skip: &[&str]) -> BTreeMap<String, usize> {
-    let mut out = BTreeMap::new();
-    for i in p.items.values().filter(|i| i.kind == ItemKind::Device) {
-        let Some(d) = i.driver.as_deref() else { continue };
-        // Control4's own device drivers (controllers, remotes, its amplifiers) ship with the OS.
-        let lower = d.to_ascii_lowercase();
-        if c4_project::c4p::is_builtin_driver(d) || lower.starts_with("control4_") || skip.iter().any(|s| s.eq_ignore_ascii_case(d)) {
-            continue;
-        }
-        *out.entry(d.to_string()).or_insert(0) += 1;
-    }
-    out
+    let mut files = p.driver_counts(|i| i.kind == ItemKind::Device);
+    // Control4's own device drivers (controllers, remotes, its amplifiers) ship with the OS.
+    files.retain(|d, _| {
+        !c4_project::c4p::is_builtin_driver(d) && !d.to_ascii_lowercase().starts_with("control4_")
+            && !skip.iter().any(|s| s.eq_ignore_ascii_case(d))
+    });
+    files
 }
 
 /// Which custom drivers the target has, and copies of the ones it lacks. The error is why the
 /// target couldn't be asked.
 async fn driver_plan(app: &Arc<App>, src: &Source, target: &Target) -> (Vec<DriverUpload>, Vec<Op>, Option<String>) {
     let skip: Vec<&str> = target.facts.model.iter().map(String::as_str).collect();
-    let wanted = custom_drivers(&src.project, &skip);
+    let mut wanted = custom_drivers(&src.project, &skip);
     if wanted.is_empty() {
         return (vec![], vec![], None);
     }
@@ -264,6 +260,10 @@ async fn driver_plan(app: &Arc<App>, src: &Source, target: &Target) -> (Vec<Driv
         None => None,
     };
     let mut backup = src.backup.as_ref().and_then(|p| std::fs::File::open(p).ok()).and_then(|f| c4_project::c4p::Backup::open(f).ok());
+    if backups::resolve_driver_case(&mut wanted, backup.as_ref(), src_broker.as_deref()).await.is_err() {
+        // The per-file checks below still work without an inventory.
+        tracing::warn!("Couldn't list the source driver files. Checking each spelling in the project.");
+    }
     let (mut list, mut uploads) = (Vec::new(), Vec::new());
     for (filename, devices) in wanted {
         match broker.driver_info(&filename).await {
@@ -773,6 +773,17 @@ mod tests {
         assert_eq!(model_from_type("c4:control4_ea5").as_deref(), Some("control4_ea5.c4i"));
         assert_eq!(model_from_type("c4:control4_core5:C4-CORE5").as_deref(), Some("control4_core5.c4i"));
         assert_eq!(model_from_type("c4:television:sony"), None);
+    }
+
+    #[test]
+    fn a_move_counts_only_devices_and_skips_each_spelling_of_the_controller() {
+        let p = Project::parse(r#"<currentstate><systemitems>
+            <item><id>1</id><type>6</type><c4i>Edited.c4z</c4i></item>
+            <item><id>2</id><type>6</type><c4i>EDITED.c4z</c4i></item>
+            <item><id>3</id><type>7</type><c4i>edited.c4z</c4i></item>
+        </systemitems></currentstate>"#).unwrap();
+        assert_eq!(custom_drivers(&p, &[]), BTreeMap::from([("Edited.c4z".into(), 1), ("EDITED.c4z".into(), 1)]));
+        assert!(custom_drivers(&p, &["edited.C4Z"]).is_empty());
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub mod program;
 pub mod repoint;
 pub mod retarget;
 pub mod scenes;
+pub mod routine;
 pub mod snapshot;
 pub mod state_tree;
 pub mod swap;

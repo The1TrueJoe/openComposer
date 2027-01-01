@@ -311,19 +311,22 @@ pub async fn undo(app: &Arc<App>, id: &str, reason: Option<String>, source: &str
 /// when approved, else the approval as it ended (declined or expired).
 async fn decide(app: &Arc<App>, saved: &Site, approval: &Approval, source: &str, ask: Ask) -> Result<Option<String>, Approval> {
     let id = approval.id.clone();
+    // The approval card needs the proposed text. Keep routine messages out of logs and OS notifications.
+    let routine = matches!(approval.ops.as_slice(), [Op::SendCommand { command, .. }] if command.eq_ignore_ascii_case("SnapletCommand"));
+    let summary = if routine { &["Change a routine setting".to_string()][..] } else { &approval.descriptions[..] };
     // The user's own UI actions apply straight away, as a trusted ("auto") Director does; an
     // agent's change waits for its approval card: the card is there to review what an agent
     // proposed, not what the user did themselves. See `Ask` for the batches that ask anyway.
     let (approved, note) = if skips_card(&saved.mode, source == UI_SOURCE, ask) {
         if saved.mode == AccessMode::Bypass {
-            tracing::info!(target: "opencomposer::activity", director = %saved.name, %source, "bypass: applying without approval: {:?}", approval.descriptions);
+            tracing::info!(target: "opencomposer::activity", director = %saved.name, %source, "bypass: applying without approval: {:?}", summary);
         }
         (true, None)
     } else {
         let (tx, rx) = oneshot::channel();
         app.approvals.waiters.lock().unwrap().insert(id.clone(), tx);
         app.emit("approval", approval);
-        app.emit("attention", serde_json::json!({ "kind": "approval", "id": id, "title": approval.descriptions.first() }));
+        app.emit("attention", serde_json::json!({ "kind": "approval", "id": id, "title": summary.first() }));
         match tokio::time::timeout(DECISION_TIMEOUT, rx).await {
             Ok(Ok(d)) => d,
             _ => {

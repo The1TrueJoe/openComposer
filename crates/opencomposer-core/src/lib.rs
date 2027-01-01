@@ -33,6 +33,7 @@ pub mod media_grid;
 pub mod library;
 pub mod lighting_defaults;
 pub mod light_leds;
+pub mod routines;
 pub mod mcp_status;
 mod maintenance;
 pub mod migration;
