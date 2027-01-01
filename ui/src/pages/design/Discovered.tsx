@@ -99,7 +99,7 @@ export function Discovered({ shell, local, add, onFind }: {
       const docs = onlineByType.get(d.device_type);
       if (docs === "error") where = "unknown";
       else if (docs) {
-        const doc = named ? docs.find((x) => x.filename.toLowerCase() === named.toLowerCase()) : docs[0];
+        const doc = docs.find((x) => !local.agents.has(x.filename.toLowerCase()) && (!named || x.filename.toLowerCase() === named.toLowerCase()));
         where = doc ? "online" : "unknown";
         if (doc) target = { filename: doc.filename, name: doc.name, manufacturer: doc.manufacturer, model: doc.model };
       }

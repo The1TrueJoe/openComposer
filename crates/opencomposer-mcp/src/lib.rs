@@ -343,6 +343,18 @@ pub fn lan_ip() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agent_instructions_cover_discovery_add_and_update() {
+        for step in [
+            "start with agent_catalog. Only add an entry with a null id",
+            "add_agent {kind, name} for a built-in, or add_driver_agent {driver, name, from_library}",
+            "Copy driver and from_library from driver_agents",
+            "Check the new id with agent_catalog and get_item. Use update_driver for an existing agent",
+        ] {
+            assert!(super::INSTRUCTIONS.contains(step), "missing MCP guidance for {step}");
+        }
+    }
+
     /// The tool list every MCP client sees: names, descriptions, input schemas and hints. A
     /// failure means clients would see something new. If that's meant, rewrite the file with
     /// `OC_UPDATE_SNAPSHOT=1 cargo test -p opencomposer-mcp tool_list` and commit it.

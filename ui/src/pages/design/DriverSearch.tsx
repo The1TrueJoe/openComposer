@@ -69,7 +69,8 @@ export function DriverSearch({ shell, local, controllerError, query, onQuery, pi
       : Promise.resolve(null)
   ), [query.text, query.type]);
 
-  const all = useMemo(() => merge(local.controller ?? [], local.library, (online.data?.drivers ?? []).map(fromOnline)), [local, online.data]);
+  const all = useMemo(() => merge(local.controller ?? [], local.library,
+    (online.data?.drivers ?? []).filter((d) => !local.agents.has(d.filename.toLowerCase())).map(fromOnline)), [local, online.data]);
   const hits = useMemo(() => new Set((online.data?.drivers ?? []).map((d) => d.filename.toLowerCase())), [online.data]);
   const shown = useMemo(() => all.filter((r) =>
     (query.type ? declares(r, query.type) || hits.has(r.filename.toLowerCase()) : true)

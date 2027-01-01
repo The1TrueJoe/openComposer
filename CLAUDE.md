@@ -250,9 +250,11 @@ OPENCOMPOSER_DATA=/tmp/oc C4_CERT=… C4_KEY=… cargo run -p opencomposer --exa
   `DeleteTimer`, `StartTimer`…; a timer's event id is its own id plus 100000 (expired), 200000
   (started), 300000 (stopped), 400000 (reset), 500000 (paused) or 600000 (resumed). `GetItems`
   is stale until the next `Upload`, so states come from `GetTimers`.
-  Seen on the 3.3.3 Virtual Director (#86): an agent is added with `AddItem` type 9 under the
-  project root, `data` = `<item><itemdata><config_data_file>control4_agent_X.c4i</config_data_file>`
-  (`AddDevice` can't load agent drivers). Advanced Lighting `EDIT_SCENE` takes one of
+  Agents use `AddItem` type 9 at the project root with `idagent=0`. For built-ins the
+  3.3.3 Virtual Director (#86) takes item XML with `devicedata/control`. For a packaged
+  DriverWorks agent, Composer on OS 4.3 sends an empty string for `data` and the filename
+  in `c4z_name`. Uploading the package and adding the agent are separate operations.
+  Advanced Lighting `EDIT_SCENE` takes one of
   `TOGGLE_ID` (65535 = none), `TRACK_MODE` 0/1, `HOLD_RATE_UP`/`HOLD_RATE_DOWN` (ms) or
   `BUTTON_ID` 0 top/1 bottom/2 toggle with `ACTIVE_COLOR`/`INACTIVE_COLOR` `rrggbb` (it answers
   `<success/>` even for names it ignores); `EDIT_MEMBER` takes lowercase `flash`, `ignore_ramp`

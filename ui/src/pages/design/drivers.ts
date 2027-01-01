@@ -113,6 +113,8 @@ export const declares = (r: { search_types: string[] }, type: string) =>
 
 /** The local sources, indexed for "is this file here?". */
 export interface Local {
+  /** Package names reserved by known project agents, in lower case. */
+  agents: ReadonlySet<string>;
   /** Null when the controller couldn't be asked (web API off or unreachable). */
   controller: DriverRow[] | null;
   library: DriverRow[];

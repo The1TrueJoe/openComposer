@@ -120,22 +120,26 @@ pub async fn driver_projects(app: &Arc<App>, a: actions::DirectorArg) -> AppResu
     Ok(json!({ "projects": out, "connected": session.is_some() }))
 }
 
-/// Devices in the project that run `filename`, protocol devices only.
+/// Protocol devices and project agents need the running driver reloaded on the next push.
 fn devices_running(p: &c4_project::Project, filename: &str) -> Vec<(u32, String)> {
     let mut v: Vec<(u32, String)> = p
-        .items
-        .values()
-        .filter(|it| {
-            it.kind == c4_project::ItemKind::Device
-                && it
-                    .driver
-                    .as_deref()
-                    .is_some_and(|d| d.eq_ignore_ascii_case(filename))
-        })
+        .devices_running(filename)
+        .filter(|it| matches!(it.kind, c4_project::ItemKind::Device | c4_project::ItemKind::Agent))
         .map(|it| (it.id, p.name_of(it.id)))
         .collect();
     v.sort();
     v
+}
+
+/// Director matches project entries without case, but the file store uses
+/// the exact package name. The build path remains the upload source.
+fn push_target(p: &c4_project::Project, filename: String) -> (String, Vec<(u32, String)>) {
+    let devices = devices_running(p, &filename);
+    let running = match devices.as_slice() {
+        [(id, _)] => p.item(*id).filter(|it| it.kind == c4_project::ItemKind::Agent).and_then(|it| it.driver.clone()),
+        _ => None,
+    };
+    (running.unwrap_or(filename), devices)
 }
 
 /// What's needed to develop drivers on this computer: the tools found and where to get the
@@ -733,7 +737,7 @@ pub async fn push_driver(app: &Arc<App>, a: PushArgs, source: &str) -> AppResult
         return Err(AppError::Other("the build has no package to push".into()));
     };
     let s = app.session(Some(&saved.id)).await?;
-    let devices = devices_running(&s.snapshot(true).await?.project, &filename);
+    let (filename, devices) = push_target(&s.snapshot(true).await?.project, filename);
     let reason = a
         .reason
         .or_else(|| Some(format!("Push {filename} from {}", p.name)));
@@ -1517,6 +1521,16 @@ pub async fn open_driver_pull_request(app: &Arc<App>, a: OpenPrArgs) -> AppResul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn push_targets_the_instantiated_agents_exact_filename() {
+        let p = c4_project::Project::parse(r#"<currentstate><systemitems>
+            <item><id>1</id><name>Home</name><type>1</type><subitems>
+              <item><id>7</id><name>Reports</name><type>9</type><c4i>reports.c4z</c4i></item>
+            </subitems></item></systemitems></currentstate>"#).unwrap();
+        assert_eq!(push_target(&p, "Reports.c4z".into()), ("reports.c4z".into(), vec![(7, "Reports".into())]));
+        assert_eq!(push_target(&p, "New.c4z".into()), ("New.c4z".into(), vec![]));
+    }
 
     #[test]
     fn build_output_and_project_files_are_not_saves() {

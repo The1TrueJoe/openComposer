@@ -1,5 +1,5 @@
 import { FileText, MousePointerClick, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type TreeNode } from "../../api";
 import { ContextMenu, opensMenu, useContextMenu } from "../../components/ContextMenu";
@@ -7,6 +7,7 @@ import { itemMenuItems, runItemKey } from "../../components/itemMenu";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Failure, Loading } from "../../components/shell";
+import { agentChoices } from "../../lib/agentChoices";
 import { chain, indexTree, ofKind, parentKindFor } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
 import { plural, useLoad } from "../../lib/ui";
@@ -109,16 +110,31 @@ export function DesignPage({ shell }: { shell: Shell }) {
     copySettings: (id) => setCopyFrom(id),
   }), [ask, confirm, choose, idx, shell, setSel]);
 
-  // Control4's built-in agents the project doesn't have yet; one of each.
+  // A controller switch or leaving Design cancels a pending selection.
+  const active = useRef(shell.director?.id);
+  useEffect(() => {
+    active.current = shell.director?.id;
+    return () => { active.current = undefined; };
+  }, [shell.director?.id]);
   const addAgent = async () => {
+    const site = shell.director;
+    if (!site) return;
+    const progress = toast.loading(`Checking agents on ${site.name}…`);
     try {
-      const { agents } = await api.agentCatalog();
-      const missing = agents.filter((a) => a.id == null);
-      if (!missing.length) { toast.info("The project has every agent openComposer knows."); return; }
-      const kind = await choose({ title: "Add an agent", description: "Control4's built-in agents this project doesn't have yet.",
-        options: missing.map((a) => ({ id: a.kind, label: a.title, detail: a.driver })) });
-      const pick = missing.find((a) => a.kind === kind);
-      if (pick) await shell.propose([{ op: "add_agent", kind: pick.kind, name: pick.title }], `Add the ${pick.title} agent.`);
+      const catalog = await api.agentCatalog(site.id).finally(() => toast.dismiss(progress));
+      if (active.current !== site.id) return;
+      const options = agentChoices(catalog);
+      if (!options.length) {
+        if (catalog.driver_error) toast.error(catalog.driver_error);
+        else toast.info("All available agents are in the project. Import a .c4z from Drivers in the main openComposer window to add another.");
+        return;
+      }
+      const id = await choose({ title: `Add an agent to ${site.name}`, options,
+        description: catalog.driver_error ?? "Add each agent once per project. To list another package, import its .c4z from Drivers in the main openComposer window." });
+      const pick = options.find((a) => a.id === id);
+      if (pick && active.current === site.id) {
+        await shell.settle(api.propose([pick.change], `Add “${pick.label}” to ${site.name}.`, site.id));
+      }
     } catch (e) {
       toast.error(errText(e));
     }

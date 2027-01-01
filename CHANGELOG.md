@@ -6,6 +6,9 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Agents
+- In Design, right-click the project and choose **Add agent** for built-in agents and DriverWorks `.c4z` packages. Import a package in Drivers first or use one already on the controller. MCP clients can use `agent_catalog` and `propose_changes` with `add_driver_agent`.
+
 ### Speed
 - Pages, menus, popovers, dialogs, the command palette, the approvals drawer and toasts move on one shared, quick rhythm: things ease in as they appear and leave faster. With reduced motion on, they only fade.
 - Buttons answer a press at once, and numbers in tables line up.

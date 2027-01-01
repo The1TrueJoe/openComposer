@@ -6,6 +6,7 @@
 pub mod actions;
 pub mod agent;
 pub mod agent_views;
+mod driver_agents;
 pub mod approvals;
 pub mod backups;
 pub mod bridge;

@@ -73,7 +73,7 @@ fn inverse(
     let name = |id: u32| bp.name_of(id);
     let mut skip = |why: String| u.not_undone.push(why);
     match op {
-        Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } | Op::AddAgent { .. } => {} // in `removed`
+        Op::AddDevice { .. } | Op::AddRoom { .. } | Op::AddLocation { .. } | Op::AddAgent { .. } | Op::AddDriverAgent { .. } => {} // in `removed`
         Op::RemoveItem { id } => skip(format!("“{}” was removed; Director can't put it back as it was", name(*id))),
         Op::SetRoomVisibility { room, list, device, .. } => {
             if gone(*room) || gone(*device) {
@@ -663,7 +663,7 @@ fn removed_items(ops: &[Op], b: &State<'_>, a: &State<'_>) -> Vec<u32> {
             Op::AddDevice { room, .. } => *room,
             Op::AddRoom { floor, .. } => *floor,
             Op::AddLocation { parent, .. } => *parent,
-            Op::AddAgent { project, .. } => match (*project, a.project.root) {
+            Op::AddAgent { project, .. } | Op::AddDriverAgent { project, .. } => match (*project, a.project.root) {
                 (0, Some(root)) => root,
                 (p, _) => p,
             },
@@ -671,7 +671,17 @@ fn removed_items(ops: &[Op], b: &State<'_>, a: &State<'_>) -> Vec<u32> {
         };
         let Some(p) = a.project.item(parent) else { continue };
         for c in &p.children {
-            if !b.project.items.contains_key(c) && !out.contains(c) {
+            // Multiple operations can share the project root. Only undo matching additions.
+            let Some(child) = a.project.item(*c) else { continue };
+            let matches = match op {
+                Op::AddDriverAgent { driver, .. } => child.kind == c4_project::ItemKind::Agent
+                    && child.driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(driver)),
+                Op::AddAgent { kind, .. } => child.kind == c4_project::ItemKind::Agent
+                    && child.driver.as_deref().and_then(crate::agents::AgentKind::from_driver) == Some(*kind),
+                Op::AddLocation { kind, .. } => child.kind == kind.item_kind(),
+                _ => true,
+            };
+            if matches && !b.project.items.contains_key(c) && !out.contains(c) {
                 out.push(*c);
             }
         }
@@ -938,6 +948,25 @@ mod tests {
             Op::AddLocation { parent: 3, kind: LocationKind::Floor, name: "Upstairs".into() },
         ]);
         assert_eq!(u.ops.iter().filter(|o| matches!(o, Op::RemoveItem { .. })).count(), 3);
+    }
+
+    #[test]
+    fn undo_removes_only_the_added_agent() {
+        let add = |file: &str| Op::AddDriverAgent { driver: file.into(), name: "Service".into(), project: 0, from_library: false };
+        let ops = [
+            add("sample.c4z"),
+            Op::AddAgent { kind: crate::agents::AgentKind::Timer, name: "Timer".into(), project: 0 },
+            Op::AddLocation { parent: 1, kind: LocationKind::Site, name: "Garden".into() },
+        ];
+        round_trip(&ops);
+        let (p0, a0) = (project(), agents());
+        let (mut p, mut a) = (p0.clone(), a0.clone());
+        run(&mut p, &mut a, &ops);
+        let expected: BTreeSet<_> = p.items.keys().copied().filter(|id| !p0.items.contains_key(id)).collect();
+        run(&mut p, &mut a, &[add("elsewhere.c4z")]);
+        let u = plan(&ops, State { project: &p0, agents: &a0 }, State { project: &p, agents: &a });
+        let removed: BTreeSet<_> = u.ops.iter().filter_map(|op| match op { Op::RemoveItem { id } => Some(*id), _ => None }).collect();
+        assert_eq!(removed, expected);
     }
 
     #[test]
