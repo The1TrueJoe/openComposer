@@ -1,5 +1,5 @@
 import type {
-  BugReport, CrashRecord, LightLedChanges, SceneFromRoomArgs, ScenePreview, Activity, Announcement, SwapOverride, SwapPlan, RepointCandidate, RepointPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
+  BugReport, CrashRecord, LightLedChanges, RenameManyArgs, RenamePreview, SceneFromRoomArgs, ScenePreview, Activity, Announcement, SwapOverride, SwapPlan, RepointCandidate, RepointPlan, ProposalPlan, PlanSummary, LoadPlanOutcome, AppStatus, Approval, BackupInfo, ConnectionRow, ConversationInfo, Diff,
   DirectorInfo, DriverDoc, DriverSource, DriverUpdateCheck, UpdateDriversOutcome, Events, ItemDetail, McpStatus, NetworkView, Op, Outcome, Overview,
   ProgrammingEvent, VariableRow, Provider, ProviderStatus, SavedDirector, AccessMode, TreeNode, ZigbeeQuery, ZigbeeOverview, BackupResult, LogsResult,
   AddDriverArgs, ControllerDriver, LibraryDriver, UiContext, CommandParam, DeviceState, Effort, AuthRequest, McpGrant, DriverTab, DriverDocs, LuaOutput, AgentView, AgentCatalogEntry, LiveMenus, RoomNavigator, RoomWallpaper, Wallpapers, CopyOutcome, CustomButtons, Favorites, RoomRemoteInfo,
@@ -180,6 +180,10 @@ export const api = {
   scenePreview: (a: SceneFromRoomArgs) => action<ScenePreview>("scene_from_room", { ...a, preview: true }),
   /** Set a lighting scene to how its lights are now, as one approval. */
   sceneFromRoom: (a: SceneFromRoomArgs) => action<Outcome & Partial<ScenePreview>>("scene_from_room", { ...a }),
+  /** What `renameMany` would make each name, proposing nothing. */
+  renamePreview: (a: RenameManyArgs) => action<RenamePreview>("rename_many", { ...a, preview: true }),
+  /** Rename many items as one approval. */
+  renameMany: (a: RenameManyArgs) => action<Outcome & Partial<RenamePreview>>("rename_many", { ...a }),
   /** Every camera in the project, for the Cameras page. */
   cameras: () => action<{ cameras: CameraEntry[] }>("cameras"),
   /** Start a live view of one stream; stop it with `cameraLiveStop`. */

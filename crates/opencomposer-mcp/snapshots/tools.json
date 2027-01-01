@@ -11657,6 +11657,125 @@
     }
   },
   {
+    "name": "rename_many",
+    "description": "Rename many devices in one approval. Pick them with `items` (device or proxy ids) and/or `room` (every device in that room). `rule` is one of {type: add_room} (put the room's name in front), {type: remove_room} (take the room's name off the front) or {type: replace, find, with, match_case?}. Set preview true first: it answers each item's old and new name, and why any is skipped, and changes nothing. Then call again without preview to propose the renames.",
+    "inputSchema": {
+      "$defs": {
+        "RenameRule": {
+          "description": "What to do to each name.",
+          "oneOf": [
+            {
+              "description": "Put the item's room name in front (\"Kitchen\" + \"Pendant\" = \"Kitchen Pendant\"), unless\nthe name starts with it already.",
+              "properties": {
+                "type": {
+                  "const": "add_room",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Take the item's room name off the front, with the space, dash or colon after it.",
+              "properties": {
+                "type": {
+                  "const": "remove_room",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Replace every `find` in the name with `with` (empty `with` deletes it).",
+              "properties": {
+                "find": {
+                  "type": "string"
+                },
+                "match_case": {
+                  "default": false,
+                  "description": "Only where the letters' case matches too.",
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "replace",
+                  "type": "string"
+                },
+                "with": {
+                  "default": "",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "find"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "default": [],
+          "description": "Items to rename, by id (a device or its only proxy, a room, a floor). Leave empty and\ngive `room` for every device in a room.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only say what the names would become; propose nothing.",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "room": {
+          "default": null,
+          "description": "Every device in this room (added to `items`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rule": {
+          "$ref": "#/$defs/RenameRule"
+        }
+      },
+      "required": [
+        "rule"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "repoint_programming",
     "description": "Propose re-pointing programming from one device to another of the same type, as plan_repoint_programming plans it, as one approval: each line changes in place (same id, place, nesting and enabled state) and undo_change puts every line back. Lines that can't move stay as they are and are listed under `skipped`.",
     "inputSchema": {

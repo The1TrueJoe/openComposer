@@ -10,6 +10,7 @@ import type { FileChange, Channel, ChannelChange, LogSource, ZwaveAction, Connec
   AuthRequest, ConversationInfo, DirectorInfo, Effort, McpGrant, Entry, Events, ItemDetail, ItemKind, ItemRef, LibraryDriver, McpStatus, Op, Outcome, Peer, Provider,
   RoomNavigator, SceneFile, SpeedTestEndpoint, TreeNode, UiContext, UpdateStatus, ReleaseNotes, CameraSetting, TakeoverCheck, TakeoverHealth, TakeoverStage, TakeoverStepStatus, ZigbeeDeviceRef, ZigbeeMesh, ZigbeeNode, ZigbeeOverview,
   FeedEntry,
+  RenameRow, RenameRule,
 } from "../api/types";
 import type { ActionName } from "../api/actions.gen";
 import changelogText from "../../../CHANGELOG.md?raw";
@@ -280,6 +281,44 @@ const short = (id: number) => {
   const it = project.items.get(id);
   return it ? { id, name: it.name, kind: it.kind, driver: it.driver } : { id, name: `#${id}` };
 };
+
+// ---- renaming many (mirrors crates/opencomposer-core/src/rename.rs) ------------------------------
+
+const SEPS = /^[\s\-–:_·|,]+/;
+function stripRoom(name: string, room: string): string | null {
+  const r = room.trim();
+  if (!r || name.slice(0, r.length).toLowerCase() !== r.toLowerCase()) return null;
+  const rest = name.slice(r.length);
+  if (rest && !SEPS.test(rest)) return null;
+  return rest.replace(SEPS, "");
+}
+const tidyName = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
+
+function mockRenames(items: number[] = [], room: number | undefined, rule: RenameRule): RenameRow[] {
+  const ids = [...new Set(items)];
+  if (room != null) for (const c of item(room).children) if (item(c).kind === "device" && !ids.includes(c)) ids.push(c);
+  if (!ids.length) throw "Choose the items to rename, or a room.";
+  return ids.map((id) => {
+    const it = item(id);
+    const roomName = it.kind === "room" ? null : roomOf(id)?.name ?? null;
+    const row = (next: string | null, skipped?: string): RenameRow =>
+      ({ item: id, id, room: roomName, old: it.name, new: next ?? it.name, ...(skipped || next === it.name ? { skipped: skipped ?? "Stays the same" } : {}) });
+    if (rule.type !== "replace" && it.kind !== "device") return row(null, "Only devices take their room's name");
+    if (rule.type === "add_room") {
+      if (!roomName) return row(null, "Not in a room");
+      return stripRoom(it.name, roomName) != null ? row(null, "Starts with the room's name already") : row(tidyName(`${roomName} ${it.name}`));
+    }
+    if (rule.type === "remove_room") {
+      if (!roomName) return row(null, "Not in a room");
+      const rest = stripRoom(it.name, roomName);
+      return rest == null ? row(null, "Doesn't start with the room's name") : !rest.trim() ? row(null, "Nothing would be left of the name") : row(tidyName(rest));
+    }
+    if (!rule.find) return row(null, "Say what to find");
+    const re = new RegExp(rule.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), rule.match_case ? "g" : "gi");
+    const next = tidyName(it.name.replace(re, () => rule.with ?? ""));
+    return next ? row(next) : row(null, "Nothing would be left of the name");
+  });
+}
 
 // ---- a room's navigator menus ------------------------------------------------------------------
 
@@ -2753,6 +2792,14 @@ async function act(name: ActionName, a: Args): Promise<unknown> {
       if (a.preview) return { scene: r.scene, lights: r.lights, changing: r.changing };
       if (!r.ops.length) return { status: "unchanged", message: "The scene matches the room already.", lights: r.lights };
       return propose(r.ops, `Set ${r.changing} ${r.changing === 1 ? "light" : "lights"} in “${r.scene.name}” to how the room is now`, "You (openComposer)");
+    }
+    case "rename_many": {
+      await sleep(60);
+      const rows = mockRenames(a.items as number[] | undefined, a.room as number | undefined, a.rule as RenameRule);
+      const changing = rows.filter((r) => !r.skipped);
+      if (a.preview) return { renames: rows, changing: changing.length };
+      if (!changing.length) return { status: "unchanged", message: "None of the names would change.", renames: rows };
+      return propose(changing.map((r) => ({ op: "rename_item", id: r.id, name: r.new })), `Rename ${changing.length} ${changing.length === 1 ? "item" : "items"}`, "You (openComposer)");
     }
     case "device_state":
       await sleep(90);

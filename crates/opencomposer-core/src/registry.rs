@@ -1850,6 +1850,20 @@ pub fn register(r: &mut impl Registrar) {
         run!(|app, a, via| crate::scene_fill::scene_from_room(&app, a, via.source()).await),
     );
     r.add(
+        Def::<crate::rename::RenameManyArgs>::new("rename_many")
+            .ui(Site)
+            .logged()
+            .tool(Writes, "Rename many devices in one approval. Pick them with `items` (device or proxy ids) and/or `room` (every \
+        device in that room). `rule` is one of {type: add_room} (put the room's name in front), {type: remove_room} (take the \
+        room's name off the front) or {type: replace, find, with, match_case?}. Set preview true first: it answers each item's \
+        old and new name, and why any is skipped, and changes nothing. Then call again without preview to propose the renames.")
+            .summary(|a| match &a.room {
+                Some(r) => format!("room #{r}"),
+                None => format!("{} items", a.items.len()),
+            }),
+        run!(|app, a, via| crate::rename::rename_many(&app, a, via.source()).await),
+    );
+    r.add(
         Def::<crate::cameras::SetCameraArgs>::new("set_camera")
             .ui(Site)
             .tool(Writes, "Change a camera's settings, as Composer's Camera Properties does: address, http_port, \
