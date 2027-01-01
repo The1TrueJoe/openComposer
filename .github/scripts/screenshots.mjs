@@ -26,6 +26,15 @@ const SHOTS = [
     if (await pin.count()) await pin.click();
     await p.locator(".lf-row", { hasText: "LIGHT_LEVEL = 65" }).first().locator(".lf-main").click();
   }, after: (p) => p.getByRole("tab", { name: /^Editor$/ }).click(), optional: true },
+  // A lighting scene read from the lights as they are, before it's proposed.
+  { name: "scene-from-room", go: async (p) => {
+    await tab(p, "Design");
+    await p.getByRole("treeitem", { name: /Advanced Lighting/ }).first().click();
+    await p.getByRole("tab", { name: /Lighting/ }).first().click({ timeout: 20_000 });
+    await p.getByRole("row", { name: /Kitchen Evening/ }).first().click({ timeout: 20_000 });
+    await p.getByRole("button", { name: "Set it from the room as it is now" }).click();
+    await p.locator(".ag-capture tbody tr").first().waitFor({ timeout: 20_000 });
+  } },
   // Copy one dimmer's settings to another running the same driver.
   { name: "copy-settings", go: async (p) => {
     await tab(p, "Design");

@@ -461,7 +461,7 @@ impl Session {
                 return Ok(s.clone());
             }
         }
-        let s = Arc::new(Snapshot::read(&self.director).await?);
+        let s = Arc::new(read_snapshot(&self.director).await?);
         self.store_snapshot(s.clone()).await;
         Ok(s)
     }
@@ -495,7 +495,7 @@ impl Session {
             if s.snapshot.read().await.as_ref().is_some_and(|(at, _)| *at >= started) {
                 continue;
             }
-            let Ok(new) = Snapshot::read(&s.director).await else { continue };
+            let Ok(new) = read_snapshot(&s.director).await else { continue };
             let changed = without_ciphertext(&new.xml) != without_ciphertext(&old.xml);
             s.store_snapshot(Arc::new(new)).await;
             drop(_one);
@@ -622,4 +622,10 @@ mod tests {
         let c = r#"<state>&lt;value encrypted="true"&gt;AAA&lt;/value&gt;&lt;x&gt;2</state><value encrypted="true">Q</value>"#;
         assert_ne!(without_ciphertext(a), without_ciphertext(c));
     }
+}
+
+/// The live project, parsed off the async runtime: a big one takes a while.
+async fn read_snapshot(director: &c4_director::Director) -> Result<Snapshot, c4_director::DirectorError> {
+    let xml = director.upload().await?;
+    crate::scope::blocking(move || Snapshot::from_xml(xml)).await
 }
