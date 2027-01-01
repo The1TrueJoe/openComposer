@@ -5,11 +5,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ContextMenu, opensMenu, useContextMenu } from "../../components/ContextMenu";
 import { Spinner } from "../../components/controls";
+import { itemMenuItems, runItemKey, type Runs } from "../../components/itemMenu";
 import { WithDetail } from "../../components/Panes";
 import { DriverIcon } from "../../components/icons";
 import type { Shell } from "../../lib/shell";
-import { cx, toggleIn } from "../../lib/ui";
+import { copy, cx, toggleIn } from "../../lib/ui";
 import { Avail, Detail } from "./DriverSearch";
 import type { Add } from "./ItemsPane";
 import { CATEGORIES, OTHER, best, categoryOf, matchesText, merge, type DriverRow, type Local } from "./drivers";
@@ -63,6 +65,11 @@ export function MyDrivers({ shell, local, controllerError, loading, picked, onPi
   const sel = all.find((d) => d.filename === picked) ?? null;
   const why = shell.writable ? undefined : "read-only";
 
+  // A driver's right-click menu and Enter (lib/itemCommands).
+  const menu = useContextMenu<DriverRow>();
+  const ctx = { writable: shell.writable, label: room?.name };
+  const runs = (d: DriverRow): Runs => ({ "driver:add": () => void add(d), "driver:copyName": () => void copy(d.filename) });
+
   const onKey = (e: React.KeyboardEvent) => {
     if (e.target !== box.current) return;
     const drivers = rows.map((r, i) => [r, i] as const).filter(([r]) => r.kind === "driver");
@@ -71,8 +78,12 @@ export function MyDrivers({ shell, local, controllerError, loading, picked, onPi
       e.preventDefault();
       const next = drivers[Math.max(0, Math.min(drivers.length - 1, k + (e.key === "ArrowDown" ? 1 : -1)))];
       if (next && next[0].kind === "driver") { onPick(next[0].d.filename); v.scrollToIndex(next[1], { align: "auto" }); }
-    } else if (e.key === "Enter" && sel && !why) {
-      void add(sel);
+    } else if (sel && opensMenu(e)) {
+      e.preventDefault();
+      const row = box.current?.querySelector('[aria-selected="true"]');
+      if (row) menu.showAt(row, sel);
+    } else if (sel) {
+      runItemKey("driver", e, ctx, runs(sel));
     }
   };
 
@@ -105,7 +116,8 @@ export function MyDrivers({ shell, local, controllerError, loading, picked, onPi
             return (
               <div key={d.filename} className={cx("tw-row", d.filename === picked && "sel")} style={{ ...style, paddingLeft: 26 }} role="treeitem"
                    aria-selected={d.filename === picked} title={`${d.filename}${d.manufacturer ? ` · ${d.manufacturer}` : ""}`}
-                   onClick={() => onPick(d.filename)} onDoubleClick={() => { if (!why) void add(d); }}>
+                   onClick={() => onPick(d.filename)} onDoubleClick={() => { if (!why) void add(d); }}
+                   onContextMenu={(e) => { onPick(d.filename); menu.show(e, d); }}>
                 <DriverIcon driver={d.filename} proxy={d.primary_proxy ?? categoryOf(d).id} size={15} />
                 <span className="tw-label">{d.name}</span>
                 {d.manufacturer && <span className="tw-meta mfr">{d.manufacturer}</span>}
@@ -114,6 +126,7 @@ export function MyDrivers({ shell, local, controllerError, loading, picked, onPi
             );
           })}
         </div>
+        {menu.open && <ContextMenu x={menu.open.x} y={menu.open.y} items={itemMenuItems("driver", ctx, runs(menu.open.target))} onClose={menu.close} />}
       </div>
     </WithDetail>
   );

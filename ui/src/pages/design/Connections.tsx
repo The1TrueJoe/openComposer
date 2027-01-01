@@ -8,7 +8,9 @@ import { createColumnHelper, flexRender, getCoreRowModel, getSortedRowModel, use
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, ChevronDown, ChevronRight, ChevronUp, Link2, Rows3, Search, Unlink, Workflow, X } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ConnectionDef, type ConnectionRow, type ItemDetail, type KindLabel, type Op, type Peer } from "../../api";
+import { ContextMenu, useContextMenu } from "../../components/ContextMenu";
 import { DataTable } from "../../components/DataTable";
+import { itemMenuItems } from "../../components/itemMenu";
 import { Tip } from "../../components/Dialogs";
 import { CollapsibleBottomPane, Grip, MainPane, Panes } from "../../components/Panes";
 import { Select, Spinner } from "../../components/controls";
@@ -153,6 +155,8 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
 
   const disconnect = (c: Conn, p: Peer) =>
     propose([disconnectOp(c.owner.id, c.def.id, c.def.role, p)], [{ kind: "remove", owner: { device: c.owner.id, binding: c.def.id }, peer: p }]);
+  // A connected end's right-click menu (lib/itemCommands): go to it, or disconnect it.
+  const peerMenu = useContextMenu<{ c: Conn; p: Peer; live: boolean }>();
 
   const col = connCol;
   const columns = useMemo(() => [
@@ -191,7 +195,8 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
                       draggable={live || undefined}
                       title={inFlight ? "Applying…" : live ? "Drag onto another binding to move this connection" : undefined}
                       onDragStart={live ? (e) => { setDrag({ from: c, peer: p }); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.key); } : undefined}
-                      onDragEnd={live ? () => setDrag(null) : undefined}>
+                      onDragEnd={live ? () => setDrag(null) : undefined}
+                      onContextMenu={(e) => peerMenu.show(e, { c, p, live })}>
                   {p.classes[0] && <ConnIcon cls={p.classes[0]} size={12} />}
                   <button className="link" onClick={(e) => { e.stopPropagation(); onSelect(p.device.id); }}>{p.device.name} › {p.connection ?? `#${p.binding}`}</button>
                   {live && (
@@ -241,6 +246,14 @@ export function Connections({ d, shell, onSelect }: { d: ItemDetail; shell: Shel
         </CollapsibleBottomPane>
       </Panes>
       )}
+      {peerMenu.open && (() => {
+        const { c, p, live } = peerMenu.open.target;
+        return <ContextMenu x={peerMenu.open.x} y={peerMenu.open.y} onClose={peerMenu.close}
+                            items={itemMenuItems("connection", { writable: shell.writable, label: p.device.name, has: live ? ["settled"] : [] }, {
+                              "conn:goto": () => onSelect(p.device.id),
+                              "conn:disconnect": () => void disconnect(c, p),
+                            })} />;
+      })()}
     </div>
   );
 }

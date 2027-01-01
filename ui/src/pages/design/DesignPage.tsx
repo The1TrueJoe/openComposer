@@ -1,25 +1,27 @@
-import { Copy, FileText, FolderInput, Gamepad2, GitBranch, MousePointerClick, Pencil, Plus, RefreshCw, Repeat2, TextCursorInput, Trash2 } from "lucide-react";
+import { FileText, MousePointerClick, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, type TreeNode } from "../../api";
-import { ContextMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
+import { ContextMenu, opensMenu, useContextMenu } from "../../components/ContextMenu";
+import { itemMenuItems, runItemKey } from "../../components/itemMenu";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Failure, Loading } from "../../components/shell";
 import { chain, indexTree, ofKind, parentKindFor } from "../../lib/project";
 import type { Shell } from "../../lib/shell";
-import { copy, plural, useLoad } from "../../lib/ui";
+import { plural, useLoad } from "../../lib/ui";
 import { DeviceControl } from "./DeviceControl";
 import { Inspector, type ItemActions } from "./Inspector";
 import { ItemsPane } from "./ItemsPane";
 import { ProjectTree } from "./ProjectTree";
 import { ProposalPlanDialog } from "./ProposalPlan";
-import { RemoteControl, RemoteIcon } from "./RemoteControl";
+import { RemoteControl } from "./RemoteControl";
 import { RenameMany } from "./RenameMany";
 import { CopySettings } from "./CopySettings";
 import { SwapWizard } from "./SwapWizard";
 import { RepointDialog } from "./RepointDialog";
-import { TabletIcon, TouchScreen } from "./TouchScreen";
+import { TouchScreen } from "./TouchScreen";
+import { TREE_ICONS, treeCtx, treeRuns } from "./treeMenu";
 
 /** Composer's System Design: the project tree, the selected item, and adding devices — plus
  *  the ask bar, which talks to the agent about whatever is selected. Every change made here
@@ -139,44 +141,28 @@ export function DesignPage({ shell }: { shell: Shell }) {
     }
   };
 
-  const menuItems = (n: TreeNode): MenuItem[] => {
-    const w = shell.writable;
-    const items: MenuItem[] = [];
-    if (n.kind === "device" || n.kind === "proxy" || n.kind === "room") {
-      items.push({ label: n.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => setControl(n.id) });
-      if (n.kind === "room") items.push({ label: "Remote…", icon: <RemoteIcon size={14} strokeWidth={1.8} />, onSelect: () => setRemote(n.id) });
-      if (n.kind === "room") items.push({ label: "Touch screen…", icon: <TabletIcon size={14} />, onSelect: () => setTouch(n.id) });
-      items.push({ divider: true });
+  // The tree's right-click menu and its keys (F2, Delete…): lib/itemCommands, as in the inspector.
+  const runsFor = (n: TreeNode) => treeRuns(n, {
+    ...actions,
+    renameMany: (room) => setRenaming({ room }),
+    swap: setSwap,
+    repoint: setRepoint,
+    addAgent: () => void addAgent(),
+    proposal: () => setProposal(true),
+    clear: () => void clearProject(),
+  }, n.kind === "room" ? n.id : chain(idx, n.id).reverse().find((x) => x.kind === "room")?.id ?? null);
+  const menuItems = (n: TreeNode) => itemMenuItems("tree-item", treeCtx(n, shell.writable), runsFor(n), TREE_ICONS);
+  const treeKey = (e: React.KeyboardEvent, n: TreeNode, row: Element | null) => {
+    if (opensMenu(e)) {
+      e.preventDefault();
+      if (row) menu.showAt(row, n);
+      return true;
     }
-    if (n.kind === "project") items.push(
-      { label: "Add agent…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => void addAgent() },
-      { label: "Plan from a proposal…", icon: <FileText size={14} strokeWidth={1.8} />, onSelect: () => setProposal(true) },
-      { divider: true },
-    );
-    if (n.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(n.id) });
-    if (n.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(n.id) });
-    if (n.kind !== "project") {
-      items.push({ label: "Rename…", icon: <Pencil size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.rename(n.id, n.name) });
-      if (n.kind === "room" || n.kind === "device") {
-        const roomId = n.kind === "room" ? n.id : chain(idx, n.id).reverse().find((x) => x.kind === "room")?.id ?? null;
-        items.push({ label: n.kind === "room" ? "Rename its devices…" : "Rename many…", icon: <TextCursorInput size={14} strokeWidth={1.8} />, disabled: !w,
-          onSelect: () => setRenaming({ room: roomId }) });
-      }
-      if (n.kind === "device") items.push({ label: "Copy settings to…", icon: <Copy size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setCopyFrom(n.id) });
-      if (n.kind === "device") items.push({ label: "Swap driver…", icon: <Repeat2 size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setSwap(n.id) });
-      if (n.kind === "device" || n.kind === "proxy") items.push({ label: "Re-point programming…", icon: <GitBranch size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => setRepoint(n.id) });
-      if (parentKindFor(n.kind)) items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(n.id, n.name, n.kind) });
-    }
-    items.push({ divider: true }, { label: `Copy id (#${n.id})`, icon: <Copy size={14} strokeWidth={1.8} />, onSelect: () => void copy(String(n.id)) });
-    if (n.kind === "project") items.push({ divider: true }, { label: "Clear project…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => void clearProject() });
-    if (n.kind !== "project" && n.kind !== "proxy") {
-      items.push({ divider: true }, { label: "Remove…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => actions.remove(n.id, n.name, n.kind) });
-    }
-    return items;
+    return runItemKey("tree-item", e, treeCtx(n, shell.writable), runsFor(n));
   };
 
   const treeBody = tree.data?.tree
-    ? <ProjectTree root={tree.data.tree} sel={sel} onSelect={setSel} onMenu={menu.show} onControl={setControl} />
+    ? <ProjectTree root={tree.data.tree} sel={sel} onSelect={setSel} onMenu={menu.show} onControl={setControl} onKey={treeKey} />
     : tree.error ? <Failure error={tree.error} retry={tree.reload} /> : <Loading what="Reading the project" />;
 
   // The path to the selection, as one bar level with the panes' heads.

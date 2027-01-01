@@ -1,7 +1,8 @@
-import { AppWindow, Copy, FolderInput, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, Plus, RefreshCw, Trash2, Wifi } from "lucide-react";
+import { AppWindow, Copy, SquareCode, Gamepad2, Lock, MoreVertical, Pencil, RefreshCw, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText, type AgentView, type ItemDetail, type KindLabel, type PropertyView } from "../../api";
-import { ContextMenu, useContextMenu, type MenuItem } from "../../components/ContextMenu";
+import { ContextMenu, useContextMenu } from "../../components/ContextMenu";
+import { itemMenuItems } from "../../components/itemMenu";
 import { CodeRow } from "../../components/DiffView";
 import { Tip, useDialog } from "../../components/Dialogs";
 import { Select, Spinner, Tabs } from "../../components/controls";
@@ -17,6 +18,7 @@ import { Connections } from "./Connections";
 import { RoomNavigatorTab } from "./RoomNavigator";
 import { RemoteIcon } from "./RemoteControl";
 import { TabletIcon } from "./TouchScreen";
+import { TREE_ICONS, treeCtx, treeRuns } from "./treeMenu";
 import { AgentPanel, type NativeAgentView } from "./agents/AgentPanel";
 import { DocsTab, LuaTab } from "./DriverDev";
 
@@ -133,26 +135,7 @@ export function Inspector({ id, shell, onSelect, actions }: {
 
   // Rename / Move / Remove (and Add) live in a right-click menu off the header and its ⋮ button,
   // so the header stays one slim row; Control is the one action kept in reach.
-  const headerMenu = (): MenuItem[] => {
-    const items: MenuItem[] = [];
-    if (controllable) items.push({ label: d.kind === "room" ? "Room controls…" : "Control…", icon: <Gamepad2 size={14} strokeWidth={1.8} />, onSelect: () => actions.control(d.id) });
-    if (d.kind === "room") items.push({ label: "Remote…", icon: <RemoteIcon size={14} strokeWidth={1.8} />, onSelect: () => actions.remote(d.id) });
-    if (d.kind === "room") items.push({ label: "Touch screen…", icon: <TabletIcon size={14} />, onSelect: () => actions.touch(d.id) });
-    if (d.kind === "floor") items.push({ label: "Add room…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addRoom(d.id) });
-    if (d.kind === "room") items.push({ label: "Add device…", icon: <Plus size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.addDevice(d.id) });
-    if (d.kind !== "project") {
-      if (items.length) items.push({ divider: true });
-      items.push({ label: "Rename…", icon: <Pencil size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.rename(d.id, d.name) });
-      if (d.kind === "device")
-        items.push({ label: "Copy settings to…", icon: <Copy size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.copySettings(d.id) });
-      if (d.kind !== "proxy" && d.kind !== "agent" && d.kind !== "site")
-        items.push({ label: "Move to…", icon: <FolderInput size={14} strokeWidth={1.8} />, disabled: !w, onSelect: () => actions.move(d.id, d.name, d.kind) });
-      if (d.kind !== "proxy")
-        items.push({ divider: true }, { label: "Remove…", icon: <Trash2 size={14} strokeWidth={1.8} />, danger: true, disabled: !w, onSelect: () => actions.remove(d.id, d.name, d.kind) });
-    }
-    return items;
-  };
-  const items = headerMenu();
+  const items = itemMenuItems("tree-item", treeCtx(d, w), treeRuns(d, actions, null), TREE_ICONS);
 
   return (
     <div className="panel insp">

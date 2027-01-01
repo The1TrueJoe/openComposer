@@ -18,7 +18,7 @@ import { placeLabel, resolvePlace, samePlace, type Place } from "./lib/nav";
 import { trackJob, useJobs } from "./lib/jobs";
 import { resetDriverIcons } from "./lib/driverIcons";
 import { INSPECTOR_TABS, type FocusItem, type InspectorTab, type ProgramFocus, type Shell, type View } from "./lib/shell";
-import { cx, isMac, typing, useBackendEvent, useFollow } from "./lib/ui";
+import { cx, isMac, NO_PASTE, pasteHere, typing, useBackendEvent, useFollow } from "./lib/ui";
 import { COMMAND, COMMANDS, commandFor, formatCombo, keysOf, type CommandId } from "./lib/keymap";
 import { redoTarget, undoTarget } from "./lib/history";
 import { useResolvedMode } from "./lib/appearance";
@@ -32,6 +32,8 @@ import { setScope } from "./lib/query";
 const HomePage = lazy(() => import("./pages/home/HomePage").then((m) => ({ default: m.HomePage })));
 // The agent bar shows only inside a project, never on the connect screen.
 const AgentBar = lazy(() => import("./components/AgentBar").then((m) => ({ default: m.AgentBar })));
+// A text field's right-click menu: after the first screen, nothing there needs it sooner.
+const FieldMenu = lazy(() => import("./components/FieldMenu").then((m) => ({ default: m.FieldMenu })));
 const DesignPage = lazy(() => import("./pages/design/DesignPage").then((m) => ({ default: m.DesignPage })));
 const CamerasPage = lazy(() => import("./pages/cameras/CamerasPage").then((m) => ({ default: m.CamerasPage })));
 const NetworkPage = lazy(() => import("./pages/network/NetworkPage").then((m) => ({ default: m.NetworkPage })));
@@ -301,7 +303,7 @@ export default function App() {
       copy: { enabled: true, hidden: true, run: edit("copy") },
       paste: {
         enabled: editing, hidden: true, run: () => {
-          void navigator.clipboard.readText().then((t) => document.execCommand("insertText", false, t), () => toast.message("Paste with the keyboard here: this window can't read the clipboard."));
+          void pasteHere().catch(() => toast.message(NO_PASTE));
         },
       },
       delete: { enabled: editing, hidden: true, run: edit("delete") },
@@ -536,6 +538,7 @@ export default function App() {
               actions={actions} shell={entered ? shell : null} project={entered} />
           </Suspense>
           <ShortcutsSheet open={sheet} onOpenChange={setSheet} />
+          <Suspense fallback={null}><FieldMenu /></Suspense>
           <CrashOffer />
           <Toaster theme={mode} richColors position="bottom-right" closeButton />
       </div>

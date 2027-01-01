@@ -143,6 +143,13 @@ export async function copy(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
 }
 
+/** Paste the clipboard where the focus is: the Edit menu's Paste and a field's right-click
+ *  menu. It fails when the window may not read the clipboard; say NO_PASTE then. */
+export async function pasteHere(): Promise<void> {
+  document.execCommand("insertText", false, await navigator.clipboard.readText());
+}
+export const NO_PASTE = "Paste with the keyboard here: this window can't read the clipboard.";
+
 /** Whether a key event should be left to the text field it happened in. */
 export function typing(e: KeyboardEvent | React.KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null;
