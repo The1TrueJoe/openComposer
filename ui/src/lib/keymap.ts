@@ -5,7 +5,7 @@
 import type { View } from "./shell";
 
 export type CommandId =
-  | "palette" | "find" | "shortcuts"
+  | "palette" | "find" | "shortcuts" | "ask"
   | "undo" | "redo" | "backup" | "refresh" | "approvals"
   | "settings" | "bug" | "switch"
   | `page:${View}`;
@@ -43,6 +43,7 @@ const PAGES: [View, string, string][] = [
 export const COMMANDS: CommandSpec[] = [
   { id: "palette", title: "Command palette", group: "General", keys: ["Mod+K"], inFields: true, keywords: "search run" },
   { id: "find", title: "Find in project", group: "General", keys: ["Mod+F"], inFields: true, keywords: "search rooms devices drivers agents events variables" },
+  { id: "ask", title: "Ask the agent", group: "General", keys: ["Mod+J"], inFields: true, keywords: "assistant chat question ai" },
   { id: "shortcuts", title: "Keyboard shortcuts", group: "General", keys: ["F1", "Mod+/"], inFields: true, keywords: "keys help" },
   { id: "settings", title: "Open settings", group: "General", keys: ["Mod+,"], inFields: true, keywords: "preferences options" },
   { id: "bug", title: "Report a bug", group: "General", keys: [], keywords: "issue problem diagnostics" },

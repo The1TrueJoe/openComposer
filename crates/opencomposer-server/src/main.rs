@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use axum::serve::ListenerExt;
 use c4_site::AccessMode;
 use c4_site::file::{self, Entry, FileError};
 use opencomposer_core::config;
@@ -268,6 +269,10 @@ async fn main() -> anyhow::Result<()> {
         let what = if ui_dir.is_some() { "the UI" } else { "the UI's API" };
         tracing::info!("{what} on http://{addr}/ (same token as MCP)");
         let router = ui::router(app.clone(), ui_dir);
+        // Small answers go out at once rather than waiting on the last one's ACK (Nagle).
+        let listener = listener.tap_io(|tcp| {
+            let _ = tcp.set_nodelay(true);
+        });
         tokio::spawn(async move {
             if let Err(e) = axum::serve(listener, router).await {
                 tracing::error!("UI server stopped: {e}");

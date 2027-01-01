@@ -184,6 +184,7 @@ pub(crate) async fn restart(
         }
         rows.insert(key.clone(), (start, "Sending reboot", true));
     }
+    app.emit("recovery", json!({ "director": key.0 }));
     let result = SysmanAction::Reboot.run(&to, &identity, Some(&pin)).await;
     let mut notes = result.map_err(|e| {
         app.restarts
@@ -191,11 +192,14 @@ pub(crate) async fn restart(
             .lock()
             .unwrap()
             .insert(key.clone(), (start, "Reboot request failed", false));
+        app.emit("recovery", json!({ "director": key.0 }));
         e.to_string()
     })?;
     let app = app.clone();
     tokio::spawn(async move {
         let mut down = false;
+        // Polled: a restarting controller can't say when it's back. Once here for every window,
+        // which hears `recovery` when the status changes.
         loop {
             tokio::time::sleep(Duration::from_secs(4)).await;
             let up = tokio::time::timeout(
@@ -222,11 +226,15 @@ pub(crate) async fn restart(
             }
             down |= !up;
             let (status, active) = progress(down, up, start.elapsed().as_secs() >= 300);
-            app.restarts
+            let was = app
+                .restarts
                 .0
                 .lock()
                 .unwrap()
                 .insert(key.clone(), (start, status, active));
+            if was.is_none_or(|(_, s, a)| s != status || a != active) {
+                app.emit("recovery", json!({ "director": key.0 }));
+            }
             if !active {
                 break;
             }
