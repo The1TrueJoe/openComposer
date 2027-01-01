@@ -42,6 +42,7 @@ pub mod project_settings;
 pub mod proposal;
 pub mod relay;
 pub mod remotes;
+pub mod rename;
 pub mod shell;
 pub mod sources;
 pub mod speedtest;

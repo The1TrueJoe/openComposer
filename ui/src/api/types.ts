@@ -1783,6 +1783,13 @@ export interface LoadPlanOutcome {
   not_wired: string[];
 }
 
+/** `rename_many`: what to do to each name (crates/opencomposer-core/src/rename.rs). */
+export type RenameRule = { type: "add_room" } | { type: "remove_room" } | { type: "replace"; find: string; with?: string; match_case?: boolean };
+export interface RenameManyArgs { items?: number[]; room?: number; rule: RenameRule }
+/** One item's old and new name; `id` holds the name (a device's only proxy), `skipped` says why it stays. */
+export interface RenameRow { item: number; id: number; room: string | null; old: string; new: string; skipped?: string }
+export interface RenamePreview { renames: RenameRow[]; changing: number }
+
 export interface Outcome {
   status: ApprovalStatus | "unchanged";
   message: string;
