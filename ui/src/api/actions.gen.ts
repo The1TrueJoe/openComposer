@@ -294,6 +294,8 @@ export const ACTION_INFO: Record<ActionName, ActionInfo> = {
   plan_migration: { scope: "site", logged: false, effect: "read", tool: true },
   play_source_content: { scope: "site", logged: false, effect: "write", tool: true },
   prepare_driver_pull_request: { scope: "server", logged: true, effect: "write", tool: true },
+  project_handover_check: { scope: "site", logged: false, effect: "read", tool: true },
+  project_handover_export: { scope: "server", logged: false, effect: "write", tool: true },
   project_overview: { scope: "site", logged: false, effect: "read", tool: true },
   project_report: { scope: "site", logged: false, effect: "read", tool: true },
   project_tree: { scope: "site", logged: false, effect: "read", tool: false },
