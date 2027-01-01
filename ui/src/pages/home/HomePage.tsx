@@ -14,6 +14,8 @@ import { followFix } from "../../lib/fix";
 import { trackJob } from "../../lib/jobs";
 import type { Shell } from "../../lib/shell";
 import { ago, cx, plural, useBackendEvent, useLoad } from "../../lib/ui";
+// With the page, not the first load: nothing else uses it.
+import "../../styles/home.css";
 
 /** Checks shown in their own row below, not again in the attention list. */
 const OWN_ROW = new Set(["backups", "approvals", "driver_updates", "app_version"]);
