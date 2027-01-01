@@ -354,6 +354,8 @@ const PROGRAMMING: [string, CodeLineView[]][] = [
   ["90:3", code([0, "Set Bedroom Thermostat HVAC mode to Auto", [51, "SET_MODE_HVAC", [P("MODE", "Auto", "STRING")]]],
     [0, "Announce “Good morning” in Kitchen", [91, "EXECUTE_ANNOUNCEMENT", [P("ANNOUNCEMENT_ID", "1")]]],
     [0, "Wait 30 seconds", undefined, false], [0, "Ramp Kitchen Lights to 80%", [31, "RAMP_TO_LEVEL", [P("LEVEL", "80")]]])],
+  ["90:2", code([0, "Turn on Living TV", [21, "ON"]], [0, "Select input HDMI 2 on Living TV", [21, "SET_INPUT", [P("INPUT", "HDMI 2", "STRING")]]],
+    [0, "Launch Netflix on Living TV", [20, "SELECT_APP", [P("APP", "Netflix", "STRING")]]])],
   ["20:1", code([0, "Ramp Kitchen Lights to 20%", [31, "RAMP_TO_LEVEL", [P("LEVEL", "20")]]],
     [0, "Select Living Apple TV in Living Room", SELECT_APPLE_TV])],
 ];
