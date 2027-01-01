@@ -6,7 +6,7 @@ import { Check, ChevronDown, Lock, Plug, PlugZap, RefreshCw, Settings2 } from "l
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, errText, isMock, type AppStatus, type DirectorInfo } from "../api";
-import { cx } from "../lib/ui";
+import { cx, useBackendEvent } from "../lib/ui";
 import { Spinner } from "./controls";
 import { Tip } from "./Dialogs";
 
@@ -92,6 +92,9 @@ export function DirectorPicker({ status, info, onManage, onSwitch }: {
 
 export function StatusBar({ status, info }: { status: AppStatus; info: DirectorInfo | null }) {
   const { identity } = status;
+  // Browser mode: the event socket is down and what's shown may be behind; it catches up on its own.
+  const [link, setLink] = useState<"live" | "reconnecting">("live");
+  useBackendEvent("link", (e) => setLink(e.state));
   const active = status.config.directors.find((d) => d.id === status.config.active_director);
   return (
     <footer className="status">
@@ -102,6 +105,7 @@ export function StatusBar({ status, info }: { status: AppStatus; info: DirectorI
           {active.mode === "read_only" && <ReadOnlyLock name={active.name} size={11} />}
         </span>
       )}
+      {link === "reconnecting" && <span className="status-item warn" role="status"><span className="spin-dot" aria-hidden />Reconnecting</span>}
       {isMock && <span className="status-item warn" data-mock-notice>Mock backend: fixture data, nothing leaves this browser</span>}
       <span className="status-item spread">{identity.loaded ? identity.label : <span className="warn">No certificate</span>}</span>
       <span className="status-item dim">v{status.version}</span>
