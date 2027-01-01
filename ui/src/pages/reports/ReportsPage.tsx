@@ -1,11 +1,12 @@
 /** Reports (Composer Pro's Reports): connections, programming, lighting with the keycap
  *  engraving list, the system, and a home guide for the people who live there, each laid out to
- *  print or save as PDF, with CSV for every table. Reads only; the header's dealer name and logo are kept in openComposer's settings. */
+ *  print or save as PDF, with CSV for every table; and the media grid, every room against every
+ *  source. Reads only; the header's dealer name and logo are kept in openComposer's settings. */
 
-import { Cable, Code2, FileDown, FileText, House, Lightbulb, Printer, RefreshCw, Server } from "lucide-react";
+import { Cable, Code2, FileDown, FileText, Grid3x3, House, Lightbulb, Printer, RefreshCw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errText, type ReportKind, type ReportTable } from "../../api";
+import { api, errText, type Report, type ReportKind, type ReportTable } from "../../api";
 import { Tip } from "../../components/Dialogs";
 import { Grip, MainPane, Panes, SidePane } from "../../components/Panes";
 import { Spinner, Switch } from "../../components/controls";
@@ -15,6 +16,7 @@ import type { Shell } from "../../lib/shell";
 import { cx, useLoad } from "../../lib/ui";
 import { FlowSheets } from "../../components/FlowSvg";
 import { SHOWN, build, owners, paginate, places } from "../../lib/flow";
+import { MediaGrid } from "./MediaGrid";
 import { PrintCopy, ReportView } from "./ReportView";
 
 const KINDS: { id: ReportKind; label: string; about: string; icon: typeof Cable }[] = [
@@ -24,13 +26,15 @@ const KINDS: { id: ReportKind; label: string; about: string; icon: typeof Cable 
   { id: "system", label: "System", about: "Controllers, OS version, devices and drivers with versions, Zigbee and agents.", icon: Server },
   { id: "homeowner", label: "Home guide", about: "For the homeowner, in plain words: each room, what its keypad buttons do, scenes and schedules.", icon: House },
 ];
+/** Not a printed report: a grid to explore, copied as text or CSV. */
+const MEDIA = { id: "media", label: "Media grid", about: "Every room against every source it can watch or listen to, with why the others can't play.", icon: Grid3x3 } as const;
 
 const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "_").trim();
 
 export function ReportsPage({ shell }: { shell: Shell }) {
-  const [kind, setKind] = useState<ReportKind>("connections");
+  const [kind, setKind] = useState<ReportKind | "media">("connections");
   const [roomPages, setRoomPages] = useState(false);
-  const r = useLoad(() => api.report(kind), [kind, shell.rev]);
+  const r = useLoad<Report | null>(() => (kind === "media" ? Promise.resolve(null) : api.report(kind)), [kind, shell.rev]);
   // The header follows the settings as they are edited, without building the report again.
   const b = shell.status.config.reports;
   const report = r.data?.kind === kind
@@ -54,7 +58,7 @@ export function ReportsPage({ shell }: { shell: Shell }) {
   } : undefined;
 
   const saveCsv = async (t: ReportTable) => {
-    if (!report) return;
+    if (!report || kind === "media") return;
     const path = await pickSavePath(`Save ${t.title.toLowerCase()} as CSV`, `${fileSafe(`${report.subject} ${t.title}`)}.csv`, ["csv"]);
     if (!path) return;
     try {
@@ -65,7 +69,7 @@ export function ReportsPage({ shell }: { shell: Shell }) {
     }
   };
   const saveMarkdown = async () => {
-    if (!report) return;
+    if (!report || kind === "media") return;
     const path = await pickSavePath("Save report as Markdown", `${fileSafe(`${report.subject} ${report.title}`)}.md`, ["md"]);
     if (!path) return;
     try {
@@ -99,13 +103,17 @@ export function ReportsPage({ shell }: { shell: Shell }) {
                 <span><b>{k.label}</b><small>{k.about}</small></span>
               </button>
             ))}
+            <button role="option" aria-selected={kind === MEDIA.id} className={cx("report-kind", kind === MEDIA.id && "sel")} onClick={() => setKind(MEDIA.id)}>
+              <MEDIA.icon size={15} strokeWidth={1.8} />
+              <span><b>{MEDIA.label}</b><small>{MEDIA.about}</small></span>
+            </button>
           </div>
           <BrandingForm shell={shell} />
         </div>
       </SidePane>
       <Grip />
       <MainPane id="report">
-        <div className="panel">
+        {kind === "media" ? <MediaGrid shell={shell} /> : <div className="panel">
           <div className="filters report-tools">
             <button className="act" disabled={r.loading} onClick={r.reload}>{r.loading ? <Spinner /> : <RefreshCw size={14} strokeWidth={1.8} />}Refresh</button>
             <label className="inline-switch"><Switch checked={roomPages} onCheckedChange={setRoomPages} label="Each room on a new page" />Each room on a new page</label>
@@ -127,7 +135,7 @@ export function ReportsPage({ shell }: { shell: Shell }) {
               </div>
             )}
           </div>
-        </div>
+        </div>}
       </MainPane>
       {report && <PrintCopy><ReportView report={report} lead={lead} roomPages={roomPages} /></PrintCopy>}
     </Panes>

@@ -95,7 +95,7 @@ export function useWrites(shell: Shell, reload: () => void) {
       setBusy(false);
     }
   };
-  return { busy, why, can: !why && !busy, propose };
+  return { busy, why, can: !why && !busy, propose, reload };
 }
 
 /** An inline editor: what it edits, the form, and Save/Cancel with the first problem shown. */
