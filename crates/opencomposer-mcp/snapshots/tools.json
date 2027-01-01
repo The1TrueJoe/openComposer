@@ -4761,6 +4761,80 @@
     }
   },
   {
+    "name": "project_handover_check",
+    "description": "The project handover check: what is unfinished in the project before it goes to the homeowner, each check pass, warn, fail or skip with every finding, the items it is about and where to fix it (an item in Design and its inspector tab, an event in Programming, or a change to propose): network_address (network devices with no address), control_inputs (wired devices whose IR, serial, relay or contact input isn't connected), room_sources (rooms with nothing to watch or listen to), removed_devices (programming lines that use a device no longer in the project), empty_programming (events where nothing runs, empty If/While/Else), unused_drivers (.c4z files no device uses; each finding carries a remove_driver_file op), keypad_buttons (buttons with no programming and no button link). Separate from doctor, which checks the controller. Runs all, or the ones named in `checks`. Reads only.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "checks": {
+          "default": [],
+          "description": "Run only these checks (ids: network_address, control_inputs, room_sources,\nremoved_devices, empty_programming, unused_drivers, keypad_buttons). Omit for all.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "project_handover_export",
+    "description": "Run the project handover check (all, or the named checks) and save the report at `path` on this computer: Markdown, CSV (one row per finding) or JSON. Reads the project only; writes just that file.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "checks": {
+          "default": [],
+          "description": "Run only these checks (ids: network_address, control_inputs, room_sources,\nremoved_devices, empty_programming, unused_drivers, keypad_buttons). Omit for all.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "default": null,
+          "description": "markdown (the default), csv (one row per finding) or json.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Where to write the report on this computer (a .md, .csv or .json file).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "project_overview",
     "description": "Rooms with their devices (ids, names, driver files), agents, and project counts. Start here.",
     "inputSchema": {
