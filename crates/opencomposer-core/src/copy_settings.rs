@@ -126,16 +126,29 @@ pub fn group_of(name: &str) -> Option<Group> {
     Some(Group::Other)
 }
 
+/// A value that belongs to this one device: it names the device, or points at something by id
+/// ("Left Lamp (LIGHT ID: 5)", a Z-Wave "Front Sconces").
+pub fn its_own(value: &str, device_name: &str) -> bool {
+    let name = device_name.trim().to_lowercase();
+    if name.chars().count() >= 3 && value.to_lowercase().contains(&name) {
+        return true;
+    }
+    let w = words(value);
+    w.windows(2).any(|p| p[0] == "id" && p[1].chars().all(|c| c.is_ascii_digit()))
+}
+
 /// Each writable property of `id` with its value (saved, else the driver's default), by group.
+/// Values that are this device's own are left out.
 fn properties(p: &Project, cat: &Catalog, id: u32) -> Vec<(Group, String, String)> {
     let (Some(it), Some(info)) = (p.item(id), cat.devices.get(&id)) else { return vec![] };
+    let me = p.name_of(id);
     info.properties
         .iter()
         .filter(|d| !d.readonly)
         .filter_map(|d| {
             let g = group_of(&d.name)?;
             let v = it.properties.get(&d.name).cloned().or_else(|| d.default.clone()).unwrap_or_default();
-            Some((g, d.name.clone(), v))
+            (!its_own(&v, &me)).then(|| (g, d.name.clone(), v))
         })
         .collect()
 }
@@ -340,6 +353,16 @@ mod tests {
         for never in ["IP Address", "Port", "Password", "Device ID", "Zigbee Node", "Debug Mode", "Room Name", "API Key", "Room", "Device", "Section"] {
             assert_eq!(group_of(never), None, "{never}");
         }
+    }
+
+    #[test]
+    fn leaves_out_values_that_belong_to_the_device() {
+        assert!(its_own("Left Lamp (LIGHT ID: 5)", "Left Lamp"));
+        assert!(its_own("Bulb id 12", "Porch"));
+        assert!(its_own("Front Sconces", "Sconces"));
+        assert!(!its_own("1000", "Sconces"));
+        assert!(!its_own("Incandescent", "Den"));
+        assert!(!its_own("Identify on boot", "Kitchen Lights"));
     }
 
     fn project() -> (Project, Catalog) {
