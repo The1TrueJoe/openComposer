@@ -146,7 +146,8 @@ export async function systemAct(name: string, a: Record<string, unknown>, sleep:
   switch (a.part ?? "overview") {
     case "maintenance": return { controllers: [] };
     case "recovery": return [];
-    case "live": return live();
+    case "live":
+    case "live_watch": return live();
     case "about": return about();
     case "services": return { services: SERVICES };
     case "system": return sysinfo();

@@ -1,9 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { begin } from "../lib/perf";
-import { api, type ProgrammingEvent, type TreeNode, type VariableRow } from "../api";
+import { api, errText, type ProgrammingEvent, type TreeNode, type VariableRow } from "../api";
 import { scoreEntry } from "../lib/fuzzy";
 import type { Shell } from "../lib/shell";
 import { plural } from "../lib/ui";
@@ -23,7 +23,7 @@ export interface PaletteEntry {
   run: () => void;
 }
 
-export type Group = "Recent" | "Actions" | "Pages" | "Rooms" | "Devices" | "Agents" | "Drivers" | "Programming" | "Variables";
+export type Group = "Recent" | "Actions" | "Pages" | "Rooms" | "Devices" | "Agents" | "Drivers" | "Programming" | "Variables" | "Ask";
 const ORDER: Group[] = ["Recent", "Actions", "Pages", "Rooms", "Devices", "Agents", "Drivers", "Programming", "Variables"];
 const PROJECT: Group[] = ["Rooms", "Devices", "Agents", "Drivers", "Programming", "Variables"];
 /** Per group, with a query: past that the person types more, rather than scrolls. */
@@ -43,7 +43,8 @@ function readRecent(): string[] {
   }
 }
 
-function remember(key: string) {
+/** Put a pick first in "recent", for the palette and the agent bar's `>` commands. */
+export function remember(key: string) {
   const next = [key, ...readRecent().filter((k) => k !== key)].slice(0, RECENT_MAX);
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* private mode: no memory, still works */ }
 }
@@ -58,7 +59,8 @@ function useProjectIndex(on: boolean, shell: Shell | null) {
   const nav = useRef(shell);
   nav.current = shell;
   const key = on && shell?.director && shell.connected ? `${shell.director.id}:${shell.rev}` : null;
-  const [state, setState] = useState<{ key: string | null; entries: PaletteEntry[] }>({ key: null, entries: [] });
+  // `waiting`: the Director hasn't read the project yet; its project-changed event bumps `rev`.
+  const [state, setState] = useState<{ key: string | null; entries: PaletteEntry[]; waiting?: boolean; error?: string }>({ key: null, entries: [] });
 
   useEffect(() => {
     if (!key || state.key === key) return;
@@ -66,7 +68,9 @@ function useProjectIndex(on: boolean, shell: Shell | null) {
     const dir = key.slice(0, key.lastIndexOf(":"));
     void Promise.allSettled([api.tree(), api.programming(), api.variables()]).then(([t, p, v]) => {
       if (gone) return;
-      const tree = t.status === "fulfilled" ? t.value.tree : null;
+      if (t.status === "rejected") { setState({ key, entries: [], error: errText(t.reason) }); return; }
+      const tree = t.value.tree;
+      if (!tree) { setState({ key, entries: [], waiting: true }); return; }
       const events = p.status === "fulfilled" ? p.value.events : [];
       const vars = v.status === "fulfilled" ? v.value.variables : [];
       setState({ key, entries: indexOf(dir, tree, events, vars, () => nav.current) });
@@ -75,7 +79,12 @@ function useProjectIndex(on: boolean, shell: Shell | null) {
   }, [key, state.key]);
 
   // Loading is "asked for and not answered yet", so a palette closed mid-read never sticks on it.
-  return { entries: state.key === key ? state.entries : [], loading: !!key && state.key !== key };
+  const here = !!key && state.key === key;
+  return {
+    entries: here ? state.entries : [],
+    loading: !!key && (!here || !!state.waiting),
+    error: here ? state.error : undefined,
+  };
 }
 
 function indexOf(dir: string, tree: TreeNode | null, events: ProgrammingEvent[], vars: VariableRow[], nav: () => Shell | null): PaletteEntry[] {
@@ -135,7 +144,7 @@ export type PaletteMode = "all" | "project";
 /** Ctrl+K / Cmd+K: find anything in the project, go to any page, run a command. Filtering is
  *  ours (`lib/fuzzy`), so recent picks can come first and results stay grouped by kind; cmdk
  *  keeps the list keyboard-driven. */
-export function CommandPalette({ open, mode, onOpenChange, actions, shell, project }: {
+export function CommandPalette({ open, mode, onOpenChange, actions, shell, project, onAsk, onAskClosed }: {
   open: boolean;
   mode: PaletteMode;
   onOpenChange: (o: boolean) => void;
@@ -144,7 +153,12 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
   shell: Shell | null;
   /** A project is open (past the connect screen), so there is something to find. */
   project: boolean;
+  /** Hand what was typed to the agent bar: the last row, whatever else matched. */
+  onAsk?: (text: string) => void;
+  /** Called instead of giving focus back to where it was, after a question was handed on. */
+  onAskClosed?: () => void;
 }) {
+  const asked = useRef(false);
   const [query, setQuery] = useState("");
   const [value, setValue] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
@@ -157,10 +171,12 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
     setRecent(readRecent());
   }, [open, mode]);
 
+  // Typing stays quick in a big house: the list catches up with the box between keystrokes.
+  const shownQuery = useDeferredValue(query);
   const groups = useMemo(() => {
     const pool = mode === "project" ? index.entries : [...actions, ...index.entries];
     const rank = new Map(recent.map((k, i) => [k, i]));
-    const q = query.trim();
+    const q = shownQuery.trim();
     const by = new Map<Group, { e: PaletteEntry; s: number }[]>();
     const add = (g: Group, e: PaletteEntry, s: number) => { if (!by.has(g)) by.set(g, []); by.get(g)!.push({ e, s }); };
     for (const e of pool) {
@@ -175,19 +191,30 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
       if (s <= 0) continue;
       add(r != null ? "Recent" : e.group, e, r != null ? s + 1 - r * 0.02 : s);
     }
-    return ORDER.filter((g) => by.has(g)).map((g) => {
+    const out = ORDER.filter((g) => by.has(g)).map((g) => {
       const rows = by.get(g)!;
       if (q || g === "Recent") rows.sort((a, b) => b.s - a.s);
       return { group: g, rows: (q ? rows.slice(0, PER_GROUP) : rows).map((r) => r.e), more: Math.max(0, rows.length - PER_GROUP) };
     });
-  }, [actions, index.entries, recent, query, mode]);
+    // A question rather than a name: the last row passes it on, so typing here is never a dead end.
+    if (q && onAsk) {
+      out.push({ group: "Ask", more: 0, rows: [{ key: "ask:", group: "Ask", title: `Ask the agent: ${q}`, run: () => onAsk(q) }] });
+    }
+    return out;
+  }, [actions, index.entries, recent, shownQuery, mode, onAsk]);
 
   // The best match is the one Enter picks, as the list changes under the typing.
+  // Why the project's rows may be missing, so an empty list never reads as "nothing matches".
+  const note = index.loading ? "Reading the project…"
+    : index.error ? `Couldn't read the project: ${index.error}`
+    : project && !shell?.connected ? "Connect to the controller to search its project." : null;
+
   const first = groups[0]?.rows[0]?.key ?? "";
   useEffect(() => setValue(first), [first]);
 
   const pick = (e: PaletteEntry) => {
-    remember(e.key);
+    asked.current = e.key.startsWith("ask:");
+    if (!asked.current) remember(e.key);
     onOpenChange(false);
     e.run();
   };
@@ -203,8 +230,9 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg-overlay" />
-        <Dialog.Content className="dlg palette" aria-describedby={undefined}>
+        <Dialog.Overlay className="dlg-overlay palette-overlay" />
+        <Dialog.Content className="dlg palette" aria-describedby={undefined}
+          onCloseAutoFocus={(e) => { if (asked.current) { asked.current = false; e.preventDefault(); onAskClosed?.(); } }}>
           <Dialog.Title className="sr-only">{mode === "project" ? "Find in project" : "Command palette"}</Dialog.Title>
           <Command label={mode === "project" ? "Find in project" : "Command palette"} shouldFilter={false} loop value={value} onValueChange={setValue}>
             <div className="palette-input">
@@ -213,16 +241,15 @@ export function CommandPalette({ open, mode, onOpenChange, actions, shell, proje
               {index.loading && <Spinner />}
             </div>
             <Command.List className="palette-list">
-              {!groups.length && (
+              {!groups.length ? (
                 <Command.Empty className="palette-empty">
-                  {index.loading ? "Reading the project…" : query.trim() ? `Nothing matches “${query.trim()}”.`
-                    : project && !shell?.connected ? "Connect to the controller to search its project." : "Type to search."}
+                  {note ?? (query.trim() ? `Nothing matches “${query.trim()}”.` : "Type to search.")}
                 </Command.Empty>
-              )}
+              ) : note && query.trim() ? <div className="palette-empty palette-note">{note}</div> : null}
               {groups.map(({ group, rows, more }) => (
                 <Command.Group key={group} heading={group} className="palette-group">
                   {rows.map((e) => (
-                    <Command.Item key={e.key} value={e.key} onSelect={() => pick(e)} className="palette-item">
+                    <Command.Item key={e.key} value={e.key} onSelect={() => pick(e)} className={e.group === "Ask" ? "palette-item palette-ask" : "palette-item"}>
                       <span className="palette-title">{e.title}</span>
                       {e.sub && <span className="palette-sub">{e.sub}</span>}
                       {e.shortcut && <kbd className="kbd">{e.shortcut}</kbd>}

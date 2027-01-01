@@ -22,9 +22,11 @@ use c4_site::Site;
 type Emitter = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 pub(crate) type SharedEmitter = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
-/// How often a session in use re-reads its project in the background, to notice changes made
-/// elsewhere (Composer, a touchscreen, another openComposer).
 const LIVE_EVENTS_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How often a session in use re-reads its project in the background, to notice changes made
+/// elsewhere (Composer, a touchscreen, another openComposer). Polled because Director sends no
+/// event when the project changes; variables, driver output and agent messages are pushed
+/// (`event_feed`).
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// A session nobody has read from for this long isn't watched: no Uploads while idle.
 const WATCH_IDLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -459,7 +461,7 @@ impl Session {
                 return Ok(s.clone());
             }
         }
-        let s = Arc::new(Snapshot::read(&self.director).await?);
+        let s = Arc::new(read_snapshot(&self.director).await?);
         self.store_snapshot(s.clone()).await;
         Ok(s)
     }
@@ -493,7 +495,7 @@ impl Session {
             if s.snapshot.read().await.as_ref().is_some_and(|(at, _)| *at >= started) {
                 continue;
             }
-            let Ok(new) = Snapshot::read(&s.director).await else { continue };
+            let Ok(new) = read_snapshot(&s.director).await else { continue };
             let changed = without_ciphertext(&new.xml) != without_ciphertext(&old.xml);
             s.store_snapshot(Arc::new(new)).await;
             drop(_one);
@@ -620,4 +622,10 @@ mod tests {
         let c = r#"<state>&lt;value encrypted="true"&gt;AAA&lt;/value&gt;&lt;x&gt;2</state><value encrypted="true">Q</value>"#;
         assert_ne!(without_ciphertext(a), without_ciphertext(c));
     }
+}
+
+/// The live project, parsed off the async runtime: a big one takes a while.
+async fn read_snapshot(director: &c4_director::Director) -> Result<Snapshot, c4_director::DirectorError> {
+    let xml = director.upload().await?;
+    crate::scope::blocking(move || Snapshot::from_xml(xml)).await
 }

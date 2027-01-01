@@ -3831,6 +3831,75 @@
     }
   },
   {
+    "name": "media_grid",
+    "description": "Every room against every Watch and Listen source in the house: whether the room can play it, and if not, why (no end-point, no connection path and how far the signal goes, the room hides it, or the controller doesn't offer it). Paths come from the project's connections; when the controller's web API answers, its own menus confirm each cell (`from`). format = text (default: per room, what plays, what's hidden and the gaps with reasons), csv (one menu as a matrix, `menu` = watch or listen) or json (every cell). Read-only.",
+    "inputSchema": {
+      "$defs": {
+        "GridFormat": {
+          "oneOf": [
+            {
+              "const": "text",
+              "description": "Per room: what it plays, hides and can't play, with reasons (default).",
+              "type": "string"
+            },
+            {
+              "const": "csv",
+              "description": "One menu as a matrix, a row per room and a column per source.",
+              "type": "string"
+            },
+            {
+              "const": "json",
+              "description": "Every cell with its status and reason, as the app draws it.",
+              "type": "string"
+            }
+          ]
+        },
+        "Menu": {
+          "enum": [
+            "watch",
+            "listen"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "director": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "$ref": "#/$defs/GridFormat",
+          "description": "text (default), csv or json."
+        },
+        "menu": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Menu"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With csv: watch (default) or listen."
+        },
+        "project_only": {
+          "default": false,
+          "description": "Skip the controller's own menus and answer from the project alone.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "media_scan_settings",
     "description": "The controller's digital-media scan settings (Composer's Media > Scanning): when it scans, which storage devices, file extensions and options, plus the storage devices it could scan. Change them, scan now or stop with propose_changes op media_scan. Untested on a controller (a Virtual Director doesn't serve it).",
     "inputSchema": {
@@ -11746,6 +11815,91 @@
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true
+    }
+  },
+  {
+    "name": "scene_from_room",
+    "description": "Fill an Advanced Lighting scene from the lights as they are now: reads each light's current level (and color, for color lights) and sets the scene to it, one step each, in one approval. `agent` is the lighting agent, `scene` the scene id (from get_item on the agent). Lights are the scene's own; give `room` to add that room's lights too, or `lights` to choose. skip_off leaves out lights that are off and not in the scene yet. Set preview true first to see each light's level now and in the scene, and why any is skipped; it changes nothing.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "agent": {
+          "description": "The Advanced Lighting agent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "director": {
+          "default": null,
+          "description": "Director id, name or host. Omit for the active Director.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lights": {
+          "default": [],
+          "description": "Only these lights (their light proxies). Omit for the scene's lights (and `room`'s).",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "default": false,
+          "description": "Only say what each light would be set to; propose nothing.",
+          "type": "boolean"
+        },
+        "rate_ms": {
+          "default": null,
+          "description": "Ramp time (ms) for every light. Omit to keep each light's own (1 s for new ones).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "room": {
+          "default": null,
+          "description": "Also every light in this room the agent can use, besides the scene's own.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "scene": {
+          "description": "The scene to fill (its id, from agent_view).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skip_off": {
+          "default": false,
+          "description": "Leave out lights that are off and not in the scene yet (a scene's own lights that are\noff are set to off).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent",
+        "scene"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false
     }
   },
   {

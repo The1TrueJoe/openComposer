@@ -3,10 +3,10 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Lock, Plug, PlugZap, RefreshCw, Settings2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, errText, isMock, type AppStatus, type DirectorInfo } from "../api";
-import { cx } from "../lib/ui";
+import { cx, useBackendEvent } from "../lib/ui";
 import { Spinner } from "./controls";
 import { Tip } from "./Dialogs";
 
@@ -92,6 +92,9 @@ export function DirectorPicker({ status, info, onManage, onSwitch }: {
 
 export function StatusBar({ status, info }: { status: AppStatus; info: DirectorInfo | null }) {
   const { identity } = status;
+  // Browser mode: the event socket is down and what's shown may be behind; it catches up on its own.
+  const [link, setLink] = useState<"live" | "reconnecting">("live");
+  useBackendEvent("link", (e) => setLink(e.state));
   const active = status.config.directors.find((d) => d.id === status.config.active_director);
   return (
     <footer className="status">
@@ -102,6 +105,7 @@ export function StatusBar({ status, info }: { status: AppStatus; info: DirectorI
           {active.mode === "read_only" && <ReadOnlyLock name={active.name} size={11} />}
         </span>
       )}
+      {link === "reconnecting" && <span className="status-item warn" role="status"><span className="spin-dot" aria-hidden />Reconnecting</span>}
       {isMock && <span className="status-item warn" data-mock-notice>Mock backend: fixture data, nothing leaves this browser</span>}
       <span className="status-item spread">{identity.loaded ? identity.label : <span className="warn">No certificate</span>}</span>
       <span className="status-item dim">v{status.version}</span>
@@ -120,6 +124,21 @@ export function Failure({ error, retry }: { error: string; retry?: () => void })
 }
 
 /** A wait, centred in whatever pane it fills. */
-export function Loading({ what = "Loading" }: { what?: string }) {
-  return <div className="loading" role="status"><Spinner size="lg" /><span>{what}…</span></div>;
+/** Something on its way. After a beat (a quick answer never flashes it) the shape of a pane
+ *  filling in, with what is being read under it; the boot screen keeps a spinner. */
+export function Loading({ what = "Loading", spinner }: { what?: string; spinner?: boolean }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLate(true), 100);
+    return () => clearTimeout(t);
+  }, []);
+  if (spinner) return <div className="loading" role="status"><Spinner size="lg" /><span>{what}…</span></div>;
+  return (
+    <div className="loading skeleton" role="status" aria-busy="true" aria-label={`${what}…`}>
+      {late && <>
+        <div className="sk-lines" aria-hidden><i style={{ width: "62%" }} /><i style={{ width: "88%" }} /><i style={{ width: "74%" }} /><i style={{ width: "46%" }} /></div>
+        <span>{what}…</span>
+      </>}
+    </div>
+  );
 }

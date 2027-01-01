@@ -6,6 +6,19 @@ What changed in each openComposer release. Every release gets a section here bef
 
 ## Unreleased
 
+### Speed
+- Pointing at or tabbing to a page's tab starts loading it, so it opens without a wait.
+- Connection graphs and report figures lay themselves out in the background, so the window keeps responding while a big one is drawn, and the app downloads the layout engine only when a graph is first shown.
+- A project with thousands of rooms and devices scrolls its tree smoothly: only the rows in view are drawn.
+- Panes that are still reading show the outline of what's coming, and only if the answer takes longer than a moment.
+- Saving a backup, listing backups and drivers, and reading a big project no longer hold up everything else openComposer is doing at that moment.
+- In a web browser against opencomposer-server, a page asks for everything it needs in one request and each answer shows as soon as it is ready. Everything the server sends is compressed, and a reload doesn't download the app again.
+- Everything that shows live state now updates the moment it changes instead of checking every few seconds: device control panels, remotes, a room's touch screen, a driver's Lua output, the test bench, a driver build's output, the MQTT page, an OS update in progress and a controller restart in Maintenance.
+- The System page's live readings come from one reader per controller that every open window shares, rather than one per window.
+- In a web browser, when the connection to the server drops, the status bar says "Reconnecting". Once it is back, the window catches up on what changed in between.
+- Pages and items you've already opened show at once when you go back to them, and refresh behind the scenes.
+- Switches and choices in Settings › Directors and Driver updates change as soon as you click them, and go back if the save fails.
+
 ### Server and remote controllers
 - opencomposer-server can now serve the whole openComposer window to a web browser: set `OC_UI_PORT` (and `OC_UI_DIR` for the built UI) and open it from any computer on your network. It signs in with the server's MCP token and stays on this machine only unless you set `OC_UI_LISTEN=all`. File pickers ask for a path on the server, and dropping files isn't available there. Servers without these settings work exactly as before.
 - Manage a controller that isn't on your network, such as the one at a second house: in Settings › Directors, give a site a SOCKS5 proxy (`socks5://user:password@host:port`), for example an SSH tunnel's. Everything openComposer does with that controller then goes through the proxy: Director, the system manager, MQTT, the terminal and files, backups, the web API, takeover and driver web pages.
