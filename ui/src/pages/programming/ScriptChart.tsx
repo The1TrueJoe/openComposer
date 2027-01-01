@@ -9,6 +9,7 @@ import { Loading } from "../../components/shell";
 import { layoutSteps, type StepPlaced } from "../../lib/flow";
 import { scriptFlow, type Step } from "../../lib/scriptFlow";
 import { cx } from "../../lib/ui";
+import "../../styles/script-chart.css";
 
 const W = 248;
 const LINE = 15;
