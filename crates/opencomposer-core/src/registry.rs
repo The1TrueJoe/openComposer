@@ -1481,7 +1481,8 @@ pub fn register(r: &mut impl Registrar) {
         Each has a title, driver filename and id (null when missing). Use propose_changes add_agent {kind, name} for a built-in \
         or add_driver_agent {driver, name, from_library} for a package. Copy from_library from the entry to include any install on the same approval. \
         Check driver_error for unavailable or conflicting packages. Import missing local .c4z files with import_driver. \
-        Add each agent once per project. Confirm the id here after approval. Use update_driver for later file updates."),
+        Add each agent once per project. Confirm the id here after approval. Call refresh_project first after changes outside openComposer. \
+        Use update_driver for later file updates."),
         run!(|app, a, _via| actions::agent_catalog(&app, a).await),
     );
     r.add(

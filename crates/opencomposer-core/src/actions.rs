@@ -3742,7 +3742,9 @@ pub async fn refresh_project(app: &Arc<App>, a: DirectorArg) -> AppResult<Value>
 /// Keep built-ins usable even when the controller cannot list its DriverWorks files.
 pub async fn agent_catalog(app: &Arc<App>, a: DirectorArg) -> AppResult<Value> {
     let s = app.session(a.director.as_deref()).await?;
-    let snap = s.snapshot(true).await?;
+    // Use the same project view as Design. Proposing and applying the addition
+    // each recheck the live project before a duplicate could be created.
+    let snap = s.snapshot(false).await?;
     let p = &snap.project;
     let rows: Vec<Value> = c4_ops::agents::AgentKind::ALL
         .iter()
