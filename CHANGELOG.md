@@ -7,6 +7,9 @@ What changed in each openComposer release. Every release gets a section here bef
 ## Unreleased
 
 ### Speed
+- Everything that shows live state now updates the moment it changes instead of checking every few seconds: device control panels, remotes, a room's touch screen, a driver's Lua output, the test bench, a driver build's output, the MQTT page, an OS update in progress and a controller restart in Maintenance.
+- The System page's live readings come from one reader per controller that every open window shares, rather than one per window.
+- In a web browser, when the connection to the server drops, the status bar says "Reconnecting". Once it is back, the window catches up on what changed in between.
 - Pages and items you've already opened show at once when you go back to them, and refresh behind the scenes.
 - Switches and choices in Settings › Directors and Driver updates change as soon as you click them, and go back if the save fails.
 
